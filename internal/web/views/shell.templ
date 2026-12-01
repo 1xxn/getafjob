@@ -107,7 +107,10 @@ templ shellTop(s Shell) {
 		<button type="button" class="ui-btn ui-btn-ghost ui-btn-icon shell-collapse-btn" data-nav-toggle aria-label={ T(ctx, "nav.collapse") } title={ T(ctx, "nav.collapse") } aria-pressed={ boolAttr(s.Collapsed) }>
 			@ui.Icon("menu")
 		</button>
-		<a class="shell-brand" href="/">getafjob</a>
+		<a class="shell-brand" href="/">
+			@ui.BrandMark()
+			<span>getafjob</span>
+		</a>
 		<button type="button" class="shell-search" aria-label={ T(ctx, "nav.search") } { ui.OpenDialog("palette")... }>
 			@ui.Icon("search")
 			<span>{ T(ctx, "nav.search") }</span>
