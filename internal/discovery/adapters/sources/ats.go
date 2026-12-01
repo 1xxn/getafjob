@@ -826,7 +826,8 @@ func (s *Softgarden) Details(ctx context.Context, p *discovery.Posting) error {
 	return nil
 }
 
-// Join reads the public company job page on join.com (__NEXT_DATA__ SSR state); descriptions come from JSON-LD.
+// Join reads the public company job page on join.com (the "island-page-data" JSON script, which replaced the
+// Next.js __NEXT_DATA__ state in 2026-11); descriptions come from JSON-LD.
 type Join struct {
 	c             *Client
 	slug, company string
@@ -837,12 +838,13 @@ const joinMaxPages = 10
 // Name implements discovery.Source.
 func (s *Join) Name() string { return "join:" + s.slug }
 
-func nextDataJSON(page []byte) []byte {
+// scriptByID returns the text of the first script element with the given id.
+func scriptByID(page []byte, id string) []byte {
 	if len(page) > MaxBody {
 		page = page[:MaxBody]
 	}
 	z := xhtml.NewTokenizer(bytes.NewReader(page))
-	inNext := false
+	in := false
 	for {
 		switch z.Next() {
 		case xhtml.ErrorToken:
@@ -850,13 +852,13 @@ func nextDataJSON(page []byte) []byte {
 		case xhtml.StartTagToken:
 			name, hasAttr := z.TagName()
 			attrs := attrMap(z, hasAttr)
-			inNext = string(name) == "script" && attrs["id"] == "__NEXT_DATA__"
+			in = string(name) == "script" && attrs["id"] == id
 		case xhtml.TextToken:
-			if inNext {
+			if in {
 				return bytes.Clone(z.Text())
 			}
 		case xhtml.EndTagToken, xhtml.SelfClosingTagToken, xhtml.CommentToken, xhtml.DoctypeToken:
-			inNext = false
+			in = false
 		}
 	}
 }
@@ -876,42 +878,38 @@ func (s *Join) Fetch(ctx context.Context) (discovery.Batch, error) {
 		if err != nil {
 			return discovery.Batch{}, err
 		}
-		raw := nextDataJSON(b)
+		raw := scriptByID(b, "island-page-data")
 		if len(raw) == 0 {
 			return discovery.Batch{}, &discovery.SourceError{Source: s.Name(), Code: "decode"}
 		}
 		var data struct {
-			Props struct {
-				PageProps struct {
-					PageData struct {
-						Company struct {
-							Name string `json:"name"`
-						} `json:"company"`
-						Jobs struct {
-							Items []struct {
-								ID            json.RawMessage `json:"id"`
-								IDParam       string          `json:"idParam"`
-								Title         string          `json:"title"`
-								CreatedAt     string          `json:"createdAt"`
-								WorkplaceType string          `json:"workplaceType"`
-								RemoteType    string          `json:"remoteType"`
-								City          struct {
-									CityName    string `json:"cityName"`
-									CountryName string `json:"countryName"`
-								} `json:"city"`
-							} `json:"items"`
-							Pagination struct {
-								PageCount int `json:"pageCount"`
-							} `json:"pagination"`
-						} `json:"jobs"`
-					} `json:"pageData"`
-				} `json:"pageProps"`
-			} `json:"props"`
+			PageData struct {
+				Company struct {
+					Name string `json:"name"`
+				} `json:"company"`
+				Jobs struct {
+					Items []struct {
+						ID            json.RawMessage `json:"id"`
+						IDParam       string          `json:"idParam"`
+						Title         string          `json:"title"`
+						CreatedAt     string          `json:"createdAt"`
+						WorkplaceType string          `json:"workplaceType"`
+						RemoteType    string          `json:"remoteType"`
+						City          struct {
+							CityName    string `json:"cityName"`
+							CountryName string `json:"countryName"`
+						} `json:"city"`
+					} `json:"items"`
+					Pagination struct {
+						PageCount int `json:"pageCount"`
+					} `json:"pagination"`
+				} `json:"jobs"`
+			} `json:"pageData"`
 		}
 		if err := json.Unmarshal(raw, &data); err != nil {
 			return discovery.Batch{}, &discovery.SourceError{Source: s.Name(), Code: "decode"}
 		}
-		pd := data.Props.PageProps.PageData
+		pd := data.PageData
 		if pd.Jobs.Pagination.PageCount > 0 {
 			pageCount = pd.Jobs.Pagination.PageCount
 		}
