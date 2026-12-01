@@ -51,6 +51,13 @@
       "groupName": "container images"
     },
     {
+      "description": "Postgres majors need a dump and restore or pg_upgrade of the data volume; update on purpose",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "Tool versions outside go.mod (golangci-lint, goreleaser)",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["github-releases", "go"],
