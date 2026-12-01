@@ -15,6 +15,7 @@ coverage.*
 /deploy/backups/
 /.data/
 /tmp/
+/backups/
 
 # Tools
 /.task/
