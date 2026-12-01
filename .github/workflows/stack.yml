@@ -205,6 +205,8 @@ jobs:
         run: deploy/test-fallback.sh
       - name: "rehearsal: backup and restore into a fresh stack"
         run: deploy/test-restore.sh
+      - name: "rehearsal: data volume to a new Postgres major"
+        run: deploy/test-pg-upgrade.sh
       - name: "rehearsal: deploy and automatic rollback"
         run: deploy/test-deploy.sh
       - name: logs

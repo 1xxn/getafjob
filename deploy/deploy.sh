@@ -315,7 +315,8 @@ if [ "$VERIFY_COSIGN" != "false" ]; then
   fi
 fi
 
-# 2. Run migrations
+# 2. Move the data to a new Postgres major if the compose files name one, then run migrations
+COMPOSE_FILES="$COMPOSE_FILES_STR" COMPOSE_PROJECT_NAME="$PROJECT_NAME" deploy/pg-upgrade.sh
 echo "==> [2/4] Running database migrations..."
 if ! "${compose[@]}" run --rm migrate; then
   echo "ERROR: Database migration failed for version $TARGET_VERSION!" >&2
