@@ -29,11 +29,11 @@ The three were compared on the Jobs and Inbox screens in light and dark.
 Chosen option: 1, "Precise".
 
 - **Type:** Geist (text and headings) and Geist Mono (numbers, fit), self-hosted variable fonts under the SIL Open
-  Font License. Scale 12, 13, 14, 15, 17, 22, 26 px; headings tracked -0.015em.
+  Font License. Scale 12, 13, 14 (text), 16, 20, 26 px; headings tracked -0.015em.
 - **Colour roles:** neutrals (graphite); action (indigo, light #4F46E5, dark #8B93FF) for buttons, links and
   selection; needs you (orange, light #C2410C, dark #FB923C) only for the inbox badge, timers and urgent items;
   fit (green, three steps: strong, good, weak in neutral); danger only for destructive actions.
-- **Shape:** radius 4 and 6 px, spacing in 4 px steps, borders instead of shadows.
+- **Shape:** radius 4, 6 and 8 px, spacing in 4 px steps, borders instead of shadows.
 - **Mark:** an arrow leaving a rounded square, next to the wordmark.
 - **Components:** fit as number plus word; one job badge, "Fillable"; no sentence chips; buttons: one primary per
   view.
