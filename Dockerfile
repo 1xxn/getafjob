@@ -79,7 +79,8 @@ USER root
 # Debian security updates before removing apt, so the runner needs no package manager at run time and has no
 # unpatched OS libraries or apt advisories in the image scan.
 RUN chmod -R a+rX /headless-shell && \
-    apt-get update && apt-get -y --only-upgrade install zlib1g && rm -rf /var/lib/apt/lists/* && \
+    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confold upgrade && \
+    rm -rf /var/lib/apt/lists/* && \
     dpkg --purge --force-depends apt libapt-pkg7.0 && \
     groupadd --gid 10001 runner && \
     useradd --uid 10001 --gid 10001 --no-create-home --home-dir /tmp --shell /usr/sbin/nologin runner
