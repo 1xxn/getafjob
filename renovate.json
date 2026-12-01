@@ -77,7 +77,7 @@
     {
       "description": "Postgres image used by integration tests",
       "customType": "regex",
-      "managerFilePatterns": ["/_test\\.go$/"],
+      "managerFilePatterns": ["/_test\\.go$/", "/^internal/platform/db/dbtest/dbtest\\.go$/"],
       "matchStrings": ["\"(?<depName>postgres):(?<currentValue>[0-9.]+-alpine)@(?<currentDigest>sha256:[a-f0-9]+)\""],
       "datasourceTemplate": "docker"
     }

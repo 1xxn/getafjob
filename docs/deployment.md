@@ -103,6 +103,16 @@ Restore latest (or specific) snapshot:
 
 Verify backup/restore end-to-end against a clean local stack with `./deploy/test-restore.sh` (`go tool task test:restore`).
 
+### Postgres major upgrades
+
+A new Postgres major in `deploy/compose.yaml` cannot start on the cluster of the old one. `deploy/deploy.sh` and
+`go tool task dev:up` therefore run `deploy/pg-upgrade.sh` first: it stops `serve` and `worker`, dumps the old cluster
+with the previous image (`GETAFJOB_PG_PREVIOUS_IMAGE`, default in the script), moves it aside to
+`/var/lib/postgresql/<old>/docker-before-<new>`, restores into the new major and compares exact row counts. Dumps go
+to `backups/pg-upgrade/<time>/`. On a mismatch the script stops; renaming the directory back and pinning the old image
+restores the previous state. Remove the old directory once the new major runs well. When bumping a major, set the
+script's default previous image to the last image of the old major. Rehearsal: `go tool task test:pg-upgrade`.
+
 ## 5. Day-2 Operations
 
 ### Master Key Rotation

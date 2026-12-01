@@ -206,6 +206,7 @@ tasks:
     desc: Start the full stack locally (https://localhost:8443) and wait until every service is healthy
     deps: [dev:secrets]
     cmds:
+      - 'COMPOSE_FILES="-f deploy/compose.yaml -f deploy/compose.dev.yaml" bash deploy/pg-upgrade.sh'
       - '{{.COMPOSE}} --profile dev up -d --build --wait --wait-timeout 300'
       - '{{.COMPOSE}} ps'
 
@@ -255,6 +256,11 @@ tasks:
     desc: Rehearse backup and restore into a fresh stack and verify with smoke test
     cmds:
       - deploy/test-restore.sh
+
+  test:pg-upgrade:
+    desc: Rehearse moving the data volume to a new Postgres major (deploy/pg-upgrade.sh)
+    cmds:
+      - deploy/test-pg-upgrade.sh
 
   deploy:
     desc: Deploy the stack to staging or production with automated migration and health check
