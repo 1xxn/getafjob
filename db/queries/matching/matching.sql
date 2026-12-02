@@ -36,6 +36,8 @@ WHERE m.user_id = sqlc.arg(user_id) AND j.status = 'open'
   AND (sqlc.arg(workplace)::text = '' OR j.workplace = sqlc.arg(workplace)::text)
   AND (sqlc.arg(location)::text = '' OR j.location ILIKE '%' || sqlc.arg(location)::text || '%')
   AND (sqlc.arg(source)::text = '' OR j.source = sqlc.arg(source)::text)
+  AND (NOT sqlc.arg(saved_only)::boolean OR EXISTS (SELECT 1 FROM applications a
+    WHERE a.user_id = m.user_id AND a.job_id = j.id AND a.state = 'matched'))
   -- The minimum salary is in EUR: only jobs that state a salary in EUR pass it.
   AND (sqlc.arg(min_salary)::integer = 0 OR (coalesce(j.salary_currency, 'EUR') = 'EUR'
     AND coalesce(j.salary_max, j.salary_min, 0) >= sqlc.arg(min_salary)::integer))

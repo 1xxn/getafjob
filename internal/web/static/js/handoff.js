@@ -62,7 +62,7 @@ function initLiveView(box) {
     if (resumeBtn) resumeBtn.hidden = mode !== "interactive";
     if (answersLink) {
       answersLink.hidden = mode !== "answers";
-      answersLink.href = `/needs-input?app=${encodeURIComponent(appId ?? "")}`;
+      answersLink.href = `/?app=${encodeURIComponent(appId ?? "")}`;
     }
     if (mode === "interactive" || mode === "answers" || mode === "view") {
       const want = mode === "view" ? "running" : "waiting";
@@ -311,7 +311,7 @@ document.addEventListener("click", (e) => {
   if (t.closest("[data-dock-detach]")) {
     const current = dockParts().screen?.querySelector("[data-live-view]")?.dataset.app;
     window.open(
-      current ? `/live?run=${encodeURIComponent(current)}` : "/live",
+      current ? `/applications/${encodeURIComponent(current)}?tab=live` : "/",
       "getafjob-live",
       "popup,width=960,height=720"
     );

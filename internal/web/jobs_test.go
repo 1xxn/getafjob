@@ -742,10 +742,10 @@ func TestJobApply_PreviewAndSubmit(t *testing.T) {
 		t.Fatalf("apply submit code: got %d, want %d", submitRec.Code, http.StatusSeeOther)
 	}
 	loc := submitRec.Header().Get("Location")
-	if !strings.HasPrefix(loc, "/live?run=") {
-		t.Fatalf("apply submit redirect Location = %q, want /live?run={id}", loc)
+	if !strings.HasPrefix(loc, "/applications/") || !strings.HasSuffix(loc, "?tab=live") {
+		t.Fatalf("apply submit redirect Location = %q, want /applications/{id}?tab=live", loc)
 	}
-	appIDStr := strings.TrimPrefix(loc, "/live?run=")
+	appIDStr := strings.TrimSuffix(strings.TrimPrefix(loc, "/applications/"), "?tab=live")
 	appID, err := uuid.Parse(appIDStr)
 	if err != nil {
 		t.Fatalf("invalid application UUID in Location: %v", err)
@@ -767,22 +767,16 @@ func TestJobApply_PreviewAndSubmit(t *testing.T) {
 		t.Errorf("application cv_document_id = %v, want %s", appCvID, cvDocID)
 	}
 
-	// The live focus follows the application state after the run ended (#510): the htmx refresh shows the state,
-	// a full load goes to the application page.
+	// The live tab follows the application state after the run ended (#510): no screen once it is parked.
 	if err := db.InSystemTx(ctx, a.pool, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "UPDATE applications SET state = 'parked' WHERE id = $1", appID)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	meta := a.do(http.MethodGet, loc, nil, session, map[string]string{"HX-Request": "true"})
-	if body := meta.Body.String(); meta.Code != http.StatusOK || !strings.Contains(body, `id="live-focus-meta"`) ||
-		!strings.Contains(body, " Parked</span>") || strings.Contains(body, "Running") {
-		t.Fatalf("live focus meta of a parked run: %d %s", meta.Code, body)
-	}
-	if full := a.do(http.MethodGet, loc, nil, session, nil); full.Code != http.StatusSeeOther ||
-		full.Header().Get("Location") != "/applications/"+appIDStr {
-		t.Fatalf("live page of a parked run: %d %q", full.Code, full.Header().Get("Location"))
+	if full := a.do(http.MethodGet, loc, nil, session, nil); full.Code != http.StatusOK ||
+		strings.Contains(full.Body.String(), "data-live-center") || !strings.Contains(full.Body.String(), "No run right now") {
+		t.Fatalf("live tab of a parked run: %d %s", full.Code, full.Body.String())
 	}
 	if err := db.InSystemTx(ctx, a.pool, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "UPDATE applications SET state = 'queued' WHERE id = $1", appID)

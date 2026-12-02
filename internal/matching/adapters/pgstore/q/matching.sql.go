@@ -207,16 +207,18 @@ WHERE m.user_id = $1 AND j.status = 'open'
   AND ($3::text = '' OR j.workplace = $3::text)
   AND ($4::text = '' OR j.location ILIKE '%' || $4::text || '%')
   AND ($5::text = '' OR j.source = $5::text)
+  AND (NOT $6::boolean OR EXISTS (SELECT 1 FROM applications a
+    WHERE a.user_id = m.user_id AND a.job_id = j.id AND a.state = 'matched'))
   -- The minimum salary is in EUR: only jobs that state a salary in EUR pass it.
-  AND ($6::integer = 0 OR (coalesce(j.salary_currency, 'EUR') = 'EUR'
-    AND coalesce(j.salary_max, j.salary_min, 0) >= $6::integer))
-  AND ($7::integer = 0 OR coalesce(j.posted::timestamptz, j.first_seen) >= (now() - ($7::text || ' days')::interval))
-  AND ($8::timestamptz IS NULL OR j.first_seen > $8::timestamptz)
-  AND ($9::timestamptz IS NULL OR j.first_seen <= $9::timestamptz)
-  AND ($10::text = '' OR j.search @@ (websearch_to_tsquery('simple', $10::text)
-    || websearch_to_tsquery('english', $10::text) || websearch_to_tsquery('german', $10::text)))
+  AND ($7::integer = 0 OR (coalesce(j.salary_currency, 'EUR') = 'EUR'
+    AND coalesce(j.salary_max, j.salary_min, 0) >= $7::integer))
+  AND ($8::integer = 0 OR coalesce(j.posted::timestamptz, j.first_seen) >= (now() - ($8::text || ' days')::interval))
+  AND ($9::timestamptz IS NULL OR j.first_seen > $9::timestamptz)
+  AND ($10::timestamptz IS NULL OR j.first_seen <= $10::timestamptz)
+  AND ($11::text = '' OR j.search @@ (websearch_to_tsquery('simple', $11::text)
+    || websearch_to_tsquery('english', $11::text) || websearch_to_tsquery('german', $11::text)))
   AND (
-    CASE WHEN $11::boolean THEN
+    CASE WHEN $12::boolean THEN
       EXISTS (
         SELECT 1 FROM user_blocklist b
         WHERE b.user_id = m.user_id
@@ -237,19 +239,19 @@ WHERE m.user_id = $1 AND j.status = 'open'
     END
   )
   -- portal_hosts set: only jobs with an application form (no mailto, apply page not on one of these job boards).
-  AND (cardinality($12::text[]) = 0 OR (
+  AND (cardinality($13::text[]) = 0 OR (
     j.apply_url NOT ILIKE 'mailto:%' AND NOT EXISTS (
-      SELECT 1 FROM unnest($12::text[]) p,
+      SELECT 1 FROM unnest($13::text[]) p,
         LATERAL (SELECT rtrim(lower(substring(coalesce(nullif(trim(j.apply_url), ''), j.url)
           FROM '^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/?#]*@)?([^/:?#]+)')), '.') AS host) x
       WHERE x.host = p OR x.host LIKE '%.' || p)))
 ORDER BY
-  CASE WHEN $13::text = 'newest' THEN coalesce(j.posted::timestamptz, j.first_seen) END DESC NULLS LAST,
-  CASE WHEN $13::text = 'salary' THEN coalesce(j.salary_max, j.salary_min, 0) END DESC NULLS LAST,
-  CASE WHEN $13::text = 'company' THEN lower(j.company) END ASC,
-  CASE WHEN $13::text = 'match' OR $13::text = '' THEN m.score END DESC,
+  CASE WHEN $14::text = 'newest' THEN coalesce(j.posted::timestamptz, j.first_seen) END DESC NULLS LAST,
+  CASE WHEN $14::text = 'salary' THEN coalesce(j.salary_max, j.salary_min, 0) END DESC NULLS LAST,
+  CASE WHEN $14::text = 'company' THEN lower(j.company) END ASC,
+  CASE WHEN $14::text = 'match' OR $14::text = '' THEN m.score END DESC,
   j.id DESC
-LIMIT $15::integer OFFSET $14::integer
+LIMIT $16::integer OFFSET $15::integer
 `
 
 type ListMatchesParams struct {
@@ -258,6 +260,7 @@ type ListMatchesParams struct {
 	Workplace     string
 	Location      string
 	Source        string
+	SavedOnly     bool
 	MinSalary     int32
 	FreshnessDays int32
 	SeenAfter     *time.Time
@@ -298,6 +301,7 @@ func (q *Queries) ListMatches(ctx context.Context, arg ListMatchesParams) ([]Lis
 		arg.Workplace,
 		arg.Location,
 		arg.Source,
+		arg.SavedOnly,
 		arg.MinSalary,
 		arg.FreshnessDays,
 		arg.SeenAfter,

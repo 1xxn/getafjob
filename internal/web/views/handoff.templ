@@ -143,7 +143,7 @@ type ActiveRunItem struct {
 // LiveIndicator is the top bar pill with the user's live runs; empty when nothing runs.
 templ LiveIndicator(runs []ActiveRunItem) {
 	if len(runs) > 0 {
-		<a class={ "live-indicator", templ.KV("waiting", anyWaiting(runs)) } href="/live">
+		<a class={ "live-indicator", templ.KV("waiting", anyWaiting(runs)) } href="/">
 			<span class="live-dot pulse"></span>
 			{ T(ctx, "live.indicator", "count", len(runs)) }
 		</a>

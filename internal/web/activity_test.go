@@ -45,7 +45,7 @@ func TestBellAndActivity(t *testing.T) {
 		t.Fatal("no bell in the top bar")
 	}
 	bell := a.do(http.MethodGet, "/notifications/bell", nil, session, map[string]string{"HX-Request": "true"}).Body.String()
-	for _, want := range []string{`data-unread="1"`, "Notifications, 1 unread", `href="/needs-input?app=` + appID.String() + `"`,
+	for _, want := range []string{`data-unread="1"`, "Notifications, 1 unread", `href="/?app=` + appID.String() + `"`,
 		"Needs you", "Platform Engineer · Muster GmbH", "data-mark-read"} {
 		if !strings.Contains(bell, want) {
 			t.Fatalf("bell lacks %q: %s", want, bell)

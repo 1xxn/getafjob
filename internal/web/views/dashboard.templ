@@ -7,19 +7,41 @@ import (
 	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
 
-// DashAction is one entry of the dashboard's action list.
-type DashAction struct {
-	Kind      string // answer, approve, parked, profile
-	Title     string
-	Company   string
-	Href      string
-	ReasonKey string // parked: catalog key of the reason
-	VerbKey   string // primary action verb catalog key
-	Count     int    // profile: missing fields
-	At        time.Time
+// NeedKind is what an application on the start page asks of the user (ADR 0036).
+type NeedKind string
+
+// Kinds, most urgent first; running ones are in progress and need nobody.
+const (
+	NeedTakeOver NeedKind = "take_over" // a page only the user can pass
+	NeedQuestion NeedKind = "question"  // open questions, with or without a waiting browser
+	NeedReview   NeedKind = "review"    // filled in, waits for review and send
+	NeedUnclear  NeedKind = "unclear"   // the browser stopped while sending
+	NeedStopped  NeedKind = "stopped"   // could not go on
+	NeedRunning  NeedKind = "running"   // being filled in or sent
+)
+
+// NeedItem is one application on the start page.
+type NeedItem struct {
+	ID      string
+	Kind    NeedKind
+	Title   string
+	Company string
+	Line    string // what it asks or why it stopped, already translated
+	Since   time.Time
+	LeftMin int // minutes until a waiting browser gives up; -1: no time limit
+	Count   int // open questions
+	Current bool
 }
 
-// DashJob is one of the best new matches on the start page.
+// NeedOpen is the application beside the list: questions and live browser, the review, or its state and actions.
+type NeedOpen struct {
+	Kind    NeedKind
+	LeftMin int
+	Detail  AppDetailData
+	CV      CVVariantData
+}
+
+// DashJob is one of the new jobs that fit on the start page.
 type DashJob struct {
 	ID       int64
 	Title    string
@@ -28,86 +50,46 @@ type DashJob struct {
 	Decision string
 }
 
-// DashDay is one bar of the 30 day trend.
-type DashDay struct {
-	Day   time.Time
-	Count int
+// StartData fills the start page: what needs the user, what is in progress and next, and new jobs.
+type StartData struct {
+	Name             string
+	PasskeyNudge     bool
+	ProfileMissing   int
+	HasApplications  bool
+	Fresh            bool // nothing yet: the setup prompt
+	Needs            []NeedItem
+	Running          []NeedItem
+	Open             *NeedOpen
+	Next             []QueueRow // the first planned applications
+	Planned          int
+	NewJobs          int
+	TopJobs          []DashJob
+	Crawl            CrawlStatusData
 }
 
-// DashPipeline counts applications by tracker stage.
-type DashPipeline struct {
-	Applied, Interview, Offer, Closed int
+func (it NeedItem) urgent() bool {
+	return it.Kind == NeedTakeOver || it.Kind == NeedUnclear || (it.LeftMin >= 0 && it.LeftMin < 10)
 }
 
-// Total reports the number of tracked applications across all pipeline stages.
-func (p DashPipeline) Total() int {
-	return p.Applied + p.Interview + p.Offer + p.Closed
-}
-
-// DashboardData fills the start page.
-type DashboardData struct {
-	Name            string
-	PasskeyNudge    bool
-	ProfileMissing  int
-	HasApplications bool
-	NeedsYou        int
-	Answers         int
-	Approvals       int
-	Parked          int
-	Queued          int
-	Actions         []DashAction
-	Running         []ActiveRunItem
-	NewMatches      int
-	TopMatches      []DashJob
-	Crawl           CrawlStatusData
-	Pipeline        DashPipeline
-	Trend           []DashDay
-	TrendMax        int
-	Sent30          int
-}
-
-func (d DashboardData) fresh() bool {
-	return !d.HasApplications && d.NewMatches == 0 && len(d.Running) == 0 && d.Queued == 0
-}
-
-// dayLabel is a short date for the reader's locale: "Nov 12" or "12.11.".
-func dayLabel(ctx context.Context, t time.Time) string {
-	if Locale(ctx) == "de" {
-		return t.In(Zone(ctx)).Format("02.01.")
+func needLabel(ctx context.Context, it NeedItem) string {
+	if it.Kind == NeedQuestion && it.Count > 0 {
+		return T(ctx, "start.kind.questions", "n", it.Count)
 	}
-	return t.In(Zone(ctx)).Format("Jan 2")
+	return T(ctx, "start.kind."+string(it.Kind))
 }
 
-func actionIcon(kind string) string {
-	switch kind {
-	case "answer":
-		return "message"
-	case "approve":
-		return "check-circle"
-	case "parked":
-		return "pause"
-	default:
-		return "user"
+func startCurrent(d StartData) string {
+	if d.Open != nil {
+		return "?app=" + d.Open.Detail.AppID
 	}
-}
-
-func actionTone(kind string) ui.Tone {
-	switch kind {
-	case "answer", "approve":
-		return ui.Warning
-	case "parked":
-		return ui.Neutral
-	default:
-		return ui.Info
-	}
+	return ""
 }
 
 // Dashboard is the start page of signed-in users.
-templ Dashboard(d DashboardData) {
-	@Layout(Page{Title: T(ctx, "home.title"), UserName: d.Name, Wide: true}) {
-		<div class="dash-head">
-			<h1>{ T(ctx, "home.greeting", "name", d.Name) }</h1>
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "dash.find_jobs"), Href: "/jobs", Variant: "primary", Icon: "search"})
+templ Dashboard(d StartData) {
+	@Layout(Page{Title: T(ctx, "start.title"), UserName: d.Name, Wide: true, Handoff: d.Open != nil && d.Open.Detail.Live}) {
+		<div class="jobs-head">
+			<h1>{ T(ctx, "start.title") }</h1>
 		</div>
 		if d.PasskeyNudge {
 			<div class="dash-nudge" role="region" aria-label={ T(ctx, "passkey.title") }>
@@ -120,14 +102,7 @@ templ Dashboard(d DashboardData) {
 				</form>
 			</div>
 		}
-		@DashboardBody(d)
-	}
-}
-
-// DashboardBody is the live part of the dashboard; it morphs on live events, so running pictures keep playing.
-templ DashboardBody(d DashboardData) {
-	<div id="dashboard" class="dash" { HX(ctx, "hx-get", "/dashboard", "hx-trigger", "getafjob:app from:body delay:700ms, getafjob:jobs from:body delay:700ms", "hx-swap", "outerMorph transition:false")... }>
-		if d.fresh() {
+		if d.Fresh {
 			@ui.EmptyState(ui.EmptyProps{Icon: "briefcase", Title: T(ctx, "dash.start.title"), Text: T(ctx, "dash.start.text")}) {
 				<ol class="dash-steps">
 					<li>{ T(ctx, "dash.start.step1") }</li>
@@ -141,117 +116,206 @@ templ DashboardBody(d DashboardData) {
 				}
 			}
 		} else {
-			<p id="dash-status" class="dash-status">
-				if d.NeedsYou > 0 {
-					{ T(ctx, "dash.status.waiting", "n", d.NeedsYou) }
-				} else if len(d.Running) > 0 {
-					{ T(ctx, "dash.status.running", "n", len(d.Running)) }
+			<div class={ "ni-layout", "start-layout", templ.KV("ni-layout-open", d.Open != nil) }>
+				<div class="inbox-side">
+					@StartList(d)
+				</div>
+				if d.Open != nil {
+					@needPanel(*d.Open)
 				} else {
-					{ T(ctx, "dash.status.done") }
+					@startJobs(d)
 				}
-			</p>
-			if len(d.Actions) > 0 {
-				<section class="dash-panel" id="dash-actions" aria-labelledby="dash-actions-title">
-					<h2 id="dash-actions-title">{ T(ctx, "dash.todo") }</h2>
-					<ul class="dash-list">
-						for _, a := range d.Actions {
-							<li class="dash-item">
-								<span class={ "dash-item-icon", "ui-tone-" + string(actionTone(a.Kind)) }>
-									@ui.Icon(actionIcon(a.Kind))
-								</span>
-								<span class="dash-item-body">
-									if a.Kind == "profile" {
-										<a href={ templ.SafeURL(a.Href) } class="dash-item-title">{ T(ctx, "dash.action.profile", "n", a.Count) }</a>
-										<span class="dash-item-meta">{ T(ctx, "dash.action.profile_hint") }</span>
-									} else {
-										<a href={ templ.SafeURL(a.Href) } class="dash-item-title">{ a.Title }</a>
-										<span class="dash-item-meta">
-											{ a.Company } ·
-											if a.Kind == "parked" {
-												{ T(ctx, a.ReasonKey) }
-											} else {
-												{ T(ctx, "dash.action." + a.Kind) }
-											}
-										</span>
-									}
-								</span>
-								<span class="dash-item-actions">
-									<a href={ templ.SafeURL(a.Href) } class="ui-btn ui-btn-secondary ui-btn-sm">{ T(ctx, a.VerbKey) }</a>
-									if a.Kind == "parked" && a.VerbKey == "dash.act.apply_self" {
-										<a href={ templ.SafeURL(a.Href) } class="ui-btn ui-btn-ghost ui-btn-sm">{ T(ctx, "dash.act.discard") }</a>
-									}
-								</span>
-							</li>
-						}
-					</ul>
-					if d.Parked > 5 {
-						<p class="dash-more"><a href="/applications?group=attention">{ T(ctx, "dash.parked_more", "n", d.Parked-5) }</a></p>
-					}
-				</section>
-			}
-			if len(d.Running) > 0 || d.Queued > 0 {
-				<section class="dash-panel" id="dash-running" aria-labelledby="dash-running-title">
-					<h2 id="dash-running-title">{ T(ctx, "dash.running") }</h2>
-					if len(d.Running) > 0 {
-						@dashLiveRun(d.Running[0])
-						if len(d.Running) > 1 || d.Queued > 0 {
-							<p class="dash-more"><a href="/live">{ T(ctx, "dash.running.all") }</a></p>
-						}
-					} else {
-						<p class="dash-quiet">{ T(ctx, "dash.running.queued", "n", d.Queued) } <a href="/live">{ T(ctx, "dash.running.all") }</a></p>
-					}
-				</section>
-			}
-			<section class="dash-panel" id="dash-new" aria-labelledby="dash-new-title">
-				<h2 id="dash-new-title">{ T(ctx, "dash.new.best") }</h2>
-				if len(d.TopMatches) == 0 {
-					<p class="dash-quiet">{ T(ctx, "dash.new.none") }</p>
-				} else {
-					<ul class="dash-list">
-						for _, j := range d.TopMatches {
-							<li class="dash-item">
-								<span class="dash-item-body">
-									<a href={ templ.SafeURL("/jobs/" + i64(j.ID)) } class="dash-item-title">{ j.Title }</a>
-									<span class="dash-item-meta">{ j.Company }</span>
-								</span>
-								@ui.Badge(ScoreLabel(ctx, j.Score)+" · "+itoa(j.Score), scoreTone(j.Decision))
-								<a href={ templ.SafeURL("/jobs/" + i64(j.ID)) } class="ui-btn ui-btn-primary ui-btn-sm">{ T(ctx, "dash.new.apply") }</a>
-							</li>
-						}
-					</ul>
-					if d.NewMatches > 0 {
-						<p class="dash-more"><a href="/jobs">{ T(ctx, "dash.new.all", "n", d.NewMatches) }</a></p>
-					}
+			</div>
+		}
+	}
+}
+
+// StartList is the left column of the start page; it follows live changes and refreshes the timers.
+templ StartList(d StartData) {
+	<div
+		id="start-list"
+		class="start-list"
+		{ HX(ctx, "hx-get", "/dashboard" + startCurrent(d), "hx-trigger", "getafjob:app from:body delay:700ms, every 30s", "hx-swap", "outerMorph transition:false")... }
+	>
+		<section aria-labelledby="start-needs">
+			<h2 id="start-needs" class="inbox-section">
+				{ T(ctx, "start.needs_you") }
+				if len(d.Needs) > 0 {
+					<span class="inbox-count">{ itoa(len(d.Needs)) }</span>
 				}
-				<p class="dash-crawl">
-					@ui.Icon("refresh")
-					if d.Crawl.Running {
-						{ T(ctx, "dash.crawl.running") }
-					} else if d.Crawl.LastRun != "" {
-						{ T(ctx, "dash.crawl.last", "when", d.Crawl.LastRun) }
-					} else {
-						{ T(ctx, "dash.crawl.never") }
+			</h2>
+			if len(d.Needs) == 0 {
+				<p class="inbox-quiet">{ T(ctx, "start.nothing") }</p>
+			} else {
+				<ol class="ni-items">
+					for _, it := range d.Needs {
+						@needItem(it)
 					}
-				</p>
+				</ol>
+			}
+		</section>
+		if len(d.Running) > 0 {
+			<section aria-labelledby="start-running">
+				<h2 id="start-running" class="inbox-section">{ T(ctx, "start.in_progress") }</h2>
+				<ol class="ni-items">
+					for _, it := range d.Running {
+						@needItem(it)
+					}
+				</ol>
 			</section>
-			if d.Pipeline.Total() > 0 {
-				<p id="dash-pipeline" class="dash-pipeline-line">
-					{ T(ctx, "dash.pipeline.summary", "applied", d.Pipeline.Applied, "interview", d.Pipeline.Interview, "offer", d.Pipeline.Offer, "closed", d.Pipeline.Closed) }
-					<span> · </span>
-					<a href="/pipeline">{ T(ctx, "dash.pipeline.open") }</a>
-				</p>
-			}
+		}
+		if len(d.Next) > 0 {
+			<section aria-labelledby="start-next">
+				<h2 id="start-next" class="inbox-section">{ T(ctx, "start.next") }</h2>
+				<ol class="start-next">
+					for _, q := range d.Next {
+						<li>
+							<a href={ templ.SafeURL("/jobs/" + i64(q.JobID)) } class="apps-title">{ or(q.Title, T(ctx, "apps.untitled")) }</a>
+							<span class="apps-company">{ q.Company }</span>
+						</li>
+					}
+				</ol>
+				<p class="ni-more"><a href="/applications#col-planned">{ T(ctx, "start.next.all", "n", d.Planned) }</a></p>
+			</section>
+		}
+		if d.ProfileMissing > 0 {
+			<p class="start-note">
+				{ T(ctx, "start.profile_missing", "n", d.ProfileMissing) }
+				<a href="/profile">{ T(ctx, "start.profile_fill") }</a>
+			</p>
 		}
 	</div>
 }
 
-templ dashLiveRun(r ActiveRunItem) {
-	<div id={ "dash-run-" + r.AppID } class="dash-live-card">
-		@LiveScreen(LiveScreenProps{AppID: r.AppID, Size: "full", FPS: 1})
-		<div class="live-card-body">
-			<h3 class="live-card-title"><a href={ templ.SafeURL("/live?run=" + r.AppID) }>{ runLabel(r) }</a></h3>
-			@runState(r)
-			<a href={ templ.SafeURL("/live?run=" + r.AppID) } class="ui-btn ui-btn-secondary ui-btn-sm">{ T(ctx, "dash.running.take_over") }</a>
+templ needItem(it NeedItem) {
+	<li class={ "ni-item", templ.KV("ni-item-current", it.Current) } data-need data-kind={ string(it.Kind) } data-id={ it.ID }>
+		<a
+			href={ templ.URL("/?app=" + it.ID) }
+			class="ni-item-link"
+			if it.Current {
+				aria-current="true"
+			}
+		>
+			<span class="inbox-item-top">
+				<span class={ "inbox-kind", templ.KV("inbox-kind-urgent", it.urgent()) }>{ needLabel(ctx, it) }</span>
+				if it.LeftMin >= 0 {
+					<span class={ "inbox-when", templ.KV("inbox-kind-urgent", it.urgent()) }>{ T(ctx, "ni.left", "min", it.LeftMin) }</span>
+				} else {
+					<time class="inbox-when" datetime={ it.Since.UTC().Format(time.RFC3339) } title={ When(ctx, it.Since) }>{ Ago(ctx, it.Since) }</time>
+				}
+			</span>
+			<span class="apps-title">{ it.Title }</span>
+			<span class="apps-company">{ it.Company }</span>
+			if it.Line != "" {
+				<span class="inbox-line">{ it.Line }</span>
+			}
+		</a>
+	</li>
+}
+
+templ needPanel(o NeedOpen) {
+	switch o.Kind {
+		case NeedTakeOver, NeedQuestion:
+			@niPanel(NIOpen{HandoffData: o.Detail.HandoffData, LeftMin: o.LeftMin})
+		case NeedReview:
+			<section class="ni-panel" aria-label={ T(ctx, "start.kind.review") } data-app={ o.Detail.AppID }>
+				@startBackLink()
+				@ApprovalReview(o.Detail, o.CV)
+			</section>
+		case NeedRunning:
+			<section class="ni-panel" aria-labelledby="need-title" data-app={ o.Detail.AppID } data-state={ o.Detail.State }>
+				@startBackLink()
+				@needHead(o.Detail)
+				if o.Detail.Live {
+					<div class="ni-live">
+						<span hidden data-live-center></span>
+						@LiveScreen(LiveScreenProps{AppID: o.Detail.AppID, Size: "full"})
+					</div>
+				}
+				<p class="ni-more"><a href={ templ.URL("/applications/" + o.Detail.AppID) }>{ T(ctx, "ni.details") }</a></p>
+			</section>
+		default:
+			<section class="ni-panel" aria-labelledby="need-title" data-app={ o.Detail.AppID } data-state={ o.Detail.State }>
+				@startBackLink()
+				@needHead(o.Detail)
+				if o.Kind == NeedUnclear {
+					@ui.Alert(ui.AlertProps{Tone: ui.Warning, Text: T(ctx, "start.unclear.text")})
+				} else if o.Detail.ReasonKey != "" {
+					@ui.Alert(ui.AlertProps{Tone: ui.Neutral, Text: UpperFirst(T(ctx, o.Detail.ReasonKey)) + "."})
+				}
+				if len(o.Detail.Actions) > 0 {
+					<div class="app-actions">
+						for _, a := range o.Detail.Actions {
+							@startAction(o.Detail, a)
+						}
+					</div>
+				}
+				<p class="ni-more"><a href={ templ.URL("/applications/" + o.Detail.AppID) }>{ T(ctx, "ni.details") }</a></p>
+			</section>
+	}
+}
+
+templ startBackLink() {
+	<a href="/" class="ni-back">
+		@ui.Icon("chevron-left")
+		<span>{ T(ctx, "start.title") }</span>
+	</a>
+}
+
+templ needHead(d AppDetailData) {
+	<div class="app-head-top">
+		<div>
+			<h2 id="need-title" class="app-title">{ or(d.JobTitle, T(ctx, "apps.untitled")) }</h2>
+			<p class="app-company">{ d.Company }</p>
 		</div>
 	</div>
+}
+
+// startAction is an application action that returns to the start page.
+templ startAction(d AppDetailData, a AppAction) {
+	if a.Post != "" {
+		<form method="post" action={ templ.URL(a.Post) }>
+			<input type="hidden" name="back" value="/"/>
+			if a.Value != "" {
+				<input type="hidden" name="decision" value={ a.Value }/>
+			}
+			@ui.Button(ui.ButtonProps{Label: T(ctx, a.Key), Type: "submit", Icon: a.Icon, Variant: a.Variant,
+				Attrs: templ.Attributes{"data-action": a.Key}})
+		</form>
+	} else {
+		@appAction(d, a)
+	}
+}
+
+// startJobs are new jobs that fit, beside the list while nothing is open.
+templ startJobs(d StartData) {
+	<section class="start-jobs" aria-labelledby="start-jobs-title">
+		<h2 id="start-jobs-title" class="inbox-section">{ T(ctx, "start.jobs") }</h2>
+		if len(d.TopJobs) == 0 {
+			<p class="inbox-quiet">{ T(ctx, "start.jobs.none") }</p>
+		} else {
+			<ul class="dash-list">
+				for _, j := range d.TopJobs {
+					<li class="dash-item">
+						<span class="dash-item-body">
+							<a href={ templ.SafeURL("/jobs/" + i64(j.ID)) } class="dash-item-title">{ j.Title }</a>
+							<span class="dash-item-meta">{ j.Company }</span>
+						</span>
+						@ui.Badge(ScoreLabel(ctx, j.Score)+" · "+itoa(j.Score), scoreTone(j.Decision))
+					</li>
+				}
+			</ul>
+			<p class="ni-more"><a href="/jobs">{ T(ctx, "start.jobs.all", "n", d.NewJobs) }</a></p>
+		}
+		<p class="dash-crawl">
+			@ui.Icon("refresh")
+			if d.Crawl.Running {
+				{ T(ctx, "dash.crawl.running") }
+			} else if d.Crawl.LastRun != "" {
+				{ T(ctx, "dash.crawl.last", "when", d.Crawl.LastRun) }
+			} else {
+				{ T(ctx, "dash.crawl.never") }
+			}
+		</p>
+	</section>
 }

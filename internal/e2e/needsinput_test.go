@@ -24,7 +24,7 @@ const fillQuestions = `for (const q of document.querySelectorAll('.ni-question')
 }
 return document.querySelectorAll('.ni-question').length`
 
-// A run on the fixture site that asks questions shows in the inbox with a countdown; answering there sends the
+// A run on the fixture site that asks questions shows on Start with a countdown; answering there sends the
 // answers to the waiting run, which continues without a reload.
 func TestNeedsInput(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 1440, 900, "light")
@@ -33,8 +33,8 @@ func TestNeedsInput(t *testing.T) {
 	tab.Go("/applications/" + app)
 	tab.WaitWithin(90*time.Second, "document.getElementById('app-head')?.dataset.state === 'needs_input'")
 
-	tab.Go("/needs-input")
-	item := `[data-ni-item][data-id="` + app + `"]`
+	tab.Go("/")
+	item := `[data-need][data-id="` + app + `"]`
 	tab.WaitWithin(30*time.Second, "document.querySelector('"+item+"')")
 	tab.Shot("inbox")
 	tab.Click(item + " a")

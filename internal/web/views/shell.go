@@ -71,45 +71,35 @@ type navGroup struct {
 	Admin bool // shown to admins only
 }
 
-// navGroups define the primary application sidebar and navigation structure.
+// navGroups are the four sections of the app (ADR 0036); admins get one more.
 var navGroups = []navGroup{
-	{Items: []navItem{{Key: "nav.home", Href: "/", Icon: "home"}}},
-	{Key: "nav.group.discover", Items: []navItem{{Key: "nav.jobs", Href: "/jobs", Icon: "briefcase"},
-		{Key: "nav.searches", Href: "/searches", Icon: "bookmark"}}},
-	{Key: "nav.group.apply", Items: []navItem{
-		{Key: "nav.live", Href: "/live", Icon: "live", Count: "running"},
-		{Key: "nav.needs_input", Href: "/needs-input", Icon: "inbox", Count: "needs_input"},
-		{Key: "nav.approvals", Href: "/approvals", Icon: "check-circle", Count: "approvals"},
-	}},
-	{Key: "nav.group.track", Items: []navItem{
+	{Items: []navItem{
+		{Key: "nav.home", Href: "/", Icon: "home", Count: "needs_you"},
+		{Key: "nav.jobs", Href: "/jobs", Icon: "briefcase"},
 		{Key: "nav.applications", Href: "/applications", Icon: "send"},
-		{Key: "nav.pipeline", Href: "/pipeline", Icon: "columns"},
-	}},
-	{Key: "nav.group.me", Items: []navItem{
 		{Key: "nav.profile", Href: "/profile", Icon: "user"},
-		{Key: "nav.documents", Href: "/documents", Icon: "file"},
-		{Key: "nav.answers", Href: "/answers", Icon: "message"},
-		{Key: "nav.texts", Href: "/texts", Icon: "type"},
 	}},
-	{Key: "nav.group.settings", Items: []navItem{
-		{Key: "nav.preferences", Href: "/settings/search", Icon: "settings"},
-		{Key: "nav.account", Href: "/settings/account", Icon: "lock"},
-	}},
-	{Key: "nav.group.admin", Admin: true, Items: []navItem{
-		{Key: "admin.users", Href: "/admin/users", Icon: "users"},
-		{Key: "admin.runners", Href: "/admin/runners", Icon: "monitor"},
-		{Key: "admin.sources", Href: "/admin/sources", Icon: "database"},
-		{Key: "admin.queue", Href: "/admin/queue", Icon: "list"},
-		{Key: "admin.system", Href: "/admin/system", Icon: "server"},
-	}},
+	{Admin: true, Items: []navItem{{Key: "nav.admin", Href: "/admin", Icon: "shield"}}},
 }
 
-// bottomNav are the items of the phone tab bar; "Menu" opens the full navigation.
-var bottomNav = []navItem{
-	{Key: "nav.home", Href: "/", Icon: "home"},
-	{Key: "nav.jobs", Href: "/jobs", Icon: "briefcase"},
-	{Key: "nav.approvals", Href: "/approvals", Icon: "check-circle", Count: "approvals"},
-	{Key: "nav.pipeline", Href: "/pipeline", Icon: "columns"},
+// paletteItems are further pages the command palette jumps to.
+var paletteItems = []navItem{
+	{Key: "nav.searches", Href: "/searches", Icon: "bookmark"},
+	{Key: "nav.documents", Href: "/documents", Icon: "file"},
+	{Key: "nav.answers", Href: "/answers", Icon: "message"},
+	{Key: "nav.texts", Href: "/texts", Icon: "type"},
+	{Key: "nav.settings", Href: "/settings/search", Icon: "settings"},
+	{Key: "nav.account", Href: "/settings/account", Icon: "lock"},
+}
+
+// bottomNav are the items of the phone tab bar: the four sections.
+var bottomNav = navGroups[0].Items
+
+// navAliases are pages that belong to a section without being its address.
+var navAliases = map[string][]string{
+	"/jobs":         {"/searches"},
+	"/applications": {"/pipeline", "/tracker", "/activity"},
+	"/profile":      {"/documents", "/answers", "/texts"},
 }
 
 // active reports whether the navigation item is the current page or one of its sub pages.
@@ -117,10 +107,12 @@ func (n navItem) active(path string) bool {
 	if n.Href == "/" {
 		return path == "/"
 	}
-	if n.Href == "/settings/search" { // the settings sections share one entry; the account has its own
-		return strings.HasPrefix(path, "/settings/") && path != "/settings/account"
+	for _, p := range append([]string{n.Href}, navAliases[n.Href]...) {
+		if path == p || strings.HasPrefix(path, p+"/") {
+			return true
+		}
 	}
-	return path == n.Href || strings.HasPrefix(path, n.Href+"/")
+	return false
 }
 
 func (n navItem) count(c *NavCounts) int {
@@ -128,6 +120,8 @@ func (n navItem) count(c *NavCounts) int {
 		return 0
 	}
 	switch n.Count {
+	case "needs_you":
+		return c.NeedsInput + c.Approvals
 	case "approvals":
 		return c.Approvals
 	case "needs_input":
