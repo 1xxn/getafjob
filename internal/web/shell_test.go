@@ -84,14 +84,14 @@ func TestDashboard(t *testing.T) {
 	page := a.do(http.MethodGet, "/", nil, cookie, nil)
 	body := page.Body.String()
 	// A fresh user without profile, jobs or applications is led to the setup.
-	for _, want := range []string{`id="dashboard"`, "Welcome, Max Mustermann.", `href="/setup"`, "Set up your profile"} {
+	for _, want := range []string{`<h1>Start</h1>`, `class="shell-user-name">Max Mustermann</span>`, `href="/setup"`, "Set up your profile"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("dashboard lacks %s", want)
 		}
 	}
 	checkNonces(t, page)
 	part := a.do(http.MethodGet, "/dashboard", nil, cookie, nil)
-	if part.Code != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(part.Body.String()), `<div id="dashboard"`) {
+	if part.Code != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(part.Body.String()), `<div id="start-list"`) {
 		t.Fatalf("dashboard fragment: %d %.80s", part.Code, part.Body.String())
 	}
 	if rec := a.do(http.MethodGet, "/dashboard", nil, "", nil); rec.Code != http.StatusUnauthorized {

@@ -41,10 +41,10 @@ func TestAdminConsole(t *testing.T) {
 	if rec := a.do(http.MethodPost, "/admin/invites", url.Values{"email": {"x@example.org"}}, user, nil); rec.Code != http.StatusNotFound {
 		t.Errorf("user invites: %d", rec.Code)
 	}
-	if home := a.do(http.MethodGet, "/", nil, user, nil).Body.String(); strings.Contains(home, `href="/admin/users"`) {
+	if home := a.do(http.MethodGet, "/", nil, user, nil).Body.String(); strings.Contains(home, `href="/admin"`) {
 		t.Error("user sees the admin navigation")
 	}
-	if home := a.do(http.MethodGet, "/", nil, admin, nil).Body.String(); !strings.Contains(home, `href="/admin/users"`) {
+	if home := a.do(http.MethodGet, "/", nil, admin, nil).Body.String(); !strings.Contains(home, `href="/admin"`) {
 		t.Error("admin lacks the admin navigation")
 	}
 
