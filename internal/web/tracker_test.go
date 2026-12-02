@@ -164,12 +164,16 @@ type fakeDiscoverySvc struct {
 	nextJobID   int64
 }
 
-func (d *fakeDiscoverySvc) ImportJob(_ context.Context, _ uuid.UUID, rawURL string) (int64, error) {
+func (d *fakeDiscoverySvc) ImportJob(_ context.Context, _ uuid.UUID, rawURL string) (urlimport.Import, error) {
 	d.importedURL = rawURL
 	if d.nextJobID == 0 {
 		d.nextJobID = 99
 	}
-	return d.nextJobID, nil
+	return urlimport.Import{JobID: d.nextJobID, Outcome: discovery.OutcomeNew, Channel: discovery.ChannelCareers}, nil
+}
+
+func (d *fakeDiscoverySvc) Coverage(context.Context, int) (discovery.Coverage, error) {
+	return discovery.Coverage{}, nil
 }
 
 func (d *fakeDiscoverySvc) TriggerCrawl(context.Context) (bool, error) {

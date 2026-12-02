@@ -676,7 +676,7 @@ func (s *Server) importJob(w http.ResponseWriter, r *http.Request, u *identity.U
 		return
 	}
 	rawURL := strings.TrimSpace(r.FormValue("url"))
-	jobID, err := s.Discovery.ImportJob(r.Context(), u.ID, rawURL)
+	imp, err := s.Discovery.ImportJob(r.Context(), u.ID, rawURL)
 	if err != nil {
 		s.Logger.WarnContext(r.Context(), "job import failed", "url", rawURL, "err", err)
 		if partial(r) {
@@ -688,13 +688,14 @@ func (s *Server) importJob(w http.ResponseWriter, r *http.Request, u *identity.U
 		http.Redirect(w, r, "/jobs", http.StatusSeeOther)
 		return
 	}
-	detailURL := fmt.Sprintf("/jobs/%d", jobID)
+	// The job page says whether getafjob knew the job: a job found elsewhere measures the sources (#674).
+	s.flash(w, "flash.import."+string(imp.Outcome))
+	detailURL := fmt.Sprintf("/jobs/%d", imp.JobID)
 	if partial(r) {
 		w.Header().Set("HX-Location", detailURL)
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	//nolint:gosec // G710: detailURL is formatted /jobs/%d with internal ID
 	http.Redirect(w, r, detailURL, http.StatusSeeOther)
 }
 

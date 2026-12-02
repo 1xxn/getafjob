@@ -18,11 +18,26 @@ type mockDiscovery struct {
 	posted []discovery.Posting
 	latest *discovery.CrawlRun
 	active *discovery.ActiveRun
+	change discovery.Change // what the next upsert reports; empty: new
 }
 
 func (m *mockDiscovery) UpsertPosting(_ context.Context, p discovery.Posting, _ time.Time) (int64, discovery.Change, error) {
 	m.posted = append(m.posted, p)
+	if m.change != "" {
+		return int64(len(m.posted)), m.change, nil
+	}
 	return int64(len(m.posted)), discovery.ChangeNew, nil
+}
+
+type mockCoverage struct{ seen []discovery.Sighting }
+
+func (m *mockCoverage) RecordSighting(_ context.Context, r discovery.Sighting) error {
+	m.seen = append(m.seen, r)
+	return nil
+}
+
+func (m *mockCoverage) Coverage(context.Context, time.Time, int) (discovery.Coverage, error) {
+	return discovery.Coverage{Reports: len(m.seen)}, nil
 }
 
 func (m *mockDiscovery) LatestCrawlRun(_ context.Context) (*discovery.CrawlRun, error) {
@@ -96,13 +111,13 @@ func TestService_ImportJob(t *testing.T) {
 	})
 
 	uID := uuid.New()
-	jobID, err := svc.ImportJob(t.Context(), uID, ts.URL+"/jobs/42")
+	imp, err := svc.ImportJob(t.Context(), uID, ts.URL+"/jobs/42")
 	if err != nil {
 		t.Fatalf("ImportJob failed: %v", err)
 	}
 
-	if jobID != 1 {
-		t.Errorf("jobID = %d, want 1", jobID)
+	if imp.JobID != 1 || imp.Outcome != discovery.OutcomeNew || imp.Channel != discovery.ChannelCareers {
+		t.Errorf("import = %+v, want job 1, new, careers", imp)
 	}
 	if len(disc.posted) != 1 {
 		t.Fatalf("posted len = %d, want 1", len(disc.posted))
@@ -284,5 +299,52 @@ func TestService_CheckImport(t *testing.T) {
 	}
 	if got := NewService(Options{}).CheckImport(t.Context(), "http://127.0.0.1/job"); got != discovery.ImportUnknown {
 		t.Errorf("private address: state %d, want unknown", got)
+	}
+}
+
+// Every import is a job found elsewhere: new to the index, known and listed, known but hidden for the user, or
+// unreadable. Each is recorded with its channel and host, without the user (#674).
+func TestService_ImportReportsCoverage(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/gone") {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`<html><head><title>Platform Engineer | Muster GmbH</title></head><body><h1>Platform Engineer</h1></body></html>`))
+	}))
+	defer ts.Close()
+
+	disc, cov := &mockDiscovery{}, &mockCoverage{}
+	listed := true
+	svc := NewService(Options{Client: ts.Client(), AllowPrivate: true, Discovery: disc, Coverage: cov,
+		Listed: func(context.Context, uuid.UUID, int64) (bool, error) { return listed, nil }})
+	user := uuid.New()
+	for _, c := range []struct {
+		change discovery.Change
+		listed bool
+		path   string
+		want   discovery.Outcome
+	}{
+		{discovery.ChangeNew, true, "/jobs/1", discovery.OutcomeNew},
+		{discovery.ChangeUnchanged, true, "/jobs/2", discovery.OutcomeKnown},
+		{discovery.ChangeUpdated, false, "/jobs/3", discovery.OutcomeHidden},
+		{discovery.ChangeNew, true, "/gone", discovery.OutcomeUnreadable},
+	} {
+		disc.change, listed = c.change, c.listed
+		imp, err := svc.ImportJob(t.Context(), user, ts.URL+c.path)
+		if imp.Outcome != c.want || (c.want == discovery.OutcomeUnreadable) != (err != nil) {
+			t.Errorf("%s: %+v, %v, want %s", c.path, imp, err, c.want)
+		}
+	}
+	if len(cov.seen) != 4 {
+		t.Fatalf("recorded %d sightings, want 4", len(cov.seen))
+	}
+	if r := cov.seen[3]; r.Outcome != discovery.OutcomeUnreadable || r.JobID != 0 || r.Channel != discovery.ChannelCareers ||
+		r.Host != "127.0.0.1" || r.URL != ts.URL+"/gone" {
+		t.Errorf("unreadable sighting = %+v", r)
+	}
+	// A link that is not a public web address is no job found elsewhere.
+	if _, err := svc.ImportJob(t.Context(), user, "not a link"); err == nil || len(cov.seen) != 4 {
+		t.Errorf("invalid link recorded: %v, %d", err, len(cov.seen))
 	}
 }

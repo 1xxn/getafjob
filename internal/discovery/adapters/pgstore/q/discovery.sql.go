@@ -125,6 +125,75 @@ func (q *Queries) CloseJob(ctx context.Context, arg CloseJobParams) (CloseJobRow
 	return i, err
 }
 
+const coverageCounts = `-- name: CoverageCounts :many
+SELECT channel, outcome, count(*)::bigint AS n
+FROM coverage_reports
+WHERE reported_at >= $1
+GROUP BY channel, outcome
+`
+
+type CoverageCountsRow struct {
+	Channel string
+	Outcome string
+	N       int64
+}
+
+// Reports since a point in time per channel and outcome.
+func (q *Queries) CoverageCounts(ctx context.Context, reportedAt time.Time) ([]CoverageCountsRow, error) {
+	rows, err := q.db.Query(ctx, coverageCounts, reportedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CoverageCountsRow{}
+	for rows.Next() {
+		var i CoverageCountsRow
+		if err := rows.Scan(&i.Channel, &i.Outcome, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const coverageMissedHosts = `-- name: CoverageMissedHosts :many
+SELECT channel, host, count(*)::bigint AS n
+FROM coverage_reports
+WHERE reported_at >= $1 AND outcome IN ('new', 'unreadable')
+GROUP BY channel, host
+ORDER BY channel, n DESC, host
+`
+
+type CoverageMissedHostsRow struct {
+	Channel string
+	Host    string
+	N       int64
+}
+
+// Hosts of the reports getafjob did not know or could not read, per channel, most frequent first.
+func (q *Queries) CoverageMissedHosts(ctx context.Context, reportedAt time.Time) ([]CoverageMissedHostsRow, error) {
+	rows, err := q.db.Query(ctx, coverageMissedHosts, reportedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CoverageMissedHostsRow{}
+	for rows.Next() {
+		var i CoverageMissedHostsRow
+		if err := rows.Scan(&i.Channel, &i.Host, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const describedJobs = `-- name: DescribedJobs :many
 SELECT fingerprint FROM jobs WHERE fingerprint = ANY($1::text[]) AND description <> ''
 `
@@ -209,6 +278,32 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) error {
 		arg.FinishedAt,
 		arg.Stats,
 		arg.Errors,
+	)
+	return err
+}
+
+const insertCoverageReport = `-- name: InsertCoverageReport :exec
+INSERT INTO coverage_reports (url, host, channel, outcome, job_id, reported_at)
+VALUES ($1, $2, $3, $4, $6, $5)
+`
+
+type InsertCoverageReportParams struct {
+	Url        string
+	Host       string
+	Channel    string
+	Outcome    string
+	ReportedAt time.Time
+	JobID      *int64
+}
+
+func (q *Queries) InsertCoverageReport(ctx context.Context, arg InsertCoverageReportParams) error {
+	_, err := q.db.Exec(ctx, insertCoverageReport,
+		arg.Url,
+		arg.Host,
+		arg.Channel,
+		arg.Outcome,
+		arg.ReportedAt,
+		arg.JobID,
 	)
 	return err
 }
