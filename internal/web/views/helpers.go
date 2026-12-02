@@ -129,6 +129,28 @@ func Since(ctx context.Context, t time.Time) string {
 	return Date(ctx, t)
 }
 
+// ShortLocation shortens a posting's long list of allowed countries for a job row (#623): "Remote (Afghanistan,
+// Albania, ...)" becomes "Remote · 150 countries". The full text goes into the title attribute.
+func ShortLocation(ctx context.Context, loc string) string {
+	head, list := loc, ""
+	if i, j := strings.Index(loc, "("), strings.LastIndex(loc, ")"); i >= 0 && j > i {
+		head, list = strings.TrimSpace(loc[:i]), loc[i+1:j]
+	} else if strings.Count(loc, ",") >= manyCountries-1 {
+		head, list = "", loc
+	}
+	n := len(strings.Split(list, ","))
+	if list == "" || n < manyCountries {
+		return loc
+	}
+	if head == "" {
+		return T(ctx, "jobs.countries", "n", n)
+	}
+	return head + " · " + T(ctx, "jobs.countries", "n", n)
+}
+
+// manyCountries is where a list of countries stops being readable in a row.
+const manyCountries = 5
+
 // monthsDE are the German month abbreviations (Duden).
 var monthsDE = [12]string{"Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."}
 

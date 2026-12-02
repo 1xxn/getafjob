@@ -41,7 +41,7 @@ templ JobPage(d JobData) {
 			<header class="jd-head">
 				@jobBadges(d.Row)
 				<h1 class="app-title">{ d.Row.Title }</h1>
-				@jobFacts(d.Row)
+				@jobFacts(d.Row, true)
 			</header>
 			if !d.Open {
 				@ui.Alert(ui.AlertProps{Tone: ui.Info, Text: T(ctx, "jobs.closed")})
@@ -118,22 +118,9 @@ templ JobPage(d JobData) {
 					if (d.ApplyMode == "portal" || d.ApplyMode == "email") && d.ApplicationState == "" {
 						@ExternalApply(d.ApplyMode, d.ApplyHost, or(d.ApplyURL, d.URL), d.Row.ID)
 					}
-					@ui.Card(ui.CardProps{Title: T(ctx, "jobs.reasons"), Subtitle: T(ctx, "match.decision."+d.Row.Decision) + " · " +
-						T(ctx, "jobs.score", "fit", d.Row.Score) + " · " + T(ctx, "jobs.computed", "when", d.Computed)}) {
-						<ul class="job-reasons">
-							for _, rs := range d.Reasons {
-								<li class={ templ.KV("job-reason-hard", rs.Hard) }>
-									<span>{ rs.Text }</span>
-									<span class="job-reason-points">
-										if rs.Hard {
-											{ T(ctx, "jobs.reason_filter") }
-										} else {
-											{ points(rs.Points) }
-										}
-									</span>
-								</li>
-							}
-						</ul>
+					@ui.Card(ui.CardProps{Title: T(ctx, "jobs.reasons"), Subtitle: ScoreLabel(ctx, d.Row.Score) + " · " + itoa(d.Row.Score) +
+						" · " + T(ctx, "jobs.computed", "when", d.Computed)}) {
+						@FitReasons(d.Reasons)
 					}
 					if d.Description != "" {
 						@ui.Card(ui.CardProps{Title: T(ctx, "jobs.description")}) {

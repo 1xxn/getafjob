@@ -149,13 +149,13 @@ func TestJobPages(t *testing.T) {
 		!strings.Contains(rec.Header().Get("Set-Cookie"), "flash=flash.jobs.save") {
 		t.Fatalf("save: %d %q %q", rec.Code, rec.Header().Get("Location"), rec.Header().Get("Set-Cookie"))
 	}
-	if body := a.do(http.MethodGet, "/jobs?decision=all", nil, session, nil).Body.String(); !strings.Contains(body, `ui-tone-neutral">Saved<`) {
+	if body := a.do(http.MethodGet, "/jobs?decision=all", nil, session, nil).Body.String(); !strings.Contains(body, `job-state-neutral">Saved<`) {
 		t.Fatal("saved state not shown")
 	}
 	if rec := bulk("skip", goID, salesID); !strings.Contains(rec.Header().Get("Set-Cookie"), "flash=flash.jobs.skip") {
 		t.Fatalf("skip: %q", rec.Header().Get("Set-Cookie"))
 	}
-	if body := a.do(http.MethodGet, "/jobs?decision=all", nil, session, nil).Body.String(); strings.Count(body, `ui-tone-neutral">Hidden<`) != 2 {
+	if body := a.do(http.MethodGet, "/jobs?decision=all", nil, session, nil).Body.String(); strings.Count(body, `job-state-neutral">Hidden<`) != 2 {
 		t.Fatal("skipped state not shown for both")
 	}
 	if rec := bulk("launch", goID); rec.Header().Get("Set-Cookie") != "" {
@@ -215,7 +215,7 @@ func TestJobPages(t *testing.T) {
 
 	// Blocked tab displays blocked job
 	blkList := a.do(http.MethodGet, "/jobs?decision=blocked", nil, session, nil).Body.String()
-	if !strings.Contains(blkList, "Go Developer") || !strings.Contains(blkList, `ui-tone-danger">Hidden<`) {
+	if !strings.Contains(blkList, "Go Developer") || !strings.Contains(blkList, `job-state-neutral">Hidden<`) {
 		t.Fatal("blocked job not displayed in decision=blocked view")
 	}
 
@@ -898,8 +898,8 @@ func TestJobListApplyUX(t *testing.T) {
 	list := a.do(http.MethodGet, "/jobs?decision=all", nil, session, nil).Body.String()
 	for _, want := range []string{
 		`class="jobs-filters-more"`,
-		`class="job-mode job-mode-form">Fillable<`,
-		`class="job-mode job-mode-self">Apply yourself<`,
+		`class="job-fill">`,
+		`class="jobs-quick-chip">Fillable<`,
 		`>Apply<`,
 	} {
 		if !strings.Contains(list, want) {

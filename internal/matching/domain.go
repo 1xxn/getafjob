@@ -70,6 +70,7 @@ const (
 type Reason struct {
 	Code   string            `json:"code"`
 	Points int               `json:"points"`
+	Max    int               `json:"max,omitempty"` // the most a core part can add; 0 for parts that scale the score
 	Params map[string]string `json:"params,omitempty"`
 	Hard   bool              `json:"hard,omitempty"` // a filter that decides on its own
 }
@@ -257,6 +258,7 @@ func (m *Matcher) evaluate(p *Prepared, now time.Time) (Result, scored) {
 	}
 	share := func(rs *Reason, factor, weight float64) {
 		rs.Points = int(math.Round(100 * weight * min(max(factor, 0), 1)))
+		rs.Max = int(math.Round(100 * weight)) // "10 of 40" reads right where "+10" looked like praise (#622)
 	}
 	f := Factors{Title: float64(sc.title.Points) / maxTitle, Skills: float64(sc.skills.Points) / maxSkills,
 		Level: float64(sc.level.Points+maxLevel) / (2 * maxLevel)}

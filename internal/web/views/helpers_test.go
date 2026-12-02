@@ -154,3 +154,18 @@ func TestEvidenceCheckboxShowsYesOrNo(t *testing.T) {
 		}
 	}
 }
+
+func TestShortLocation(t *testing.T) {
+	de := WithLocale(t.Context(), i18n.Locale("de"))
+	for in, want := range map[string]string{
+		"Remote (Afghanistan, Albania, Algeria, Andorra, Angola, Antarctica)": "Remote · 6 Länder",
+		"Germany, France, Spain, Italy, Austria":                              "5 Länder",
+		"Remote - Germany":                                                    "Remote - Germany",
+		"Munich, Germany; Remote Sweden":                                      "Munich, Germany; Remote Sweden",
+		"Remote (EU, UK)":                                                     "Remote (EU, UK)",
+	} {
+		if got := ShortLocation(de, in); got != want {
+			t.Errorf("%q = %q, want %q", in, got, want)
+		}
+	}
+}

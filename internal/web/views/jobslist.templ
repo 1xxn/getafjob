@@ -28,6 +28,7 @@ type JobsData struct {
 	BlockedCount int
 	Pending      bool // no results for the user yet
 	Chips        []FilterChip
+	Quick        []QuickFilter
 	PageLinks    []ui.PageLink
 	PrevURL      string
 	NextURL      string
@@ -41,6 +42,13 @@ type JobsData struct {
 type FilterChip struct {
 	Label     string
 	RemoveURL string
+}
+
+// QuickFilter is a one click filter beside the search (design A): a link that turns it on or off.
+type QuickFilter struct {
+	Label string
+	URL   string
+	On    bool
 }
 
 // JobPanelData fills the job shown beside the list.
@@ -92,22 +100,20 @@ func sourceOptions(ctx context.Context, cur string) []ui.Option {
 	return opts(cur, pairs...)
 }
 
+// ExtraFilters counts the filters behind "Filters"; the quick filters show their own state.
 func (d JobsData) ExtraFilters() int {
 	n := 0
-	if d.Location != "" {
-		n++
-	}
-	if d.Freshness != "" && d.Freshness != "all" {
-		n++
-	}
-	if d.MinSalary > 0 {
-		n++
-	}
-	if d.Source != "" {
-		n++
-	}
-	if d.Mode == "form" {
-		n++
+	for _, on := range []bool{
+		d.Decision != "" && d.Decision != "relevant" && d.Decision != "match" && d.Decision != "saved",
+		d.Workplace != "" && d.Workplace != "remote",
+		d.Location != "",
+		d.Freshness != "" && d.Freshness != "all" && d.Freshness != "3d",
+		d.MinSalary > 0,
+		d.Source != "",
+	} {
+		if on {
+			n++
+		}
 	}
 	return n
 }
@@ -116,37 +122,52 @@ func modeOptions(ctx context.Context, cur string) []ui.Option {
 	return opts(cur, "", T(ctx, "jobs.filter.mode.all"), "form", T(ctx, "jobs.filter.mode.form"))
 }
 
-func scoreTone(decision string) ui.Tone {
-	switch decision {
-	case "match":
-		return ui.Success
-	case "maybe":
-		return ui.Info
+// fitLevel puts every fit on one scale (#639): strong and good are green, weak is grey.
+func fitLevel(score int) string {
+	switch {
+	case score >= 80:
+		return "strong"
+	case score >= 60:
+		return "good"
 	default:
-		return ui.Neutral
+		return "weak"
 	}
 }
 
+// stateTone colors a job's status like an application's (#639): orange only when it waits for the user.
 func stateTone(state string) ui.Tone {
 	switch state {
 	case "new":
 		return ui.Accent
 	case "applying":
-		return ui.Warning
+		return ui.Info
 	case "applied":
 		return ui.Success
 	case "stopped":
-		return ui.Danger
+		return ui.Warning
 	default:
 		return ui.Neutral
 	}
 }
 
-templ jobFacts(r JobRow) {
+// Fit is how well a job fits, the same everywhere (design A): the word, then the number in a box of the fit's color.
+templ Fit(score int) {
+	<span class={ "fit", "fit-" + fitLevel(score) }>
+		<span class="fit-label">{ ScoreLabel(ctx, score) }</span>
+		<span class="fit-num">{ itoa(score) }</span>
+	</span>
+}
+
+// jobFacts is the line under a job title; rows shorten long country lists, the job page shows them in full.
+templ jobFacts(r JobRow, full bool) {
 	<span class="job-facts">
 		<span>{ r.Company }</span>
 		if r.Location != "" {
-			<span>{ r.Location }</span>
+			if full {
+				<span>{ r.Location }</span>
+			} else {
+				<span title={ r.Location }>{ ShortLocation(ctx, r.Location) }</span>
+			}
 		}
 		if r.Workplace != "" && !strings.Contains(strings.ToLower(r.Location), r.Workplace) {
 			<span>{ T(ctx, "jobs.workplace." + r.Workplace) }</span>
@@ -164,20 +185,21 @@ templ jobFacts(r JobRow) {
 	</span>
 }
 
+// jobBadges is the right side of a job row (design A): its status as colored text, else "Fillable" as the only
+// mark, then the fit.
 templ jobBadges(r JobRow) {
 	<span class="job-badges">
-		@ui.Badge(ScoreLabel(ctx, r.Score)+" · "+itoa(r.Score), scoreTone(r.Decision))
-		if r.ApplyMode == "form" {
-			<span class="job-mode job-mode-form">{ T(ctx, "jobs.mode.form") }</span>
-		} else if r.ApplyMode != "" {
-			<span class="job-mode job-mode-self">{ T(ctx, "jobs.mode.self") }</span>
-		}
-		if r.State != "" {
-			@ui.Badge(T(ctx, "jobs.state."+r.State), stateTone(r.State))
-		}
 		if r.Blocked {
-			@ui.Badge(T(ctx, "jobs.blocked_badge"), ui.Danger)
+			<span class="job-state job-state-neutral">{ T(ctx, "jobs.blocked_badge") }</span>
+		} else if r.State != "" && r.State != "new" {
+			<span class={ "job-state", "job-state-" + string(stateTone(r.State)) }>{ T(ctx, "jobs.state."+r.State) }</span>
+		} else if r.ApplyMode == "form" {
+			<span class="job-fill">
+				@ui.Icon("edit")
+				{ T(ctx, "jobs.mode.form") }
+			</span>
 		}
+		@Fit(r.Score)
 	</span>
 }
 
@@ -275,16 +297,23 @@ templ jobsFilters(d JobsData) {
 			"hx-sync", "this:replace", "hx-trigger", "submit, change target:select, input changed delay:400ms target:input")... }
 	>
 		<div class="jobs-filter-search">
+			@ui.Icon("search")
 			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "q", Label: T(ctx, "jobs.search_label"), HideLabel: true},
 				Type: "search", Value: d.Query, Placeholder: T(ctx, "jobs.search_placeholder"), MaxLength: 200})
 		</div>
-		@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "decision", Label: T(ctx, "jobs.decision")}, Options: decisionOptions(ctx, d)})
-		@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "workplace", Label: T(ctx, "jobs.workplace")}, Options: opts(d.Workplace,
-			"", T(ctx, "jobs.workplace.any"), "remote", T(ctx, "jobs.workplace.remote"), "hybrid", T(ctx, "jobs.workplace.hybrid"),
-			"onsite", T(ctx, "jobs.workplace.onsite"))})
-		@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "sort", Label: T(ctx, "jobs.sort")}, Options: opts(d.Sort,
-			"match", T(ctx, "jobs.sort.match"), "newest", T(ctx, "jobs.sort.newest"), "salary", T(ctx, "jobs.sort.salary"),
-			"company", T(ctx, "jobs.sort.company"))})
+		<ul class="jobs-quick" aria-label={ T(ctx, "jobs.quick_label") }>
+			for _, q := range d.Quick {
+				<li>
+					<a
+						href={ templ.SafeURL(q.URL) }
+						class="jobs-quick-chip"
+						if q.On {
+							aria-current="true"
+						}
+					>{ q.Label }</a>
+				</li>
+			}
+		</ul>
 		<details class="jobs-filters-more" open?={ d.ExtraFilters() > 0 }>
 			<summary class="ui-btn ui-btn-secondary">
 				if d.ExtraFilters() > 0 {
@@ -294,6 +323,10 @@ templ jobsFilters(d JobsData) {
 				}
 			</summary>
 			<div class="jobs-filters-more-grid">
+				@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "decision", Label: T(ctx, "jobs.decision")}, Options: decisionOptions(ctx, d)})
+				@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "workplace", Label: T(ctx, "jobs.workplace")}, Options: opts(d.Workplace,
+					"", T(ctx, "jobs.workplace.any"), "remote", T(ctx, "jobs.workplace.remote"), "hybrid", T(ctx, "jobs.workplace.hybrid"),
+					"onsite", T(ctx, "jobs.workplace.onsite"))})
 				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "location", Label: T(ctx, "jobs.location_label")}, Value: d.Location, MaxLength: 100})
 				@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "freshness", Label: T(ctx, "jobs.freshness")}, Options: opts(d.Freshness,
 					"all", T(ctx, "jobs.freshness.all"), "24h", T(ctx, "jobs.freshness.24h"), "3d", T(ctx, "jobs.freshness.3d"),
@@ -306,6 +339,11 @@ templ jobsFilters(d JobsData) {
 				@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "mode", Label: T(ctx, "jobs.filter.mode")}, Options: modeOptions(ctx, d.Mode)})
 			</div>
 		</details>
+		<div class="jobs-sort">
+			@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "sort", Label: T(ctx, "jobs.sort"), HideLabel: true}, Options: opts(d.Sort,
+				"match", T(ctx, "jobs.sort.match"), "newest", T(ctx, "jobs.sort.newest"), "salary", T(ctx, "jobs.sort.salary"),
+				"company", T(ctx, "jobs.sort.company"))})
+		</div>
 		<noscript>
 			@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.apply_filter"), Type: "submit"})
 		</noscript>
@@ -373,7 +411,7 @@ templ JobResults(d JobsData) {
 									{ HX(ctx, "hx-get", r.PanelGet, "hx-target", "#job-panel", "hx-swap", "innerHTML transition:false", "hx-push-url", r.PanelURL)... }
 								>
 									<span class="job-row-title">{ r.Title }</span>
-									@jobFacts(r)
+									@jobFacts(r, false)
 								</a>
 								@jobBadges(r)
 							</li>
@@ -431,7 +469,7 @@ templ JobPanel(p JobPanelData) {
 			</a>
 		</div>
 		<h2 id="job-panel-title" class="job-panel-title">{ p.Row.Title }</h2>
-		@jobFacts(p.Row)
+		@jobFacts(p.Row, false)
 		if p.Applying && p.ApplicationID != "" {
 			@ui.Alert(ui.AlertProps{Tone: ui.Info, Text: T(ctx, "jobs.panel_applying")}) {
 				<p><a href={ templ.SafeURL("/applications/" + p.ApplicationID) }>{ T(ctx, "jobs.view_application") }</a></p>
@@ -473,14 +511,7 @@ templ JobPanel(p JobPanelData) {
 		</div>
 		if len(p.Reasons) > 0 {
 			<h3 class="job-panel-sub">{ T(ctx, "jobs.panel_why") }</h3>
-			<ul class="job-reasons">
-				for _, rs := range p.Reasons {
-					<li class={ templ.KV("job-reason-hard", rs.Hard) }>
-						<span>{ rs.Text }</span>
-						<span class="job-reason-points">{ points(rs.Points) }</span>
-					</li>
-				}
-			</ul>
+			@FitReasons(p.Reasons)
 		}
 		if p.Excerpt != "" {
 			<h3 class="job-panel-sub">{ T(ctx, "jobs.panel_description") }</h3>

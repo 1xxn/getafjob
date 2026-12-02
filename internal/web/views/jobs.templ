@@ -41,7 +41,42 @@ type CrawlStatusData struct {
 type Reason struct {
 	Text   string
 	Points int
+	Max    int    // the most a core part adds; 0 for parts that scale the score
+	Part   string // similarity, title, skills, level, location, ...
 	Hard   bool
+}
+
+// FitReasons explains a fit like design A (#622): each core part as a bar with "10 of 40" and its reason below,
+// then filters and what scaled the score as plain lines, without a point when it changed nothing.
+templ FitReasons(rs []Reason) {
+	<ul class="fit-parts">
+		for _, r := range rs {
+			if r.Max > 0 && !r.Hard {
+				<li class="fit-part">
+					<span class="fit-part-name">{ T(ctx, "match.part."+r.Part) }</span>
+					<meter class="fit-part-bar" min="0" max={ itoa(r.Max) } value={ itoa(r.Points) } aria-hidden="true"></meter>
+					<span class="fit-part-value">{ T(ctx, "jobs.reason_of", "n", r.Points, "max", r.Max) }</span>
+					<span class="fit-part-why">{ r.Text }</span>
+				</li>
+			}
+		}
+	</ul>
+	<ul class="job-reasons">
+		for _, r := range rs {
+			if r.Max == 0 || r.Hard {
+				<li class={ templ.KV("job-reason-hard", r.Hard) }>
+					<span>{ r.Text }</span>
+					<span class="job-reason-points">
+						if r.Hard {
+							{ T(ctx, "jobs.reason_filter") }
+						} else if r.Points != 0 {
+							{ points(r.Points) }
+						}
+					</span>
+				</li>
+			}
+		}
+	</ul>
 }
 
 // FitData is the skill comparison next to a job: found and missing skills, the missing ones one click from the profile.
@@ -158,11 +193,11 @@ templ CrawlStatus(c CrawlStatusData) {
 			if c.Running {
 				@ui.StatusPill(ui.StatusProps{Label: T(ctx, "jobs.crawl_running"), Tone: ui.Info, Live: true})
 			} else if c.Queued {
-				@ui.StatusPill(ui.StatusProps{Label: T(ctx, "jobs.crawl_queued"), Tone: ui.Warning})
+				@ui.StatusPill(ui.StatusProps{Label: T(ctx, "jobs.crawl_queued"), Tone: ui.Info})
 			} else if c.LastRun != "" {
-				@ui.StatusPill(ui.StatusProps{Label: T(ctx, "jobs.crawl_last_run", "time", c.LastRun)})
+				<span class="crawl-status-text">{ T(ctx, "jobs.crawl_last_run", "time", c.LastRun) }</span>
 			} else {
-				@ui.StatusPill(ui.StatusProps{Label: T(ctx, "jobs.crawl_never")})
+				<span class="crawl-status-text">{ T(ctx, "jobs.crawl_never") }</span>
 			}
 		</div>
 		<form

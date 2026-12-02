@@ -27,13 +27,13 @@ var appBulkActions = map[string]string{"retry": "retry", "park": "park"}
 // appGroupOrder are the filters of the list: all, then the phases.
 var appGroupOrder = append([]string{"all"}, appPhases...)
 
-// appTone colors a state: what waits for the user stands out, what is done is calm.
-func appTone(st application.State) ui.Tone {
-	switch st {
-	case application.Failed, application.SubmitUnknown:
-		return ui.Danger
-	case application.NeedsInput, application.Parked:
+// appTone is the one color scale of an application's status (#639): orange when it waits for the user (the rule of
+// "Needs you"), blue while in progress, green once sent, grey for the rest, paused or not sent on purpose included.
+func appTone(st application.State, reasonKey string) ui.Tone {
+	if kind, ok := needsKind(st, reasonKey); ok && kind != views.NeedRunning {
 		return ui.Warning
+	}
+	switch st {
 	case application.Queued, application.Running, application.Submitting:
 		return ui.Info
 	case application.Submitted, application.Confirmed, application.Interview, application.Offer:
@@ -127,13 +127,13 @@ func buildAppsData(ctx context.Context, d *views.AppsData, q appsQuery, apps []a
 		}
 		need, needHref, line := appLine(ctx, a.ID, a.State, reasonKey)
 		rows = append(rows, views.AppRow{ID: a.ID.String(), JobID: a.JobID, Title: a.Title, Company: a.Company,
-			State: string(a.State), Phase: g, Tone: appTone(a.State), Live: liveStates[a.State], Need: need,
+			State: string(a.State), Phase: g, Tone: appTone(a.State, reasonKey), Live: liveStates[a.State], Need: need,
 			NeedHref: needHref, Line: line, Updated: a.UpdatedAt})
 	}
 	// Newest change first; what waits for the user comes before the rest in the "all" view.
 	slices.SortStableFunc(rows, func(x, y views.AppRow) int {
 		if q.Group == "all" {
-			ax, ay := appTone(application.State(x.State)) == ui.Warning, appTone(application.State(y.State)) == ui.Warning
+			ax, ay := x.Tone == ui.Warning, y.Tone == ui.Warning
 			if ax != ay {
 				if ax {
 					return -1
