@@ -551,6 +551,7 @@ func (s *Store) Settings(ctx context.Context, userID uuid.UUID) (st application.
 			RunnerChoice:             choice,
 			EasyApplyEnabled:         r.EasyApplyEnabled,
 			EasyApplyTermsAcceptedAt: r.EasyApplyTermsAcceptedAt,
+			Saved:                    true,
 		}
 		return nil
 	})

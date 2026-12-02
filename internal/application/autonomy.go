@@ -45,6 +45,9 @@ type Settings struct {
 	RunnerChoice             RunnerChoice // server, home_runner, or extension
 	EasyApplyEnabled         bool         // opt-in to Easy Apply for portals (#43)
 	EasyApplyTermsAcceptedAt *time.Time   // when the user accepted terms of use and ban risk
+	// Saved: the user chose their settings once (not stored); false while the defaults apply, so the first
+	// application asks (#667).
+	Saved bool
 }
 
 // DefaultSettings apply until the user saves their own.

@@ -330,6 +330,10 @@ func (s *Server) jobApplyPreview(w http.ResponseWriter, r *http.Request, u *iden
 			d.Guard.Reason = views.T(r.Context(), "jobs.apply_preview.error_other")
 		}
 	}
+	if st := s.automation(r.Context(), u); !st.Saved {
+		d.First = &views.FirstApplyData{Level: string(st.Level), MinScore: max(st.MinScore, 1), Daily: st.DailyLimit,
+			Mail: s.Identity.MailEnabled()}
+	}
 
 	if partial(r) {
 		s.render(w, r, http.StatusOK, views.ApplyPreview(d))
@@ -371,6 +375,13 @@ func (s *Server) jobApplySubmit(w http.ResponseWriter, r *http.Request, u *ident
 		return
 	}
 
+	if r.PostFormValue("first") == "1" {
+		if err := s.saveFirstChoice(r.Context(), u, r); err != nil {
+			s.failed(w, r, u, err)
+			return
+		}
+	}
+
 	if cvStr := strings.TrimSpace(r.PostFormValue("cv_id")); cvStr != "" {
 		if cvID, err := uuid.Parse(cvStr); err == nil {
 			_, _ = s.Apps.SetJobCV(r.Context(), u.ID, id, &cvID)
@@ -390,6 +401,28 @@ func (s *Server) jobApplySubmit(w http.ResponseWriter, r *http.Request, u *ident
 		return
 	}
 	http.Redirect(w, r, destURL, http.StatusSeeOther) //nolint:gosec // G710: destURL is a fixed path with an internal UUID
+}
+
+// saveFirstChoice stores the answers of the first application: the level of the next ones and, when ticked, a mail
+// when an application needs the user (#667). From then on the settings count as chosen and the question stays away.
+func (s *Server) saveFirstChoice(ctx context.Context, u *identity.User, r *http.Request) error {
+	st := s.automation(ctx, u)
+	switch level := application.Level(r.PostFormValue("autonomy_level")); level {
+	case application.LevelSuggest, application.LevelApprove, application.LevelAutonomous:
+		st.Level = level
+	}
+	if err := s.Apps.SaveSettings(ctx, u.ID, st); err != nil {
+		return err
+	}
+	if r.PostFormValue("first_mail") != "on" || s.Notify == nil {
+		return nil
+	}
+	p, err := s.Notify.GetPreferences(ctx, u.ID)
+	if err != nil {
+		return err
+	}
+	p.EmailEnabled, p.EmailNeedsInput, p.EmailApprovals = true, true, true
+	return s.Notify.SavePreferences(ctx, p)
 }
 
 func criteriaFromSnapshot(snap profile.Snapshot) matching.Criteria {
