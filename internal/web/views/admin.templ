@@ -36,7 +36,8 @@ type AdminUsersData struct {
 	Users       []AdminUserRow
 	Invites     []AdminInviteRow
 	Audit       []AdminAuditRow
-	Form        Form   // invite form: email, role
+	Form        Form   // invite form: email, role, send, locale
+	Mail        bool   // invitations can be mailed
 	Link        string // a new invitation link, shown once
 	LinkExpires string
 	Notice      string // result of the last action
@@ -131,8 +132,18 @@ templ AdminUsersPage(d AdminUsersData) {
 				@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "role", Label: T(ctx, "admin.role")}, Options: []ui.Option{
 					{Value: "user", Label: T(ctx, "admin.role.user"), Selected: d.Form.Values["role"] != "admin"},
 					{Value: "admin", Label: T(ctx, "admin.role.admin"), Selected: d.Form.Values["role"] == "admin"}}})
+				if d.Mail {
+					@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "locale", Label: T(ctx, "admin.invite.locale")}, Options: []ui.Option{
+						{Value: "en", Label: T(ctx, "profile.lang.en"), Selected: or(d.Form.Values["locale"], string(Locale(ctx))) == "en"},
+						{Value: "de", Label: T(ctx, "profile.lang.de"), Selected: or(d.Form.Values["locale"], string(Locale(ctx))) == "de"}}})
+				}
 			</div>
-			<p class="app-hint">{ T(ctx, "admin.invite.hint") }</p>
+			if d.Mail {
+				@ui.Checkbox(ui.CheckProps{Name: "send", Label: T(ctx, "admin.invite.send"), Hint: T(ctx, "admin.invite.hint_mail"),
+					Checked: d.Form.Values == nil || d.Form.Values["send"] == "on", Attrs: templ.Attributes{"data-invite-send": ""}})
+			} else {
+				<p class="app-hint">{ T(ctx, "admin.invite.hint") }</p>
+			}
 			<div class="app-actions">
 				@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.invite.create"), Type: "submit", Variant: "primary", Icon: "plus",
 					Attrs: templ.Attributes{"data-invite": ""}})

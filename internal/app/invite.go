@@ -65,7 +65,7 @@ func adminInvite(ctx context.Context, args []string, env Env) int {
 		return ExitError
 	}
 	defer pool.Close()
-	svc := identity.NewService(pgstore.New(pool), mailer, cfg.PublicURL)
+	svc := identity.NewService(pgstore.New(pool), mailer, cfg.PublicURL).WithZone(cfg.TimeZone)
 	link, expires, err := svc.Invite(ctx, identity.InviteRequest{Email: *email, Role: identity.Role(*role), Locale: i18n.Parse(*locale), Send: *send})
 	switch {
 	case errors.Is(err, identity.ErrInvalidEmail), errors.Is(err, identity.ErrInvalidRole):

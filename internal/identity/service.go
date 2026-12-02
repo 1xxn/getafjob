@@ -19,6 +19,7 @@ type Service struct {
 	store  Store
 	mailer Mailer // nil: mail disabled (links are only printed by the CLI)
 	base   *url.URL
+	zone   *time.Location // times in mails; UTC until WithZone
 	now    func() time.Time
 	// webauthn is nil until EnablePasskeys.
 	webauthn *webauthn.WebAuthn
@@ -26,8 +27,22 @@ type Service struct {
 
 // NewService wires the service; base is the public URL used in links.
 func NewService(store Store, mailer Mailer, base *url.URL) *Service {
-	return &Service{store: store, mailer: mailer, base: base, now: time.Now}
+	return &Service{store: store, mailer: mailer, base: base, zone: time.UTC, now: time.Now}
 }
+
+// WithZone sets the time zone of the times in mails: the instance time zone, as no one has a zone of their own.
+func (s *Service) WithZone(loc *time.Location) *Service {
+	if loc != nil {
+		s.zone = loc
+	}
+	return s
+}
+
+// MailEnabled reports whether the service can send mail.
+func (s *Service) MailEnabled() bool { return s.mailer != nil }
+
+// stamp is a time for a mail in the reader's language and the instance time zone.
+func (s *Service) stamp(l i18n.Locale, t time.Time) string { return i18n.Stamp(l, t.In(s.zone)) }
 
 // link builds an absolute URL below the public URL.
 func (s *Service) link(path string, t Token) string {
@@ -79,13 +94,33 @@ func (s *Service) Invite(ctx context.Context, r InviteRequest) (link string, exp
 	if err != nil || !r.Send || s.mailer == nil {
 		return link, expires, err
 	}
-	email, _ := NormalizeEmail(r.Email)
-	l := r.Locale
-	body := i18n.T(l, "mail.invitation.body", map[string]any{"link": link, "expires": expires.UTC().Format("2006-01-02 15:04 UTC")})
-	if err := s.mailer.Send(ctx, Mail{To: email, Subject: i18n.T(l, "mail.invitation.subject", nil), Text: body}); err != nil {
-		return "", time.Time{}, fmt.Errorf("send invitation: %w", err)
+	if err := s.SendInvitation(ctx, r, link, expires); err != nil {
+		return "", time.Time{}, err
 	}
 	return link, expires, nil
+}
+
+// SendInvitation mails an invitation link: who invites, what getafjob is and until when the link works, in the
+// language of r.Locale (#630). The link of a failed mail still works; the caller may pass it on by hand.
+func (s *Service) SendInvitation(ctx context.Context, r InviteRequest, link string, expires time.Time) error {
+	if s.mailer == nil {
+		return ErrMailDisabled
+	}
+	email, err := NormalizeEmail(r.Email)
+	if err != nil {
+		return err
+	}
+	l := r.Locale
+	key, params := "mail.invitation.body", map[string]any{"link": link, "expires": s.stamp(l, expires)}
+	if r.By != nil {
+		if by, _, err := s.store.UserByID(ctx, *r.By); err == nil && by.DisplayName != "" {
+			key, params["name"] = "mail.invitation.body_by", by.DisplayName
+		}
+	}
+	if err := s.mailer.Send(ctx, Mail{To: email, Subject: i18n.T(l, "mail.invitation.subject", nil), Text: i18n.T(l, key, params)}); err != nil {
+		return fmt.Errorf("send invitation: %w", err)
+	}
+	return nil
 }
 
 // PendingInvitation returns the e-mail address of a valid invitation (for the accept page).
@@ -170,7 +205,7 @@ func (s *Service) SignInWithMagicLink(ctx context.Context, token string) (User, 
 			return nil
 		}
 		l := u.Locale
-		body := i18n.T(l, "mail.recovered.body", map[string]any{"name": u.DisplayName, "time": stamp(now), "account": s.link("/account", "")})
+		body := i18n.T(l, "mail.recovered.body", map[string]any{"name": u.DisplayName, "time": s.stamp(l, now), "account": s.link("/account", "")})
 		if err := s.mailer.Send(ctx, Mail{To: u.Email, Subject: i18n.T(l, "mail.recovered.subject", nil), Text: body}); err != nil {
 			return fmt.Errorf("send recovery notice: %w", err)
 		}
@@ -199,12 +234,10 @@ func (s *Service) startRecovery(ctx context.Context, u User, now time.Time) erro
 	}
 	l := u.Locale
 	body := i18n.T(l, "mail.recovery.body", map[string]any{
-		"name": u.DisplayName, "ready": stamp(r.ReadyAt), "until": stamp(r.ExpiresAt), "login": s.link("/login", ""),
+		"name": u.DisplayName, "ready": s.stamp(l, r.ReadyAt), "until": s.stamp(l, r.ExpiresAt), "login": s.link("/login", ""),
 	})
 	return s.mailer.Send(ctx, Mail{To: u.Email, Subject: i18n.T(l, "mail.recovery.subject", nil), Text: body})
 }
-
-func stamp(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") }
 
 // Recovery returns the user's pending recovery, if any.
 func (s *Service) Recovery(ctx context.Context, userID uuid.UUID) (*Recovery, error) {

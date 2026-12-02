@@ -70,6 +70,7 @@ var (
 	ErrNotFound       = errors.New("identity: not found")
 	ErrReauthRequired = errors.New("identity: sign in again to confirm")
 	ErrRecoveryWait   = errors.New("identity: sign in with a passkey or wait for the recovery")
+	ErrMailDisabled   = errors.New("identity: no mail server configured")
 )
 
 // Msg maps an error to the text code shown to people.

@@ -1,13 +1,19 @@
 package views
 
 import (
+	"context"
 	"strconv"
+	"strings"
 
 	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
 
-// SetupSteps are the steps of the onboarding in order.
-var SetupSteps = []string{"cv", "profile", "search", "automation", "matches"}
+// SetupSteps are the pages of the onboarding (#641): the CV, then the matches at once; the details and the search
+// are the pages the matches' checklist leads to.
+var SetupSteps = []string{"cv", "matches", "profile", "search"}
+
+// setupNumbered are the steps everyone walks through, in order; the others are side trips from the checklist.
+var setupNumbered = []string{"cv", "matches"}
 
 // SetupData is what a step shows.
 type SetupData struct {
@@ -17,12 +23,22 @@ type SetupData struct {
 	CVs      []DocumentRow // cv step: CVs already uploaded
 	Stations []string      // profile step: positions found in the CV, "title, company"
 	Matches  SetupMatchesData
+	Check    SetupCheck
 	Passkeys bool // matches step: the user has a passkey
 	// AutoScore is the score from which getafjob queues applications on its own; 0 when nothing runs on its own.
 	AutoScore int
 }
 
-// SetupMatchesData is the live part of the last step: the first ranked jobs while the search runs.
+// SetupCheck is what the matches step lists as ways to better matches.
+type SetupCheck struct {
+	CV        string // name of the newest CV; empty: none
+	Missing   int    // profile fields forms often ask for that are empty
+	Titles    []string
+	Locations []string
+	Remote    bool
+}
+
+// SetupMatchesData is the live part of the matches step: the first ranked jobs while the search runs.
 type SetupMatchesData struct {
 	Top     []DashJob
 	Total   int
@@ -38,72 +54,33 @@ func (d SetupMatchesData) waiting() bool {
 	return !d.NoTitles && (d.Crawl.Running || d.Crawl.Queued || !d.Rated)
 }
 
-func stepIndex(step string) int {
-	for i, s := range SetupSteps {
-		if s == step {
-			return i
-		}
-	}
-	return 0
-}
-
-func nextStep(step string) string {
-	if i := stepIndex(step); i+1 < len(SetupSteps) {
-		return SetupSteps[i+1]
-	}
-	return step
-}
-
-func prevStep(step string) string {
-	if i := stepIndex(step); i > 0 {
-		return SetupSteps[i-1]
-	}
-	return step
-}
-
 templ setupHead(step string) {
 	<header class="wiz-head">
-		<p class="wiz-kicker">{ T(ctx, "setup.title") }</p>
-		<h1 id="wiz-title">{ T(ctx, "setup.step." + step) }</h1>
-		@ui.ProgressBar(ui.ProgressProps{ID: "wiz-progress", Label: T(ctx, "setup.progress"), Value: stepIndex(step) + 1,
-			Max: len(SetupSteps), ValueText: T(ctx, "setup.step_of", "n", stepIndex(step)+1, "total", len(SetupSteps))})
-		<nav aria-label={ T(ctx, "setup.steps") }>
-			<ol class="wiz-steps">
-				for i, s := range SetupSteps {
-					<li
-						if i < stepIndex(step) {
-							class="wiz-step is-past"
-						} else {
-							class="wiz-step"
-						}
-					>
-						if s == step {
-							<span aria-current="step"><span class="wiz-num">{ strconv.Itoa(i + 1) }</span> { T(ctx, "setup.nav." + s) }</span>
-						} else {
-							<a href={ templ.SafeURL("/setup/" + s) }><span class="wiz-num">{ strconv.Itoa(i + 1) }</span> { T(ctx, "setup.nav." + s) }</a>
-						}
-					</li>
+		<p class="wiz-kicker">
+			for i, s := range setupNumbered {
+				if s == step {
+					{ T(ctx, "setup.title_step", "n", i+1, "total", len(setupNumbered)) }
 				}
-			</ol>
-		</nav>
+			}
+			if step == "profile" || step == "search" {
+				{ T(ctx, "setup.title") }
+			}
+		</p>
+		<h1 id="wiz-title">{ T(ctx, "setup.step." + step) }</h1>
 	</header>
 }
 
-// setupButtons: continue saves the step; skip moves on without saving; later leaves for the dashboard.
-templ setupButtons(step, primary string) {
+// setupSide closes a side trip: back to the matches, or save and back.
+templ setupSide() {
 	<div class="wiz-actions">
-		if step != "cv" {
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.back"), Href: "/setup/" + prevStep(step), Variant: "ghost", Icon: "chevron-left"})
-		}
+		@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.back"), Href: "/setup/matches", Variant: "ghost", Icon: "chevron-left"})
 		<span class="wiz-gap"></span>
-		@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.later"), Href: "/", Variant: "ghost", Attrs: templ.Attributes{"data-setup-later": ""}})
-		@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.skip"), Href: "/setup/" + nextStep(step), Attrs: templ.Attributes{"data-setup-skip": ""}})
-		@ui.Button(ui.ButtonProps{Label: primary, Type: "submit", Variant: "primary", Attrs: templ.Attributes{"data-setup-next": ""}})
+		@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.save"), Type: "submit", Variant: "primary", Attrs: templ.Attributes{"data-setup-next": ""}})
 	</div>
 }
 
 templ SetupPage(d SetupData) {
-	@Layout(Page{Title: T(ctx, "setup.step."+d.Step), UserName: d.Name, Width: WidthForm, Passkeys: d.Passkeys}) {
+	@Layout(Page{Title: T(ctx, "setup.step."+d.Step), UserName: d.Name, Width: WidthForm, Passkeys: d.Passkeys, Focus: true}) {
 		<section class="wiz" data-setup-step={ d.Step } aria-labelledby="wiz-title">
 			@setupHead(d.Step)
 			<p class="app-hint">{ T(ctx, "setup.text." + d.Step) }</p>
@@ -129,7 +106,11 @@ templ SetupPage(d SetupData) {
 						<input type="hidden" name="kind" value="cv"/>
 						@ui.FileInput(ui.FileProps{FieldProps: ui.FieldProps{Name: "file", Label: T(ctx, "setup.cv.file"), Hint: T(ctx, "setup.cv.hint"), Required: true},
 							Accept: ".pdf,.docx,application/pdf", Choose: T(ctx, "file.choose"), Empty: T(ctx, "file.none")})
-						@setupButtons(d.Step, T(ctx, "setup.cv.upload"))
+						<div class="wiz-actions">
+							@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.cv.skip"), Href: "/setup/search", Variant: "ghost", Attrs: templ.Attributes{"data-setup-skip": ""}})
+							<span class="wiz-gap"></span>
+							@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.cv.upload"), Type: "submit", Variant: "primary", Attrs: templ.Attributes{"data-setup-next": ""}})
+						</div>
 					</form>
 				case "profile":
 					<form method="post" action="/setup/profile" class="wiz-card stack" novalidate data-dirty-guard data-t-unsaved={ T(ctx, "cand.unsaved") }>
@@ -167,7 +148,7 @@ templ SetupPage(d SetupData) {
 							</ul>
 						}
 						<p><a href="/profile#stations">{ T(ctx, "setup.profile.edit_stations") }</a></p>
-						@setupButtons(d.Step, T(ctx, "setup.next"))
+						@setupSide()
 					</form>
 				case "search":
 					<form method="post" action="/setup/search" class="wiz-card stack" novalidate data-dirty-guard data-t-unsaved={ T(ctx, "cand.unsaved") }>
@@ -175,40 +156,16 @@ templ SetupPage(d SetupData) {
 						@ui.Textarea(tags(ctx, d.Form, "locations", 12000))
 						@ui.Checkbox(check(ctx, d.Form, "remote"))
 						@ui.Input(input(ctx, d.Form, "min_salary", "number", "", 9))
-						@setupButtons(d.Step, T(ctx, "setup.next"))
-					</form>
-				case "automation":
-					<form method="post" action="/setup/automation" class="wiz-card stack" novalidate>
-						<fieldset class="ui-fieldset">
-							<legend class="ui-label">{ T(ctx, "profile.field.autonomy_level") }</legend>
-							<div class="ui-options">
-								for _, v := range []string{"suggest", "approve", "autonomous"} {
-									<div class="ui-check ui-radio">
-										<input
-											type="radio"
-											id={ "f-autonomy-" + v }
-											name="autonomy_level"
-											value={ v }
-											checked?={ d.Form.Values["autonomy_level"] == v }
-											aria-describedby={ "f-autonomy-" + v + "-hint" }
-										/>
-										<label for={ "f-autonomy-" + v }>{ T(ctx, "profile.autonomy." + v) }</label>
-										<p class="ui-hint" id={ "f-autonomy-" + v + "-hint" }>{ T(ctx, "settings.autonomy." + v) }</p>
-									</div>
-								}
-							</div>
-						</fieldset>
-						<p class="app-hint">{ T(ctx, "setup.automation.later") }</p>
-						@setupButtons(d.Step, T(ctx, "setup.automation.start"))
+						@setupSide()
 					</form>
 				case "matches":
 					@SetupMatches(d.Matches)
+					@setupChecklist(d.Check)
 					@setupAfter(d.AutoScore)
 					if !d.Passkeys {
 						@PasskeyNudge()
 					}
 					<div class="wiz-actions">
-						@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.back"), Href: "/setup/automation", Variant: "ghost", Icon: "chevron-left"})
 						<span class="wiz-gap"></span>
 						@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.matches.home"), Href: "/"})
 						@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.matches.all"), Href: "/jobs", Variant: "primary", Attrs: templ.Attributes{"data-setup-jobs": ""}})
@@ -216,6 +173,72 @@ templ SetupPage(d SetupData) {
 			}
 		</section>
 	}
+}
+
+// setupChecklist lists what makes the matches better, each with its state and the page that changes it.
+templ setupChecklist(c SetupCheck) {
+	<section class="wiz-card stack" aria-labelledby="setup-check">
+		<h2 id="setup-check">{ T(ctx, "setup.check.title") }</h2>
+		<ul class="wiz-check">
+			if c.CV != "" {
+				@setupCheckItem("cv", true, c.CV, T(ctx, "setup.check.cv_change"))
+			} else {
+				@setupCheckItem("cv", false, T(ctx, "setup.check.cv_none"), T(ctx, "setup.check.cv_add"))
+			}
+			if c.Missing == 0 {
+				@setupCheckItem("profile", true, T(ctx, "setup.check.profile_done"), T(ctx, "setup.check.change"))
+			} else {
+				@setupCheckItem("profile", false, T(ctx, "setup.check.profile_missing", "n", c.Missing), T(ctx, "setup.check.profile_fill"))
+			}
+			if len(c.Titles) > 0 {
+				@setupCheckItem("search", true, c.searchSummary(ctx), T(ctx, "setup.check.change"))
+			} else {
+				@setupCheckItem("search", false, T(ctx, "setup.check.search_none"), T(ctx, "setup.check.search_add"))
+			}
+		</ul>
+	</section>
+}
+
+templ setupCheckItem(step string, done bool, text, action string) {
+	<li class="wiz-check-item" data-setup-check={ step } data-done={ boolAttr(done) }>
+		if done {
+			@ui.Icon("check")
+		} else {
+			<span class="wiz-check-open" aria-hidden="true"></span>
+		}
+		<span class="wiz-check-body">
+			<span class="wiz-check-title">
+				{ T(ctx, "setup.check." + step) }
+				if done {
+					<span class="ui-sr">{ T(ctx, "setup.check.done") }</span>
+				} else {
+					<span class="ui-sr">{ T(ctx, "setup.check.open") }</span>
+				}
+			</span>
+			<span class="wiz-check-text">{ text }</span>
+		</span>
+		@ui.Button(ui.ButtonProps{Label: action, Href: "/setup/" + step, Size: "sm", Variant: checkVariant(done)})
+	</li>
+}
+
+// checkVariant: open items ask to be done, finished ones only offer a change.
+func checkVariant(done bool) string {
+	if done {
+		return "ghost"
+	}
+	return ""
+}
+
+// searchSummary reads the search back: titles, then places and remote.
+func (c SetupCheck) searchSummary(ctx context.Context) string {
+	parts := []string{strings.Join(c.Titles, ", ")}
+	if len(c.Locations) > 0 {
+		parts = append(parts, strings.Join(c.Locations, ", "))
+	}
+	if c.Remote {
+		parts = append(parts, T(ctx, "setup.check.remote"))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // setupAfter tells what runs on its own after the onboarding: nothing unless the user chose automation.
