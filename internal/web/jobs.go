@@ -55,7 +55,7 @@ func (s *Server) jobPage(w http.ResponseWriter, r *http.Request, u *identity.Use
 		Back:        "/jobs",
 	}
 	for _, rs := range j.Reasons {
-		d.Reasons = append(d.Reasons, views.Reason{Text: reasonText(r.Context(), rs), Points: rs.Points, Hard: rs.Hard})
+		d.Reasons = append(d.Reasons, viewReason(r.Context(), rs))
 	}
 	var snap profile.Snapshot
 	if s.Profile != nil {
@@ -593,6 +593,12 @@ func formatSalary(ctx context.Context, min, max int, currency string) string {
 }
 
 // reasonText translates a reason; levels and languages in its parameters are translated too.
+// viewReason is a reason as the job page and panel show it: text, points and, for a core part, its maximum.
+func viewReason(ctx context.Context, rs matching.Reason) views.Reason {
+	part, _, _ := strings.Cut(rs.Code, ".")
+	return views.Reason{Text: reasonText(ctx, rs), Points: rs.Points, Max: rs.Max, Part: part, Hard: rs.Hard}
+}
+
 func reasonText(ctx context.Context, rs matching.Reason) string {
 	params := make([]any, 0, 2*len(rs.Params))
 	for k, v := range rs.Params {

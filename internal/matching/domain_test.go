@@ -303,3 +303,28 @@ func FuzzEvaluate(f *testing.F) {
 		}
 	})
 }
+
+// Core parts say how much they could add, so a weak part reads "10 of 40" and not "+10" (#622); parts that scale
+// the score carry no maximum.
+func TestCoreReasonsCarryTheirMaximum(t *testing.T) {
+	m := NewMatcher(Criteria{Titles: []string{"Go Developer"}, Skills: []string{"Go", "PostgreSQL"}, YearsTotal: "6"}, nil)
+	r := m.Evaluate(Job{Title: "Senior Go Developer", Description: "Go and PostgreSQL", Location: "Berlin"}, time.Now())
+	total := 0
+	for _, rs := range r.Reasons {
+		part, _, _ := strings.Cut(rs.Code, ".")
+		switch part {
+		case "title", "skills", "level", "similarity":
+			if rs.Max <= 0 || rs.Points > rs.Max {
+				t.Errorf("%s: %d of %d", rs.Code, rs.Points, rs.Max)
+			}
+			total += rs.Max
+		default:
+			if rs.Max != 0 {
+				t.Errorf("%s scales the score but has a maximum %d", rs.Code, rs.Max)
+			}
+		}
+	}
+	if total != 100 {
+		t.Errorf("core maxima add up to %d, want 100", total)
+	}
+}

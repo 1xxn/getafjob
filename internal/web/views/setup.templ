@@ -281,7 +281,7 @@ templ SetupMatches(d SetupMatchesData) {
 								<span class="dash-item-title">{ j.Title }</span>
 								<span class="dash-item-meta">{ j.Company }</span>
 							</span>
-							@ui.Badge(itoa(j.Score), ui.Success)
+							@Fit(j.Score)
 						</a>
 					</li>
 				}

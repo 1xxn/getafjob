@@ -9,6 +9,7 @@ import (
 
 	"github.com/1xxn/getafjob/internal/application"
 	"github.com/1xxn/getafjob/internal/web/views"
+	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
 
 // parkReasons covers every park reason the runner and the service write.
@@ -139,6 +140,29 @@ func TestAppActionsForSavedJob(t *testing.T) {
 		d.ApplyMode = mode
 		if a := appActions(d, application.Matched); len(a) != 1 || a[0].Key != want {
 			t.Errorf("%s: actions = %+v, want %s", mode, a, want)
+		}
+	}
+}
+
+// One color scale for applications (#639): orange only for what waits for the user.
+func TestAppToneFollowsNeedsYou(t *testing.T) {
+	for _, c := range []struct {
+		st     application.State
+		reason string
+		want   ui.Tone
+	}{
+		{application.Parked, "dash.park.user", ui.Neutral},
+		{application.Parked, "dash.park.excluded", ui.Neutral},
+		{application.Parked, "dash.park.runner_lost", ui.Warning},
+		{application.Failed, "", ui.Warning},
+		{application.SubmitUnknown, "", ui.Warning},
+		{application.NeedsInput, "", ui.Warning},
+		{application.Running, "", ui.Info},
+		{application.Offer, "", ui.Success},
+		{application.Rejected, "", ui.Neutral},
+	} {
+		if got := appTone(c.st, c.reason); got != c.want {
+			t.Errorf("%s %s: %v, want %v", c.st, c.reason, got, c.want)
 		}
 	}
 }

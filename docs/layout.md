@@ -11,7 +11,7 @@ Every signed in page uses one of these templates. Widths and spacing are tokens 
 | Detail page | full, main column and side column | Job, Application |
 | Form page | `--form-w` (48rem), left aligned with the title | Profile, Documents, Answers, Snippets, Saved searches, Activity, setup steps |
 | Settings section | settings navigation plus a `--form-w` column of cards | Settings, Account |
-| Signed out | `--measure` (40rem), centred card | Sign in, invitation, privacy |
+| Signed out | `--measure` (40rem), centered card | Sign in, invitation, privacy |
 
 Rules:
 
@@ -20,7 +20,7 @@ Rules:
   texts and lists take the full column.
 - A settings group is a card (`.set-section` or `.set-form`). A second heading inside a card starts a new part with
   a rule above it.
-- An empty page or list uses `ui.EmptyState`, centred in its column. An empty part inside a section (a menu, a side
+- An empty page or list uses `ui.EmptyState`, centered in its column. An empty part inside a section (a menu, a side
   panel, a sub list) is one muted line.
-- An object's title in a list is a link in text colour, underlined on hover (`a.apps-title`).
+- An object's title in a list is a link in text color, underlined on hover (`a.apps-title`).
 - One stylesheet: `ui.css`. Page specific rules live in its `layout` and `components` layers.

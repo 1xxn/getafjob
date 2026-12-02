@@ -301,7 +301,7 @@ templ startJobs(d StartData) {
 							<a href={ templ.SafeURL("/jobs/" + i64(j.ID)) } class="dash-item-title">{ j.Title }</a>
 							<span class="dash-item-meta">{ j.Company }</span>
 						</span>
-						@ui.Badge(ScoreLabel(ctx, j.Score)+" · "+itoa(j.Score), scoreTone(j.Decision))
+						@Fit(j.Score)
 					</li>
 				}
 			</ul>

@@ -1236,7 +1236,7 @@ func SetupMatches(d SetupMatchesData) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = ui.Badge(itoa(j.Score), ui.Success).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = Fit(j.Score).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

@@ -1487,9 +1487,9 @@ func TestDashboardCalmStartPage(t *testing.T) {
 		"Nothing needs you right now.",
 		"Complete it",
 		"Principal Go Architect",
-		"Strong fit · 88",
+		`"fit-label">Strong fit</span> <span class="fit-num">88<`,
 		"Senior Platform Engineer",
-		"Good fit · 65",
+		`"fit-label">Good fit</span> <span class="fit-num">65<`,
 	} {
 		if !strings.Contains(home, want) {
 			t.Errorf("dashboard missing %q in:\n%s", want, home)

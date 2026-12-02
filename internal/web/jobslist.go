@@ -175,7 +175,7 @@ func (s *Server) jobsPage(w http.ResponseWriter, r *http.Request, u *identity.Us
 		row.Current = it.JobID == lq.Job
 		d.Rows = append(d.Rows, row)
 	}
-	d.Chips = chips(r.Context(), lq)
+	d.Chips, d.Quick = chips(r.Context(), lq), quickFilters(r.Context(), lq)
 	d.PageLinks, d.PrevURL, d.NextURL = pageLinks(lq, d.Pages)
 
 	if blocklist, err := s.Jobs.Blocklist(r.Context(), u.ID); err == nil {
@@ -239,7 +239,7 @@ func (s *Server) jobPanelData(ctx context.Context, u *identity.User, id int64, l
 		Back:      lq.with(func(q *listQuery) { q.Job = id }),
 	}
 	for _, rs := range j.Reasons {
-		p.Reasons = append(p.Reasons, views.Reason{Text: reasonText(ctx, rs), Points: rs.Points, Hard: rs.Hard})
+		p.Reasons = append(p.Reasons, viewReason(ctx, rs))
 		// The same rule as the queue guard (HardSkipped): a skip with a hard reason is never applied to.
 		p.Excluded = p.Excluded || (rs.Hard && j.Decision == matching.Skip)
 	}
@@ -320,6 +320,29 @@ func stateKey(st application.State, age int) string {
 }
 
 // chips lists the active filters, each with the URL that removes it.
+// quickFilters are the one click filters of the design: good fit, fillable, remote, new and saved. Each link turns
+// its filter on or off and keeps the others.
+func quickFilters(ctx context.Context, q listQuery) []views.QuickFilter {
+	quick := func(key string, on bool, set func(*listQuery, bool)) views.QuickFilter {
+		return views.QuickFilter{Label: views.T(ctx, key), On: on,
+			URL: q.with(func(c *listQuery) { set(c, !on); c.Page = 0; c.Job = 0 })}
+	}
+	pick := func(on bool, yes, no string) string {
+		if on {
+			return yes
+		}
+		return no
+	}
+	return []views.QuickFilter{
+		quick("jobs.chip.decision.match", q.Decision == "match", func(c *listQuery, on bool) { c.Decision = pick(on, "match", "relevant") }),
+		quick("jobs.mode.form", q.Mode == "form", func(c *listQuery, on bool) { c.Mode = pick(on, "form", "") }),
+		quick("jobs.workplace.remote", q.Workplace == "remote", func(c *listQuery, on bool) { c.Workplace = pick(on, "remote", "") }),
+		quick("jobs.state.new", q.Freshness == "3d", func(c *listQuery, on bool) { c.Freshness = pick(on, "3d", "all") }),
+		quick("jobs.decision.saved", q.Decision == "saved", func(c *listQuery, on bool) { c.Decision = pick(on, "saved", "relevant") }),
+	}
+}
+
+// chips are the active filters a quick filter does not show, each with a link that removes it.
 func chips(ctx context.Context, q listQuery) []views.FilterChip {
 	var out []views.FilterChip
 	add := func(label string, drop func(*listQuery)) {
@@ -329,23 +352,20 @@ func chips(ctx context.Context, q listQuery) []views.FilterChip {
 	if q.Query != "" {
 		add(t("jobs.chip.query", "q", q.Query), func(c *listQuery) { c.Query = "" })
 	}
-	if q.Decision != "relevant" {
+	if q.Decision != "relevant" && q.Decision != "match" && q.Decision != "saved" {
 		add(t("jobs.chip.decision."+q.Decision), func(c *listQuery) { c.Decision = "relevant" })
 	}
 	if q.Location != "" {
 		add(t("jobs.chip.location", "where", q.Location), func(c *listQuery) { c.Location = "" })
 	}
-	if q.Workplace != "" {
+	if q.Workplace != "" && q.Workplace != "remote" {
 		add(t("jobs.workplace."+q.Workplace), func(c *listQuery) { c.Workplace = "" })
 	}
 	if q.Source != "" {
 		add(q.Source, func(c *listQuery) { c.Source = "" })
 	}
-	if q.Freshness != "all" {
+	if q.Freshness != "all" && q.Freshness != "3d" {
 		add(t("jobs.freshness."+q.Freshness), func(c *listQuery) { c.Freshness = "all" })
-	}
-	if q.Mode == "form" {
-		add(t("jobs.chip.mode_form"), func(c *listQuery) { c.Mode = "" })
 	}
 	if q.MinSalary > 0 {
 		add(t("jobs.chip.salary", "val", views.Amount(ctx, strconv.Itoa(q.MinSalary))), func(c *listQuery) { c.MinSalary = 0 })

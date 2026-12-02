@@ -261,7 +261,7 @@ func (s *Server) activeRuns(ctx context.Context, userID, current uuid.UUID) []vi
 		}
 		out = append(out, views.ActiveRunItem{AppID: id.String(), JobID: b.JobID, Current: id == current,
 			Waiting: b.State == application.NeedsInput, StateKey: "apps.state." + string(b.State),
-			Tone: appTone(b.State), Live: liveStates[b.State], JobTitle: b.Title, Company: b.Company})
+			Tone: appTone(b.State, ""), Live: liveStates[b.State], JobTitle: b.Title, Company: b.Company})
 	}
 	return out
 }
@@ -468,7 +468,7 @@ func (s *Server) applicationDetail(w http.ResponseWriter, r *http.Request, u *id
 	}
 	d := views.AppDetailData{HandoffData: views.HandoffData{Name: u.DisplayName, AppID: appID.String(), JobID: app.JobID,
 		State: string(app.State), Live: liveStates[app.State]}}
-	d.StateKey, d.Tone, d.NextKey = "apps.state."+string(app.State), appTone(app.State), "apps.next."+string(app.State)
+	d.StateKey, d.Tone, d.NextKey = "apps.state."+string(app.State), appTone(app.State, ""), "apps.next."+string(app.State)
 	if app.AwaitingApproval() {
 		d.ApprovalAsked = true
 		d.NextKey = "apps.next.approval"
@@ -502,6 +502,7 @@ func (s *Server) applicationDetail(w http.ResponseWriter, r *http.Request, u *id
 			d.NextKey = "apps.next.answers"
 		}
 		// The next step already says why it waits: no second line that repeats it (#638).
+		d.Tone = appTone(app.State, d.ReasonKey) // before the reason may be dropped below
 		if d.ApprovalAsked && d.ReasonKey == "dash.park.approval" || d.NextKey == "apps.next.answers" {
 			d.ReasonKey = ""
 		}
