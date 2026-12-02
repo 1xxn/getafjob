@@ -20,7 +20,6 @@ type JobsData struct {
 	Freshness    string // "all", "24h", "3d", "7d", "14d", "30d"
 	Mode         string // "", "form"
 	Sort         string // "match", "newest", "salary", "company"
-	ShowHint     bool   // dismissible first-visit guidance on /jobs
 	Rows         []JobRow
 	Total        int
 	Page         int
@@ -320,14 +319,6 @@ templ JobsPage(d JobsData) {
 			<h1>{ T(ctx, "jobs.title") }</h1>
 			@jobsToolbar(d)
 		</div>
-		if d.ShowHint {
-			<div class="dash-nudge jobs-hint" id="jobs-hint">
-				<p>{ T(ctx, "jobs.first_hint") }</p>
-				<form method="post" action="/jobs/hint/dismiss" { HX(ctx, "hx-post", "/jobs/hint/dismiss", "hx-target", "closest .dash-nudge", "hx-swap", "outerHTML")... }>
-					<button type="submit" class="ui-btn ui-btn-ghost ui-btn-sm">{ T(ctx, "dash.nudge.dismiss") }</button>
-				</form>
-			</div>
-		}
 		@jobsFilters(d)
 		@JobResults(d)
 	}

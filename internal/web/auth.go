@@ -192,8 +192,8 @@ func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, u *identi
 	}
 	rows := make([]views.SessionRow, len(list))
 	for i, si := range list {
-		rows[i] = views.SessionRow{Method: string(si.Method), Created: views.When(r.Context(), si.CreatedAt),
-			LastSeen: views.When(r.Context(), si.LastSeen), Current: si.Current}
+		rows[i] = views.SessionRow{Method: string(si.Method), Created: views.Since(r.Context(), si.CreatedAt),
+			LastSeen: views.Since(r.Context(), si.LastSeen), Current: si.Current}
 	}
 	d := views.AccountData{Name: u.DisplayName, Notice: notice, Sessions: rows, Enabled: s.Identity.PasskeysEnabled()}
 	if d.Enabled {
@@ -203,9 +203,9 @@ func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, u *identi
 			return
 		}
 		for _, k := range keys {
-			p := views.PasskeyRow{ID: base64.RawURLEncoding.EncodeToString(k.ID), Name: k.Name, Created: views.When(r.Context(), k.CreatedAt)}
+			p := views.PasskeyRow{ID: base64.RawURLEncoding.EncodeToString(k.ID), Name: k.Name, Created: views.Since(r.Context(), k.CreatedAt)}
 			if !k.LastUsed.IsZero() {
-				p.LastUsed = views.When(r.Context(), k.LastUsed)
+				p.LastUsed = views.Since(r.Context(), k.LastUsed)
 			}
 			d.Passkeys = append(d.Passkeys, p)
 		}
@@ -216,8 +216,8 @@ func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, u *identi
 		return
 	}
 	if rec != nil {
-		d.Recovery = views.T(r.Context(), "account.recovery.pending", "requested", views.When(r.Context(), rec.RequestedAt),
-			"ready", views.When(r.Context(), rec.ReadyAt), "until", views.When(r.Context(), rec.ExpiresAt))
+		d.Recovery = views.T(r.Context(), "account.recovery.pending", "requested", views.DateTime(r.Context(), rec.RequestedAt),
+			"ready", views.DateTime(r.Context(), rec.ReadyAt), "until", views.DateTime(r.Context(), rec.ExpiresAt))
 	}
 	s.render(w, r, http.StatusOK, views.Account(d))
 }

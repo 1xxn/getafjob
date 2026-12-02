@@ -39,11 +39,8 @@ templ DocumentsPage(name string, h CandidateHead, notice string, failed bool, do
 		}
 		<form method="post" action="/documents" enctype="multipart/form-data" class="cand-upload" { HX(ctx, "hx-boost", "false")... }>
 			@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{ID: "f-kind", Name: "kind", Label: T(ctx, "documents.kind")}, Options: kindOptions(ctx)})
-			<div class="ui-field">
-				<label for="f-file" class="ui-label">{ T(ctx, "documents.file") }</label>
-				<input id="f-file" name="file" type="file" class="ui-input" required accept=".pdf,.docx,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" aria-describedby="f-file-hint"/>
-				<p class="ui-hint" id="f-file-hint">{ T(ctx, "documents.file_hint") }</p>
-			</div>
+			@ui.FileInput(ui.FileProps{FieldProps: ui.FieldProps{Name: "file", Label: T(ctx, "documents.file"), Hint: T(ctx, "documents.file_hint"), Required: true},
+				Accept: ".pdf,.docx,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg", Choose: T(ctx, "file.choose"), Empty: T(ctx, "file.none")})
 			@ui.Button(ui.ButtonProps{Label: T(ctx, "documents.upload"), Type: "submit", Variant: "primary", Icon: "upload"})
 		</form>
 		if len(docs) == 0 {

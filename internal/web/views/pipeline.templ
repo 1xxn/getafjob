@@ -163,7 +163,7 @@ templ boardCard(c PLCard) {
 				<span>{ c.Line }</span>
 			}
 			if c.InterviewAt != nil {
-				@ui.Badge(T(ctx, "pl.interview_at", "when", When(ctx, *c.InterviewAt)), ui.Accent)
+				@ui.Badge(T(ctx, "pl.interview_at", "when", DateTime(ctx, *c.InterviewAt)), ui.Accent)
 			}
 			if c.Salary != "" {
 				<span>{ c.Salary }</span>

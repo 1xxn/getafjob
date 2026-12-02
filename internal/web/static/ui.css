@@ -500,20 +500,56 @@
     transition: border-color var(--dur-fast) var(--ease);
   }
 
-  .ui-input[type="file"] {
-    padding: calc(var(--space-1) + 1px) var(--space-2);
+  .ui-file {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: var(--control-h);
+    padding: 0 var(--space-1);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    transition: border-color var(--dur-fast) var(--ease);
+  }
+
+  .ui-file:hover {
+    border-color: var(--text-2);
+  }
+
+  .ui-file:focus-within {
+    border-color: var(--focus);
+    outline: 2px solid var(--focus);
+    outline-offset: 0;
+  }
+
+  .ui-file-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
     cursor: pointer;
   }
 
-  .ui-input[type="file"]::file-selector-button {
-    margin-inline-end: var(--space-3);
-    padding: var(--space-1) var(--space-3);
+  .ui-file-button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 2px var(--space-3);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-sm);
     background: var(--surface-2);
     color: var(--text);
-    font: inherit;
-    cursor: pointer;
+  }
+
+  .ui-file-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .ui-input::placeholder {
@@ -2730,10 +2766,6 @@
     margin-top: var(--space-3);
     padding-top: var(--space-3);
     border-top: 1px solid var(--border);
-  }
-
-  .jobs-hint {
-    margin-bottom: var(--space-3);
   }
 
   .jobs-layout {

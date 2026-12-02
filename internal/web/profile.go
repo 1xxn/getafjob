@@ -1019,8 +1019,8 @@ func mailboxState(ctx context.Context, mb tracking.MailboxAccount) (state, check
 	case mb.LastCheckedAt == nil:
 		return "waiting", ""
 	case mb.LastError != "":
-		return "failed", views.When(ctx, *mb.LastCheckedAt)
+		return "failed", views.Since(ctx, *mb.LastCheckedAt)
 	default:
-		return "ok", views.When(ctx, *mb.LastCheckedAt)
+		return "ok", views.Since(ctx, *mb.LastCheckedAt)
 	}
 }

@@ -138,6 +138,15 @@ function openPalette() {
 document.addEventListener("input", (e) => {
   if (e.target.id === "palette-q") filterPalette();
 });
+document.addEventListener("change", (e) => {
+  var _a;
+  const input = e.target;
+  if (!input.classList?.contains("ui-file-input")) return;
+  const out = input.parentElement?.querySelector("[data-file-name]");
+  if (!out) return;
+  (_a = out.dataset).empty ?? (_a.empty = out.textContent ?? "");
+  out.textContent = input.files?.[0]?.name ?? out.dataset.empty;
+});
 document.addEventListener("keydown", (e) => {
   const { dialog, input, list } = paletteParts();
   if (dialog?.open && input && list && e.target === input) {

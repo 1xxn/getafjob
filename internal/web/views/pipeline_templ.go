@@ -743,7 +743,7 @@ func boardCard(c PLCard) templ.Component {
 			}
 		}
 		if c.InterviewAt != nil {
-			templ_7745c5c3_Err = ui.Badge(T(ctx, "pl.interview_at", "when", When(ctx, *c.InterviewAt)), ui.Accent).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = ui.Badge(T(ctx, "pl.interview_at", "when", DateTime(ctx, *c.InterviewAt)), ui.Accent).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

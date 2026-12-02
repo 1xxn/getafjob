@@ -41,7 +41,7 @@ func (s *Server) renderDocuments(w http.ResponseWriter, r *http.Request, u *iden
 	rows := make([]views.DocumentRow, len(docs))
 	for i, d := range docs {
 		rows[i] = views.DocumentRow{ID: d.ID.String(), Name: d.Name, Kind: d.Kind, Size: views.Size(d.Size),
-			Created: views.When(r.Context(), d.CreatedAt), Label: d.Label, Language: d.Language, Focus: strings.Join(d.Focus, ", "),
+			Created: views.Since(r.Context(), d.CreatedAt), Label: d.Label, Language: d.Language, Focus: strings.Join(d.Focus, ", "),
 			Import: s.Importer != nil && (d.Mime == profile.MimePDF || d.Mime == profile.MimeDOCX)}
 	}
 	// Saving a variant, deleting or a failed import answer a POST under its own path: the address bar shows the

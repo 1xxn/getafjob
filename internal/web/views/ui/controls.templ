@@ -209,6 +209,41 @@ templ Input(p InputProps) {
 	}
 }
 
+// FileProps describe a file picker. The native input lies transparent over a button and the chosen name, so the
+// browser's own "Choose file" text never shows and keyboard and screen readers still reach the real control.
+type FileProps struct {
+	FieldProps
+	Accept string
+	Choose string // button text, from the catalog
+	Empty  string // shown until a file is chosen
+}
+
+templ FileInput(p FileProps) {
+	@field(p.FieldProps) {
+		<div class="ui-file">
+			<input
+				class="ui-file-input"
+				id={ p.id() }
+				name={ p.Name }
+				type="file"
+				accept={ p.Accept }
+				required?={ p.Required }
+				if p.describedBy() != "" {
+					aria-describedby={ p.describedBy() }
+				}
+				if p.Error != "" {
+					aria-invalid="true"
+				}
+			/>
+			<span class="ui-file-button" aria-hidden="true">
+				@Icon("upload")
+				{ p.Choose }
+			</span>
+			<span class="ui-file-name" aria-hidden="true" data-file-name>{ p.Empty }</span>
+		</div>
+	}
+}
+
 // TextareaProps describe a multi line input.
 type TextareaProps struct {
 	FieldProps

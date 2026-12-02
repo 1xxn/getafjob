@@ -23,12 +23,13 @@ for (let i = 0; i < ids.length; i += 8) {
 }
 return ''`
 
-// dragTo drags an element with the mouse in small steps onto another, like a person.
+// dragTo drags an element with the mouse in small steps onto another, like a person. It aims at the top of the
+// target: a board column as tall as its longest neighbor has its center below the viewport.
 func (tab *Tab) dragTo(from, to string) {
 	tab.t.Helper()
 	center := func(sel string) proto.Point {
 		box := tab.El(sel).MustShape().Box()
-		return proto.Point{X: box.X + box.Width/2, Y: box.Y + box.Height/2}
+		return proto.Point{X: box.X + box.Width/2, Y: box.Y + min(box.Height/2, 120)}
 	}
 	a, b := center(from), center(to)
 	m := tab.Page.Mouse

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -41,6 +42,33 @@ func TestWhenUsesTheInstanceZone(t *testing.T) {
 	}
 	if got := When(WithZone(WithLocale(t.Context(), i18n.Locale("en")), berlin), at); got != "Nov 13, 2026 23:00 CET" {
 		t.Errorf("en = %q", got)
+	}
+}
+
+// Running text says recent times relative and older ones as a date, never with a zone (docs/content-style.md).
+func TestSinceAndDate(t *testing.T) {
+	en, de := WithLocale(t.Context(), i18n.Locale("en")), WithLocale(t.Context(), i18n.Locale("de"))
+	now := time.Now()
+	if got := Since(de, now.Add(-2*time.Hour)); got != "vor 2 Std." {
+		t.Errorf("de 2 h = %q", got)
+	}
+	if got := Since(en, now.Add(-3*24*time.Hour)); got != "3 days ago" {
+		t.Errorf("en 3 days = %q", got)
+	}
+	old := time.Date(now.Year()-1, 11, 23, 15, 4, 0, 0, time.UTC)
+	year := strconv.Itoa(now.Year() - 1)
+	if got := Since(de, old); got != "23. Nov. "+year {
+		t.Errorf("de last year = %q", got)
+	}
+	if got := Since(en, old); got != "Nov 23, "+year {
+		t.Errorf("en last year = %q", got)
+	}
+	this := time.Date(now.Year(), 3, 5, 9, 30, 0, 0, time.UTC)
+	if got := Date(de, this); got != "5. März" {
+		t.Errorf("de this year = %q", got)
+	}
+	if got := DateTime(en, this); got != "Mar 5, 09:30" {
+		t.Errorf("en date time = %q", got)
 	}
 }
 

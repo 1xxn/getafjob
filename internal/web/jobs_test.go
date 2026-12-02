@@ -19,7 +19,6 @@ import (
 	"github.com/1xxn/getafjob/internal/matching"
 	matchingstore "github.com/1xxn/getafjob/internal/matching/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/platform/db"
-	"github.com/1xxn/getafjob/internal/web"
 )
 
 type criteria map[uuid.UUID]matching.Criteria
@@ -898,8 +897,6 @@ func TestJobListApplyUX(t *testing.T) {
 
 	list := a.do(http.MethodGet, "/jobs?decision=all", nil, session, nil).Body.String()
 	for _, want := range []string{
-		`id="jobs-hint"`,
-		"1. Select jobs · 2. Apply · 3. Watch live and answer questions.",
 		`class="jobs-filters-more"`,
 		`class="job-mode job-mode-form">Fillable<`,
 		`class="job-mode job-mode-self">Apply yourself<`,
@@ -911,18 +908,6 @@ func TestJobListApplyUX(t *testing.T) {
 	}
 	if strings.Contains(list, `>Queue<`) {
 		t.Error("jobs list still shows Queue jargon")
-	}
-
-	// Dismissing the hint sets getafjob_jobs_hint=1 and hides it on subsequent loads.
-	recDismiss := a.do(http.MethodPost, "/jobs/hint/dismiss", nil, session, nil)
-	if recDismiss.Code != http.StatusSeeOther || !strings.Contains(recDismiss.Header().Get("Set-Cookie"), "getafjob_jobs_hint=1") {
-		t.Fatalf("dismiss jobs hint: code=%d cookie=%q", recDismiss.Code, recDismiss.Header().Get("Set-Cookie"))
-	}
-	afterDismiss := a.do(http.MethodGet, "/jobs?decision=all", nil, "", map[string]string{
-		"Cookie": web.SessionCookie + "=" + session + "; getafjob_jobs_hint=1",
-	}).Body.String()
-	if strings.Contains(afterDismiss, `id="jobs-hint"`) {
-		t.Error("jobs hint still visible after dismissal")
 	}
 
 	// Filter by mode=form: keeps direct form jobs, drops portal jobs, opens <details>, adds removable chip.
