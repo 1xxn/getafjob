@@ -16,7 +16,6 @@ templ Layout(p Page) {
 			<meta name="color-scheme" content="light dark"/>
 			<title>{ p.Title } · getafjob</title>
 			<link rel="stylesheet" href={ Asset("ui.css") }/>
-			<link rel="stylesheet" href={ Asset("app.css") }/>
 			<link rel="preload" href={ Asset("icons.svg") } as="image" type="image/svg+xml"/>
 			if p.StyleGuide {
 				<link rel="stylesheet" href={ Asset("styleguide.css") }/>
@@ -45,7 +44,7 @@ templ Layout(p Page) {
 				data-events="1"
 				{ HX(ctx, "hx-boost:inherited", "true")... }
 			>
-				@AppShell(shellFor(ctx, p), p.Handoff || p.StyleGuide || p.Wide) {
+				@AppShell(shellFor(ctx, p), p.width()) {
 					{ children... }
 				}
 			</body>
@@ -57,7 +56,7 @@ templ Layout(p Page) {
 						<img src={ Asset("icon.svg") } alt="" width="32" height="32"/>
 						<span>getafjob</span>
 					</a>
-					<div class={ "ui-card", "pub-card", templ.KV("pub-card-wide", p.Wide) }>
+					<div class={ "ui-card", "pub-card", templ.KV("pub-card-wide", p.Width != "") }>
 						{ children... }
 					</div>
 					<footer class="pub-foot">

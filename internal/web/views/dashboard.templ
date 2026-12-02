@@ -87,7 +87,7 @@ func startCurrent(d StartData) string {
 
 // Dashboard is the start page of signed-in users.
 templ Dashboard(d StartData) {
-	@Layout(Page{Title: T(ctx, "start.title"), UserName: d.Name, Wide: true, Handoff: d.Open != nil && d.Open.Detail.Live}) {
+	@Layout(Page{Title: T(ctx, "start.title"), UserName: d.Name, Width: WidthFull, Handoff: d.Open != nil && d.Open.Detail.Live}) {
 		<div class="jobs-head">
 			<h1>{ T(ctx, "start.title") }</h1>
 		</div>

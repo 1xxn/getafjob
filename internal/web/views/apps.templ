@@ -87,7 +87,7 @@ func appGroupLabel(ctx context.Context, key string) string {
 
 // ApplicationsPage lists all applications with their state, the last step and what to do next.
 templ ApplicationsPage(d AppsData) {
-	@Layout(Page{Title: T(ctx, "apps.title"), UserName: d.Name, Wide: true}) {
+	@Layout(Page{Title: T(ctx, "apps.title"), UserName: d.Name, Width: WidthFull}) {
 		@appsHead("list")
 		if !d.Any {
 			@ui.EmptyState(ui.EmptyProps{Icon: "send", Title: T(ctx, "apps.empty"), Text: T(ctx, "apps.empty_hint")}) {
@@ -285,7 +285,7 @@ templ AppHead(d AppDetailData) {
 
 // ApplicationPage is one application: head, tabs and the open tab.
 templ ApplicationPage(d AppDetailData) {
-	@Layout(Page{Title: or(d.JobTitle, T(ctx, "apps.title")), UserName: d.Name, Handoff: d.Tab == "live", Wide: true}) {
+	@Layout(Page{Title: or(d.JobTitle, T(ctx, "apps.title")), UserName: d.Name, Handoff: d.Tab == "live", Width: WidthFull}) {
 		<div hidden data-watch-app={ d.AppID } data-watch-state={ d.State }></div>
 		@AppHead(d)
 		@ui.Tabs(T(ctx, "apps.tabs_label"), appTabs(ctx, d))

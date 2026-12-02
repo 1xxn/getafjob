@@ -2,7 +2,7 @@
   getafjob design system. Layers, from weakest to strongest:
     tokens      custom properties: color, type, space, radius, elevation, motion, z-index
     base        element defaults
-    layout, components   page styles of the old views in app.css, until each page is rebuilt
+    layout, components   page templates (docs/layout.md) and page specific rules
     ui          components of internal/web/views/ui (class prefix ui-), stronger than the old page styles
     utilities
   Themes: light by default, dark from the system setting, both overridable with <html data-theme="light|dark">.
@@ -30,6 +30,8 @@
   }
 
   :root {
+    --measure: 40rem; /* reading column of signed out pages */
+    --form-w: 48rem; /* column of form pages, feeds, setup steps and settings sections */
     color-scheme: light;
 
     /* neutral */
@@ -304,6 +306,205 @@
     border-bottom-width: 2px;
     border-radius: var(--radius-sm);
     background: var(--surface-2);
+  }
+}
+
+@layer layout {
+  /* fields and link targets scroll clear of the sticky top bar (with their label) and of the phone tab bar */
+  body.shell :is(input, textarea, select, :target) {
+    scroll-margin-block: calc(var(--top-h, 0px) + var(--space-8)) calc(var(--bottom-h, 0px) + var(--space-8));
+  }
+
+  main {
+    max-width: var(--measure);
+    margin: 0 auto;
+    padding: var(--space-8) var(--space-6);
+
+    &.wide {
+      max-width: 90rem;
+    }
+
+    /* Form page template: every block in one column, left aligned with the title (docs/layout.md). */
+    &.page-form > * {
+      max-width: var(--form-w);
+    }
+
+    &:focus {
+      outline: none;
+    }
+  }
+
+  .section + .section {
+    margin-top: var(--space-8);
+    padding-top: var(--space-8);
+    border-top: 1px solid var(--border);
+  }
+
+  .stack > * + * {
+    margin-top: var(--space-4);
+  }
+
+  .footer {
+    max-width: var(--measure);
+    margin: var(--space-8) auto var(--space-4) auto;
+    padding: var(--space-4) var(--space-6);
+    border-top: 1px solid var(--border);
+    text-align: center;
+    font-size: 0.9rem;
+  }
+}
+
+@layer components {
+  .skip {
+    position: absolute;
+    left: var(--space-4);
+    top: -3rem;
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface);
+    border: 1px solid var(--border);
+
+    &:focus {
+      top: var(--space-2);
+    }
+  }
+
+  button {
+    cursor: pointer;
+    border-radius: var(--radius-md);
+    padding: var(--space-2) var(--space-4);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  .stickybar {
+    position: sticky;
+    bottom: var(--bottom-h, 0);
+    display: flex;
+    gap: var(--space-3);
+    justify-content: flex-end;
+    padding: var(--space-3) 0;
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+  }
+
+  .table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-block: var(--space-4);
+
+    & th,
+    & td {
+      text-align: start;
+      padding: var(--space-2) var(--space-3) var(--space-2) 0;
+      border-block-end: 1px solid var(--border);
+    }
+
+    & th {
+      color: var(--text-2);
+      font-weight: 600;
+    }
+  }
+
+  .form-section {
+    margin-block-start: var(--space-8);
+  }
+
+  .crawl-status-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .crawl-trigger-form {
+    display: inline;
+    margin: 0;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-block-start: var(--space-3);
+  }
+
+  .screencast {
+    display: block;
+    max-inline-size: 100%;
+    block-size: auto;
+    border: 1px solid var(--border);
+    background: #000;
+  }
+
+  .screen-frame {
+    inline-size: min(100%, 80rem);
+  }
+
+  .live-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-3);
+    background: var(--sunken);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text);
+    text-decoration: none;
+    white-space: nowrap;
+
+    &:hover {
+      border-color: var(--accent);
+    }
+
+    &.waiting {
+      border-color: var(--danger);
+    }
+  }
+
+  .live-dot {
+    display: inline-block;
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    border-radius: 50%;
+    background: var(--accent);
+
+    &.pulse {
+      animation: live-pulse 1.5s ease-in-out infinite;
+    }
+  }
+
+  .live-dot.waiting,
+  .live-indicator.waiting .live-dot {
+    background: var(--danger);
+  }
+
+  @keyframes live-pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .live-dot.pulse {
+      animation: none;
+    }
+  }
+
+  .live-status {
+    margin-block: 0 var(--space-2);
+    color: var(--text-2);
+  }
+
+  #results:has(.htmx-request) {
+    opacity: 0.6;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
   }
 }
 
@@ -1643,7 +1844,6 @@
   .act-page {
     display: grid;
     gap: var(--space-4);
-    max-width: 48rem;
   }
 
   .act-head {
@@ -3119,10 +3319,21 @@
     margin-bottom: var(--space-3);
   }
 
+  /* An object's title in a list: text colour, underlined only on hover, like the job rows. */
   .apps-title {
     display: block;
     font-weight: 600;
     overflow-wrap: anywhere;
+  }
+
+  a.apps-title {
+    color: var(--text);
+    text-decoration: none;
+
+    &:hover {
+      color: var(--text);
+      text-decoration: underline;
+    }
   }
 
   .apps-company,
@@ -4177,18 +4388,26 @@
     display: grid;
     gap: var(--space-4);
     min-width: 0;
-    max-width: 48rem;
+    max-width: var(--form-w);
   }
 
   .set-main h1 {
     margin: 0;
   }
 
-  .set-form {
+  /* Settings section template: every group of settings is a card; a heading inside one starts a new part. */
+  .set-form,
+  .set-section {
     padding: var(--space-4);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     background: var(--surface);
+
+    & > h2:not(:first-child, input[type="hidden"] + h2) {
+      margin-top: var(--space-6);
+      padding-top: var(--space-6);
+      border-top: 1px solid var(--border);
+    }
   }
 
   /* admin console (#183) */
@@ -4206,6 +4425,12 @@
 
   .adm-invite h2,
   .set-main h2 {
+    margin: 0;
+    font-size: var(--text-lg);
+  }
+
+  /* a part inside a settings card stays below the card's heading */
+  .set-main h3 {
     margin: 0;
     font-size: var(--text-md);
   }
@@ -4583,8 +4808,6 @@
     display: grid;
     gap: var(--space-4);
     width: 100%;
-    max-width: 48rem;
-    margin-inline: auto;
   }
 
   .wiz-head {
@@ -4664,14 +4887,14 @@
     font-size: var(--text-md);
   }
 
-  .wiz-grid {
+  .form-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3) var(--space-4);
   }
 
   @media (min-width: 40rem) {
-    .wiz-grid {
+    .form-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
@@ -4746,6 +4969,19 @@
 }
 
 @layer utilities {
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .muted {
+    color: var(--text-3);
+  }
+
   .inline {
     display: inline;
   }

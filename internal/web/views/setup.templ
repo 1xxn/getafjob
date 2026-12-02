@@ -103,7 +103,7 @@ templ setupButtons(step, primary string) {
 }
 
 templ SetupPage(d SetupData) {
-	@Layout(Page{Title: T(ctx, "setup.step."+d.Step), UserName: d.Name, Wide: true, Passkeys: d.Passkeys}) {
+	@Layout(Page{Title: T(ctx, "setup.step."+d.Step), UserName: d.Name, Width: WidthForm, Passkeys: d.Passkeys}) {
 		<section class="wiz" data-setup-step={ d.Step } aria-labelledby="wiz-title">
 			@setupHead(d.Step)
 			<p class="app-hint">{ T(ctx, "setup.text." + d.Step) }</p>
@@ -135,7 +135,7 @@ templ SetupPage(d SetupData) {
 					<form method="post" action="/setup/profile" class="wiz-card stack" novalidate data-dirty-guard data-t-unsaved={ T(ctx, "cand.unsaved") }>
 						<input type="hidden" name="version" value={ d.Form.Version }/>
 						<h2>{ T(ctx, "setup.profile.contact") }</h2>
-						<div class="wiz-grid">
+						<div class="form-grid">
 							@ui.Input(input(ctx, d.Form, "first_name", "text", "given-name", 200))
 							@ui.Input(input(ctx, d.Form, "last_name", "text", "family-name", 200))
 							@ui.Input(input(ctx, d.Form, "email", "email", "email", 254))
@@ -144,7 +144,7 @@ templ SetupPage(d SetupData) {
 							@ui.Input(input(ctx, d.Form, "city", "text", "address-level2", 200))
 						</div>
 						<h2>{ T(ctx, "setup.profile.work") }</h2>
-						<div class="wiz-grid">
+						<div class="form-grid">
 							@ui.Input(input(ctx, d.Form, "current_title", "text", "organization-title", 200))
 							@ui.Input(input(ctx, d.Form, "years_total", "text", "", 200))
 							@ui.Input(input(ctx, d.Form, "notice_period", "text", "", 200))

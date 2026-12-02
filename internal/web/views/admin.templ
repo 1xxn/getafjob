@@ -73,7 +73,7 @@ var adminSections = []struct{ Key, Href, Icon string }{
 }
 
 templ adminPage(name, title, current string) {
-	@Layout(Page{Title: T(ctx, title), UserName: name, Wide: true}) {
+	@Layout(Page{Title: T(ctx, title), UserName: name, Width: WidthFull}) {
 		<div class="set adm" data-admin={ current }>
 			<nav class="set-nav" aria-label={ T(ctx, "admin.title") }>
 				<p class="set-nav-title">{ T(ctx, "admin.title") }</p>

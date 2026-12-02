@@ -59,7 +59,7 @@ func candTone(h CandidateHead) ui.Tone {
 
 // candidatePage is the frame of a candidate page: wide layout, shared head, then the page.
 templ candidatePage(title, name string, h CandidateHead) {
-	@Layout(Page{Title: title, UserName: name, Wide: true}) {
+	@Layout(Page{Title: title, UserName: name, Width: WidthForm}) {
 		<section class="cand" data-guard-unsaved data-t-unsaved={ T(ctx, "cand.unsaved") }>
 			@candidateHead(title, h)
 			{ children... }

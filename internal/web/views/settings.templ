@@ -9,7 +9,7 @@ var settingsSections = []struct{ Key, Icon string }{
 
 // settingsPage is the frame of a settings page: the section list beside one section.
 templ settingsPage(name, section string, passkeys bool) {
-	@Layout(Page{Title: T(ctx, "settings.section."+section), UserName: name, Wide: true, Passkeys: passkeys}) {
+	@Layout(Page{Title: T(ctx, "settings.section."+section), UserName: name, Width: WidthFull, Passkeys: passkeys}) {
 		<div class="set" data-section={ section } data-guard-unsaved data-t-unsaved={ T(ctx, "cand.unsaved") }>
 			<nav class="set-nav" aria-label={ T(ctx, "settings.title") }>
 				<p class="set-nav-title">{ T(ctx, "settings.title") }</p>

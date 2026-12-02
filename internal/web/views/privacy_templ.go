@@ -206,12 +206,20 @@ func Privacy(d PrivacyData) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout(Page{Title: T(ctx, "privacy.title"), UserName: d.UserName, Passkeys: d.Passkeys, Wide: d.UserName == ""}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout(Page{Title: T(ctx, "privacy.title"), UserName: d.UserName, Passkeys: d.Passkeys, Width: privacyWidth(d.UserName)}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		return nil
 	})
+}
+
+// privacyWidth gives the signed out privacy page the wide card; signed in it reads in the shell's form column.
+func privacyWidth(userName string) string {
+	if userName == "" {
+		return WidthFull
+	}
+	return WidthForm
 }
 
 var _ = templruntime.GeneratedTemplate

@@ -192,7 +192,7 @@ templ bellSlot() {
 }
 
 templ ActivityPage(d ActivityData) {
-	@Layout(Page{Title: T(ctx, "activity.title"), UserName: d.Name, Wide: true}) {
+	@Layout(Page{Title: T(ctx, "activity.title"), UserName: d.Name, Width: WidthForm}) {
 		<section class="act-page" aria-labelledby="act-title">
 			<header class="act-head">
 				<h1 id="act-title">{ T(ctx, "activity.title") }</h1>

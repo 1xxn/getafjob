@@ -208,7 +208,7 @@ templ maintenanceBanner() {
 }
 
 // AppShell wraps the page content of a signed-in user.
-templ AppShell(s Shell, wide bool) {
+templ AppShell(s Shell, width string) {
 	{{ counts := (*NavCounts)(nil) }}
 	if s.Counts != nil {
 		{{ counts = s.Counts() }}
@@ -220,7 +220,7 @@ templ AppShell(s Shell, wide bool) {
 		@shellNav("side", s, counts)
 	</aside>
 	<div class="shell-content">
-		<main id="main" tabindex="-1" class={ templ.KV("wide", wide) }>
+		<main id="main" tabindex="-1" class={ templ.KV("wide", width != ""), templ.KV("page-form", width == WidthForm) }>
 			if s.Maintenance {
 				@maintenanceBanner()
 			}

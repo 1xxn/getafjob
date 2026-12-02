@@ -305,7 +305,7 @@ func TestPublicPages(t *testing.T) {
 	if rec := a.do(http.MethodGet, "/no/such/page", nil, "", nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("404: %d", rec.Code)
 	}
-	css := a.do(http.MethodGet, "/static/app.css", nil, "", nil)
+	css := a.do(http.MethodGet, "/static/ui.css", nil, "", nil)
 	if css.Code != http.StatusOK || !strings.HasPrefix(css.Header().Get("Cache-Control"), "public") {
 		t.Fatalf("static: %d %q", css.Code, css.Header().Get("Cache-Control"))
 	}
