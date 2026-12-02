@@ -5,6 +5,7 @@ package application
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -159,5 +160,44 @@ func Guard(c Candidate, now time.Time) error {
 type NavCounts struct {
 	NeedsInput int // waiting for an answer to a form question
 	Approvals  int // waiting for the user's approval before the submit
+	Stopped    int // stopped, failed or unclear whether sent: the user decides what happens next
 	Running    int // running or submitting right now
+}
+
+// NeedsYou is everything that waits for the user: the Start badge and the "Needs you" list (ADR 0036).
+func (c NavCounts) NeedsYou() int { return c.NeedsInput + c.Approvals + c.Stopped }
+
+// Count adds one application by its state, whether a review waits and the reason of its last park. The Start list
+// sorts applications by the same rule, so the badge and the list agree (#661).
+func (c *NavCounts) Count(st State, review bool, parkReason string) {
+	switch {
+	case review && (st == NeedsInput || st == Parked):
+		c.Approvals++
+	case st == Running || st == Submitting:
+		c.Running++
+	case st == NeedsInput:
+		c.NeedsInput++
+	case st == Failed || st == SubmitUnknown:
+		c.Stopped++
+	case st == Parked && strings.Contains(strings.ToLower(parkReason), "waiting for your answers"):
+		c.NeedsInput++
+	case st == Parked && !ParkedWithoutYou(parkReason):
+		c.Stopped++
+	}
+}
+
+// ParkedWithoutYou reports a park reason nobody has to act on: paused by the user, reviewed meanwhile, or not sent
+// on purpose (excluded, duplicate, company limit, applied elsewhere).
+func ParkedWithoutYou(reason string) bool {
+	r := strings.ToLower(reason)
+	switch {
+	case strings.Contains(r, "parked by user"), strings.Contains(r, "waiting for your approval"):
+		return true
+	case r == strings.ToLower(ErrExcluded.Error()), r == strings.ToLower(ErrDuplicate.Error()),
+		r == strings.ToLower(ErrCompanyWindow.Error()):
+		return true
+	case strings.HasPrefix(r, "external:"), strings.Contains(r, "no application form"):
+		return true
+	}
+	return false
 }

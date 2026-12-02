@@ -11,6 +11,7 @@ import (
 type NavCounts struct {
 	NeedsInput int
 	Approvals  int
+	NeedsYou   int // everything that waits for the user, the Start badge
 	Running    int
 }
 
@@ -121,7 +122,7 @@ func (n navItem) count(c *NavCounts) int {
 	}
 	switch n.Count {
 	case "needs_you":
-		return c.NeedsInput + c.Approvals
+		return c.NeedsYou
 	case "approvals":
 		return c.Approvals
 	case "needs_input":

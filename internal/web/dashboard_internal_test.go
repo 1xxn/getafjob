@@ -11,26 +11,58 @@ import (
 	"github.com/1xxn/getafjob/internal/web/views"
 )
 
+// parkReasons covers every park reason the runner and the service write.
+var parkReasons = map[string]string{
+	"parked by user": "dash.park.user",
+	"waiting for your answers; the browser was closed to free the runner": "dash.park.answers",
+	"handoff window closed": "dash.park.timeout",
+	"open the posting: navigation failed: net::ERR_TUNNEL_CONNECTION_FAILED": "dash.park.unreachable",
+	"run: submit not registered, no click: unknown":                          "dash.park.no_confirm",
+	"captcha needs a human":                         "dash.park.check",
+	"submit had no effect after one retry":          "dash.park.no_confirm",
+	"waiting for your approval":                     "dash.park.approval",
+	application.RunnerLost:                          "dash.park.runner_lost",
+	"the form rejected the submit: [email]":         "dash.park.form_rejected",
+	application.ErrExcluded.Error():                 "dash.park.excluded",
+	application.ErrDuplicate.Error():                "dash.park.duplicate",
+	application.ErrCompanyWindow.Error():            "dash.park.company",
+	"":                                              "dash.park.other",
+	"external: apply by email to jobs@example.org":  "dash.park.email",
+	"external: the posting has no application form": "dash.park.external",
+	application.ParkedForMaintenance:                "dash.park.maintenance",
+}
+
 func TestParkReasonKey(t *testing.T) {
-	for reason, want := range map[string]string{
-		"parked by user": "dash.park.user",
-		"waiting for your answers; the browser was closed to free the runner": "dash.park.answers",
-		"handoff window closed": "dash.park.timeout",
-		"open the posting: navigation failed: net::ERR_TUNNEL_CONNECTION_FAILED": "dash.park.unreachable",
-		"run: submit not registered, no click: unknown":                          "dash.park.no_confirm",
-		"captcha needs a human":                 "dash.park.check",
-		"submit had no effect after one retry":  "dash.park.no_confirm",
-		"waiting for your approval":             "dash.park.approval",
-		application.RunnerLost:                  "dash.park.runner_lost",
-		"the form rejected the submit: [email]": "dash.park.form_rejected",
-		application.ErrExcluded.Error():         "dash.park.excluded",
-		application.ErrDuplicate.Error():        "dash.park.duplicate",
-		application.ErrCompanyWindow.Error():    "dash.park.company",
-		"":                                      "dash.park.other",
-	} {
+	for reason, want := range parkReasons {
 		if got := parkReasonKey(reason); got != want {
 			t.Errorf("%q: %s, want %s", reason, got, want)
 		}
+	}
+}
+
+// The Start badge counts a parked application exactly when the "Needs you" list shows it (#661).
+func TestBadgeCountsWhatStartLists(t *testing.T) {
+	for reason, key := range parkReasons {
+		var c application.NavCounts
+		c.Count(application.Parked, false, reason)
+		_, listed := needsKind(application.Parked, key)
+		listed = listed && key != "dash.park.approval" // reviewed meanwhile: the list skips it
+		if counted := c.NeedsYou() == 1; counted != listed {
+			t.Errorf("%q: counted %v, listed %v", reason, counted, listed)
+		}
+	}
+	for _, st := range []application.State{application.NeedsInput, application.Failed, application.SubmitUnknown} {
+		var c application.NavCounts
+		c.Count(st, false, "")
+		if _, listed := needsKind(st, ""); c.NeedsYou() != 1 || !listed {
+			t.Errorf("%s: counted %d, listed %v", st, c.NeedsYou(), listed)
+		}
+	}
+	var c application.NavCounts
+	c.Count(application.Parked, true, "waiting for your approval")
+	c.Count(application.Running, false, "")
+	if c.Approvals != 1 || c.Running != 1 || c.NeedsYou() != 1 {
+		t.Errorf("review and running = %+v", c)
 	}
 }
 

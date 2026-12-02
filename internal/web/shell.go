@@ -67,7 +67,7 @@ func (s *Server) shell(w http.ResponseWriter, r *http.Request, u *identity.User)
 			s.Logger.WarnContext(ctx, "navigation counters", "err", err)
 			return nil
 		}
-		return &views.NavCounts{NeedsInput: c.NeedsInput, Approvals: c.Approvals, Running: c.Running}
+		return &views.NavCounts{NeedsInput: c.NeedsInput, Approvals: c.Approvals, NeedsYou: c.NeedsYou(), Running: c.Running}
 	})
 	return sh
 }
@@ -128,7 +128,7 @@ func (s *Server) shellCounts(w http.ResponseWriter, r *http.Request, u *identity
 	if c := views.ShellFrom(r.Context()).Counts; c != nil {
 		if n := c(); n != nil {
 			out["needs_input"], out["approvals"], out["running"] = n.NeedsInput, n.Approvals, n.Running
-			out["needs_you"] = n.NeedsInput + n.Approvals
+			out["needs_you"] = n.NeedsYou
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
