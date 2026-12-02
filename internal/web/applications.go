@@ -315,8 +315,11 @@ func appActions(d views.AppDetailData, st application.State) []views.AppAction {
 			out = append(out, views.AppAction{Key: "apps.action.evidence", Icon: "eye", Href: base + "?tab=evidence", Variant: "ghost"})
 		}
 	case application.Matched, application.Discovered:
-		if d.JobID > 0 {
+		switch {
+		case d.JobID > 0 && d.ApplyMode == "form":
 			out = append(out, views.AppAction{Key: "apps.action.apply", Icon: "send", Href: "/jobs/" + strconv.FormatInt(d.JobID, 10) + "/apply", Variant: "primary"})
+		case d.ExternalURL != "": // the user applies on the employer's site
+			out = append(out, views.AppAction{Key: "apps.action.open_external", Icon: "external", Href: d.ExternalURL, New: true, Variant: "primary"})
 		}
 	case application.Submitted, application.Confirmed, application.Interview, application.Offer:
 		out = append(out, views.AppAction{Key: "apps.action.notes", Icon: "edit", Href: base + "?tab=notes"})

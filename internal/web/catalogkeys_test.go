@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -60,6 +61,60 @@ func TestCatalogHasEveryKeyUsed(t *testing.T) {
 	}
 	if checked < 500 {
 		t.Fatalf("only %d lookups found: the pattern no longer matches the code", checked)
+	}
+}
+
+// keyLiteral is a string literal that looks like a catalog key or a key prefix ("apps.state.").
+var keyLiteral = regexp.MustCompile("[\"`]([a-z][a-z0-9_]*(?:\\.[a-z0-9_]*)+)[\"`]")
+
+// TestCatalogHasNoUnusedKeys fails when the English catalog keeps a key that no code names, literally or by a
+// prefix literal, so strings of removed pages do not linger.
+func TestCatalogHasNoUnusedKeys(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "platform", "i18n", "catalog", "en.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var en map[string]string
+	if err := json.Unmarshal(raw, &en); err != nil {
+		t.Fatal(err)
+	}
+	used := map[string]bool{}
+	var prefixes []string
+	err = filepath.WalkDir(filepath.Join("..", ".."), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if n := d.Name(); n == ".git" || n == "node_modules" || n == "bin" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".templ") && !strings.HasSuffix(path, ".js") && (!strings.HasSuffix(path, ".go") ||
+			strings.HasSuffix(path, "_templ.go") || strings.HasSuffix(path, "_test.go")) {
+			return nil
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, m := range keyLiteral.FindAllStringSubmatch(string(src), -1) {
+			if k := m[1]; strings.HasSuffix(k, ".") || strings.HasSuffix(k, "_") {
+				prefixes = append(prefixes, k)
+			} else {
+				used[k] = true
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k := range en {
+		if used[k] || slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(k, p) }) {
+			continue
+		}
+		t.Errorf("catalog key %q is not used: remove it from every locale", k)
 	}
 }
 

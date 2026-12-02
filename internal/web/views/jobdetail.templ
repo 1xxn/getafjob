@@ -87,9 +87,9 @@ templ JobPage(d JobData) {
 						</a>
 					}
 					if d.ApplicationState != "" {
-						<a href="/pipeline" class="ui-menu-item">
+						<a href={ templ.URL("/applications/" + d.ApplicationID) } class="ui-menu-item">
 							@ui.Icon("columns")
-							<span>{ T(ctx, "jobs.view_in_tracker") }</span>
+							<span>{ T(ctx, "jobs.view_application") }</span>
 						</a>
 					}
 					if d.Row.Blocked {
@@ -119,7 +119,7 @@ templ JobPage(d JobData) {
 						@ExternalApply(d.ApplyMode, d.ApplyHost, or(d.ApplyURL, d.URL), d.Row.ID)
 					}
 					@ui.Card(ui.CardProps{Title: T(ctx, "jobs.reasons"), Subtitle: T(ctx, "match.decision."+d.Row.Decision) + " · " +
-						T(ctx, "jobs.score", "score", d.Row.Score) + " · " + T(ctx, "jobs.computed", "when", d.Computed)}) {
+						T(ctx, "jobs.score", "fit", d.Row.Score) + " · " + T(ctx, "jobs.computed", "when", d.Computed)}) {
 						<ul class="job-reasons">
 							for _, rs := range d.Reasons {
 								<li class={ templ.KV("job-reason-hard", rs.Hard) }>

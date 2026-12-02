@@ -226,7 +226,7 @@ templ setupAfter(autoScore int) {
 	<section class="wiz-card stack" aria-labelledby="setup-after" data-setup-after={ boolAttr(autoScore > 0) }>
 		<h2 id="setup-after">{ T(ctx, "setup.after.title") }</h2>
 		if autoScore > 0 {
-			<p>{ T(ctx, "setup.after.auto", "score", autoScore) }</p>
+			<p>{ T(ctx, "setup.after.auto", "fit", autoScore) }</p>
 		} else {
 			<p>{ T(ctx, "setup.after.manual") }</p>
 		}

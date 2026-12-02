@@ -504,7 +504,7 @@ func TestNotifyBundlesFiveApprovalsIntoOneMail(t *testing.T) {
 	if sent, err := svc.FlushEmailBundles(ctx); err != nil || sent != 1 || len(em.sentTo) != 1 {
 		t.Fatalf("at 15m window: sent=%d err=%v mails=%d", sent, err, len(em.sentTo))
 	}
-	if !strings.Contains(em.sentSubj[0], "5 applications wait for approval") {
+	if !strings.Contains(em.sentSubj[0], "5 applications wait for your review") {
 		t.Errorf("subject = %q", em.sentSubj[0])
 	}
 	for i := 1; i <= 5; i++ {

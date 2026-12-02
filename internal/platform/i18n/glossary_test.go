@@ -1,10 +1,8 @@
 package i18n
 
 import (
-	"os"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 )
@@ -13,11 +11,11 @@ import (
 var retired = map[Locale][]string{
 	EN: {"inbox", "run", "runs", "queue", "queued", "parked", "runner", "runners", "crawl", "crawled", "crawling",
 		"token", "tokens", "approve", "approval", "approvals", "approved", "match", "matches", "score", "pipeline",
-		"tracker", "autonomous", "getafjob"},
+		"tracker", "autonomous", "getafjob", "blocklist", "vapid"},
 	DE: {"stelle", "stellen", "treffer", "match", "matches", "score", "punktzahl", "bewertung", "eingang",
 		"rückfrage", "rückfragen", "freigabe", "freigaben", "freigeben", "freigegeben", "lauf", "läufe", "laufs",
 		"warteschlange", "geparkt", "parken", "runner", "crawlen", "gecrawlt", "synchronisiert", "token", "tracker",
-		"pipeline", "antwortbank", "autonom", "getafjob"},
+		"pipeline", "antwortbank", "autonom", "getafjob", "blockliste", "sperrliste", "übersprungen", "vapid"},
 }
 
 // Operator and developer pages keep their technical words; public pages and mails may name the product.
@@ -26,8 +24,6 @@ var (
 	nameAllowed    = []string{"privacy.", "mail.", "login.", "invite.", "notify."}
 	letters        = regexp.MustCompile(`\p{L}+`)
 )
-
-const knownFile = "testdata/glossary_known.txt"
 
 func retiredWords(key string, l Locale, msg string) []string {
 	if slices.ContainsFunc(glossaryExempt, func(p string) bool { return strings.HasPrefix(key, p) }) {
@@ -46,44 +42,24 @@ func retiredWords(key string, l Locale, msg string) []string {
 	return found
 }
 
-// TestCatalogUsesTheGlossary: no new text uses a retired word. The strings that still do are listed in
-// testdata/glossary_known.txt; the list only shrinks (GETAFJOB_UPDATE_GLOSSARY=1 rewrites it after a cleanup).
+// TestCatalogUsesTheGlossary: no text uses a retired word.
 func TestCatalogUsesTheGlossary(t *testing.T) {
-	offending := map[string][]string{}
 	for _, l := range Locales {
 		for k, msg := range catalogs[l] {
 			if w := retiredWords(k, l, msg); len(w) > 0 {
-				offending[k] = append(offending[k], string(l)+": "+strings.Join(w, ", "))
+				t.Errorf("%s %s uses a retired word (%s); use the glossary of ADR 0036", l, k, strings.Join(w, ", "))
 			}
 		}
 	}
-	keys := make([]string, 0, len(offending))
-	for k := range offending {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	if os.Getenv("GETAFJOB_UPDATE_GLOSSARY") == "1" {
-		if err := os.WriteFile(knownFile, []byte(strings.Join(keys, "\n")+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	raw, err := os.ReadFile(knownFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	known := map[string]bool{}
-	for _, k := range strings.Fields(string(raw)) {
-		known[k] = true
-	}
-	for _, k := range keys {
-		if !known[k] {
-			t.Errorf("%s uses a retired word (%s); use the glossary of ADR 0036", k, strings.Join(offending[k], "; "))
-		}
-	}
-	for k := range known {
-		if _, ok := offending[k]; !ok {
-			t.Errorf("%s no longer uses a retired word: remove it from %s", k, knownFile)
+}
+
+// TestCatalogHasNoSemicolons: job seekers read short sentences; a semicolon joins two that should stand apart.
+func TestCatalogHasNoSemicolons(t *testing.T) {
+	for _, l := range Locales {
+		for k, msg := range catalogs[l] {
+			if strings.Contains(msg, ";") && !slices.ContainsFunc(glossaryExempt, func(p string) bool { return strings.HasPrefix(k, p) }) {
+				t.Errorf("%s %s: %q has a semicolon; split the sentence", l, k, msg)
+			}
 		}
 	}
 }
