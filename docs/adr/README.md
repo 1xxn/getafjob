@@ -37,7 +37,8 @@ rewritten once accepted: a changed decision gets a new ADR that supersedes the o
 | [0029](0029-hybrid-matching-with-static-embeddings.md) | Hybrid matching with a tech skill dictionary and static embeddings | accepted |
 | [0030](0030-approval-on-sites-the-job-does-not-name.md) | Approval on sites the job does not name | accepted |
 | [0031](0031-learned-score-weights-per-user.md) | Learned score weights per user | accepted |
-| [0032](0032-product-model-and-vocabulary.md) | Product model and vocabulary | accepted |
-| [0033](0033-navigation-and-settings.md) | Navigation and settings | accepted |
+| [0032](0032-product-model-and-vocabulary.md) | Product model and vocabulary | states and glossary superseded by 0036 |
+| [0033](0033-navigation-and-settings.md) | Navigation and settings | navigation superseded by 0036 |
 | [0034](0034-product-scope.md) | Product scope | accepted |
 | [0035](0035-design-language.md) | Design language "Precise" | accepted |
+| [0036](0036-start-as-inbox-and-application-phases.md) | Start as the inbox, application phases and the final vocabulary | accepted |

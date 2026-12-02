@@ -1,6 +1,6 @@
 # 0032. Product model and vocabulary
 
-- Status: accepted
+- Status: accepted; states and glossary superseded by [0036](0036-start-as-inbox-and-application-phases.md)
 - Date: 2026-12-01
 - Deciders: maintainer
 
