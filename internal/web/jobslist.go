@@ -65,7 +65,7 @@ var freshnessDays = map[string]int{"24h": 1, "3d": 3, "7d": 7, "14d": 14, "30d":
 func parseListQuery(v url.Values) listQuery {
 	q := listQuery{Query: v.Get("q"), Decision: v.Get("decision"), Workplace: v.Get("workplace"),
 		Location: v.Get("location"), Source: v.Get("source"), Freshness: v.Get("freshness"), Sort: v.Get("sort")}
-	if !slices.Contains([]string{"relevant", "match", "maybe", "skip", "all", "blocked"}, q.Decision) {
+	if !slices.Contains([]string{"relevant", "match", "maybe", "skip", "all", "saved", "blocked"}, q.Decision) {
 		q.Decision = "relevant"
 	}
 	if _, ok := freshnessDays[q.Freshness]; !ok {
@@ -99,6 +99,8 @@ func (q listQuery) filter() matching.Filter {
 		f.Decisions = []matching.Decision{matching.Match, matching.Maybe}
 	case "match", "maybe", "skip":
 		f.Decisions = []matching.Decision{matching.Decision(q.Decision)}
+	case "saved":
+		f.SavedOnly = true
 	case "blocked":
 		f.Blocked = true
 	}

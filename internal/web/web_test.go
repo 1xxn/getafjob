@@ -207,7 +207,7 @@ func TestInvitationAndSignOut(t *testing.T) {
 
 	home := a.do(http.MethodGet, "/", nil, session, nil)
 	body := home.Body.String()
-	if home.Code != http.StatusOK || !strings.Contains(body, "Willkommen") || !strings.Contains(body, `lang="de"`) {
+	if home.Code != http.StatusOK || !strings.Contains(body, "Finden wir deinen nächsten Job") || !strings.Contains(body, `lang="de"`) {
 		t.Fatalf("home %d: %s", home.Code, body)
 	}
 	if strings.Contains(body, "<script>alert(1)") || !strings.Contains(body, "&lt;script&gt;") {
@@ -258,7 +258,7 @@ func TestMagicLinkSignIn(t *testing.T) {
 	}
 	rec := a.do(http.MethodPost, signin, url.Values{}, "", nil)
 	session := sessionFrom(t, rec)
-	if home := a.do(http.MethodGet, "/", nil, session, nil); home.Code != http.StatusOK || !strings.Contains(home.Body.String(), "Welcome, Max.") {
+	if home := a.do(http.MethodGet, "/", nil, session, nil); home.Code != http.StatusOK || !strings.Contains(home.Body.String(), `class="shell-user-name">Max</span>`) {
 		t.Fatalf("home %d", home.Code)
 	}
 	if rec := a.do(http.MethodPost, signin, url.Values{}, "", nil); rec.Code != http.StatusBadRequest {
@@ -1483,19 +1483,20 @@ func TestDashboardCalmStartPage(t *testing.T) {
 
 	home := a.do(http.MethodGet, "/", nil, session, nil).Body.String()
 	for _, want := range []string{
-		`id="dash-status"`,
-		"1 application waits for you.",
-		"Complete profile",
+		`id="start-list"`,
+		"Nothing needs you right now.",
+		"Complete it",
 		"Principal Go Architect",
-		"Very good · 88",
+		"Strong fit · 88",
 		"Senior Platform Engineer",
-		"Good · 65",
+		"Good fit · 65",
 	} {
 		if !strings.Contains(home, want) {
 			t.Errorf("dashboard missing %q in:\n%s", want, home)
 		}
 	}
-	for _, unwanted := range []string{`id="dash-pipeline"`, "dash-kpis"} {
+	// An incomplete profile is a note, not an application that waits (#616).
+	for _, unwanted := range []string{"application waits for you", `id="dash-pipeline"`, "dash-kpis"} {
 		if strings.Contains(home, unwanted) {
 			t.Errorf("dashboard unexpectedly contains %q", unwanted)
 		}

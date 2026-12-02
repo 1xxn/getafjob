@@ -10,19 +10,19 @@ import (
 // The core pages with the demo user's data pass axe (WCAG A/AA) and fit a tablet, light and dark. Phone and
 // desktop sizes are covered by TestPagesRender.
 func TestAccessibility(t *testing.T) {
-	all := []string{"/", "/jobs", "/applications", "/needs-input", "/approvals", "/pipeline", "/activity", "/profile",
+	all := []string{"/", "/jobs", "/applications", "/applications?view=list", "/activity", "/profile",
 		"/settings/automation", "/setup/matches", "/searches"}
 	for _, v := range []struct {
 		name   string
 		scheme string
 		paths  []string // the dark run checks the pages with the most colors only
-	}{{"tablet-light", "light", all}, {"tablet-dark", "dark", []string{"/", "/jobs", "/pipeline", "/activity"}}} {
+	}{{"tablet-light", "light", all}, {"tablet-dark", "dark", []string{"/", "/jobs", "/applications", "/activity"}}} {
 		t.Run(v.name, func(t *testing.T) {
 			tab := OpenIn(t, Demo(t), 768, 1024, v.scheme)
 			tab.Go("/jobs?source=demo")
 			job := strings.Trim(tab.Eval("return document.querySelector('.job-row')?.dataset.id || ''"), `"`)
 			tab.Go("/applications")
-			app := strings.Trim(tab.Eval("return document.querySelector('[data-app-row]')?.dataset.id || ''"), `"`)
+			app := strings.Trim(tab.Eval("return document.querySelector('[data-card]')?.dataset.id || ''"), `"`)
 			paths := v.paths
 			if job != "" {
 				paths = append(paths, "/jobs/"+job)

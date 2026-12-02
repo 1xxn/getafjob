@@ -394,7 +394,7 @@ func (s *Server) applicationAnswer(w http.ResponseWriter, r *http.Request, u *id
 		s.render(w, r, http.StatusOK, views.AnswerSent(appID.String(), sess != nil, more))
 		return
 	}
-	if back := r.PostFormValue("back"); strings.HasPrefix(back, "/needs-input") {
+	if back := r.PostFormValue("back"); startBack(r) {
 		http.Redirect(w, r, localBack(back), http.StatusSeeOther) //nolint:gosec // localBack keeps only paths on this site
 		return
 	}
@@ -559,8 +559,8 @@ func (s *Server) suggestionAccept(w http.ResponseWriter, r *http.Request, u *ide
 		s.failed(w, r, u, err)
 		return
 	}
-	if r.PostFormValue("back") == "/pipeline" {
-		http.Redirect(w, r, "/pipeline", http.StatusSeeOther)
+	if r.PostFormValue("back") == "/applications" {
+		http.Redirect(w, r, "/applications", http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/applications/"+appID.String(), http.StatusSeeOther) //nolint:gosec // G710: appID is a parsed UUID
@@ -585,8 +585,8 @@ func (s *Server) suggestionDismiss(w http.ResponseWriter, r *http.Request, u *id
 		s.failed(w, r, u, err)
 		return
 	}
-	if r.PostFormValue("back") == "/pipeline" {
-		http.Redirect(w, r, "/pipeline", http.StatusSeeOther)
+	if r.PostFormValue("back") == "/applications" {
+		http.Redirect(w, r, "/applications", http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/applications/"+appID.String(), http.StatusSeeOther) //nolint:gosec // G710: appID is a parsed UUID

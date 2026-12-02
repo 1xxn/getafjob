@@ -78,7 +78,7 @@ func opts(cur string, pairs ...string) []ui.Option {
 
 func decisionOptions(ctx context.Context, d JobsData) []ui.Option {
 	o := opts(d.Decision, "relevant", T(ctx, "jobs.decision.relevant"), "match", T(ctx, "match.decision.match"),
-		"maybe", T(ctx, "match.decision.maybe"), "skip", T(ctx, "match.decision.skip"), "all", T(ctx, "jobs.decision.all"))
+		"maybe", T(ctx, "match.decision.maybe"), "skip", T(ctx, "match.decision.skip"), "saved", T(ctx, "jobs.decision.saved"), "all", T(ctx, "jobs.decision.all"))
 	if d.BlockedCount > 0 || d.Decision == "blocked" {
 		o = append(o, opts(d.Decision, "blocked", T(ctx, "jobs.decision.blocked", "count", d.BlockedCount))...)
 	}

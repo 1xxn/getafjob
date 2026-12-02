@@ -4,101 +4,13 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
-	"github.com/google/uuid"
-
-	"github.com/1xxn/getafjob/internal/application"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/profile"
 	"github.com/1xxn/getafjob/internal/web/views"
 )
 
 // needsInputPage is the inbox of runs waiting for the user; ?app= opens one beside the list.
-func (s *Server) needsInputPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	d, ok := s.needsInput(w, r, u)
-	if !ok {
-		return
-	}
-	s.render(w, r, http.StatusOK, views.NeedsInputPage(d))
-}
-
-// needsInputList renders the inbox alone for live refreshes.
-func (s *Server) needsInputList(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	d, ok := s.needsInput(w, r, u)
-	if !ok {
-		return
-	}
-	d.Open = nil // the list only marks it
-	s.render(w, r, http.StatusOK, views.NIList(d))
-}
-
-func (s *Server) needsInput(w http.ResponseWriter, r *http.Request, u *identity.User) (views.NeedsInputData, bool) {
-	d := views.NeedsInputData{Name: u.DisplayName}
-	if s.Apps == nil {
-		return d, true
-	}
-	ctx := r.Context()
-	apps, reasons, err := s.Apps.List(ctx, u.ID)
-	if err != nil {
-		s.failed(w, r, u, err)
-		return d, false
-	}
-	open, _ := uuid.Parse(r.URL.Query().Get("app"))
-	now := time.Now()
-	var openApp *application.PipelineApplication
-	for i, a := range apps {
-		waiting := a.State == application.NeedsInput ||
-			(a.State == application.Parked && parkReasonKey(reasons[a.ID]) == "dash.park.answers")
-		if !waiting {
-			continue
-		}
-		it := views.NIItem{ID: a.ID.String(), Title: a.Title, Company: a.Company, Since: a.UpdatedAt, LeftMin: -1,
-			Current: a.ID == open}
-		if a.State == application.NeedsInput && a.HandoffUntil != nil {
-			it.LeftMin = max(0, int(a.HandoffUntil.Sub(now).Minutes()))
-		}
-		if qs, err := s.Apps.Questions(ctx, u.ID, a.ID); err == nil {
-			for _, q := range qs {
-				if q.Kind == application.QuestionField && q.Label != "" {
-					it.Count++
-				}
-			}
-		}
-		if it.Current {
-			openApp = &apps[i]
-		}
-		d.Items = append(d.Items, it)
-	}
-	// Oldest first: the run that waits longest is the next to give up.
-	slices.SortStableFunc(d.Items, func(a, b views.NIItem) int { return a.Since.Compare(b.Since) })
-	if openApp != nil {
-		det, ok := s.applicationDetail(w, r, u, openApp.ID)
-		if !ok {
-			return d, false
-		}
-		s.suggestAnswers(r, u, det.Questions)
-		o := &views.NIOpen{HandoffData: det.HandoffData, LeftMin: -1}
-		for _, it := range d.Items {
-			if it.Current {
-				o.LeftMin = it.LeftMin
-			}
-		}
-		d.Open = o
-	}
-	return d, true
-}
-
-// suggestAnswers fills empty drafts with the answer to the most similar question in the answer bank. Exact matches
-// never get here (the run fills those itself), so this looks for questions that share most of their words.
 func (s *Server) suggestAnswers(r *http.Request, u *identity.User, qs []views.HandoffQuestion) {
 	if s.Items == nil || len(qs) == 0 {
 		return

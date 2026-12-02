@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -23,48 +24,23 @@ const appsPageSize = 50
 // appBulkActions are the actions of the application list's bulk bar.
 var appBulkActions = map[string]string{"retry": "retry", "park": "park"}
 
-// appGroupOrder is the order of the state filters; "attention" is what waits for the user.
-var appGroupOrder = []string{"all", "attention", "active", "sent", "saved", "closed"}
-
-// appGroup sorts a state into one filter group.
-func appGroup(st application.State) string {
-	switch st {
-	case application.NeedsInput, application.Parked, application.Failed, application.SubmitUnknown:
-		return "attention"
-	case application.Queued, application.Running, application.Submitting:
-		return "active"
-	case application.Submitted, application.Confirmed, application.Interview, application.Offer:
-		return "sent"
-	case application.Discovered, application.Matched:
-		return "saved"
-	default: // rejected, withdrawn, skipped
-		return "closed"
-	}
-}
+// appGroupOrder are the filters of the list: all, then the phases.
+var appGroupOrder = append([]string{"all"}, appPhases...)
 
 // appTone colors a state: what waits for the user stands out, what is done is calm.
 func appTone(st application.State) ui.Tone {
-	switch appGroup(st) {
-	case "attention":
-		if st == application.Failed || st == application.SubmitUnknown {
-			return ui.Danger
-		}
+	switch st {
+	case application.Failed, application.SubmitUnknown:
+		return ui.Danger
+	case application.NeedsInput, application.Parked:
 		return ui.Warning
-	case "active":
+	case application.Queued, application.Running, application.Submitting:
 		return ui.Info
-	case "sent":
+	case application.Submitted, application.Confirmed, application.Interview, application.Offer:
 		return ui.Success
 	default:
 		return ui.Neutral
 	}
-}
-
-// appStepKey is the catalog key of the last step: the park reason for parked applications, else the state's hint.
-func appStepKey(st application.State, parkReason string) string {
-	if st == application.Parked {
-		return parkReasonKey(parkReason)
-	}
-	return "apps.step." + string(st)
 }
 
 type appsQuery struct {
@@ -73,7 +49,7 @@ type appsQuery struct {
 }
 
 func parseAppsQuery(v url.Values) appsQuery {
-	q := appsQuery{Query: strings.TrimSpace(v.Get("q")), Group: v.Get("group")}
+	q := appsQuery{Query: strings.TrimSpace(v.Get("q")), Group: v.Get("phase")}
 	if len(q.Query) > 200 {
 		q.Query = q.Query[:200]
 	}
@@ -87,18 +63,15 @@ func parseAppsQuery(v url.Values) appsQuery {
 }
 
 func (q appsQuery) url() string {
-	v := url.Values{}
+	v := url.Values{"view": {"list"}}
 	if q.Query != "" {
 		v.Set("q", q.Query)
 	}
 	if q.Group != "all" {
-		v.Set("group", q.Group)
+		v.Set("phase", q.Group)
 	}
 	if q.Page > 1 {
 		v.Set("page", strconv.Itoa(q.Page))
-	}
-	if len(v) == 0 {
-		return "/applications"
 	}
 	return "/applications?" + v.Encode()
 }
@@ -106,6 +79,10 @@ func (q appsQuery) url() string {
 func (s *Server) applicationsPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	if r.URL.Query().Get("view") != "list" {
+		s.applicationsBoard(w, r, u)
 		return
 	}
 	q := parseAppsQuery(r.URL.Query())
@@ -116,7 +93,7 @@ func (s *Server) applicationsPage(w http.ResponseWriter, r *http.Request, u *ide
 			s.failed(w, r, u, err)
 			return
 		}
-		buildAppsData(&d, q, apps, reasons)
+		buildAppsData(r.Context(), &d, q, apps, reasons)
 	}
 	if partial(r) {
 		s.render(w, r, http.StatusOK, views.AppsResults(d))
@@ -126,7 +103,7 @@ func (s *Server) applicationsPage(w http.ResponseWriter, r *http.Request, u *ide
 }
 
 // buildAppsData filters by search and group, counts the groups (after the search) and cuts one page.
-func buildAppsData(d *views.AppsData, q appsQuery, apps []application.PipelineApplication, reasons map[uuid.UUID]string) {
+func buildAppsData(ctx context.Context, d *views.AppsData, q appsQuery, apps []application.PipelineApplication, reasons map[uuid.UUID]string) {
 	d.Any = len(apps) > 0
 	needle := strings.ToLower(q.Query)
 	counts := map[string]int{}
@@ -135,20 +112,28 @@ func buildAppsData(d *views.AppsData, q appsQuery, apps []application.PipelineAp
 		if needle != "" && !strings.Contains(strings.ToLower(a.Title+" "+a.Company), needle) {
 			continue
 		}
-		g := appGroup(a.State)
+		reasonKey := ""
+		if a.State == application.Parked {
+			reasonKey = parkReasonKey(reasons[a.ID])
+		}
+		g := appPhase(a.State, reasonKey)
+		if g == "" {
+			continue // saved jobs belong to Jobs
+		}
 		counts["all"]++
 		counts[g]++
 		if q.Group != "all" && q.Group != g {
 			continue
 		}
+		need, needHref, line := appLine(ctx, a.ID, a.State, reasonKey)
 		rows = append(rows, views.AppRow{ID: a.ID.String(), JobID: a.JobID, Title: a.Title, Company: a.Company,
-			State: string(a.State), StateKey: "apps.state." + string(a.State), Tone: appTone(a.State),
-			Live: liveStates[a.State], StepKey: appStepKey(a.State, reasons[a.ID]), Updated: a.UpdatedAt})
+			State: string(a.State), Phase: g, Tone: appTone(a.State), Live: liveStates[a.State], Need: need,
+			NeedHref: needHref, Line: line, Updated: a.UpdatedAt})
 	}
 	// Newest change first; what waits for the user comes before the rest in the "all" view.
 	slices.SortStableFunc(rows, func(x, y views.AppRow) int {
 		if q.Group == "all" {
-			ax, ay := appGroup(application.State(x.State)) == "attention", appGroup(application.State(y.State)) == "attention"
+			ax, ay := appTone(application.State(x.State)) == ui.Warning, appTone(application.State(y.State)) == ui.Warning
 			if ax != ay {
 				if ax {
 					return -1
@@ -253,7 +238,7 @@ func (s *Server) applicationRetry(w http.ResponseWriter, r *http.Request, u *ide
 		key = "flash.apps.retry_none"
 	}
 	s.flash(w, key)
-	http.Redirect(w, r, "/applications/"+appID.String(), http.StatusSeeOther) //nolint:gosec // G710: appID is a parsed UUID
+	s.backToApp(w, r, appID)
 }
 
 // applicationReconcile records the user's answer for a run that crashed while sending: it was sent or it was not.
@@ -276,6 +261,15 @@ func (s *Server) applicationReconcile(w http.ResponseWriter, r *http.Request, u 
 		key = "flash.apps.unchanged"
 	}
 	s.flash(w, key)
+	s.backToApp(w, r, appID)
+}
+
+// backToApp returns to the start page when the action came from there, else to the application.
+func (s *Server) backToApp(w http.ResponseWriter, r *http.Request, appID uuid.UUID) {
+	if startBack(r) {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, "/applications/"+appID.String(), http.StatusSeeOther) //nolint:gosec // G710: appID is a parsed UUID
 }
 
@@ -285,7 +279,7 @@ func appActions(d views.AppDetailData, st application.State) []views.AppAction {
 	var out []views.AppAction
 	switch {
 	case d.ApprovalAsked:
-		out = append(out, views.AppAction{Key: "apps.action.review", Icon: "check-circle", Href: "/approvals", Variant: "primary"})
+		out = append(out, views.AppAction{Key: "apps.action.review", Icon: "check-circle", Href: "/?app=" + d.AppID, Variant: "primary"})
 	case len(d.Questions) > 0:
 		out = append(out, views.AppAction{Key: "apps.action.answer", Icon: "message", Href: base + "#questions", Variant: "primary"})
 	}

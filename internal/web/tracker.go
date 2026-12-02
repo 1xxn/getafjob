@@ -61,12 +61,12 @@ func (s *Server) trackerSaveNotes(w http.ResponseWriter, r *http.Request, u *ide
 			}
 		}
 	}
-	if back := r.PostFormValue("back"); strings.HasPrefix(back, "/applications/") || back == "/pipeline" {
+	if back := r.PostFormValue("back"); strings.HasPrefix(back, "/applications/") || back == "/applications" {
 		s.flash(w, "flash.apps.notes")
 		http.Redirect(w, r, localBack(back), http.StatusSeeOther) //nolint:gosec // localBack keeps only paths on this site
 		return
 	}
-	http.Redirect(w, r, "/pipeline", http.StatusSeeOther)
+	http.Redirect(w, r, "/applications", http.StatusSeeOther)
 }
 
 func (s *Server) jobBookmark(w http.ResponseWriter, r *http.Request, u *identity.User) {
@@ -117,7 +117,7 @@ func (s *Server) jobApplyExternal(w http.ResponseWriter, r *http.Request, u *ide
 		s.failed(w, r, u, err)
 		return
 	}
-	http.Redirect(w, r, "/pipeline", http.StatusSeeOther)
+	http.Redirect(w, r, "/applications", http.StatusSeeOther)
 }
 
 func (s *Server) trackerAddExternal(w http.ResponseWriter, r *http.Request, u *identity.User) {
@@ -138,18 +138,18 @@ func (s *Server) trackerAddExternal(w http.ResponseWriter, r *http.Request, u *i
 	if err != nil {
 		s.Logger.WarnContext(r.Context(), "tracker external import failed", "err", err)
 		s.flash(w, "flash.pl.import_error")
-		http.Redirect(w, r, "/pipeline", http.StatusSeeOther)
+		http.Redirect(w, r, "/applications", http.StatusSeeOther)
 		return
 	}
 	if _, err := s.Apps.ApplyExternal(r.Context(), u.ID, jobID); err != nil {
 		if errors.Is(err, application.ErrTransition) {
 			s.flash(w, "flash.pl.in_run")
-			http.Redirect(w, r, "/pipeline", http.StatusSeeOther)
+			http.Redirect(w, r, "/applications", http.StatusSeeOther)
 			return
 		}
 		s.failed(w, r, u, err)
 		return
 	}
 	s.flash(w, "flash.pl.external")
-	http.Redirect(w, r, "/pipeline", http.StatusSeeOther)
+	http.Redirect(w, r, "/applications", http.StatusSeeOther)
 }

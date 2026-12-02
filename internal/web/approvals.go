@@ -12,61 +12,6 @@ import (
 	"github.com/1xxn/getafjob/internal/web/views"
 )
 
-func (s *Server) approvalsPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	var rows []views.ApprovalRow
-	if s.Apps != nil {
-		list, err := s.Apps.Approvals(r.Context(), u.ID)
-		if err != nil {
-			s.failed(w, r, u, err)
-			return
-		}
-		var docMap map[uuid.UUID]string
-		if s.Documents != nil {
-			docMap = make(map[uuid.UUID]string)
-			if docs, err := s.Documents.List(r.Context(), u.ID); err == nil {
-				for _, doc := range docs {
-					label := doc.Label
-					if label == "" {
-						label = doc.Name
-					}
-					docMap[doc.ID] = label
-				}
-			}
-		}
-		for _, a := range list {
-			var reasons []string
-			for _, re := range a.Reasons {
-				reasons = append(reasons, views.T(r.Context(), "rule.reason."+string(re)))
-			}
-			cvVariant := ""
-			if a.CvDocumentID != nil && docMap != nil {
-				cvVariant = docMap[*a.CvDocumentID]
-			}
-			rows = append(rows, views.ApprovalRow{
-				ID:        a.ID.String(),
-				JobID:     a.JobID,
-				State:     string(a.State),
-				Title:     a.Title,
-				Company:   a.Company,
-				Score:     a.Score,
-				CVVariant: cvVariant,
-				Reasons:   reasons,
-				AskedAt:   a.Asked,
-			})
-		}
-	}
-	d := views.ApprovalsData{Name: u.DisplayName, Rows: rows}
-	if partial(r) {
-		s.render(w, r, http.StatusOK, views.ApprovalsList(d))
-		return
-	}
-	s.render(w, r, http.StatusOK, views.ApprovalsPage(d))
-}
-
 func (s *Server) approvalApprove(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -86,7 +31,7 @@ func (s *Server) approvalApprove(w http.ResponseWriter, r *http.Request, u *iden
 		}
 	}
 	s.flash(w, key)
-	http.Redirect(w, r, "/approvals", http.StatusSeeOther)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 // approvalBulkActions are the actions of the approval list's bulk bar.
@@ -110,7 +55,7 @@ func (s *Server) approvalsBulk(w http.ResponseWriter, r *http.Request, u *identi
 		}
 	}
 	if !known || len(ids) == 0 || len(ids) > appsPageSize || s.Apps == nil {
-		http.Redirect(w, r, "/approvals", http.StatusSeeOther)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
 	done := 0
@@ -136,7 +81,7 @@ func (s *Server) approvalsBulk(w http.ResponseWriter, r *http.Request, u *identi
 		key += "_partial"
 	}
 	s.flash(w, key)
-	http.Redirect(w, r, "/approvals", http.StatusSeeOther)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 // approvalReview renders what an approval would send, for the review drawer.
@@ -207,8 +152,8 @@ func (s *Server) approvalSetCV(w http.ResponseWriter, r *http.Request, u *identi
 				}
 			}
 		}
-		s.approvalsPage(w, r, u)
+		http.Redirect(w, r, "/?app="+appID.String(), http.StatusSeeOther) //nolint:gosec // G710: appID is a parsed UUID
 		return
 	}
-	http.Redirect(w, r, "/approvals", http.StatusSeeOther)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

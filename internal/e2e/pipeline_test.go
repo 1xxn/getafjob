@@ -52,16 +52,16 @@ func TestPipeline(t *testing.T) {
 	}
 	tab.Go("/jobs/" + id)
 	tab.Click(`.jd-actions form[action$="/apply-external"] button`)
-	tab.WaitWithin(15*time.Second, "location.pathname === '/pipeline'")
-	card := `[data-col="applied"] [data-card][data-job="` + id + `"]`
+	tab.WaitWithin(15*time.Second, "location.pathname === '/applications'")
+	card := `[data-col="sent"] [data-card][data-job="` + id + `"]`
 	tab.El(card)
 	app := strings.Trim(tab.Eval("return document.querySelector('"+strings.ReplaceAll(card, `"`, `\"`)+"').dataset.id"), `"`)
 	sel := `[data-card][data-id="` + app + `"]`
 
 	// A second tab watches the board.
 	other := OpenIn(t, Demo(t), 1440, 900, "light")
-	other.Go("/pipeline")
-	other.El(`[data-col="applied"] ` + sel)
+	other.Go("/applications")
+	other.El(`[data-col="sent"] ` + sel)
 
 	// Keyboard: open the card's menu and move it to Interview.
 	must(t, tab.El(sel+` .ui-menu > button`).Focus())
@@ -85,13 +85,14 @@ func TestPipeline(t *testing.T) {
 	tab.Eval("document.getElementById('card-interview').value = '2027-01-15T10:00'; return true")
 	tab.Click(`#card-body form.app-notes button[type="submit"]`)
 	tab.WaitFor("document.querySelector('#card-body a[href$=\"/interview.ics\"]')")
-	if ics := tab.EvalAsync("return (await fetch('/pipeline/" + app + "/interview.ics')).text()"); !strings.Contains(ics, "DTSTART:20270115T100000Z") {
+	// The form takes local time in the instance's zone (Europe/Berlin on the stack): 10:00 in January is 09:00 UTC.
+	if ics := tab.EvalAsync("return (await fetch('/pipeline/" + app + "/interview.ics')).text()"); !strings.Contains(ics, "DTSTART:20270115T090000Z") {
 		t.Fatalf("calendar entry: %s", ics)
 	}
 	tab.Shot("drawer")
 
 	phone := OpenIn(t, Demo(t), 375, 812, "dark")
-	phone.Go("/pipeline")
+	phone.Go("/applications")
 	phone.El("#pl-board")
 	phone.NoOverflow("page")
 }

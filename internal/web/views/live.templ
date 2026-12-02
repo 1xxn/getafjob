@@ -1,10 +1,6 @@
 package views
 
-import (
-	"context"
-
-	"github.com/1xxn/getafjob/internal/web/views/ui"
-)
+import "github.com/1xxn/getafjob/internal/web/views/ui"
 
 // LiveScreenProps describe one live view of a run's browser. The handoff island connects every [data-live-view]
 // on the page and closes the ones that leave it, so a page can show several (grid, focus view, dock).
@@ -66,18 +62,10 @@ templ LiveScreen(p LiveScreenProps) {
 		if p.Controls {
 			<button type="button" data-resume class="ui-btn ui-btn-primary" hidden>{ T(ctx, "handoff.continue") }</button>
 			if !p.AnswerPage {
-				<a data-answers class="ui-btn ui-btn-primary" href={ templ.SafeURL("/needs-input?app=" + p.AppID) } hidden>{ T(ctx, "live.answer_link") }</a>
+				<a data-answers class="ui-btn ui-btn-primary" href={ templ.SafeURL("/?app=" + p.AppID) } hidden>{ T(ctx, "live.answer_link") }</a>
 			}
 		}
 	</div>
-}
-
-// LiveData fills the live center: the user's active runs, waiting ones first, and the run in focus.
-type LiveData struct {
-	Name  string
-	Runs  []ActiveRunItem
-	Queue []QueueRow
-	Focus *ActiveRunItem
 }
 
 func runLabel(r ActiveRunItem) string {
@@ -85,122 +73,6 @@ func runLabel(r ActiveRunItem) string {
 		return r.JobTitle
 	}
 	return r.AppID[:8]
-}
-
-templ runState(r ActiveRunItem) {
-	if r.Waiting {
-		@ui.StatusPill(ui.StatusProps{Label: T(ctx, "live.state.waiting"), Tone: ui.Warning})
-	} else {
-		@ui.StatusPill(ui.StatusProps{Label: T(ctx, "live.state.running"), Tone: ui.Accent, Live: true})
-	}
-}
-
-// LivePage is the live center (/live): every active run as a small live picture, or one run in focus.
-templ LivePage(d LiveData) {
-	@Layout(Page{Title: T(ctx, "live.title"), UserName: d.Name, Handoff: true}) {
-		// The live center shows the runs itself: the floating dock stays hidden here (it keeps its connection).
-		<span hidden data-live-center></span>
-		if d.Focus != nil {
-			@liveFocus(d)
-		} else {
-			<h1>{ T(ctx, "live.title") }</h1>
-			<p class="live-lead">{ T(ctx, "live.lead") }</p>
-			@LiveGrid(d.Runs)
-			@LiveQueue(d.Queue)
-		}
-	}
-}
-
-// LiveGrid is the run grid; it morphs on live events, so running pictures keep their connection.
-templ LiveGrid(runs []ActiveRunItem) {
-	<div id="live-grid" { HX(ctx, "hx-get", "/live/grid", "hx-trigger", "getafjob:app from:body delay:700ms", "hx-swap", "outerMorph transition:false")... }>
-		if len(runs) == 0 {
-			@ui.EmptyState(ui.EmptyProps{Icon: "live", Title: T(ctx, "live.empty.title"), Text: T(ctx, "live.empty.text")}) {
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "nav.jobs"), Href: "/jobs", Variant: "primary"})
-			}
-		} else {
-			<ul class="live-grid">
-				for _, r := range runs {
-					<li id={ "run-" + r.AppID } class={ "live-card", templ.KV("live-card-waiting", r.Waiting) }>
-						@LiveScreen(LiveScreenProps{AppID: r.AppID, Size: "thumb", FPS: 2})
-						<div class="live-card-body">
-							<h2 class="live-card-title"><a href={ templ.SafeURL("/live?run=" + r.AppID) }>{ runLabel(r) }</a></h2>
-							if r.Company != "" {
-								<p class="live-card-company">{ r.Company }</p>
-							}
-							@runState(r)
-						</div>
-					</li>
-				}
-			</ul>
-		}
-	</div>
-}
-
-templ LiveFocusMeta(r ActiveRunItem) {
-	<p
-		id="live-focus-meta"
-		class="live-focus-meta"
-		{ HX(ctx, "hx-get", "/live?run=" + r.AppID, "hx-trigger", "getafjob:app from:body delay:700ms", "hx-swap", "outerMorph transition:false")... }
-	>
-		if r.Company != "" {
-			<span>{ r.Company }</span>
-		}
-		if r.StateKey != "" && !r.Live {
-			@ui.StatusPill(ui.StatusProps{Label: T(ctx, r.StateKey), Tone: r.Tone})
-		} else {
-			// Both live states are rendered; handoff.ts shows the one the live view reports (your turn or running).
-			<span data-live-state="waiting" hidden?={ !r.Waiting }>
-				@ui.StatusPill(ui.StatusProps{Label: T(ctx, "live.state.waiting"), Tone: ui.Warning})
-			</span>
-			<span data-live-state="running" hidden?={ r.Waiting }>
-				@ui.StatusPill(ui.StatusProps{Label: T(ctx, "live.state.running"), Tone: ui.Accent, Live: true})
-			</span>
-		}
-	</p>
-}
-
-templ liveFocus(d LiveData) {
-	<div class="live-focus">
-		<div class="live-focus-main">
-			<p class="live-back">
-				<a href="/live">
-					@ui.Icon("chevron-left")
-					{ T(ctx, "live.all_runs") }
-				</a>
-			</p>
-			<h1>{ runLabel(*d.Focus) }</h1>
-			@LiveFocusMeta(*d.Focus)
-			@LiveScreen(LiveScreenProps{AppID: d.Focus.AppID, Size: "full", Controls: true})
-		</div>
-		<aside class="live-focus-side" aria-label={ T(ctx, "live.actions") }>
-			<div class="live-actions">
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "live.open_app"), Href: "/applications/" + d.Focus.AppID, Icon: "file-text"})
-				if d.Focus.JobID > 0 {
-					@ui.Button(ui.ButtonProps{Label: T(ctx, "live.open_job"), Href: "/jobs/" + i64(d.Focus.JobID), Icon: "briefcase", Variant: "ghost"})
-				}
-				<form method="post" action={ templ.SafeURL("/applications/" + d.Focus.AppID + "/park") } data-confirm={ T(ctx, "live.park_confirm") }>
-					<input type="hidden" name="back" value="/live"/>
-					@ui.Button(ui.ButtonProps{Label: T(ctx, "handoff.park"), Type: "submit", Icon: "pause", Variant: "ghost"})
-				</form>
-			</div>
-			if len(d.Runs) > 1 {
-				<h2 class="live-others-title">{ T(ctx, "live.others") }</h2>
-				<ul class="live-others">
-					for _, r := range d.Runs {
-						if r.AppID != d.Focus.AppID {
-							<li>
-								<a href={ templ.SafeURL("/live?run=" + r.AppID) } class="live-other">
-									<span class="live-other-title">{ runLabel(r) }</span>
-									@runState(r)
-								</a>
-							</li>
-						}
-					}
-				</ul>
-			}
-		</aside>
-	</div>
 }
 
 // liveDock is the floating dock of every signed-in page; it lives in the preserved #live-dock slot, so its
@@ -213,7 +85,7 @@ templ liveDock() {
 				<span data-dock-count></span>
 				@ui.Icon("chevron-up")
 			</button>
-			<a href="/live" class="ui-btn ui-btn-ghost ui-btn-icon" aria-label={ T(ctx, "live.dock.open") } title={ T(ctx, "live.dock.open") }>
+			<a href="/" class="ui-btn ui-btn-ghost ui-btn-icon" aria-label={ T(ctx, "live.dock.open") } title={ T(ctx, "live.dock.open") }>
 				@ui.Icon("external")
 			</a>
 		</header>
@@ -261,47 +133,3 @@ type QueueRow struct {
 }
 
 // queueAction posts an action of the queue panel and morphs the panel with the answer.
-func queueAction(ctx context.Context, id, action string) templ.Attributes {
-	return attrs(HX(ctx, "hx-post", "/live/queue/"+id+"/"+action, "hx-target", "#live-queue",
-		"hx-swap", "outerMorph transition:false"), templ.Attributes{"formaction": "/live/queue/" + id + "/" + action,
-		"data-queue-action": action})
-}
-
-// LiveQueue lists the queued runs in the order they start; the user moves, pauses or cancels them. It morphs on
-// live events, also when another tab changes the order.
-templ LiveQueue(items []QueueRow) {
-	<section id="live-queue" class="live-queue" aria-labelledby="live-queue-title" { HX(ctx, "hx-get", "/live/queue", "hx-trigger", "getafjob:app from:body delay:700ms", "hx-swap", "outerMorph transition:false")... }>
-		<h2 id="live-queue-title">{ T(ctx, "live.queue.title") }</h2>
-		if len(items) == 0 {
-			<p class="muted" data-queue-empty>{ T(ctx, "live.queue.empty") }</p>
-		} else {
-			<p class="muted">{ T(ctx, "live.queue.lead") }</p>
-			<ol class="live-queue-list">
-				for i, it := range items {
-					<li class="live-queue-item" data-queue-item data-id={ it.AppID } data-paused?={ it.Paused }>
-						<span class="live-queue-pos" aria-hidden="true">{ itoa(i + 1) }</span>
-						<div class="live-queue-text">
-							<a href={ templ.SafeURL("/jobs/" + i64(it.JobID)) }>{ or(it.Title, T(ctx, "live.queue.untitled")) }</a>
-							if it.Company != "" {
-								<span class="muted">{ it.Company }</span>
-							}
-							if it.Paused {
-								@ui.Badge(T(ctx, "live.queue.paused"), ui.Warning)
-							}
-						</div>
-						<form method="post" action="/live" class="live-queue-actions">
-							@ui.IconButton(ui.IconButtonProps{Icon: "chevron-up", Label: T(ctx, "live.queue.up"), Type: "submit", Disabled: i == 0, Attrs: queueAction(ctx, it.AppID, "up")})
-							@ui.IconButton(ui.IconButtonProps{Icon: "chevron-down", Label: T(ctx, "live.queue.down"), Type: "submit", Disabled: i == len(items)-1, Attrs: queueAction(ctx, it.AppID, "down")})
-							if it.Paused {
-								@ui.IconButton(ui.IconButtonProps{Icon: "play", Label: T(ctx, "live.queue.resume"), Type: "submit", Attrs: queueAction(ctx, it.AppID, "resume")})
-							} else {
-								@ui.IconButton(ui.IconButtonProps{Icon: "pause", Label: T(ctx, "live.queue.pause"), Type: "submit", Attrs: queueAction(ctx, it.AppID, "pause")})
-							}
-							@ui.IconButton(ui.IconButtonProps{Icon: "x", Label: T(ctx, "live.queue.cancel"), Type: "submit", Variant: "danger", Attrs: queueAction(ctx, it.AppID, "cancel")})
-						</form>
-					</li>
-				}
-			</ol>
-		}
-	</section>
-}

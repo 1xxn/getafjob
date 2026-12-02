@@ -124,7 +124,7 @@ templ StyleGuide(p Page) {
 			<section class="sg-section" aria-labelledby="sg-data">
 				<h2 id="sg-data">{ T(ctx, "styleguide.data") }</h2>
 				<div class="sg-kpis">
-					@ui.KPI(ui.KPIProps{Label: T(ctx, "styleguide.s.kpi_input"), Value: "3", Icon: "inbox", Tone: ui.Warning, Href: "/approvals", LinkLabel: T(ctx, "styleguide.s.open")})
+					@ui.KPI(ui.KPIProps{Label: T(ctx, "styleguide.s.kpi_input"), Value: "3", Icon: "inbox", Tone: ui.Warning, Href: "/", LinkLabel: T(ctx, "styleguide.s.open")})
 					@ui.KPI(ui.KPIProps{Label: T(ctx, "styleguide.s.running"), Value: "2", Icon: "live", Tone: ui.Accent})
 					@ui.KPI(ui.KPIProps{Label: T(ctx, "styleguide.s.kpi_new"), Value: "12", Hint: T(ctx, "styleguide.s.kpi_hint"), Icon: "briefcase", Tone: ui.Info})
 					@ui.KPI(ui.KPIProps{Label: T(ctx, "styleguide.s.sent"), Value: "5", Icon: "send", Tone: ui.Success})
