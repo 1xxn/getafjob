@@ -321,7 +321,18 @@ func (tab *Tab) NoOverflow(what string) {
 // Shot saves a screenshot of the viewport under the test's name.
 func (tab *Tab) Shot(name string) {
 	tab.t.Helper()
-	img, err := tab.Page.Timeout(actionTimeout).Screenshot(false, &proto.PageCaptureScreenshot{Format: proto.PageCaptureScreenshotFormatPng})
+	tab.shot(name, false)
+}
+
+// FullShot saves a screenshot of the whole page, for the review of every page (TestTour).
+func (tab *Tab) FullShot(name string) {
+	tab.t.Helper()
+	tab.shot(name, true)
+}
+
+func (tab *Tab) shot(name string, full bool) {
+	tab.t.Helper()
+	img, err := tab.Page.Timeout(actionTimeout).Screenshot(full, &proto.PageCaptureScreenshot{Format: proto.PageCaptureScreenshotFormatPng})
 	if err != nil {
 		tab.t.Errorf("screenshot %s: %v", name, err)
 		return
