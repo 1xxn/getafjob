@@ -391,13 +391,16 @@ templ PreferencesPage(name string, f Form, section string) {
 							}
 						</div>
 					</fieldset>
-					@ui.Select(withHint(choice(ctx, f, "runner_choice", "profile.runner.", "server", "home_runner", "extension"), T(ctx, "profile.hint.runner_choice")))
 					@ui.Input(input(ctx, f, "min_score", "number", "", 3))
 					if f.Values["limits_on"] == "true" {
 						@ui.Input(input(ctx, f, "daily_limit", "number", "", 3))
 					} else {
 						<p class="ui-hint">{ T(ctx, "profile.hint.no_limits") }</p>
 					}
+					<details class="set-advanced" open?={ f.Values["runner_choice"] != "" && f.Values["runner_choice"] != "server" }>
+						<summary>{ T(ctx, "settings.advanced") }</summary>
+						@ui.Select(withHint(choice(ctx, f, "runner_choice", "profile.runner.", "server", "home_runner", "extension"), T(ctx, "profile.hint.runner_choice")))
+					</details>
 					<h2>{ T(ctx, "profile.easy_apply.title") }</h2>
 					<p class="muted">{ T(ctx, "profile.easy_apply.hint") }</p>
 					if f.Values["easy_apply_admin_enabled"] != "true" {
@@ -438,18 +441,31 @@ templ PreferencesPage(name string, f Form, section string) {
 					@ui.Checkbox(check(ctx, f, "notify_email_search_alerts"))
 					@ui.Checkbox(check(ctx, f, "notify_email_daily_summary"))
 					@ui.Checkbox(webPush(ctx, f))
-					@ui.Checkbox(check(ctx, f, "notify_ntfy_enabled"))
-					@ui.Input(input(ctx, f, "notify_ntfy_url", "url", "", 254))
-					@ui.Input(input(ctx, f, "notify_ntfy_topic", "text", "", 254))
-					@ui.Input(ntfyToken(ctx, f))
+					<div class="set-toggle">
+						@ui.Checkbox(check(ctx, f, "notify_ntfy_enabled"))
+						<div class="set-toggle-body form-grid">
+							@ui.Input(input(ctx, f, "notify_ntfy_url", "url", "", 254))
+							@ui.Input(input(ctx, f, "notify_ntfy_topic", "text", "", 254))
+							@ui.Input(ntfyToken(ctx, f))
+						</div>
+					</div>
+					<h3>{ T(ctx, "profile.notify.when_title") }</h3>
 					if f.Values["time_zone"] != "" {
 						<p class="ui-hint">{ T(ctx, "profile.notify.time_zone", "zone", f.Values["time_zone"]) }</p>
 					}
-					@ui.Checkbox(check(ctx, f, "notify_daily_summary_enabled"))
-					@ui.Input(input(ctx, f, "notify_daily_summary_time", "text", "", 5))
-					@ui.Checkbox(check(ctx, f, "notify_quiet_hours_enabled"))
-					@ui.Input(input(ctx, f, "notify_quiet_hours_start", "text", "", 5))
-					@ui.Input(input(ctx, f, "notify_quiet_hours_end", "text", "", 5))
+					<div class="set-toggle">
+						@ui.Checkbox(check(ctx, f, "notify_daily_summary_enabled"))
+						<div class="set-toggle-body form-grid">
+							@ui.Input(input(ctx, f, "notify_daily_summary_time", "time", "", 5))
+						</div>
+					</div>
+					<div class="set-toggle">
+						@ui.Checkbox(check(ctx, f, "notify_quiet_hours_enabled"))
+						<div class="set-toggle-body form-grid">
+							@ui.Input(input(ctx, f, "notify_quiet_hours_start", "time", "", 5))
+							@ui.Input(input(ctx, f, "notify_quiet_hours_end", "time", "", 5))
+						</div>
+					</div>
 					<div class="app-actions">
 						@saveButton()
 						<button { HX(ctx)... } type="submit" formaction="/preferences/notify/test" class="ui-btn ui-btn-secondary">{ T(ctx, "profile.notify.test") }</button>
@@ -460,11 +476,15 @@ templ PreferencesPage(name string, f Form, section string) {
 					<input type="hidden" name="section" value="integrations"/>
 					<h2>{ T(ctx, "profile.mailbox.title") }</h2>
 					<p class="muted">{ T(ctx, "profile.mailbox.hint") }</p>
-					@ui.Checkbox(check(ctx, f, "mailbox_enabled"))
-					@ui.Input(input(ctx, f, "mailbox_host", "text", "", 254))
-					@ui.Input(input(ctx, f, "mailbox_port", "number", "", 5))
-					@ui.Input(input(ctx, f, "mailbox_username", "text", "", 254))
-					@ui.Input(secret(ctx, f, "mailbox_password", "new-password", true))
+					<div class="set-toggle">
+						@ui.Checkbox(check(ctx, f, "mailbox_enabled"))
+						<div class="set-toggle-body form-grid">
+							@ui.Input(input(ctx, f, "mailbox_host", "text", "", 254))
+							@ui.Input(input(ctx, f, "mailbox_port", "number", "", 5))
+							@ui.Input(input(ctx, f, "mailbox_username", "text", "", 254))
+							@ui.Input(secret(ctx, f, "mailbox_password", "new-password", true))
+						</div>
+					</div>
 					switch f.Values["mailbox_state"] {
 						case "waiting":
 							<p class="ui-hint" data-mailbox-state="waiting">{ T(ctx, "profile.mailbox.waiting") }</p>
@@ -475,12 +495,17 @@ templ PreferencesPage(name string, f Form, section string) {
 								@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: T(ctx, "profile.mailbox.failed", "when", f.Values["mailbox_checked"])})
 							</div>
 					}
-					<h2>{ T(ctx, "profile.assist.title") }</h2>
-					<p class="muted">{ T(ctx, "profile.assist.hint") }</p>
-					<button { HX(ctx)... } type="submit" formaction="/preferences/assist/pair" class="ui-btn ui-btn-secondary">{ T(ctx, "profile.assist.generate_code") }</button>
-					<h2>{ T(ctx, "profile.home_runner.title") }</h2>
-					<p class="muted">{ T(ctx, "profile.home_runner.hint") }</p>
-					<button { HX(ctx)... } type="submit" formaction="/preferences/runner/token" class="ui-btn ui-btn-secondary">{ T(ctx, "profile.home_runner.generate_token") }</button>
+					<details class="set-advanced">
+						<summary>{ T(ctx, "settings.advanced") }</summary>
+						<div class="stack">
+							<h3>{ T(ctx, "profile.assist.title") }</h3>
+							<p class="muted">{ T(ctx, "profile.assist.hint") }</p>
+							<button { HX(ctx)... } type="submit" formaction="/preferences/assist/pair" class="ui-btn ui-btn-secondary">{ T(ctx, "profile.assist.generate_code") }</button>
+							<h3>{ T(ctx, "profile.home_runner.title") }</h3>
+							<p class="muted">{ T(ctx, "profile.home_runner.hint") }</p>
+							<button { HX(ctx)... } type="submit" formaction="/preferences/runner/token" class="ui-btn ui-btn-secondary">{ T(ctx, "profile.home_runner.generate_token") }</button>
+						</div>
+					</details>
 					<div class="app-actions">
 						@saveButton()
 					</div>

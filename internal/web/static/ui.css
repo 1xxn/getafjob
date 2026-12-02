@@ -4653,6 +4653,31 @@
     font-size: var(--text-lg);
   }
 
+  /* A setting with a switch shows its details only while it is on (#640); hidden fields keep their values. */
+  .set-toggle-body {
+    margin: var(--space-2) 0 0 calc(1.125rem + var(--space-2));
+  }
+
+  .set-toggle:has(> .ui-check input[type="checkbox"]:not(:checked)) > .set-toggle-body {
+    display: none;
+  }
+
+  /* technical settings wait behind "Advanced" with defaults that work */
+  .set-advanced {
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--border);
+
+    & > summary {
+      color: var(--text-2);
+      font-weight: var(--weight-medium);
+      cursor: pointer;
+    }
+
+    &[open] > summary {
+      margin-bottom: var(--space-3);
+    }
+  }
+
   /* a part inside a settings card stays below the card's heading */
   .set-main h3 {
     margin: 0;
