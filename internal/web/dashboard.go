@@ -86,7 +86,7 @@ func startRedirect(w http.ResponseWriter, r *http.Request) {
 	if id, err := uuid.Parse(raw); err == nil {
 		to += "?app=" + id.String()
 	}
-	http.Redirect(w, r, to, http.StatusMovedPermanently)
+	http.Redirect(w, r, to, http.StatusMovedPermanently) //nolint:gosec // G710: "/" plus a parsed UUID
 }
 
 // startBack reports whether a form came from the start page, so its action returns there.
@@ -167,8 +167,9 @@ func needsKind(st application.State, reasonKey string) (views.NeedKind, bool) {
 		default:
 			return views.NeedStopped, true
 		}
+	default:
+		return "", false
 	}
-	return "", false
 }
 
 var needOrder = []views.NeedKind{views.NeedTakeOver, views.NeedQuestion, views.NeedReview, views.NeedUnclear,
@@ -235,6 +236,7 @@ func (s *Server) needsYou(w http.ResponseWriter, r *http.Request, u *identity.Us
 			}
 		case views.NeedRunning:
 			it.Line = views.T(ctx, "start.line."+string(a.State))
+		case views.NeedTakeOver: // needsKind never returns it; set above for a question without open fields
 		}
 		if kind == views.NeedRunning {
 			d.Running = append(d.Running, it)
@@ -284,6 +286,7 @@ func (s *Server) needsYou(w http.ResponseWriter, r *http.Request, u *identity.Us
 			}
 		}
 		o.CV.ActionURL = "/approvals/" + det.AppID + "/cv"
+	case views.NeedUnclear, views.NeedStopped, views.NeedRunning: // the detail is enough
 	}
 	d.Open = o
 	return true
