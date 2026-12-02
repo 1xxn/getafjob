@@ -189,22 +189,20 @@ func TestPipelinePage_Unauthenticated(t *testing.T) {
 	mux := http.NewServeMux()
 	srv.Register(mux)
 
-	// The old address answers 308 to the new one.
+	// The old addresses lead to Applications; the table became the list.
+	for path, want := range map[string]string{"/tracker": "/applications", "/pipeline": "/applications",
+		"/pipeline?view=table": "/applications?view=list"} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != want {
+			t.Fatalf("%s: %d %q, want 301 to %s", path, rec.Code, rec.Header().Get("Location"), want)
+		}
+	}
+
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/tracker", nil))
-	if rec.Code != http.StatusPermanentRedirect || rec.Header().Get("Location") != "/pipeline" {
-		t.Fatalf("/tracker: %d %q, want 308 to /pipeline", rec.Code, rec.Header().Get("Location"))
-	}
-
-	rec = httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/pipeline", nil)
-	mux.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusSeeOther)
-	}
-	if loc := rec.Header().Get("Location"); loc != "/login" {
-		t.Fatalf("Location = %q, want /login", loc)
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/applications", nil))
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
+		t.Fatalf("/applications: %d %q, want 303 to /login", rec.Code, rec.Header().Get("Location"))
 	}
 }
 
@@ -278,11 +276,11 @@ func TestPipelinePage_RendersStages(t *testing.T) {
 
 	// 1. Full page request
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/pipeline", nil)
-	srv.pipelinePage(rec, req, u)
+	req := httptest.NewRequest(http.MethodGet, "/applications", nil)
+	srv.applicationsBoard(rec, req, u)
 
 	if rec.Code != http.StatusOK {
-		t.Fatalf("pipelinePage status = %d, want 200", rec.Code)
+		t.Fatalf("applicationsBoard status = %d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
 	for _, expected := range []string{
@@ -292,7 +290,7 @@ func TestPipelinePage_RendersStages(t *testing.T) {
 		"Initech",
 		"95.000 €",
 		`id="pl-board"`,
-		`data-col="applied"`,
+		`data-col="sent"`,
 		`data-col="interview"`,
 		`data-move="interview"`,
 	} {
@@ -300,16 +298,16 @@ func TestPipelinePage_RendersStages(t *testing.T) {
 			t.Errorf("body missing expected snippet %q", expected)
 		}
 	}
-	// Saved jobs are not sent: they stay in Applications, not on the board.
+	// Saved jobs belong to Jobs, not to Applications (ADR 0036).
 	if strings.Contains(body, "Senior Go Engineer") {
-		t.Error("an unsent application is on the board")
+		t.Error("a saved job is on the board")
 	}
 
 	// 2. HTMX partial request
 	recPartial := httptest.NewRecorder()
-	reqPartial := httptest.NewRequest(http.MethodGet, "/pipeline", nil)
+	reqPartial := httptest.NewRequest(http.MethodGet, "/applications", nil)
 	reqPartial.Header.Set("HX-Request", "true")
-	srv.pipelinePage(recPartial, reqPartial, u)
+	srv.applicationsBoard(recPartial, reqPartial, u)
 	if recPartial.Code != http.StatusOK {
 		t.Fatalf("partial status = %d, want 200", recPartial.Code)
 	}
@@ -493,10 +491,10 @@ func TestJobBookmarkAndApplyExternal(t *testing.T) {
 func TestPipelineMovesFollowTheStateMachine(t *testing.T) {
 	for st, want := range map[application.State]string{
 		application.Submitted: "interview offer rejected withdrawn",
-		application.Interview: "applied offer rejected withdrawn",
+		application.Interview: "sent offer rejected withdrawn",
 		application.Offer:     "interview rejected withdrawn",
-		application.Withdrawn: "applied interview",
-		application.Matched:   "applied",
+		application.Withdrawn: "sent interview",
+		application.Matched:   "sent",
 	} {
 		if got := strings.Join(plMoves(st), " "); got != want {
 			t.Errorf("%s: moves %q, want %q", st, got, want)

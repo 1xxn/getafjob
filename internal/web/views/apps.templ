@@ -13,7 +13,7 @@ import (
 type AppsData struct {
 	Name    string
 	Query   string
-	Group   string // all, attention, active, sent, closed, saved
+	Group   string // all or a phase (ADR 0036)
 	Groups  []AppGroup
 	Rows    []AppRow
 	Total   int    // rows in the group after the search
@@ -38,10 +38,12 @@ type AppRow struct {
 	Title    string
 	Company  string
 	State    string // raw state, only in data attributes
-	StateKey string // catalog key of the readable state
+	Phase    string
 	Tone     ui.Tone
 	Live     bool
-	StepKey  string // catalog key of the last step or the reason it stopped
+	Need     string // what it asks of the user, already translated
+	NeedHref string
+	Line     string // a short state, already translated
 	Updated  time.Time
 }
 
@@ -67,7 +69,7 @@ templ appGroups(d AppsData) {
 					aria-current="page"
 				}
 			>
-				{ T(ctx, "apps.group." + g.Key) }
+				{ appGroupLabel(ctx, g.Key) }
 				if g.Count > 0 {
 					<span class="ui-count">{ itoa(g.Count) }</span>
 				}
@@ -76,12 +78,17 @@ templ appGroups(d AppsData) {
 	</nav>
 }
 
+func appGroupLabel(ctx context.Context, key string) string {
+	if key == "all" {
+		return T(ctx, "apps.group.all")
+	}
+	return T(ctx, "apps.phase."+key)
+}
+
 // ApplicationsPage lists all applications with their state, the last step and what to do next.
 templ ApplicationsPage(d AppsData) {
 	@Layout(Page{Title: T(ctx, "apps.title"), UserName: d.Name, Wide: true}) {
-		<div class="jobs-head">
-			<h1>{ T(ctx, "apps.title") }</h1>
-		</div>
+		@appsHead("list")
 		if !d.Any {
 			@ui.EmptyState(ui.EmptyProps{Icon: "send", Title: T(ctx, "apps.empty"), Text: T(ctx, "apps.empty_hint")}) {
 				@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.to_jobs"), Href: "/jobs", Variant: "primary", Icon: "briefcase"})
@@ -96,7 +103,8 @@ templ ApplicationsPage(d AppsData) {
 				{ HX(ctx, "hx-get", "/applications", "hx-target", "#apps-results", "hx-swap", "outerHTML transition:false", "hx-push-url", "true",
 					"hx-sync", "this:replace", "hx-trigger", "submit, input changed delay:400ms target:input")... }
 			>
-				<input type="hidden" name="group" value={ d.Group }/>
+				<input type="hidden" name="view" value="list"/>
+				<input type="hidden" name="phase" value={ d.Group }/>
 				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "q", Label: T(ctx, "apps.search_label"), HideLabel: true},
 					Type: "search", Value: d.Query, Placeholder: T(ctx, "apps.search_placeholder"), MaxLength: 200})
 			</form>
@@ -115,7 +123,7 @@ templ AppsResults(d AppsData) {
 		@appGroups(d)
 		if len(d.Rows) == 0 {
 			@ui.EmptyState(ui.EmptyProps{Icon: "search", Title: T(ctx, "apps.none"), Text: T(ctx, "apps.none_hint")}) {
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.show_all"), Href: "/applications"})
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.show_all"), Href: "/applications?view=list"})
 			}
 		} else {
 			<form id="bulk" method="post" action="/applications/bulk" class="jobs-bulk" data-bulk>
@@ -143,11 +151,17 @@ templ AppsResults(d AppsData) {
 							<span class="apps-company">{ r.Company }</span>
 						</td>
 						<td>
-							@ui.StatusPill(ui.StatusProps{Label: T(ctx, r.StateKey), Tone: r.Tone, Live: r.Live})
+							@ui.StatusPill(ui.StatusProps{Label: T(ctx, "apps.phase."+r.Phase), Tone: r.Tone, Live: r.Live})
 						</td>
-						<td class="ui-narrow apps-step">{ T(ctx, r.StepKey) }</td>
+						<td class="ui-narrow apps-step">
+							if r.Need != "" {
+								<a href={ templ.URL(r.NeedHref) } class="inbox-kind inbox-kind-urgent">{ T(ctx, "start.needs_you") } · { r.Need }</a>
+							} else {
+								{ r.Line }
+							}
+						</td>
 						<td class="ui-narrow ui-end apps-when">
-							<time datetime={ r.Updated.UTC().Format(time.RFC3339) }>{ When(ctx, r.Updated) }</time>
+							<time datetime={ r.Updated.UTC().Format(time.RFC3339) } title={ When(ctx, r.Updated) }>{ Ago(ctx, r.Updated) }</time>
 						</td>
 					</tr>
 				}

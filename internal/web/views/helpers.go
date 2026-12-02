@@ -102,3 +102,34 @@ func ScoreLabel(ctx context.Context, score int) string {
 		return T(ctx, "match.fit.maybe")
 	}
 }
+
+// UpperFirst returns s with its first letter in upper case, for reason fragments that start a sentence.
+func UpperFirst(s string) string {
+	for i, r := range s {
+		return strings.ToUpper(string(r)) + s[i+len(string(r)):]
+	}
+	return s
+}
+
+// dayLabel is a short date: 24.11. or Nov 24.
+func dayLabel(ctx context.Context, t time.Time) string {
+	if Locale(ctx) == "de" {
+		return t.In(Zone(ctx)).Format("02.01.")
+	}
+	return t.In(Zone(ctx)).Format("Jan 2")
+}
+
+// Ago says how long ago t was: just now, minutes, hours, then days.
+func Ago(ctx context.Context, t time.Time) string {
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return T(ctx, "time.ago.now")
+	case d < time.Hour:
+		return T(ctx, "time.ago.min", "n", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return T(ctx, "time.ago.hours", "n", int(d.Hours()))
+	default:
+		return T(ctx, "jobs.age_days", "days", int(d.Hours()/24))
+	}
+}

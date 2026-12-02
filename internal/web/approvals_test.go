@@ -84,23 +84,23 @@ func TestApprovalsPageAndApprove(t *testing.T) {
 		Logger: slog.Default(),
 	}
 
-	// 1. GET /approvals
+	// 1. The start page lists the application to review and opens its review.
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/approvals", nil)
-	srv.approvalsPage(rec, req, u)
+	req := httptest.NewRequest(http.MethodGet, "/?app="+appID.String(), nil)
+	srv.home(rec, req, u)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("approvalsPage status = %d, want 200", rec.Code)
+		t.Fatalf("home status = %d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
 	for _, want := range []string{
 		"CloudCorp",
 		"Site Reliability Engineer",
-		"85",
-		"/applications/" + appID.String(),
+		`data-kind="review"`,
+		"/?app=" + appID.String(),
 		"/approvals/" + appID.String() + "/approve",
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("approvalsPage missing %q in body:\n%s", want, body)
+			t.Fatalf("home missing %q in body:\n%s", want, body)
 		}
 	}
 
@@ -154,12 +154,12 @@ func TestApprovalCVVariantAndSetCV(t *testing.T) {
 		Logger: slog.Default(),
 	}
 
-	// 1. GET /approvals
+	// 1. The start page opens the review
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/approvals", nil)
-	srv.approvalsPage(rec, req, u)
+	req := httptest.NewRequest(http.MethodGet, "/?app="+appID.String(), nil)
+	srv.home(rec, req, u)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("approvalsPage status = %d, want 200", rec.Code)
+		t.Fatalf("home status = %d, want 200", rec.Code)
 	}
 
 	// 2. POST /approvals/{id}/cv changes CV variant

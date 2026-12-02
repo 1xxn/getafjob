@@ -124,10 +124,11 @@ func (s *Server) shellCounts(w http.ResponseWriter, r *http.Request, u *identity
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	out := map[string]int{"needs_input": 0, "approvals": 0, "running": 0}
+	out := map[string]int{"needs_you": 0, "needs_input": 0, "approvals": 0, "running": 0}
 	if c := views.ShellFrom(r.Context()).Counts; c != nil {
 		if n := c(); n != nil {
 			out["needs_input"], out["approvals"], out["running"] = n.NeedsInput, n.Approvals, n.Running
+			out["needs_you"] = n.NeedsInput + n.Approvals
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")

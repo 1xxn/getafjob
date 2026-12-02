@@ -61,9 +61,9 @@ func TestDocsScreenshots(t *testing.T) {
 	tab.El("#fit-inspector .ui-card")
 	tab.Shot("job-detail")
 
-	tab.Go("/needs-input")
+	tab.Go("/")
 	tab.El("main h1")
-	onlyDemo(t, tab, "[data-ni-item]")
+	onlyDemo(t, tab, "[data-need]")
 	tab.Shot("needs-input")
 
 	tab.Go("/settings/automation")
@@ -72,8 +72,9 @@ func TestDocsScreenshots(t *testing.T) {
 
 	// Last, as it may start a run on the fixture site and skip when none can ask for approval.
 	ensureApproval(t, tab)
-	tab.Go("/approvals")
-	tab.El("[data-approval]")
-	onlyDemo(t, tab, "[data-approval]")
+	tab.Go("/")
+	onlyDemo(t, tab, "[data-need]")
+	tab.Click(reviewItem + " a")
+	tab.El("[data-review]")
 	tab.Shot("approvals")
 }

@@ -742,10 +742,10 @@ func TestJobApply_PreviewAndSubmit(t *testing.T) {
 		t.Fatalf("apply submit code: got %d, want %d", submitRec.Code, http.StatusSeeOther)
 	}
 	loc := submitRec.Header().Get("Location")
-	if !strings.HasPrefix(loc, "/live?run=") {
-		t.Fatalf("apply submit redirect Location = %q, want /live?run={id}", loc)
+	if !strings.HasPrefix(loc, "/applications/") || !strings.HasSuffix(loc, "?tab=live") {
+		t.Fatalf("apply submit redirect Location = %q, want /applications/{id}?tab=live", loc)
 	}
-	appIDStr := strings.TrimPrefix(loc, "/live?run=")
+	appIDStr := strings.TrimSuffix(strings.TrimPrefix(loc, "/applications/"), "?tab=live")
 	appID, err := uuid.Parse(appIDStr)
 	if err != nil {
 		t.Fatalf("invalid application UUID in Location: %v", err)

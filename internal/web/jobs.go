@@ -383,7 +383,7 @@ func (s *Server) jobApplySubmit(w http.ResponseWriter, r *http.Request, u *ident
 		return
 	}
 
-	destURL := "/live?run=" + appID.String() // the run in focus: the user watches it start
+	destURL := "/applications/" + appID.String() + "?tab=live" // the user watches it start
 	if partial(r) {
 		w.Header().Set("HX-Location", destURL)
 		w.WriteHeader(http.StatusOK)

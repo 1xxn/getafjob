@@ -55,7 +55,7 @@ func (tab *Tab) Click(selector string) {
 	}
 }
 
-var pages = []string{"/", "/jobs", "/applications", "/needs-input", "/approvals", "/pipeline", "/profile", "/documents", "/answers", "/texts",
+var pages = []string{"/", "/jobs", "/applications", "/applications?view=list", "/profile", "/documents", "/answers", "/texts",
 	"/settings/search", "/settings/automation", "/settings/notifications", "/settings/integrations", "/settings/account", "/privacy", "/activity", "/setup/profile", "/setup/matches"}
 
 // Every page renders in the shell with a heading, without console errors, horizontal scrolling or WCAG A/AA
@@ -120,7 +120,7 @@ func TestShellNavigation(t *testing.T) {
 	tab.WaitFor("!document.documentElement.dataset.theme")
 }
 
-// On a phone the tab bar replaces the sidebar and the menu opens the navigation as a drawer.
+// On a phone the tab bar replaces the sidebar and the menu button of the top bar opens the navigation as a drawer.
 func TestShellPhone(t *testing.T) {
 	tab := Open(t, 375, 812, "dark")
 	tab.Go("/")
@@ -129,9 +129,9 @@ func TestShellPhone(t *testing.T) {
 	}
 	tab.Click(`.shell-bottom a[href="/jobs"]`)
 	tab.WaitFor("location.pathname === '/jobs'")
-	tab.Click(".shell-bottom button")
+	tab.Click(".shell-drawer-btn")
 	tab.WaitFor("document.getElementById('nav-drawer').open")
 	tab.Shot("drawer")
-	tab.Click(`#nav-drawer a[href="/documents"]`)
-	tab.WaitFor("location.pathname === '/documents' && !document.getElementById('nav-drawer')?.open")
+	tab.Click(`#nav-drawer a[href="/profile"]`)
+	tab.WaitFor("location.pathname === '/profile' && !document.getElementById('nav-drawer')?.open")
 }
