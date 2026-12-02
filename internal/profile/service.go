@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -44,6 +45,18 @@ type Snapshot struct {
 	Profile     Profile
 	Preferences Preferences
 	Version     int64
+}
+
+// Regions are where a remote job must be for the user: the regions they named, else the country of their profile
+// (#619). Nil when neither is known: then every remote job counts.
+func (s Snapshot) Regions() []string {
+	if len(s.Preferences.RemoteRegions) > 0 {
+		return s.Preferences.RemoteRegions
+	}
+	if c := strings.TrimSpace(s.Profile.Personal.Country); c != "" {
+		return []string{c}
+	}
+	return nil
 }
 
 // Get loads the user's profile and preferences (empty ones if there are none yet).

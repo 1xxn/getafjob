@@ -740,7 +740,7 @@ func TestJobApply_PreviewAndSubmit(t *testing.T) {
 	// The first application asks once how the next ones go and whether a mail tells the user (#667): the current
 	// level is preselected, mail is offered because the instance can send it.
 	for _, want := range []string{"data-first-apply", `name="first" value="1"`, `value="suggest" checked`, "Your next applications",
-		"Jobs with a fit of 80 or more", `name="first_mail"`} {
+		"Jobs with a fit of 60 or more", `name="first_mail"`, `data-first-reach="1"`, "1 open job has a fit of 60 or more right now"} {
 		if !strings.Contains(previewHTML, want) {
 			t.Errorf("first preview lacks %q", want)
 		}

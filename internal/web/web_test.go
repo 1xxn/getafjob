@@ -1219,7 +1219,7 @@ func TestSetupAssistant(t *testing.T) {
 		t.Fatalf("invalid profile %d", rec.Code)
 	}
 	form.Set("email", "max.mustermann@example.org")
-	for k, v := range map[string]string{"city": "Berlin", "current_title": "Platform Engineer", "years_total": "8", "notice_period": "3 months",
+	for k, v := range map[string]string{"city": "Berlin", "country": "Germany", "current_title": "Platform Engineer", "years_total": "8", "notice_period": "3 months",
 		"earliest_start": "2027-01-01", "salary_expectation": "80000", "skills": "Go\nKubernetes"} {
 		form.Set(k, v)
 	}

@@ -248,6 +248,8 @@ type Store interface {
 	UserLastPacedAt(ctx context.Context, userID uuid.UUID) (time.Time, error)
 	// PlannerCandidates returns open matching jobs for the user ordered by match score descending.
 	PlannerCandidates(ctx context.Context, userID uuid.UUID, minScore int) ([]PlannerCandidate, error)
+	// PlannerReach counts the jobs PlannerCandidates could choose from at minScore, without its limit.
+	PlannerReach(ctx context.Context, userID uuid.UUID, minScore int) (int, error)
 	// SubmitsSince counts the submit attempts of the user started since at.
 	SubmitsSince(ctx context.Context, userID uuid.UUID, since time.Time) (int, error)
 	// UserApplications returns all applications of the user, ordered by creation descending.

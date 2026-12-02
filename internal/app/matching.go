@@ -86,7 +86,7 @@ func (p profileCriteria) Criteria(ctx context.Context, userID uuid.UUID) (matchi
 	}
 	pr, pf := snap.Preferences, snap.Profile
 	c := matching.Criteria{Titles: pr.Titles, ExcludeTitles: pr.ExcludeTitles, Locations: pr.Locations,
-		Remote: pr.Remote, RemoteRegions: pr.RemoteRegions, MinSalary: pr.MinSalary, Skills: pf.Skills,
+		Remote: pr.Remote, RemoteRegions: snap.Regions(), MinSalary: pr.MinSalary, Skills: pf.Skills,
 		YearsTotal: pf.Work.YearsTotal}
 	for _, l := range pf.Languages {
 		c.Languages = append(c.Languages, matching.Language{Name: l.Name, Level: l.Level})

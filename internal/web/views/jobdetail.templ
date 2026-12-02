@@ -383,6 +383,7 @@ templ firstApply(f FirstApplyData) {
 				</div>
 			}
 		</div>
+		<p class="ui-hint" data-first-reach={ itoa(f.Reach) }>{ T(ctx, "apply.first.reach", "n", f.Reach, "fit", f.MinScore) }</p>
 		if f.Mail {
 			@ui.Checkbox(ui.CheckProps{ID: "first-mail", Name: "first_mail", Label: T(ctx, "apply.first.mail"), Hint: T(ctx, "apply.first.mail_hint"), Checked: true})
 		}

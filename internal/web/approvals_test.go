@@ -226,6 +226,10 @@ func TestPreferencesAutonomySettings(t *testing.T) {
 	if !strings.Contains(body, `name="autonomy_level"`) || !strings.Contains(body, `name="min_score"`) || !strings.Contains(body, `name="runner_choice"`) {
 		t.Fatalf("preferencesPage missing autonomy inputs:\n%s", body)
 	}
+	// The minimum fit says how many open jobs reach it, here none (#618).
+	if !strings.Contains(body, "No open job reaches this fit right now") {
+		t.Error("the minimum fit does not say what reaches it")
+	}
 	// The own runner's token lives with the integrations.
 	recInt := httptest.NewRecorder()
 	reqInt := httptest.NewRequest(http.MethodGet, "/settings/integrations", nil)

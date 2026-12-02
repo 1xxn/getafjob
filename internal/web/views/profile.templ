@@ -39,6 +39,20 @@ func input(ctx context.Context, f Form, name, typ, autocomplete string, maxLen i
 		Type: typ, Value: f.Values[name], Autocomplete: autocomplete, MaxLength: maxLen}
 }
 
+// minScore is the minimum fit with how many open jobs reach it right now (#618): a threshold nothing reaches says
+// so instead of doing nothing.
+func minScore(ctx context.Context, f Form) ui.InputProps {
+	p := input(ctx, f, "min_score", "number", "", 3)
+	if v, ok := f.Values["min_score_reach"]; ok {
+		if n, _ := strconv.Atoi(v); n > 0 {
+			p.Hint = T(ctx, "settings.reach", "n", n)
+		} else {
+			p.Hint = T(ctx, "settings.reach_none")
+		}
+	}
+	return p
+}
+
 // secret is a password field that never shows a stored value; hinted adds profile.hint.<name>.
 func secret(ctx context.Context, f Form, name, autocomplete string, hinted bool) ui.InputProps {
 	p := input(ctx, f, name, "password", autocomplete, 254)
@@ -391,7 +405,7 @@ templ PreferencesPage(name string, f Form, section string) {
 							}
 						</div>
 					</fieldset>
-					@ui.Input(input(ctx, f, "min_score", "number", "", 3))
+					@ui.Input(minScore(ctx, f))
 					if f.Values["limits_on"] == "true" {
 						@ui.Input(input(ctx, f, "daily_limit", "number", "", 3))
 					} else {

@@ -54,9 +54,27 @@ func TestPreferencesValidate(t *testing.T) {
 
 func TestMissing(t *testing.T) {
 	p := Profile{Personal: Personal{FirstName: "Max", LastName: "Mustermann", Email: "max@example.org"}}
-	want := []string{"phone", "city", "years_total", "notice_period", "earliest_start", "salary_expectation"}
+	want := []string{"phone", "city", "country", "years_total", "notice_period", "earliest_start", "salary_expectation"}
 	if got := p.Missing(); !slices.Equal(got, want) {
 		t.Errorf("missing = %v", got)
+	}
+}
+
+// Remote jobs must be where the user named, else in the country of the profile; with neither, anywhere (#619).
+func TestSnapshotRegions(t *testing.T) {
+	for _, c := range []struct {
+		named   []string
+		country string
+		want    []string
+	}{
+		{[]string{"EU"}, "Germany", []string{"EU"}},
+		{nil, " Germany ", []string{"Germany"}},
+		{nil, "", nil},
+	} {
+		s := Snapshot{Profile: Profile{Personal: Personal{Country: c.country}}, Preferences: Preferences{RemoteRegions: c.named}}
+		if got := s.Regions(); !slices.Equal(got, c.want) {
+			t.Errorf("Regions(%v, %q) = %v, want %v", c.named, c.country, got, c.want)
+		}
 	}
 }
 

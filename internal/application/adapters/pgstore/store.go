@@ -856,6 +856,20 @@ func (s *Store) PlannerCandidates(ctx context.Context, userID uuid.UUID, minScor
 	return out, err
 }
 
+// PlannerReach counts the open matching jobs the planner could choose from at minScore.
+func (s *Store) PlannerReach(ctx context.Context, userID uuid.UUID, minScore int) (n int, err error) {
+	if minScore < 0 || minScore > 100 {
+		return 0, fmt.Errorf("%w: min_score out of range", application.ErrInvalidSettings)
+	}
+	score := int16(minScore)
+	err = s.user(ctx, userID, func(qs *q.Queries) error {
+		c, err := qs.PlannerReach(ctx, q.PlannerReachParams{UserID: userID, MinScore: score})
+		n = int(c)
+		return err
+	})
+	return n, err
+}
+
 // SubmitsSince counts the submit attempts of the user started since at.
 func (s *Store) SubmitsSince(ctx context.Context, userID uuid.UUID, since time.Time) (n int, err error) {
 	err = s.user(ctx, userID, func(qs *q.Queries) error {

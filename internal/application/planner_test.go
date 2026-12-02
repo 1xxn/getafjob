@@ -178,6 +178,10 @@ func (f *fakePlannerStore) PlannerCandidates(_ context.Context, userID uuid.UUID
 	return f.candidates[userID], nil
 }
 
+func (f *fakePlannerStore) PlannerReach(_ context.Context, userID uuid.UUID, _ int) (int, error) {
+	return len(f.candidates[userID]), nil
+}
+
 func (f *fakePlannerStore) SubmitsSince(_ context.Context, userID uuid.UUID, _ time.Time) (int, error) {
 	return f.submits[userID], nil
 }

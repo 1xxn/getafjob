@@ -240,6 +240,12 @@ func (s *Service) Settings(ctx context.Context, userID uuid.UUID) (Settings, err
 	return st, err
 }
 
+// Reach counts the open jobs that reach minScore and have no application yet: what applications that start on
+// their own can choose from right now (#618).
+func (s *Service) Reach(ctx context.Context, userID uuid.UUID, minScore int) (int, error) {
+	return s.store.PlannerReach(ctx, userID, min(max(minScore, 0), 100))
+}
+
 // SaveSettings validates and stores the user's autonomy settings.
 func (s *Service) SaveSettings(ctx context.Context, userID uuid.UUID, st Settings) error {
 	if err := st.Validate(); err != nil {
