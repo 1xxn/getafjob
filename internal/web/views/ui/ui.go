@@ -45,7 +45,7 @@ func SetAssets(fsys fs.FS) error {
 	return nil
 }
 
-// Asset returns the URL of a static file with its content version, e.g. /static/app.css?v=1a2b3c4d5e6f.
+// Asset returns the URL of a static file with its content version, e.g. /static/ui.css?v=1a2b3c4d5e6f.
 func Asset(p string) string {
 	assetsMu.RLock()
 	v := assets[p]

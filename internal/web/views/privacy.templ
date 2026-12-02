@@ -7,7 +7,7 @@ type PrivacyData struct {
 }
 
 templ Privacy(d PrivacyData) {
-	@Layout(Page{Title: T(ctx, "privacy.title"), UserName: d.UserName, Passkeys: d.Passkeys, Wide: d.UserName == ""}) {
+	@Layout(Page{Title: T(ctx, "privacy.title"), UserName: d.UserName, Passkeys: d.Passkeys, Width: privacyWidth(d.UserName)}) {
 		<section class="section">
 			<h1>{ T(ctx, "privacy.title") }</h1>
 			<p>{ T(ctx, "privacy.intro") }</p>
@@ -23,4 +23,12 @@ templ Privacy(d PrivacyData) {
 			<p class="muted">{ T(ctx, "privacy.section.rights.text") }</p>
 		</section>
 	}
+}
+
+// privacyWidth gives the signed out privacy page the wide card; signed in it reads in the shell's form column.
+func privacyWidth(userName string) string {
+	if userName == "" {
+		return WidthFull
+	}
+	return WidthForm
 }

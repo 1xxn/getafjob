@@ -314,7 +314,7 @@ templ jobsFilters(d JobsData) {
 
 // JobsPage is the job list: filters, results with bulk actions, and the job open beside them.
 templ JobsPage(d JobsData) {
-	@Layout(Page{Title: T(ctx, "jobs.title"), UserName: d.Name, Wide: true}) {
+	@Layout(Page{Title: T(ctx, "jobs.title"), UserName: d.Name, Width: WidthFull}) {
 		<div class="jobs-head">
 			<h1>{ T(ctx, "jobs.title") }</h1>
 			@jobsToolbar(d)

@@ -187,7 +187,7 @@ templ boardCard(c PLCard) {
 
 // ApplicationsBoardPage shows every application by phase; sent ones move by drag and drop or their menu.
 templ ApplicationsBoardPage(d PipelineData) {
-	@Layout(Page{Title: T(ctx, "apps.title"), UserName: d.Name, Wide: true}) {
+	@Layout(Page{Title: T(ctx, "apps.title"), UserName: d.Name, Width: WidthFull}) {
 		@appsHead("board")
 		@AppsBoard(d)
 		@ui.Dialog(ui.DialogProps{ID: "dlg-card", Title: T(ctx, "pl.card_title"), CloseLabel: T(ctx, "shell.close"), Drawer: true}) {

@@ -53,7 +53,7 @@ func points(n int) string {
 	return strconv.Itoa(n)
 }
 
-// htmxConfig: only the reviewed extensions, no indicator styles (app.css has them), view transitions on swaps.
+// htmxConfig: only the reviewed extensions, no indicator styles, view transitions on swaps.
 const htmxConfig = `extensions:"hx-csp,hx-sse",includeIndicatorCSS:false,transitions:true`
 
 // HX returns htmx attributes as name/value pairs plus the response's hx-nonce; elements without it are inert

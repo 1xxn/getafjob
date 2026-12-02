@@ -252,28 +252,32 @@ templ ProfilePage(name string, h CandidateHead, f Form, experiences []ProfileExp
 		<form method="post" action="/profile" class="stack" novalidate data-autosave { autosave(ctx, "/profile/autosave", "profile")... }>
 			<input type="hidden" id="version-profile" name="version" value={ f.Version }/>
 			<h2>{ T(ctx, "profile.section.personal") }</h2>
-			@ui.Input(input(ctx, f, "first_name", "text", "given-name", 200))
-			@ui.Input(input(ctx, f, "last_name", "text", "family-name", 200))
-			@ui.Input(input(ctx, f, "email", "email", "email", 254))
-			@ui.Input(input(ctx, f, "phone", "tel", "tel", 30))
-			@ui.Input(input(ctx, f, "street", "text", "street-address", 200))
-			@ui.Input(input(ctx, f, "postal_code", "text", "postal-code", 12))
-			@ui.Input(input(ctx, f, "city", "text", "address-level2", 200))
-			@ui.Input(input(ctx, f, "country", "text", "country-name", 200))
-			@ui.Input(input(ctx, f, "linkedin", "url", "url", 200))
-			@ui.Input(input(ctx, f, "github", "url", "url", 200))
-			@ui.Input(input(ctx, f, "website", "url", "url", 200))
-			@ui.Input(input(ctx, f, "pronouns", "text", "", 200))
+			<div class="form-grid">
+				@ui.Input(input(ctx, f, "first_name", "text", "given-name", 200))
+				@ui.Input(input(ctx, f, "last_name", "text", "family-name", 200))
+				@ui.Input(input(ctx, f, "email", "email", "email", 254))
+				@ui.Input(input(ctx, f, "phone", "tel", "tel", 30))
+				@ui.Input(input(ctx, f, "street", "text", "street-address", 200))
+				@ui.Input(input(ctx, f, "postal_code", "text", "postal-code", 12))
+				@ui.Input(input(ctx, f, "city", "text", "address-level2", 200))
+				@ui.Input(input(ctx, f, "country", "text", "country-name", 200))
+				@ui.Input(input(ctx, f, "linkedin", "url", "url", 200))
+				@ui.Input(input(ctx, f, "github", "url", "url", 200))
+				@ui.Input(input(ctx, f, "website", "url", "url", 200))
+				@ui.Input(input(ctx, f, "pronouns", "text", "", 200))
+			</div>
 			<h2 class="form-section">{ T(ctx, "profile.section.work") }</h2>
-			@ui.Input(input(ctx, f, "current_title", "text", "organization-title", 200))
-			@ui.Input(input(ctx, f, "current_employer", "text", "organization", 200))
-			@ui.Input(input(ctx, f, "years_total", "text", "", 200))
-			@ui.Input(input(ctx, f, "years_relevant", "text", "", 200))
-			@ui.Input(input(ctx, f, "notice_period", "text", "", 200))
-			@ui.Input(input(ctx, f, "earliest_start", "text", "", 200))
-			@ui.Input(input(ctx, f, "salary_expectation", "text", "", 200))
-			@ui.Input(input(ctx, f, "workplace_preferred", "text", "", 200))
-			@ui.Input(input(ctx, f, "drivers_license", "text", "", 200))
+			<div class="form-grid">
+				@ui.Input(input(ctx, f, "current_title", "text", "organization-title", 200))
+				@ui.Input(input(ctx, f, "current_employer", "text", "organization", 200))
+				@ui.Input(input(ctx, f, "years_total", "text", "", 200))
+				@ui.Input(input(ctx, f, "years_relevant", "text", "", 200))
+				@ui.Input(input(ctx, f, "notice_period", "text", "", 200))
+				@ui.Input(input(ctx, f, "earliest_start", "text", "", 200))
+				@ui.Input(input(ctx, f, "salary_expectation", "text", "", 200))
+				@ui.Input(input(ctx, f, "workplace_preferred", "text", "", 200))
+				@ui.Input(input(ctx, f, "drivers_license", "text", "", 200))
+			</div>
 			@ui.Checkbox(check(ctx, f, "work_authorized_eu"))
 			@ui.Checkbox(check(ctx, f, "needs_sponsorship"))
 			@ui.Checkbox(check(ctx, f, "willing_to_relocate"))
@@ -294,12 +298,14 @@ templ ProfilePage(name string, h CandidateHead, f Form, experiences []ProfileExp
 					<li class="st-item" data-sort-item data-id={ exp.ID }>
 						<form method="post" action={ templ.SafeURL("/profile/experiences/" + exp.ID) } class="stack form-section" novalidate data-autosave { autosave(ctx, "/profile/experiences/"+exp.ID+"/autosave", exp.ID)... }>
 							@stationHead(exp.Title, exp.Company)
-							@ui.Input(station(ctx, "title", exp.ID, exp.Title, 200))
-							@ui.Input(station(ctx, "company", exp.ID, exp.Company, 200))
-							@ui.Input(station(ctx, "location", exp.ID, exp.Location, 200))
-							@ui.Select(workplaceSelect(ctx, exp.ID, exp.WorkplaceType))
-							@ui.Input(station(ctx, "start_date", exp.ID, exp.StartDate, 30))
-							@ui.Input(station(ctx, "end_date", exp.ID, exp.EndDate, 30))
+							<div class="form-grid">
+								@ui.Input(station(ctx, "title", exp.ID, exp.Title, 200))
+								@ui.Input(station(ctx, "company", exp.ID, exp.Company, 200))
+								@ui.Input(station(ctx, "location", exp.ID, exp.Location, 200))
+								@ui.Select(workplaceSelect(ctx, exp.ID, exp.WorkplaceType))
+								@ui.Input(station(ctx, "start_date", exp.ID, exp.StartDate, 30))
+								@ui.Input(station(ctx, "end_date", exp.ID, exp.EndDate, 30))
+							</div>
 							@ui.Checkbox(stationCurrent(ctx, exp.ID, "is_current", exp.IsCurrent))
 							@ui.Textarea(stationBullets(ctx, exp.ID, exp.DescriptionBullets))
 							@stationActions("/profile/experiences/"+exp.ID, exp.ID)
@@ -310,12 +316,14 @@ templ ProfilePage(name string, h CandidateHead, f Form, experiences []ProfileExp
 		</div>
 		<form { HX(ctx, "hx-replace-url", "/profile")... } method="post" data-dirty-guard action="/profile/experiences" class="stack" novalidate>
 			<h3>{ T(ctx, "profile.station.add_experience") }</h3>
-			@ui.Input(station(ctx, "title", "new-exp", "", 200))
-			@ui.Input(station(ctx, "company", "new-exp", "", 200))
-			@ui.Input(station(ctx, "location", "new-exp", "", 200))
-			@ui.Select(workplaceSelect(ctx, "new", ""))
-			@ui.Input(station(ctx, "start_date", "new-exp", "", 30))
-			@ui.Input(station(ctx, "end_date", "new-exp", "", 30))
+			<div class="form-grid">
+				@ui.Input(station(ctx, "title", "new-exp", "", 200))
+				@ui.Input(station(ctx, "company", "new-exp", "", 200))
+				@ui.Input(station(ctx, "location", "new-exp", "", 200))
+				@ui.Select(workplaceSelect(ctx, "new", ""))
+				@ui.Input(station(ctx, "start_date", "new-exp", "", 30))
+				@ui.Input(station(ctx, "end_date", "new-exp", "", 30))
+			</div>
 			@ui.Checkbox(stationCurrent(ctx, "new-exp", "is_current", false))
 			@ui.Textarea(stationBullets(ctx, "new-exp", ""))
 			@ui.Button(ui.ButtonProps{Label: T(ctx, "profile.station.add_experience"), Variant: "primary", Type: "submit"})
@@ -328,11 +336,13 @@ templ ProfilePage(name string, h CandidateHead, f Form, experiences []ProfileExp
 					<li class="st-item" data-sort-item data-id={ edu.ID }>
 						<form method="post" action={ templ.SafeURL("/profile/educations/" + edu.ID) } class="stack form-section" novalidate data-autosave { autosave(ctx, "/profile/educations/"+edu.ID+"/autosave", edu.ID)... }>
 							@stationHead(edu.Degree, edu.Institution)
-							@ui.Input(station(ctx, "degree", edu.ID, edu.Degree, 200))
-							@ui.Input(station(ctx, "institution", edu.ID, edu.Institution, 200))
-							@ui.Input(station(ctx, "field_of_study", edu.ID, edu.FieldOfStudy, 200))
-							@ui.Input(station(ctx, "start_date", edu.ID, edu.StartDate, 30))
-							@ui.Input(station(ctx, "end_date", edu.ID, edu.EndDate, 30))
+							<div class="form-grid">
+								@ui.Input(station(ctx, "degree", edu.ID, edu.Degree, 200))
+								@ui.Input(station(ctx, "institution", edu.ID, edu.Institution, 200))
+								@ui.Input(station(ctx, "field_of_study", edu.ID, edu.FieldOfStudy, 200))
+								@ui.Input(station(ctx, "start_date", edu.ID, edu.StartDate, 30))
+								@ui.Input(station(ctx, "end_date", edu.ID, edu.EndDate, 30))
+							</div>
 							@ui.Checkbox(stationCurrent(ctx, edu.ID, "is_current_edu", edu.IsCurrent))
 							@ui.Input(station(ctx, "grade", edu.ID, edu.Grade, 50))
 							@stationActions("/profile/educations/"+edu.ID, edu.ID)

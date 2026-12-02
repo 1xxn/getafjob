@@ -71,6 +71,21 @@ type Page struct {
 	Theme string
 	// StyleGuide loads the style guide styles (development builds only).
 	StyleGuide bool
-	// Wide uses the full content width instead of the reading column (rebuilt pages).
-	Wide bool
+	// Width picks the page template's content width (docs/layout.md): WidthFull for lists, boards and detail pages,
+	// WidthForm for forms, feeds and setup steps. Empty: the reading column of signed out pages.
+	Width string
+}
+
+// Page widths, see Page.Width.
+const (
+	WidthFull = "full"
+	WidthForm = "form"
+)
+
+// width is the content width of a signed in page; the live browser and the style guide always take the full width.
+func (p Page) width() string {
+	if p.Handoff || p.StyleGuide {
+		return WidthFull
+	}
+	return p.Width
 }

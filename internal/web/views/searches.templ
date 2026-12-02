@@ -25,7 +25,7 @@ func searchTone(notice string) ui.Tone {
 }
 
 templ SearchesPage(d SearchesData) {
-	@Layout(Page{Title: T(ctx, "searches.title"), UserName: d.Name, Wide: true}) {
+	@Layout(Page{Title: T(ctx, "searches.title"), UserName: d.Name, Width: WidthForm}) {
 		<h1>{ T(ctx, "searches.title") }</h1>
 		<p class="muted">{ T(ctx, "searches.lead") }</p>
 		if d.Notice != "" {

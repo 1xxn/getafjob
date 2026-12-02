@@ -35,7 +35,7 @@ templ jobAction(id int64, back, action, icon, variant string) {
 // JobPage is one job: what it is, why it scores as it does, and how to apply.
 templ JobPage(d JobData) {
 	{{ self := "/jobs/" + i64(d.Row.ID) }}
-	@Layout(Page{Title: d.Row.Title, UserName: d.Name, Wide: true}) {
+	@Layout(Page{Title: d.Row.Title, UserName: d.Name, Width: WidthFull}) {
 		<article class="jd" data-job-id={ i64(d.Row.ID) } data-apply-mode={ d.ApplyMode } data-app-state={ d.ApplicationState }>
 			<p class="app-crumbs"><a href={ templ.URL(d.Back) }>{ T(ctx, "jobs.title") }</a></p>
 			<header class="jd-head">
@@ -370,7 +370,7 @@ templ ApplyPreview(d ApplyPreviewData) {
 
 // ApplyPreviewPage is the preview on its own page (links, no script).
 templ ApplyPreviewPage(d ApplyPreviewData) {
-	@Layout(Page{Title: T(ctx, "jobs.apply_preview.title") + " · " + d.Title, UserName: d.Name, Wide: true}) {
+	@Layout(Page{Title: T(ctx, "jobs.apply_preview.title") + " · " + d.Title, UserName: d.Name, Width: WidthFull}) {
 		<p class="app-crumbs"><a href={ templ.URL("/jobs/" + i64(d.JobID)) }>{ d.Title }</a></p>
 		<h1 class="app-title">{ T(ctx, "jobs.apply_preview.title") }</h1>
 		<p class="app-company">{ d.Company }</p>
