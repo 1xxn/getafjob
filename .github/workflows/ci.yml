@@ -317,8 +317,8 @@ jobs:
           {
             # Anything but documentation runs the Go checks.
             echo "go=$(echo "$files" | grep -qvE '^(docs/.*|.*\.md|LICENSE|\.github/ISSUE_TEMPLATE/.*)$' && echo true || echo false)"
-            # Images and what runs inside them: build, scan, browser fixtures, Compose rehearsals.
-            echo "stack=$(has '^(Dockerfile|\.dockerignore|go\.(mod|sum)|deploy/.*|internal/runner/.*|testdata/fixtures/.*|\.github/workflows/stack\.yml)$')"
+            # The stack main runs (images, fixtures, Compose rehearsals, e2e journeys) for the same changes (ADR 0037).
+            echo "stack=$(echo "$files" | grep -qvE '^(docs/.*|.*\.md|LICENSE|\.github/ISSUE_TEMPLATE/.*)$' && echo true || echo false)"
             echo "release=$(has '^(\.goreleaser\.ya?ml|Dockerfile|go\.(mod|sum)|\.github/workflows/(main|release)\.yml)$')"
           } >> "$GITHUB_OUTPUT"
 
@@ -329,7 +329,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/stack.yml
     with:
-      e2e: false
+      e2e: true
       write-cache: false
 
   # The required check for the stack: passed when it ran green or was not needed.

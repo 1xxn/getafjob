@@ -31,7 +31,7 @@ rewritten once accepted: a changed decision gets a new ADR that supersedes the o
 | [0023](0023-rule-based-matching.md) | Rule-based matching with stored reasons | scoring superseded by 0029 |
 | [0024](0024-htmx-4-with-hx-csp.md) | htmx 4 with hx-csp under a nonce CSP and Trusted Types | accepted |
 | [0025](0025-boosted-navigation-and-live-dock.md) | Boosted navigation with a preserved live dock | accepted |
-| [0026](0026-ci-pipeline-build-once.md) | CI pipeline: a fast pull request gate, end to end tests after the merge | accepted |
+| [0026](0026-ci-pipeline-build-once.md) | CI pipeline: a fast pull request gate, end to end tests after the merge | pull request gate superseded by 0037 |
 | [0027](0027-remove-the-ai-module.md) | Remove the AI module | accepted |
 | [0028](0028-nothing-runs-before-the-user-starts-it.md) | Nothing runs before the user starts it | accepted |
 | [0029](0029-hybrid-matching-with-static-embeddings.md) | Hybrid matching with a tech skill dictionary and static embeddings | accepted |
@@ -42,3 +42,4 @@ rewritten once accepted: a changed decision gets a new ADR that supersedes the o
 | [0034](0034-product-scope.md) | Product scope | accepted |
 | [0035](0035-design-language.md) | Design language "Precise" | accepted |
 | [0036](0036-start-as-inbox-and-application-phases.md) | Start as the inbox, application phases and the final vocabulary | accepted |
+| [0037](0037-e2e-in-the-pull-request-gate.md) | The pull request gate runs the same stack as main, e2e journeys included | accepted |

@@ -1,6 +1,6 @@
 # 0026. CI pipeline: a fast pull request gate, end to end tests after the merge
 
-- Status: accepted
+- Status: pull request gate superseded by [0037](0037-e2e-in-the-pull-request-gate.md)
 - Date: 2026-11-12
 - Deciders: maintainer
 
