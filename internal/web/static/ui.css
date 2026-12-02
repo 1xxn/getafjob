@@ -1637,6 +1637,26 @@
     --side-w: 4rem;
   }
 
+  /* a task without the navigation (the setup): brand and a way out above one column, no tab bar on phones */
+  body.shell:has(> .shell-top-focus) {
+    --bottom-h: 0px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "top" "main";
+  }
+
+  .shell-top-focus ~ .shell-content {
+    padding-bottom: 0;
+  }
+
+  /* without a sidebar the form column stands in the middle */
+  .shell-top-focus ~ .shell-content > main.page-form {
+    max-width: calc(var(--form-w) + 2 * var(--space-6));
+  }
+
+  .shell-top-focus > .ui-btn {
+    margin-inline-start: auto;
+  }
+
   .shell-progress {
     position: fixed;
     inset: 0 0 auto;
@@ -5165,6 +5185,60 @@
 
   .wiz-found .ui-icon {
     color: var(--success);
+  }
+
+  /* the matches' checklist: state, what it is, the page that changes it */
+  .wiz-check {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .wiz-check-item {
+    display: grid;
+    grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+    gap: var(--space-3);
+    align-items: center;
+    padding: var(--space-3) 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .wiz-check-item:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  .wiz-check-item:last-child {
+    padding-bottom: 0;
+  }
+
+  .wiz-check-item > .ui-icon {
+    color: var(--success);
+  }
+
+  .wiz-check-open {
+    width: 1rem;
+    height: 1rem;
+    margin-inline: auto;
+    border: 1.5px solid var(--text-3);
+    border-radius: 50%;
+  }
+
+  .wiz-check-body {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  .wiz-check-title {
+    font-weight: 600;
+  }
+
+  .wiz-check-text {
+    color: var(--text-2);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
   }
 
   .wiz-actions {

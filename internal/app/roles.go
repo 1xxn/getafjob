@@ -74,7 +74,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	ids := identity.NewService(pgstore.New(pool), mailer, cfg.PublicURL)
+	ids := identity.NewService(pgstore.New(pool), mailer, cfg.PublicURL).WithZone(cfg.TimeZone)
 	if err := ids.EnablePasskeys(cfg.PublicURL); err != nil {
 		return err
 	}

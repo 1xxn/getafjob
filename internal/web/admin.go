@@ -14,6 +14,7 @@ import (
 
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/platform/buildinfo"
+	"github.com/1xxn/getafjob/internal/platform/i18n"
 	"github.com/1xxn/getafjob/internal/platform/maintenance"
 	"github.com/1xxn/getafjob/internal/web/views"
 	"github.com/1xxn/getafjob/internal/web/views/ui"
@@ -70,6 +71,7 @@ func adminNotice(r *http.Request) string {
 
 func (s *Server) renderAdminUsers(w http.ResponseWriter, r *http.Request, u *identity.User, status int, d views.AdminUsersData) {
 	ctx := r.Context()
+	d.Mail = s.Identity.MailEnabled()
 	users, err := s.Identity.Users(ctx)
 	if err != nil {
 		s.failed(w, r, u, err)
@@ -153,16 +155,28 @@ func auditText(ctx context.Context, a identity.AuditEntry, emails map[uuid.UUID]
 	return ""
 }
 
-// adminInvite creates an invitation and shows its link once; no mail is sent.
+// adminInvite creates an invitation and shows its link once; with "send" it also mails the link in the chosen
+// language, naming the admin as the inviter (#630).
 func (s *Server) adminInvite(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	email, role := strings.TrimSpace(r.PostFormValue("email")), r.PostFormValue("role")
+	send, locale := r.PostFormValue("send") == "on", r.PostFormValue("locale")
 	by := u.ID
-	link, expires, err := s.Identity.CreateInvitation(r.Context(), identity.InviteRequest{Email: email, Role: identity.Role(role), By: &by})
-	d := views.AdminUsersData{Form: views.Form{Values: map[string]string{"email": email, "role": role}, Errors: map[string]string{}}}
+	req := identity.InviteRequest{Email: email, Role: identity.Role(role), By: &by, Locale: i18n.Parse(locale)}
+	link, expires, err := s.Identity.CreateInvitation(r.Context(), req)
+	d := views.AdminUsersData{Form: views.Form{Values: map[string]string{"email": email, "role": role, "locale": locale,
+		"send": r.PostFormValue("send")}, Errors: map[string]string{}}}
 	switch {
 	case err == nil:
 		d.Form.Values = nil
 		d.Link, d.LinkExpires = link, views.When(r.Context(), expires)
+		if send && s.Identity.MailEnabled() {
+			if err := s.Identity.SendInvitation(r.Context(), req, link, expires); err != nil {
+				s.Logger.WarnContext(r.Context(), "invitation mail failed", "err", err)
+				d.Notice, d.Failed = views.T(r.Context(), "admin.invite.send_failed"), true
+			} else {
+				d.Notice = views.T(r.Context(), "admin.invite.sent", "email", email)
+			}
+		}
 		s.renderAdminUsers(w, r, u, http.StatusOK, d)
 		return
 	case errors.Is(err, identity.ErrInvalidEmail):

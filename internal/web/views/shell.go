@@ -29,6 +29,7 @@ type Shell struct {
 	Dock      string            // live dock layout "<side>:<size>", empty for the default
 	// Maintenance shows admins the banner that the instance is in maintenance, with the button to end it.
 	Maintenance bool
+	focus       bool // Page.Focus
 }
 
 // DockSide and DockSize split the dock layout; right and md by default.
@@ -176,6 +177,7 @@ func shellFor(ctx context.Context, p Page) Shell {
 	if s.Back == "" {
 		s.Back = "/"
 	}
+	s.focus = p.Focus
 	return s
 }
 

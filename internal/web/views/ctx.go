@@ -74,6 +74,8 @@ type Page struct {
 	// Width picks the page template's content width (docs/layout.md): WidthFull for lists, boards and detail pages,
 	// WidthForm for forms, feeds and setup steps. Empty: the reading column of signed out pages.
 	Width string
+	// Focus frames a task without the navigation: the brand and a way out (the setup, #641).
+	Focus bool
 }
 
 // Page widths, see Page.Width.

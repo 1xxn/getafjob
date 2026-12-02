@@ -143,8 +143,9 @@ func signIn(b *rod.Browser, invite string) error {
 		return err
 	}
 	wait()
-	if _, err := p.Element(`body.shell`); err != nil {
-		return fmt.Errorf("no app shell after the invitation: %w", err)
+	// A new account starts in the setup (#628).
+	if _, err := p.Element(`body.shell .wiz[data-setup-step="cv"]`); err != nil {
+		return fmt.Errorf("no setup after the invitation: %w", err)
 	}
 	return nil
 }

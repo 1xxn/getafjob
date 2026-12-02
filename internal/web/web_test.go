@@ -200,7 +200,7 @@ func TestInvitationAndSignOut(t *testing.T) {
 		t.Fatalf("empty name: %d", rec.Code)
 	}
 	rec = a.do(http.MethodPost, path, url.Values{"name": {"<script>alert(1)</script>"}, "locale": {"de"}}, "", nil)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup" {
 		t.Fatalf("accept: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
 	session := sessionFrom(t, rec)
@@ -342,6 +342,10 @@ func signedIn(t *testing.T, a *app) string {
 		t.Fatal(err)
 	}
 	rec := a.do(http.MethodPost, strings.TrimPrefix(link, "https://jobs.example.org"), url.Values{"name": {"Max Mustermann"}, "locale": {"en"}}, "", nil)
+	// A new account goes to the setup (#628).
+	if loc := rec.Header().Get("Location"); loc != "/setup" {
+		t.Fatalf("after the invitation: %d %s", rec.Code, loc)
+	}
 	return sessionFrom(t, rec)
 }
 
@@ -993,7 +997,7 @@ func TestCVImport(t *testing.T) {
 	}
 	// Setup fills the profile directly.
 	rec := a.do(http.MethodPost, "/setup/cv/import/"+id[1], url.Values{}, session, nil)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup/profile?imported=1" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup/matches?imported=1" {
 		t.Fatalf("import %d: %s", rec.Code, rec.Body.String())
 	}
 	if body := a.do(http.MethodGet, "/setup/profile?imported=1", nil, session, nil).Body.String(); !strings.Contains(body, "Nothing you entered was changed") {
@@ -1160,24 +1164,44 @@ func TestSetupAssistant(t *testing.T) {
 		}
 	}
 	resume("/setup/cv")
-	// Without a job title nothing is rated: the last step says so instead of waiting.
+	// The setup has no navigation, only the brand and a way out (#641).
+	page := a.do(http.MethodGet, "/setup/cv", nil, session, nil).Body.String()
+	for _, want := range []string{"shell-top-focus", "data-setup-later", "Getting started, step 1 of 2", `href="/setup/search"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("cv step lacks %q", want)
+		}
+	}
+	if strings.Contains(page, `class="shell-side"`) || strings.Contains(page, `id="nav-drawer"`) {
+		t.Error("cv step shows the navigation")
+	}
+	// Without a job title nothing is rated: the matches say so instead of waiting.
 	if page := a.do(http.MethodGet, "/setup/matches", nil, session, nil).Body.String(); !strings.Contains(page, "data-setup-no-titles") ||
 		strings.Contains(page, "Ranking jobs") {
-		t.Error("last step waits for ratings without a job title")
+		t.Error("matches wait for ratings without a job title")
 	}
+
+	// The CV fills the profile and its current title starts the search, so the matches come right after it.
 	cv := cvDocx(t, "Max Mustermann", "10115 Berlin", "max.mustermann@example.org | +49 30 1234567",
 		"Summary", "Platform engineer with eight years of experience in Go, Kubernetes and PostgreSQL in production.",
 		"Experience", "Senior Platform Engineer at Muster GmbH 01/2021 - present", "Backend Developer, Beispiel AG 2017 - 2020",
 		"Skills", "Go, Kubernetes")
 	rec := a.uploadTo("/setup/cv", "cv.docx", cv, session)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup/profile?imported=1" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup/matches?imported=1" {
 		t.Fatalf("cv step %d %s: %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
 	}
-	resume("/setup/profile")
+	resume("/setup/matches")
+	page = a.do(http.MethodGet, "/setup/matches?imported=1", nil, session, nil).Body.String()
+	for _, want := range []string{"Getting started, step 2 of 2", "Your CV filled the empty fields", `id="setup-matches"`,
+		`data-setup-check="cv" data-done="true"`, `data-setup-check="profile" data-done="false"`, `data-setup-check="search" data-done="true"`,
+		"Senior Platform Engineer · Berlin", `data-setup-after="false"`, "Nothing starts on its own", "Add a passkey", `href="/jobs"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("matches step lacks %q", want)
+		}
+	}
 
-	// The profile step shows what the import found, positions included, and the progress.
-	page := a.do(http.MethodGet, "/setup/profile?imported=1", nil, session, nil).Body.String()
-	for _, want := range []string{`value="Mustermann"`, `aria-current="step"`, "Step 2 of 5", "Senior Platform Engineer, Muster GmbH"} {
+	// The details page shows what the import found; saving leads back to the matches.
+	page = a.do(http.MethodGet, "/setup/profile", nil, session, nil).Body.String()
+	for _, want := range []string{`value="Mustermann"`, "Senior Platform Engineer, Muster GmbH", `href="/setup/matches"`} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("profile step lacks %q: %s", want, page)
 		}
@@ -1199,60 +1223,37 @@ func TestSetupAssistant(t *testing.T) {
 		"earliest_start": "2027-01-01", "salary_expectation": "80000", "skills": "Go\nKubernetes"} {
 		form.Set(k, v)
 	}
-	if rec := a.do(http.MethodPost, "/setup/profile", form, session, nil); rec.Header().Get("Location") != "/setup/search" {
+	if rec := a.do(http.MethodPost, "/setup/profile", form, session, nil); rec.Header().Get("Location") != "/setup/matches" {
 		t.Fatalf("profile save %d: %s", rec.Code, rec.Body.String())
 	}
-	resume("/setup/search")
-	// The first search starts from the profile's current title and city.
-	if body := a.do(http.MethodGet, "/setup/search", nil, session, nil).Body.String(); !strings.Contains(body, "Platform Engineer</textarea>") || !strings.Contains(body, "Berlin</textarea>") {
-		t.Fatalf("search step not prefilled from the profile: %s", body)
-	}
 
+	// The search page shows the search the CV started; saving leads back as well.
+	if body := a.do(http.MethodGet, "/setup/search", nil, session, nil).Body.String(); !strings.Contains(body, "Senior Platform Engineer</textarea>") {
+		t.Fatalf("search step lacks the search from the CV: %s", body)
+	}
 	if rec := a.do(http.MethodPost, "/setup/search", url.Values{"titles": {"Platform Engineer"}, "remote": {"on"}, "min_salary": {"x"}}, session, nil); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `value="x"`) {
 		t.Fatalf("invalid salary %d", rec.Code)
 	}
-	if rec := a.do(http.MethodPost, "/setup/search", url.Values{"titles": {"Platform Engineer"}, "remote": {"on"}, "min_salary": {"70000"}}, session, nil); rec.Header().Get("Location") != "/setup/automation" {
+	if rec := a.do(http.MethodPost, "/setup/search", url.Values{"titles": {"Platform Engineer"}, "remote": {"on"}, "min_salary": {"70000"}}, session, nil); rec.Header().Get("Location") != "/setup/matches" {
 		t.Fatalf("search save %d", rec.Code)
 	}
-	resume("/setup/matches")
-	if page := a.do(http.MethodGet, "/setup/matches", nil, session, nil).Body.String(); strings.Contains(page, "data-setup-no-titles") {
-		t.Error("job titles set, still asked for them")
-	}
-
-	// Nothing runs on its own until the user chooses it: suggest is preselected, and the last step says so.
-	if page := a.do(http.MethodGet, "/setup/automation", nil, session, nil).Body.String(); !strings.Contains(page, `value="suggest" checked`) {
-		t.Error("suggest is not the preselected level")
-	}
-	if page := a.do(http.MethodGet, "/setup/matches", nil, session, nil).Body.String(); !strings.Contains(page, `data-setup-after="false"`) ||
-		!strings.Contains(page, "Nothing starts on its own") {
-		t.Error("last step does not say that nothing runs on its own")
-	}
-	if rec := a.do(http.MethodPost, "/setup/automation", url.Values{"autonomy_level": {"approve"}}, session, nil); rec.Header().Get("Location") != "/setup/matches" {
-		t.Fatalf("automation save %d", rec.Code)
-	}
-	if page := a.do(http.MethodGet, "/setup/matches", nil, session, nil).Body.String(); !strings.Contains(page, "Automatic applications are on") {
-		t.Error("last step does not name the automation")
-	}
-
-	// Automation stores the level only.
-	if rec := a.do(http.MethodPost, "/setup/automation", url.Values{"autonomy_level": {"bogus"}}, session, nil); rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("invalid level %d", rec.Code)
-	}
-	if rec := a.do(http.MethodPost, "/setup/automation", url.Values{"autonomy_level": {"suggest"}}, session, nil); rec.Header().Get("Location") != "/setup/matches" {
-		t.Fatalf("automation save %d", rec.Code)
-	}
-	if page := a.do(http.MethodGet, "/setup/automation", nil, session, nil).Body.String(); !strings.Contains(page, `value="suggest" checked`) {
-		t.Fatal("level not stored")
-	}
-
-	matches := a.do(http.MethodGet, "/setup/matches", nil, session, nil).Body.String()
-	for _, want := range []string{`id="setup-matches"`, "Step 5 of 5", `href="/jobs"`, "Add a passkey"} {
-		if !strings.Contains(matches, want) {
-			t.Errorf("matches step lacks %q", want)
+	page = a.do(http.MethodGet, "/setup/matches", nil, session, nil).Body.String()
+	for _, want := range []string{`data-setup-check="profile" data-done="true"`, "Platform Engineer · remote"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("matches step lacks %q after saving", want)
 		}
 	}
-	if rec := a.do(http.MethodGet, "/setup/history", nil, session, nil); rec.Code != http.StatusPermanentRedirect || rec.Header().Get("Location") != "/setup/profile" {
-		t.Errorf("old step %d %s", rec.Code, rec.Header().Get("Location"))
+
+	// Old bookmarks lead to the page that holds their fields now; the automation level lives in the settings.
+	for old, want := range map[string]string{"/setup/history": "/setup/profile", "/setup/automation": "/setup/matches"} {
+		if rec := a.do(http.MethodGet, old, nil, session, nil); rec.Code != http.StatusPermanentRedirect || rec.Header().Get("Location") != want {
+			t.Errorf("old step %s: %d %s", old, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	for _, p := range []string{"/setup/automation", "/setup/matches"} {
+		if rec := a.do(http.MethodPost, p, url.Values{"autonomy_level": {"autonomous"}}, session, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("POST %s: %d", p, rec.Code)
+		}
 	}
 	if rec := a.do(http.MethodGet, "/setup/nonsense", nil, session, nil); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown step %d", rec.Code)
@@ -1429,7 +1430,7 @@ func TestSetupSearchDoesNotProposeCompanyName(t *testing.T) {
 		"city":          {"Berlin"},
 		"current_title": {"Muster Cloud GmbH"},
 	}
-	if rec := a.do(http.MethodPost, "/setup/profile", form, session, nil); rec.Header().Get("Location") != "/setup/search" {
+	if rec := a.do(http.MethodPost, "/setup/profile", form, session, nil); rec.Header().Get("Location") != "/setup/matches" {
 		t.Fatalf("profile save %d: %s", rec.Code, rec.Body.String())
 	}
 	searchBody := a.do(http.MethodGet, "/setup/search", nil, session, nil).Body.String()

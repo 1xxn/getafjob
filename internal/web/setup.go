@@ -21,13 +21,15 @@ import (
 // setupTop is how many ranked jobs the last step shows.
 const setupTop = 5
 
-// oldSetupSteps lead bookmarks of the earlier assistant to the step that holds their fields now.
-var oldSetupSteps = map[string]string{"contact": "profile", "work": "profile", "history": "profile", "done": "matches"}
+// oldSetupSteps lead bookmarks of the earlier assistant to the step that holds their fields now; the automation
+// level moved to the settings, the matches step says what it is (#641).
+var oldSetupSteps = map[string]string{"contact": "profile", "work": "profile", "history": "profile", "done": "matches",
+	"automation": "matches"}
 
 func validStep(step string) bool { return slices.Contains(views.SetupSteps, step) }
 
-// setupStart resumes the onboarding at the first step that still lacks something: a CV, the fields forms ask
-// for, a job title to look for. With all of that in place it shows the matches.
+// setupStart resumes the onboarding: the matches once there is a job title to rank against, else the CV, else the
+// search. The matches step lists what is still open.
 func (s *Server) setupStart(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -37,20 +39,13 @@ func (s *Server) setupStart(w http.ResponseWriter, r *http.Request, u *identity.
 }
 
 func (s *Server) resumeStep(ctx context.Context, u *identity.User) string {
+	if snap, err := s.Profile.Get(ctx, u.ID); err == nil && len(snap.Preferences.Titles) > 0 {
+		return "matches"
+	}
 	if !s.hasCV(ctx, u) {
 		return "cv"
 	}
-	snap, err := s.Profile.Get(ctx, u.ID)
-	if err != nil {
-		return "cv"
-	}
-	if len(snap.Profile.Missing()) > 0 {
-		return "profile"
-	}
-	if len(snap.Preferences.Titles) == 0 {
-		return "search"
-	}
-	return "matches"
+	return "search"
 }
 
 func (s *Server) hasCV(ctx context.Context, u *identity.User) bool {
@@ -104,14 +99,11 @@ func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, u *identity
 	}
 	d := views.SetupData{Name: u.DisplayName, Step: step, Passkeys: true}
 	switch step {
-	case "search", "automation":
+	case "search":
 		d.Form = preferencesForm(snap.Preferences, s.automation(r.Context(), u), tracking.MailboxAccount{}, notify.Preferences{}, nil, false)
 		// A first search starts from the profile: the current title and the city are the likeliest answers.
-		if step == "search" && len(snap.Preferences.Titles) == 0 && len(snap.Preferences.Locations) == 0 {
-			if matching.IsKnownRole(snap.Profile.Work.CurrentTitle) {
-				d.Form.Values["titles"] = snap.Profile.Work.CurrentTitle
-			}
-			d.Form.Values["locations"] = snap.Profile.Personal.City
+		if first := firstSearch(snap); len(first.Titles)+len(first.Locations) > 0 {
+			d.Form.Values["titles"], d.Form.Values["locations"] = joinLines(first.Titles), joinLines(first.Locations)
 		}
 	default:
 		d.Form = profileForm(snap)
@@ -122,6 +114,9 @@ func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, u *identity
 	d.Form.Errors, d.Form.Notice, d.Form.Failed = override.Errors, override.Notice, override.Failed
 	if d.Form.Notice == "" && r.URL.Query().Get("imported") == "1" {
 		d.Form.Notice = views.T(r.Context(), "profile.imported")
+		if step == "matches" || step == "search" {
+			d.Form.Notice = views.T(r.Context(), "setup.imported."+step)
+		}
 	}
 	switch step {
 	case "cv":
@@ -148,6 +143,12 @@ func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, u *identity
 		}
 	case "matches":
 		d.Matches = s.setupMatches(r.Context(), u)
+		d.Check = views.SetupCheck{Missing: len(snap.Profile.Missing()), Titles: snap.Preferences.Titles,
+			Locations: snap.Preferences.Locations, Remote: snap.Preferences.Remote}
+		if d.Check.CV, err = s.newestCV(r.Context(), u); err != nil {
+			s.failed(w, r, u, err)
+			return
+		}
 		if st := s.automation(r.Context(), u); st.AutoQueue() {
 			d.AutoScore = max(st.MinScore, 1)
 		}
@@ -161,6 +162,40 @@ func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, u *identity
 		}
 	}
 	s.render(w, r, status, views.SetupPage(d))
+}
+
+// newestCV is the name of the CV uploaded last, empty without one.
+func (s *Server) newestCV(ctx context.Context, u *identity.User) (string, error) {
+	if s.Documents == nil {
+		return "", nil
+	}
+	docs, err := s.Documents.List(ctx, u.ID)
+	if err != nil {
+		return "", err
+	}
+	var newest profile.Document
+	for _, d := range docs {
+		if d.Kind == profile.KindCV && !d.CreatedAt.Before(newest.CreatedAt) {
+			newest = d
+		}
+	}
+	return newest.Name, nil
+}
+
+// firstSearch is the search a profile suggests when the user has none yet: the current title when it is a known
+// role, and the city. Empty when the user saved a search before.
+func firstSearch(snap profile.Snapshot) profile.Preferences {
+	var p profile.Preferences
+	if len(snap.Preferences.Titles) > 0 || len(snap.Preferences.Locations) > 0 {
+		return p
+	}
+	if t := strings.TrimSpace(snap.Profile.Work.CurrentTitle); matching.IsKnownRole(t) {
+		p.Titles = []string{t}
+	}
+	if c := strings.TrimSpace(snap.Profile.Personal.City); c != "" {
+		p.Locations = []string{c}
+	}
+	return p
 }
 
 // setupMatches reads the best rated jobs and the state of the crawl.
@@ -213,19 +248,14 @@ func (s *Server) setupSave(w http.ResponseWriter, r *http.Request, u *identity.U
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	step := r.PathValue("step")
-	if !validStep(step) || step == "cv" || step == "matches" {
-		s.notFound(w, r, u)
-		return
-	}
-	next := "/setup/" + views.SetupSteps[slices.Index(views.SetupSteps, step)+1]
-	switch step {
+	const next = "/setup/matches"
+	switch r.PathValue("step") {
 	case "search":
 		s.setupSaveSearch(w, r, u, next)
-	case "automation":
-		s.setupSaveAutomation(w, r, u, next)
-	default:
+	case "profile":
 		s.setupSaveProfile(w, r, u, next)
+	default:
+		s.notFound(w, r, u)
 	}
 }
 
@@ -255,27 +285,6 @@ func (s *Server) setupSaveSearch(w http.ResponseWriter, r *http.Request, u *iden
 		f.Values["min_salary"] = r.PostFormValue("min_salary")
 	}
 	s.setupSaved(w, r, u, "search", next, serr, f)
-}
-
-// setupSaveAutomation stores the level only; the other automation settings stay as they are.
-func (s *Server) setupSaveAutomation(w http.ResponseWriter, r *http.Request, u *identity.User, next string) {
-	st := s.automation(r.Context(), u)
-	switch level := application.Level(r.PostFormValue("autonomy_level")); level {
-	case application.LevelSuggest, application.LevelApprove, application.LevelAutonomous:
-		st.Level = level
-	default:
-		s.renderSetup(w, r, u, "automation", http.StatusUnprocessableEntity, views.Form{
-			Errors: map[string]string{"autonomy_level": views.T(r.Context(), "profile.error.invalid")},
-			Notice: views.T(r.Context(), "profile.invalid"), Failed: true})
-		return
-	}
-	if s.Apps != nil {
-		if err := s.Apps.SaveSettings(r.Context(), u.ID, st); err != nil {
-			s.failed(w, r, u, err)
-			return
-		}
-	}
-	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
 func (s *Server) setupSaveProfile(w http.ResponseWriter, r *http.Request, u *identity.User, next string) {
@@ -360,7 +369,7 @@ func (s *Server) setupImport(w http.ResponseWriter, r *http.Request, u *identity
 	_, err := s.Importer.Import(r.Context(), u.ID, id)
 	switch {
 	case err == nil:
-		http.Redirect(w, r, "/setup/profile?imported=1", http.StatusSeeOther)
+		s.setupImported(w, r, u)
 	case errors.Is(err, profile.ErrNotFound):
 		s.notFound(w, r, u)
 	case errors.Is(err, cvimport.ErrNoText):
@@ -370,4 +379,28 @@ func (s *Server) setupImport(w http.ResponseWriter, r *http.Request, u *identity
 	default:
 		s.failed(w, r, u, err)
 	}
+}
+
+// setupImported follows a CV import: with a job title to rank against, the matches show at once; the search
+// starts from the CV when the user has none (#641). Without a known title the user names one first.
+func (s *Server) setupImported(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	snap, err := s.Profile.Get(r.Context(), u.ID)
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	if first := firstSearch(snap); len(first.Titles) > 0 {
+		keep := snap.Preferences
+		keep.Titles, keep.Locations = first.Titles, first.Locations
+		if err := s.Profile.SavePreferences(r.Context(), u.ID, keep); err != nil {
+			s.failed(w, r, u, err)
+			return
+		}
+		snap.Preferences = keep
+	}
+	if len(snap.Preferences.Titles) == 0 {
+		http.Redirect(w, r, "/setup/search?imported=1", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/setup/matches?imported=1", http.StatusSeeOther)
 }

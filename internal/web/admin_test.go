@@ -73,6 +73,25 @@ func TestAdminConsole(t *testing.T) {
 		t.Errorf("revoke %d", rec.Code)
 	}
 
+	// With "send" the link also goes out by mail, in the chosen language, naming the admin (#630).
+	if body := a.do(http.MethodGet, "/admin/users", nil, admin, nil).Body.String(); !strings.Contains(body, "data-invite-send") {
+		t.Error("no mail option although mail works")
+	}
+	sent := a.mail.n
+	rec = a.do(http.MethodPost, "/admin/invites", url.Values{"email": {"erika.beispiel@example.org"}, "role": {"user"}, "send": {"on"}, "locale": {"de"}}, admin, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "The invitation was mailed to erika.beispiel@example.org") || a.mail.n != sent+1 {
+		t.Fatalf("invite by mail %d, %d mails: %s", rec.Code, a.mail.n-sent, rec.Body.String())
+	}
+	m := a.mail.last
+	for _, want := range []string{"admin hat dich zu getafjob eingeladen", "füllt Bewerbungsformulare", "Uhr UTC", "https://jobs.example.org/invite/"} {
+		if !strings.Contains(m.Text, want) {
+			t.Errorf("invitation mail lacks %q: %s", want, m.Text)
+		}
+	}
+	if m.To != "erika.beispiel@example.org" || m.Subject != "Deine Einladung zu getafjob" {
+		t.Errorf("invitation mail to %s: %s", m.To, m.Subject)
+	}
+
 	maxUser, _ := a.ids.UserByEmail(t.Context(), "max.mustermann@example.com")
 	adm, _ := a.ids.UserByEmail(t.Context(), "admin@example.org")
 	post := func(path string, form url.Values) *http.Response {

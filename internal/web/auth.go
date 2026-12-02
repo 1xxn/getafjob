@@ -151,7 +151,8 @@ func (s *Server) inviteSubmit(w http.ResponseWriter, r *http.Request, u *identit
 		return
 	}
 	setSession(w, session)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	// A new account has nothing to show yet: the setup is the only useful next step (#628).
+	http.Redirect(w, r, "/setup", http.StatusSeeOther)
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request, u *identity.User) {

@@ -210,15 +210,25 @@ templ maintenanceBanner() {
 // AppShell wraps the page content of a signed-in user.
 templ AppShell(s Shell, width string) {
 	{{ counts := (*NavCounts)(nil) }}
-	if s.Counts != nil {
+	if s.Counts != nil && !s.focus {
 		{{ counts = s.Counts() }}
 	}
 	<div class="shell-progress" aria-hidden="true"></div>
 	<a class="skip" href="#main">{ T(ctx, "nav.skip") }</a>
-	@shellTop(s)
-	<aside class="shell-side">
-		@shellNav("side", s, counts)
-	</aside>
+	if s.focus {
+		<header class="shell-top shell-top-focus">
+			<a class="shell-brand" href="/">
+				@ui.BrandMark()
+				<span>getafjob</span>
+			</a>
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.later"), Href: "/", Variant: "ghost", Attrs: templ.Attributes{"data-setup-later": ""}})
+		</header>
+	} else {
+		@shellTop(s)
+		<aside class="shell-side">
+			@shellNav("side", s, counts)
+		</aside>
+	}
 	<div class="shell-content">
 		<main id="main" tabindex="-1" class={ templ.KV("wide", width != ""), templ.KV("page-form", width == WidthForm) }>
 			if s.Maintenance {
@@ -230,15 +240,17 @@ templ AppShell(s Shell, width string) {
 			<p class="muted"><a href="/privacy">{ T(ctx, "nav.privacy") }</a> · getafjob</p>
 		</footer>
 	</div>
-	<nav class="shell-bottom" aria-label={ T(ctx, "nav.quick") }>
-		for _, it := range bottomNav {
-			@navLink(it, s.Path, counts)
+	if !s.focus {
+		<nav class="shell-bottom" aria-label={ T(ctx, "nav.quick") }>
+			for _, it := range bottomNav {
+				@navLink(it, s.Path, counts)
+			}
+		</nav>
+		@ui.Dialog(ui.DialogProps{ID: "nav-drawer", Title: T(ctx, "nav.menu"), CloseLabel: T(ctx, "shell.close"), Drawer: true, Start: true}) {
+			@shellNav("drawer", s, counts)
 		}
-	</nav>
-	@ui.Dialog(ui.DialogProps{ID: "nav-drawer", Title: T(ctx, "nav.menu"), CloseLabel: T(ctx, "shell.close"), Drawer: true, Start: true}) {
-		@shellNav("drawer", s, counts)
+		@palette(s)
 	}
-	@palette(s)
 	@confirmDialog()
 	@ui.ToastRegion() {
 		if s.Flash != "" {
