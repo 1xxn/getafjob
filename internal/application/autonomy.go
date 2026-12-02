@@ -51,7 +51,8 @@ type Settings struct {
 }
 
 // DefaultSettings apply until the user saves their own.
-var DefaultSettings = Settings{Level: LevelSuggest, MinScore: 80, DailyLimit: 5, RunnerChoice: RunnerServer}
+// MinScore 60 is where a job counts as a good fit (#618).
+var DefaultSettings = Settings{Level: LevelSuggest, MinScore: 60, DailyLimit: 5, RunnerChoice: RunnerServer}
 
 // Limits of the settings.
 const (

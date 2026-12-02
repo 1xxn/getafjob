@@ -123,6 +123,7 @@ templ SetupPage(d SetupData) {
 							@ui.Input(input(ctx, d.Form, "phone", "tel", "tel", 30))
 							@ui.Input(input(ctx, d.Form, "postal_code", "text", "postal-code", 12))
 							@ui.Input(input(ctx, d.Form, "city", "text", "address-level2", 200))
+							@ui.Input(input(ctx, d.Form, "country", "text", "country-name", 100))
 						</div>
 						<h2>{ T(ctx, "setup.profile.work") }</h2>
 						<div class="form-grid">

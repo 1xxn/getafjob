@@ -550,6 +550,11 @@ func (s *Server) settingsForm(ctx context.Context, u *identity.User, p profile.P
 		}
 	}
 	f := preferencesForm(p, a, mb, np, accounts, easyApplyAdmin)
+	if s.Apps != nil {
+		if n, err := s.Apps.Reach(ctx, u.ID, a.MinScore); err == nil {
+			f.Values["min_score_reach"] = strconv.Itoa(n) // how many open jobs reach the stored minimum (#618)
+		}
+	}
 	f.Values["time_zone"] = s.TimeZone.String()
 	f.Values["mailbox_state"], f.Values["mailbox_checked"] = mailboxState(ctx, mb)
 	if s.VAPIDPublicKey == "" { // no key: the instance cannot send web push

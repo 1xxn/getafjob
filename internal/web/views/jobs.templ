@@ -190,6 +190,7 @@ type FirstApplyData struct {
 	Level    string // the current level, preselected
 	MinScore int    // fit from which the next applications start on their own
 	Daily    int    // applications a day that are sent on their own at most
+	Reach    int    // open jobs that reach MinScore right now (#618)
 	Mail     bool   // the instance can send mail
 }
 

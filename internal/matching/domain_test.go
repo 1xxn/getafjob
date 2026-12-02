@@ -135,6 +135,11 @@ func TestLocation(t *testing.T) {
 		{de, "", "remote", "location.remote_unknown", false},
 		{de, "", "", "location.unknown", false},
 		{Criteria{Remote: true}, "Remote - USA", "", "location.remote", false},
+		// the country of a German profile stands in for the regions (#619): Europe counts, the USA does not
+		{Criteria{Remote: true, RemoteRegions: []string{"Deutschland"}}, "Remote - Europe", "", "location.remote", false},
+		{Criteria{Remote: true, RemoteRegions: []string{"Deutschland"}}, "Remote - Germany", "", "location.remote", false},
+		{Criteria{Remote: true, RemoteRegions: []string{"Deutschland"}}, "Remote - USA", "", "location.none", true},
+		{Criteria{Remote: true, RemoteRegions: []string{"Österreich"}}, "Remote (Austria)", "", "location.remote", false},
 		{Criteria{}, "Berlin", "onsite", "location.any", false},
 		{Criteria{Locations: []string{"Berlin"}}, "Remote - Germany", "remote", "location.none", true},
 	}

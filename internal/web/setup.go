@@ -298,7 +298,7 @@ func (s *Server) setupSaveProfile(w http.ResponseWriter, r *http.Request, u *ide
 	v := func(name string) string { return strings.TrimSpace(r.PostFormValue(name)) }
 	pe, wk := &p.Personal, &p.Work
 	pe.FirstName, pe.LastName, pe.Email, pe.Phone = v("first_name"), v("last_name"), v("email"), v("phone")
-	pe.PostalCode, pe.City = v("postal_code"), v("city")
+	pe.PostalCode, pe.City, pe.Country = v("postal_code"), v("city"), v("country")
 	wk.CurrentTitle, wk.YearsTotal, wk.NoticePeriod = v("current_title"), v("years_total"), v("notice_period")
 	wk.EarliestStart, wk.SalaryExpectation = v("earliest_start"), v("salary_expectation")
 	wk.WorkAuthorizedEU = r.PostFormValue("work_authorized_eu") == "on"

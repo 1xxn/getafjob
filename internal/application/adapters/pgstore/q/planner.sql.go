@@ -109,6 +109,36 @@ func (q *Queries) PlannerCandidates(ctx context.Context, arg PlannerCandidatesPa
 	return items, nil
 }
 
+const plannerReach = `-- name: PlannerReach :one
+SELECT count(*)
+FROM matches m
+JOIN jobs j ON j.id = m.job_id
+WHERE m.user_id = $1
+  AND m.score >= $2::smallint
+  AND m.decision = 'match'
+  AND j.status = 'open'
+  AND coalesce(j.apply_url, '') NOT ILIKE 'mailto:%'
+  AND NOT EXISTS (
+    SELECT 1 FROM applications a
+    WHERE a.user_id = $1
+      AND a.job_id = j.id
+      AND a.state NOT IN ('discovered', 'matched')
+  )
+`
+
+type PlannerReachParams struct {
+	UserID   uuid.UUID
+	MinScore int16
+}
+
+// How many jobs PlannerCandidates could choose from at this score, without its limit (#618).
+func (q *Queries) PlannerReach(ctx context.Context, arg PlannerReachParams) (int64, error) {
+	row := q.db.QueryRow(ctx, plannerReach, arg.UserID, arg.MinScore)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const userLastPacedAt = `-- name: UserLastPacedAt :one
 SELECT coalesce(max(at_time), '1970-01-01'::timestamptz)::timestamptz AS last_at
 FROM (

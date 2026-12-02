@@ -44,3 +44,20 @@ WHERE m.user_id = $1
   )
 ORDER BY m.score DESC, j.id ASC
 LIMIT 50;
+
+-- name: PlannerReach :one
+-- How many jobs PlannerCandidates could choose from at this score, without its limit (#618).
+SELECT count(*)
+FROM matches m
+JOIN jobs j ON j.id = m.job_id
+WHERE m.user_id = $1
+  AND m.score >= sqlc.arg(min_score)::smallint
+  AND m.decision = 'match'
+  AND j.status = 'open'
+  AND coalesce(j.apply_url, '') NOT ILIKE 'mailto:%'
+  AND NOT EXISTS (
+    SELECT 1 FROM applications a
+    WHERE a.user_id = $1
+      AND a.job_id = j.id
+      AND a.state NOT IN ('discovered', 'matched')
+  );

@@ -498,6 +498,8 @@ func (f *fakeAppStore) PlannerCandidates(context.Context, uuid.UUID, int) ([]app
 	return nil, nil
 }
 
+func (f *fakeAppStore) PlannerReach(context.Context, uuid.UUID, int) (int, error) { return 0, nil }
+
 func (f *fakeAppStore) SubmitsSince(context.Context, uuid.UUID, time.Time) (int, error) {
 	return 0, nil
 }

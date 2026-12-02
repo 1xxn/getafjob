@@ -180,7 +180,7 @@ func (p Profile) Missing() []string {
 	var out []string
 	for _, f := range []struct{ key, v string }{
 		{"first_name", p.Personal.FirstName}, {"last_name", p.Personal.LastName}, {"email", p.Personal.Email},
-		{"phone", p.Personal.Phone}, {"city", p.Personal.City}, {"years_total", p.Work.YearsTotal},
+		{"phone", p.Personal.Phone}, {"city", p.Personal.City}, {"country", p.Personal.Country}, {"years_total", p.Work.YearsTotal},
 		{"notice_period", p.Work.NoticePeriod}, {"earliest_start", p.Work.EarliestStart},
 		{"salary_expectation", p.Work.SalaryExpectation},
 	} {

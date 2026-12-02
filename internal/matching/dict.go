@@ -17,6 +17,10 @@ var regionAliases = map[string][]string{
 	"austria":     {"austria", "oesterreich", "dach", "europe", "europa", "eu", "emea", "cet"},
 	"switzerland": {"switzerland", "schweiz", "dach", "europe", "europa", "eu", "emea", "cet"},
 	"dach":        {"dach", "germany", "deutschland", "austria", "oesterreich", "switzerland", "schweiz"},
+	// the country of a German profile, as the CV or the user writes it
+	"deutschland": {"germany", "deutschland", "dach", "de", "europe", "europa", "eu", "emea", "cet", "cest"},
+	"oesterreich": {"austria", "oesterreich", "dach", "europe", "europa", "eu", "emea", "cet"},
+	"schweiz":     {"switzerland", "schweiz", "dach", "europe", "europa", "eu", "emea", "cet"},
 	"eu":          {"eu", "europe", "europa", "emea", "european union"},
 	"europe":      {"europe", "europa", "eu", "emea"},
 }

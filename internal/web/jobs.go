@@ -333,6 +333,9 @@ func (s *Server) jobApplyPreview(w http.ResponseWriter, r *http.Request, u *iden
 	if st := s.automation(r.Context(), u); !st.Saved {
 		d.First = &views.FirstApplyData{Level: string(st.Level), MinScore: max(st.MinScore, 1), Daily: st.DailyLimit,
 			Mail: s.Identity.MailEnabled()}
+		if n, err := s.Apps.Reach(r.Context(), u.ID, d.First.MinScore); err == nil {
+			d.First.Reach = n
+		}
 	}
 
 	if partial(r) {
@@ -432,7 +435,7 @@ func criteriaFromSnapshot(snap profile.Snapshot) matching.Criteria {
 		ExcludeTitles: pr.ExcludeTitles,
 		Locations:     pr.Locations,
 		Remote:        pr.Remote,
-		RemoteRegions: pr.RemoteRegions,
+		RemoteRegions: snap.Regions(),
 		MinSalary:     pr.MinSalary,
 		Skills:        pf.Skills,
 		YearsTotal:    pf.Work.YearsTotal,

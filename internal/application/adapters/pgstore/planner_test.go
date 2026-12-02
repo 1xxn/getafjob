@@ -2,6 +2,7 @@ package pgstore_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -115,6 +116,15 @@ func TestPgstorePlannerAndPacing(t *testing.T) {
 	}
 	if len(cands) != 1 || cands[0].JobID != j3 || cands[0].Score != 95 {
 		t.Errorf("PlannerCandidates() = %+v, want only j3 (score 95)", cands)
+	}
+	// The reach counts the same jobs without the limit: j3 at 60 or 95, nothing above 95 (#618).
+	for minScore, want := range map[int]int{60: 1, 95: 1, 96: 0} {
+		if n, err := st.PlannerReach(ctx, u1, minScore); err != nil || n != want {
+			t.Errorf("PlannerReach(%d) = %d, %v, want %d", minScore, n, err, want)
+		}
+	}
+	if _, err := st.PlannerReach(ctx, u1, 101); !errors.Is(err, application.ErrInvalidSettings) {
+		t.Errorf("PlannerReach(101) err = %v", err)
 	}
 
 	// 5. LeaseCandidate enforces daily quota
