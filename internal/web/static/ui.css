@@ -1658,6 +1658,12 @@
     list-style: none;
   }
 
+  .shell-nav .shell-nav-admin {
+    margin-top: var(--space-3);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--border);
+  }
+
   .shell-group {
     margin: var(--space-3) 0 var(--space-1);
     padding: 0 var(--space-3);
@@ -1887,7 +1893,7 @@
       min-height: var(--bottom-h);
       z-index: var(--z-nav);
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       padding: var(--space-1) var(--space-1) max(var(--space-1), env(safe-area-inset-bottom));
       background: var(--surface);
       border-top: 1px solid var(--border);
@@ -3368,11 +3374,114 @@
     font-size: var(--text-sm);
   }
 
+  /* inbox (ADR 0033): what an item asks, its timer, and why it stopped */
+  .inbox-item-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .inbox-kind {
+    color: var(--accent-text);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-bold);
+  }
+
+  .inbox-when {
+    color: var(--text-3);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+
+  .inbox-kind-urgent {
+    color: var(--warning-text);
+  }
+
+  .inbox-line {
+    color: var(--text-2);
+    font-size: var(--text-sm);
+  }
+
+  .inbox-section {
+    margin: var(--space-5) 0 var(--space-2);
+    color: var(--text-3);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-bold);
+  }
+
+  .inbox-quiet {
+    margin: 0;
+    color: var(--text-2);
+  }
+
+  .inbox-count {
+    margin-inline-start: var(--space-2);
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-full);
+    background: var(--warning);
+    color: var(--on-accent);
+    font-size: var(--text-xs);
+  }
+
+  /* start page (ADR 0036): needs you, in progress, next; new jobs or the open application beside it */
+  .start-layout {
+    margin-top: var(--space-5);
+  }
+
+  .start-list {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .start-list > section:first-child .inbox-section {
+    margin-top: 0;
+  }
+
+  .start-next {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .start-next li {
+    display: grid;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+
+  .start-note {
+    margin: var(--space-4) 0 0;
+    color: var(--text-2);
+    font-size: var(--text-sm);
+  }
+
+  .start-jobs {
+    display: grid;
+    align-content: start;
+    gap: var(--space-2);
+  }
+
+  .start-jobs .inbox-section {
+    margin-top: 0;
+  }
+
   /* on small screens the open run replaces the list */
   @media (max-width: 63.99rem) {
-    .ni-layout-open .ni-list {
+    .ni-layout-open .ni-list,
+    .ni-layout-open .inbox-side {
       display: none;
     }
+  }
+
+  .inbox-side {
+    display: grid;
+    gap: var(--space-5);
+    min-width: 0;
   }
 
   @media (min-width: 64rem) {
@@ -3713,16 +3822,38 @@
     color: var(--accent);
   }
 
-  @media (min-width: 64rem) {
+  /* six phases side by side only where each column keeps about 11rem */
+  @media (min-width: 90rem) {
     .pl-jump {
       display: none;
     }
 
     .pl-cols {
       grid-auto-flow: row;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(6, minmax(0, 1fr));
       overflow-x: visible;
     }
+  }
+
+  a.pl-card-title {
+    text-decoration: none;
+  }
+
+  .pl-card-need {
+    border-color: var(--warning);
+  }
+
+  .pl-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .pl-plan {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-1);
+    margin-top: var(--space-1);
   }
 
   @media (max-width: 63.99rem) {

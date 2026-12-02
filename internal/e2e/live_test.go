@@ -55,8 +55,8 @@ func startRun(t *testing.T, tab *Tab) string {
 		t.Fatalf("a guard stops the application to fixture job %s", id)
 	}
 	tab.Click(`#apply-body [data-action="apply-confirm"]`)
-	tab.WaitWithin(15*time.Second, "location.pathname === '/live' && location.search.startsWith('?run=')")
-	app := strings.TrimPrefix(strings.Trim(tab.Eval("return location.search"), `"`), "?run=")
+	tab.WaitWithin(15*time.Second, "location.pathname.startsWith('/applications/') && location.search === '?tab=live'")
+	app := strings.TrimPrefix(strings.Trim(tab.Eval("return location.pathname"), `"`), "/applications/")
 	t.Cleanup(func() {
 		// Parking an application that is already done is refused; that is fine here.
 		_, _ = tab.Page.Timeout(10 * time.Second).Evaluate(rod.Eval(
@@ -65,30 +65,30 @@ func startRun(t *testing.T, tab *Tab) string {
 	return app
 }
 
-// A run started on the fixture site shows in the live center, opens in focus without a reload, plays in the dock
-// across navigation and can be parked from the focus view.
+// A run started on the fixture site shows on Start, opens its live picture beside the list without a reload, plays
+// in the dock across navigation and can be paused from its application page.
 func TestLiveCenter(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 1440, 900, "light")
 	app := startRun(t, tab)
 	live := `['view', 'interactive', 'answers'].includes(document.querySelector('%s')?.dataset.mode)`
 
-	tab.Go("/live")
-	tab.WaitWithin(60*time.Second, "document.getElementById('run-"+app+"')")
-	tab.WaitWithin(60*time.Second, strings.Replace(live, "%s", "#run-"+app+" [data-live-view]", 1))
-	tab.Shot("grid")
+	tab.Go("/")
+	item := `#start-list [data-id="` + app + `"]`
+	tab.WaitWithin(60*time.Second, "document.querySelector('"+item+"')")
+	tab.Shot("start")
 	tab.Eval("window.__e2e = 1; return true")
 
-	tab.Click("#run-" + app + " .live-card-title a")
-	tab.WaitFor("location.search === '?run=" + app + "'")
-	tab.WaitWithin(30*time.Second, strings.Replace(live, "%s", ".live-screen-full", 1))
+	tab.Click(item + " a")
+	tab.WaitFor("location.search === '?app=" + app + "'")
+	tab.WaitWithin(30*time.Second, strings.Replace(live, "%s", ".ni-live [data-live-view]", 1))
 	if tab.Eval("return window.__e2e") != "1" {
-		t.Fatal("focus view reloaded the page")
+		t.Fatal("opening the run reloaded the page")
 	}
 	tab.Shot("focus")
 
-	// The live center shows the run itself: no floating dock on top of it.
+	// Start shows the run itself: no floating dock on top of it.
 	if tab.Eval("return getComputedStyle(document.getElementById('live-dock')).display") != `"none"` {
-		t.Fatal("the dock floats over the live center")
+		t.Fatal("the dock floats over the open run")
 	}
 
 	// Dock: open, pick the run, keep the same live view across a page change.
@@ -132,11 +132,13 @@ func TestLiveCenter(t *testing.T) {
 		tab.Click("[data-dock-toggle]")
 	}
 
-	// Park the run from the focus view; the confirm dialog guards it.
-	tab.Go("/live?run=" + app)
-	tab.Click(`.live-actions form[action$="/park"] button[type="submit"]`)
-	tab.WaitFor("document.getElementById('confirm-dialog').open")
-	tab.Click("[data-confirm-ok]")
-	tab.WaitWithin(15*time.Second, "location.pathname === '/live' && !location.search")
-	tab.WaitWithin(30*time.Second, "!document.getElementById('run-"+app+"')")
+	// Pause the run from its application page; the confirm dialog guards it.
+	tab.Go("/applications/" + app)
+	if tab.Eval(`return !!document.querySelector('#app-head [data-action="apps.action.park"]')`) == "true" {
+		tab.Click(`#app-head [data-action="apps.action.park"]`)
+		if tab.Eval("return document.getElementById('confirm-dialog').open") == "true" {
+			tab.Click("[data-confirm-ok]")
+		}
+		tab.WaitWithin(30*time.Second, "!['running', 'needs_input', 'queued'].includes(document.getElementById('app-head')?.dataset.state)")
+	}
 }

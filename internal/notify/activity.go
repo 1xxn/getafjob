@@ -34,7 +34,7 @@ type ActivityItem struct {
 // Link is where the entry leads: the inbox for a run that waits, the application otherwise.
 func (a ActivityItem) Link() string {
 	if a.Kind == KindState && a.State == "needs_input" {
-		return "/needs-input?app=" + a.ApplicationID.String()
+		return "/?app=" + a.ApplicationID.String()
 	}
 	return "/applications/" + a.ApplicationID.String()
 }

@@ -76,7 +76,7 @@ function initLiveView(box: HTMLElement): () => void {
     // Field questions are answered on the answer form: Continue would send no answer and the run would ask again.
     if (answersLink) {
       answersLink.hidden = mode !== 'answers';
-      answersLink.href = `/needs-input?app=${encodeURIComponent(appId ?? '')}`;
+      answersLink.href = `/?app=${encodeURIComponent(appId ?? '')}`;
     }
     if (mode === 'interactive' || mode === 'answers' || mode === 'view') {
       const want = mode === 'view' ? 'running' : 'waiting';
@@ -354,9 +354,9 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (t.closest('[data-dock-detach]')) {
-    // A window of its own shows the run in the live center's focus view; the dock closes meanwhile.
+    // A window of its own shows the run on its application page; the dock closes meanwhile.
     const current = dockParts().screen?.querySelector<HTMLElement>('[data-live-view]')?.dataset.app;
-    window.open(current ? `/live?run=${encodeURIComponent(current)}` : '/live', 'getafjob-live',
+    window.open(current ? `/applications/${encodeURIComponent(current)}?tab=live` : '/', 'getafjob-live',
       'popup,width=960,height=720');
     setOpen(false);
   }

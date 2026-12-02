@@ -405,7 +405,7 @@ func TestActivityUnreadAndMarkRead(t *testing.T) {
 	if a.Unread != 1 || len(a.Items) != 1 || !a.Items[0].Unread || !a.More {
 		t.Fatalf("activity = %+v", a)
 	}
-	if got := a.Items[0].Link(); got != "/needs-input?app="+app.String() {
+	if got := a.Items[0].Link(); got != "/?app="+app.String() {
 		t.Errorf("link %s", got)
 	}
 	if err := svc.MarkRead(ctx, u); err != nil {

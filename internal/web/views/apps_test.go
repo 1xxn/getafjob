@@ -34,7 +34,7 @@ func TestAnswerSentOffersTheNextRunOnlyWhenOneWaits(t *testing.T) {
 		if err := AnswerSent("01a1d6ff-79fa-7698-aad6-97d2bcc038f0", true, more).Render(t.Context(), &b); err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.Contains(b.String(), `href="/needs-input"`); got != want {
+		if got := strings.Contains(b.String(), `href="/"`); got != want {
 			t.Errorf("more %v: next link %v", more, got)
 		}
 	}

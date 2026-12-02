@@ -20,81 +20,6 @@ func (s *Server) liveRuns(ctx context.Context, userID uuid.UUID) []views.ActiveR
 	return runs
 }
 
-// gridRuns leaves out the queued runs: they wait in the queue panel, not in the grid.
-func gridRuns(runs []views.ActiveRunItem, queue []views.QueueRow) []views.ActiveRunItem {
-	if len(queue) == 0 {
-		return runs
-	}
-	queued := make(map[string]bool, len(queue))
-	for _, q := range queue {
-		queued[q.AppID] = true
-	}
-	out := runs[:0:0]
-	for _, r := range runs {
-		if !queued[r.AppID] {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
-// livePage is the live center: all active runs, or the one named by ?run= in focus.
-func (s *Server) livePage(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	queue := s.queueRows(r.Context(), u.ID)
-	d := views.LiveData{Name: u.DisplayName, Runs: gridRuns(s.liveRuns(r.Context(), u.ID), queue), Queue: queue}
-	if id := r.URL.Query().Get("run"); id != "" {
-		for i := range d.Runs {
-			if d.Runs[i].AppID == id {
-				d.Focus = &d.Runs[i]
-			}
-		}
-		if d.Focus == nil {
-			appID, err := uuid.Parse(id)
-			if err != nil || s.Apps == nil {
-				http.Redirect(w, r, "/live", http.StatusSeeOther)
-				return
-			}
-			app, err := s.Apps.Get(r.Context(), u.ID, appID)
-			if err != nil {
-				http.Redirect(w, r, "/live", http.StatusSeeOther)
-				return
-			}
-			if !liveStates[app.State] && !partial(r) {
-				// The run ended: its result is on the application page.
-				http.Redirect(w, r, "/applications/"+appID.String(), http.StatusSeeOther) //nolint:gosec // a parsed UUID, always a local path
-				return
-			}
-			// Live (or just finished for an htmx status refresh): keep the focus meta current.
-			item := views.ActiveRunItem{AppID: appID.String(), JobID: app.JobID, Waiting: app.State == application.NeedsInput,
-				StateKey: "apps.state." + string(app.State), Tone: appTone(app.State), Live: liveStates[app.State]}
-			if s.Jobs != nil {
-				if j, err := s.Jobs.Detail(r.Context(), u.ID, app.JobID); err == nil {
-					item.JobTitle, item.Company = j.Title, j.Company
-				}
-			}
-			d.Focus = &item
-		}
-	}
-	if partial(r) && d.Focus != nil {
-		s.render(w, r, http.StatusOK, views.LiveFocusMeta(*d.Focus))
-		return
-	}
-	s.render(w, r, http.StatusOK, views.LivePage(d))
-}
-
-// liveGrid renders the run grid of the live center for its refresh on live events.
-func (s *Server) liveGrid(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	s.render(w, r, http.StatusOK, views.LiveGrid(gridRuns(s.liveRuns(r.Context(), u.ID), s.queueRows(r.Context(), u.ID))))
-}
-
 // liveDock renders the run list of the dock.
 func (s *Server) liveDock(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
@@ -122,17 +47,9 @@ func (s *Server) queueRows(ctx context.Context, userID uuid.UUID) []views.QueueR
 	return out
 }
 
-// liveQueue renders the queue panel for its refresh on live events.
-func (s *Server) liveQueue(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	s.render(w, r, http.StatusOK, views.LiveQueue(s.queueRows(r.Context(), u.ID)))
-}
-
-// liveQueueAction moves, pauses, resumes or cancels (parks) a queued run, then shows the queue again.
-func (s *Server) liveQueueAction(w http.ResponseWriter, r *http.Request, u *identity.User) {
+// planAction reorders, pauses or resumes a planned application, or takes it out of the plan: not applying is a
+// skip (ADR 0036). It answers with the board.
+func (s *Server) planAction(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
@@ -148,10 +65,10 @@ func (s *Server) liveQueueAction(w http.ResponseWriter, r *http.Request, u *iden
 		_, err = s.Apps.MoveQueued(ctx, u.ID, id, r.PathValue("action") == "up")
 	case "pause", "resume":
 		_, err = s.Apps.PauseQueued(ctx, u.ID, id, r.PathValue("action") == "pause")
-	case "cancel":
-		err = s.parkApplication(r, u, id)
+	case "skip":
+		_, err = s.Apps.Fire(ctx, u.ID, id, application.EvSkip, application.ActorUser, map[string]any{"reason": "not applying"})
 		if errors.Is(err, application.ErrNotFound) || errors.Is(err, application.ErrTransition) {
-			err = nil // started or gone meanwhile: the panel shows the current queue
+			err = nil // started or gone meanwhile: the board shows where it is
 		}
 	default:
 		s.notFound(w, r, u)
@@ -162,10 +79,10 @@ func (s *Server) liveQueueAction(w http.ResponseWriter, r *http.Request, u *iden
 		return
 	}
 	if partial(r) {
-		s.render(w, r, http.StatusOK, views.LiveQueue(s.queueRows(ctx, u.ID)))
+		s.applicationsBoard(w, r, u)
 		return
 	}
-	http.Redirect(w, r, "/live", http.StatusSeeOther)
+	http.Redirect(w, r, "/applications", http.StatusSeeOther)
 }
 
 // liveDockLayout saves where the user's dock sits and how large it is; the next page renders it there.

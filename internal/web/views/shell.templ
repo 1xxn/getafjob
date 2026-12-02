@@ -36,7 +36,7 @@ templ shellNav(prefix string, s Shell, counts *NavCounts) {
 					}
 				</ul>
 			} else {
-				<ul>
+				<ul class={ templ.KV("shell-nav-admin", g.Admin) }>
 					for _, it := range g.Items {
 						<li>
 							@navLink(it, s.Path, counts)
@@ -57,7 +57,7 @@ templ userMenu(s Shell) {
 		</button>
 		<div id="user-menu" popover class="ui-menu-list ui-menu-end">
 			<p class="ui-menu-note">{ T(ctx, "nav.signed_in_as", "name", s.UserName) }</p>
-			@ui.MenuItem(T(ctx, "nav.profile"), "/profile", "user")
+			@ui.MenuItem(T(ctx, "nav.settings"), "/settings/search", "settings")
 			@ui.MenuItem(T(ctx, "nav.account"), "/settings/account", "lock")
 			@ui.MenuItem(T(ctx, "nav.privacy"), "/privacy", "shield")
 			<hr/>
@@ -159,6 +159,14 @@ templ palette(s Shell) {
 					}
 				}
 			}
+			for pi, it := range paletteItems {
+				<li role="option" id={ "pal-x-" + itoa(pi) } aria-selected="false">
+					<a href={ templ.SafeURL(it.Href) } tabindex="-1">
+						@ui.Icon(it.Icon)
+						<span>{ T(ctx, it.Key) }</span>
+					</a>
+				</li>
+			}
 			<li role="option" id="pal-jobs" aria-selected="false" data-template={ T(ctx, "nav.palette.jobs", "q", "{q}") } hidden>
 				<a href="/jobs" tabindex="-1">
 					@ui.Icon("search")
@@ -226,10 +234,6 @@ templ AppShell(s Shell, wide bool) {
 		for _, it := range bottomNav {
 			@navLink(it, s.Path, counts)
 		}
-		<button type="button" class="shell-link" { ui.OpenDialog("nav-drawer")... }>
-			@ui.Icon("menu")
-			<span class="shell-label">{ T(ctx, "nav.menu") }</span>
-		</button>
 	</nav>
 	@ui.Dialog(ui.DialogProps{ID: "nav-drawer", Title: T(ctx, "nav.menu"), CloseLabel: T(ctx, "shell.close"), Drawer: true, Start: true}) {
 		@shellNav("drawer", s, counts)

@@ -131,6 +131,7 @@ func (s *Store) ListMatches(ctx context.Context, userID uuid.UUID, f matching.Fi
 			Query:         f.Query,
 			ShowBlocked:   f.Blocked,
 			PortalHosts:   portalHosts(f.FormOnly),
+			SavedOnly:     f.SavedOnly,
 			SeenAfter:     optTime(f.SeenAfter),
 			SeenBefore:    optTime(f.SeenBefore),
 			Sort:          f.Sort,

@@ -18,7 +18,7 @@ func TestActivity(t *testing.T) {
 	tab.WaitFor("document.getElementById('bell-menu').matches(':popover-open')")
 	if tab.Eval(`return !!document.querySelector('#bell-menu .act-item')`) == "true" {
 		href := strings.Trim(tab.Eval(`return document.querySelector('#bell-menu .act-item').getAttribute('href')`), `"`)
-		if !strings.HasPrefix(href, "/applications/") && !strings.HasPrefix(href, "/needs-input?app=") {
+		if !strings.HasPrefix(href, "/applications/") && !strings.HasPrefix(href, "/?app=") {
 			t.Errorf("bell entry links to %s", href)
 		}
 	}
