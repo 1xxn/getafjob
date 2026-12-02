@@ -4810,6 +4810,11 @@
     overflow-x: auto;
   }
 
+  /* a grid item that holds a scrolling table must not grow to the table's width */
+  .adm-coverage {
+    min-width: 0;
+  }
+
   /* the wrapper scrolls (focusable, named), not the table as on the settings pages */
   .set-main .adm-table table {
     display: table;

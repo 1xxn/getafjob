@@ -134,3 +134,22 @@ SET last_crawled_at = sqlc.arg(at),
     etag            = CASE WHEN sqlc.arg(last_error)::text = '' THEN nullif(sqlc.arg(etag)::text, '') ELSE etag END,
     last_modified   = CASE WHEN sqlc.arg(last_error)::text = '' THEN nullif(sqlc.arg(last_modified)::text, '') ELSE last_modified END
 WHERE id = sqlc.arg(id);
+
+-- name: InsertCoverageReport :exec
+INSERT INTO coverage_reports (url, host, channel, outcome, job_id, reported_at)
+VALUES ($1, $2, $3, $4, sqlc.narg(job_id), $5);
+
+-- name: CoverageCounts :many
+-- Reports since a point in time per channel and outcome.
+SELECT channel, outcome, count(*)::bigint AS n
+FROM coverage_reports
+WHERE reported_at >= $1
+GROUP BY channel, outcome;
+
+-- name: CoverageMissedHosts :many
+-- Hosts of the reports getafjob did not know or could not read, per channel, most frequent first.
+SELECT channel, host, count(*)::bigint AS n
+FROM coverage_reports
+WHERE reported_at >= $1 AND outcome IN ('new', 'unreadable')
+GROUP BY channel, host
+ORDER BY channel, n DESC, host;

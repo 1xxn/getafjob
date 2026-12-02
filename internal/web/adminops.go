@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/1xxn/getafjob/internal/discovery"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/web/views"
 )
@@ -102,6 +104,9 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, u *identit
 	if s.Discovery != nil {
 		if st, err := s.Discovery.CrawlStatus(r.Context()); err == nil {
 			d.Crawl = toCrawlStatusData(r.Context(), st)
+		}
+		if c, err := s.Discovery.Coverage(r.Context(), coverageDays); err == nil {
+			d.Coverage = adminCoverage(c)
 		}
 	}
 	s.render(w, r, http.StatusOK, views.AdminSourcesPage(d))
@@ -200,4 +205,17 @@ func (s *Server) adminRetry(w http.ResponseWriter, r *http.Request, u *identity.
 		return
 	}
 	http.Redirect(w, r, "/admin/queue?done=retried", http.StatusSeeOther)
+}
+
+// coverageDays is the window of the coverage on the sources page.
+const coverageDays = 90
+
+func adminCoverage(c discovery.Coverage) *views.AdminCoverage {
+	out := &views.AdminCoverage{Days: coverageDays, Reports: c.Reports, Unreadable: c.Unreadable, Indexed: c.Indexed(),
+		Listed: c.Listed()}
+	for _, ch := range c.Channels {
+		out.Rows = append(out.Rows, views.AdminCoverageRow{Channel: string(ch.Channel), Reports: ch.Reports,
+			Missed: ch.Missed, Hosts: strings.Join(ch.MissedHosts, ", ")})
+	}
+	return out
 }

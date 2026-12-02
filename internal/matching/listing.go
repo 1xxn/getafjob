@@ -175,6 +175,15 @@ func (l *Listings) Detail(ctx context.Context, userID uuid.UUID, jobID int64) (D
 	return l.r.Match(ctx, userID, jobID)
 }
 
+// Listed reports whether a job is in the user's job list: rated, and neither filtered out nor a poor fit (#674).
+func (l *Listings) Listed(ctx context.Context, userID uuid.UUID, jobID int64) (bool, error) {
+	d, err := l.Detail(ctx, userID, jobID)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && d.Decision != Skip, err
+}
+
 // UserMatches returns all matches computed for the user.
 func (l *Listings) UserMatches(ctx context.Context, userID uuid.UUID) ([]MatchSummary, error) {
 	return l.r.UserMatches(ctx, userID)

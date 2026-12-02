@@ -52,7 +52,9 @@ func TestAdminOpsPages(t *testing.T) {
 	for path, want := range map[string]string{
 		"/admin/runners": `data-runner="runner-a"`,
 		"/admin/sources": `data-source="7"`,
-		"/admin/queue":   `data-job="42"`,
+		// the coverage of jobs found elsewhere stands above the boards (#674), here still without reports
+		"/admin/sources?q=": `id="adm-coverage"`,
+		"/admin/queue":      `data-job="42"`,
 	} {
 		if rec := a.do(http.MethodGet, path, nil, user, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("user sees %s: %d", path, rec.Code)

@@ -83,7 +83,8 @@ type PrivacyService interface {
 
 // DiscoveryService manages job URL ingestion, crawl triggers, status, and board additions.
 type DiscoveryService interface {
-	ImportJob(ctx context.Context, userID uuid.UUID, rawURL string) (int64, error)
+	ImportJob(ctx context.Context, userID uuid.UUID, rawURL string) (urlimport.Import, error)
+	Coverage(ctx context.Context, days int) (discovery.Coverage, error)
 	TriggerCrawl(ctx context.Context) (queued bool, err error)
 	CrawlStatus(ctx context.Context) (urlimport.CrawlStatus, error)
 	AddBoard(ctx context.Context, rawURL string) (discovery.Board, error)
