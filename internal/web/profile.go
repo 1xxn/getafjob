@@ -882,7 +882,7 @@ func (s *Server) runnerToken(w http.ResponseWriter, r *http.Request, u *identity
 			s.failed(w, r, u, err)
 			return
 		}
-		s.showSecret(w, r, u, views.T(r.Context(), "profile.home_runner.token_notice", "token", tok))
+		s.showSecret(w, r, u, views.T(r.Context(), "profile.home_runner.token_notice", "key", tok, "env", "GETAFJOB_GATEWAY_TOKEN"))
 		return
 	}
 	http.Redirect(w, r, "/settings/integrations", http.StatusSeeOther)

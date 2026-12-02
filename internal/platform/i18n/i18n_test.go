@@ -37,7 +37,7 @@ func TestT(t *testing.T) {
 	if got := T(DE, "msg.identity.user_disabled", nil); got != "Dieses Konto ist deaktiviert." {
 		t.Errorf("de = %q", got)
 	}
-	if got := T(EN, "mail.footer", map[string]any{"site": "jobs.example.org"}); !strings.Contains(got, "jobs.example.org") {
+	if got := T(EN, "notify.search_alert.body", map[string]any{"count": 2, "name": "Go remote"}); !strings.Contains(got, "2 new jobs fit your saved search Go remote") {
 		t.Errorf("params not filled: %q", got)
 	}
 	if got := T(EN, "no.such.key", nil); got != "no.such.key" {

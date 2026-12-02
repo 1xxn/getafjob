@@ -362,7 +362,7 @@ templ JobResults(d JobsData) {
 			} else {
 				<p class="jobs-count" role="status">
 					{ T(ctx, "jobs.count", "total", d.Total) }
-					<span class="dash-quiet">{ T(ctx, "jobs.counts", "match", d.Counts["match"], "maybe", d.Counts["maybe"], "skip", d.Counts["skip"]) }</span>
+					<span class="dash-quiet">{ T(ctx, "jobs.counts", "good", d.Counts["match"], "maybe", d.Counts["maybe"], "skip", d.Counts["skip"]) }</span>
 				</p>
 				if len(d.Rows) == 0 {
 					@ui.EmptyState(ui.EmptyProps{Icon: "search", Title: T(ctx, "jobs.none"), Text: T(ctx, "jobs.none_hint")}) {

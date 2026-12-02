@@ -97,3 +97,16 @@ func TestAppActionsAfterSubmitAttempt(t *testing.T) {
 		t.Fatalf("without attempt = %+v, want retry first", a)
 	}
 }
+
+// A saved job offers Apply only when its form can be filled; otherwise it opens the employer's site (#626).
+func TestAppActionsForSavedJob(t *testing.T) {
+	d := views.AppDetailData{}
+	d.AppID, d.JobID, d.ExternalURL = "a1", 7, "https://jobs.example.org/7"
+	for mode, want := range map[string]string{"form": "apps.action.apply", "email": "apps.action.open_external",
+		"portal": "apps.action.open_external"} {
+		d.ApplyMode = mode
+		if a := appActions(d, application.Matched); len(a) != 1 || a[0].Key != want {
+			t.Errorf("%s: actions = %+v, want %s", mode, a, want)
+		}
+	}
+}

@@ -996,7 +996,7 @@ func TestCVImport(t *testing.T) {
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup/profile?imported=1" {
 		t.Fatalf("import %d: %s", rec.Code, rec.Body.String())
 	}
-	if body := a.do(http.MethodGet, "/setup/profile?imported=1", nil, session, nil).Body.String(); !strings.Contains(body, "nothing you entered was changed") {
+	if body := a.do(http.MethodGet, "/setup/profile?imported=1", nil, session, nil).Body.String(); !strings.Contains(body, "Nothing you entered was changed") {
 		t.Error("setup lacks the import notice")
 	}
 	body := a.do(http.MethodGet, "/profile", nil, session, nil).Body.String()
@@ -1162,7 +1162,7 @@ func TestSetupAssistant(t *testing.T) {
 	resume("/setup/cv")
 	// Without a job title nothing is rated: the last step says so instead of waiting.
 	if page := a.do(http.MethodGet, "/setup/matches", nil, session, nil).Body.String(); !strings.Contains(page, "data-setup-no-titles") ||
-		strings.Contains(page, "Rating jobs") {
+		strings.Contains(page, "Ranking jobs") {
 		t.Error("last step waits for ratings without a job title")
 	}
 	cv := cvDocx(t, "Max Mustermann", "10115 Berlin", "max.mustermann@example.org | +49 30 1234567",
@@ -1224,7 +1224,7 @@ func TestSetupAssistant(t *testing.T) {
 		t.Error("suggest is not the preselected level")
 	}
 	if page := a.do(http.MethodGet, "/setup/matches", nil, session, nil).Body.String(); !strings.Contains(page, `data-setup-after="false"`) ||
-		!strings.Contains(page, "Nothing runs on its own") {
+		!strings.Contains(page, "Nothing starts on its own") {
 		t.Error("last step does not say that nothing runs on its own")
 	}
 	if rec := a.do(http.MethodPost, "/setup/automation", url.Values{"autonomy_level": {"approve"}}, session, nil); rec.Header().Get("Location") != "/setup/matches" {

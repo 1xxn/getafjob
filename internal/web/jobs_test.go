@@ -130,7 +130,7 @@ func TestJobPages(t *testing.T) {
 	// The panel shows five reasons; the hard one that skipped a job is among them although it carries no points.
 	salesStr := strconv.FormatInt(salesID, 10)
 	if panel := a.do(http.MethodGet, "/jobs/"+salesStr+"/panel?job="+salesStr, nil, session, nil).Body.String(); !strings.Contains(panel,
-		"The title matches none of your wanted titles.") {
+		"The title fits none of your wanted titles.") {
 		t.Fatalf("panel of a skipped job lacks its hard reason:\n%s", panel)
 	}
 	if page := a.do(http.MethodGet, "/jobs?q=go&job="+goStr, nil, session, nil).Body.String(); !strings.Contains(page, `id="job-panel-title"`) ||
@@ -156,7 +156,7 @@ func TestJobPages(t *testing.T) {
 	if rec := bulk("skip", goID, salesID); !strings.Contains(rec.Header().Get("Set-Cookie"), "flash=flash.jobs.skip") {
 		t.Fatalf("skip: %q", rec.Header().Get("Set-Cookie"))
 	}
-	if body := a.do(http.MethodGet, "/jobs?decision=all", nil, session, nil).Body.String(); strings.Count(body, `ui-tone-neutral">Skipped<`) != 2 {
+	if body := a.do(http.MethodGet, "/jobs?decision=all", nil, session, nil).Body.String(); strings.Count(body, `ui-tone-neutral">Hidden<`) != 2 {
 		t.Fatal("skipped state not shown for both")
 	}
 	if rec := bulk("launch", goID); rec.Header().Get("Set-Cookie") != "" {
@@ -170,7 +170,7 @@ func TestJobPages(t *testing.T) {
 	drec := a.do(http.MethodGet, "/jobs/"+strconv.FormatInt(goID, 10), nil, session, nil)
 	checkNonces(t, drec)
 	detail := drec.Body.String()
-	for _, want := range []string{`The title matches &#34;Go Developer&#34;.`, `href="https://example.org/1"`, "&lt;b&gt;PostgreSQL",
+	for _, want := range []string{`The title fits &#34;Go Developer&#34;.`, `href="https://example.org/1"`, "&lt;b&gt;PostgreSQL",
 		"The posting is in English, a language you work in."} {
 		if !strings.Contains(detail, want) {
 			t.Errorf("detail lacks %q", want)
@@ -210,13 +210,13 @@ func TestJobPages(t *testing.T) {
 	if strings.Contains(normList, "Go Developer") {
 		t.Fatal("blocked company Acme GmbH still visible in discovery list")
 	}
-	if !strings.Contains(normList, "Blocked") {
-		t.Fatal("expected Blocked indicator in discovery counts")
+	if !strings.Contains(normList, "Hidden") {
+		t.Fatal("expected Hidden indicator in discovery counts")
 	}
 
 	// Blocked tab displays blocked job
 	blkList := a.do(http.MethodGet, "/jobs?decision=blocked", nil, session, nil).Body.String()
-	if !strings.Contains(blkList, "Go Developer") || !strings.Contains(blkList, `ui-tone-danger">Blocked<`) {
+	if !strings.Contains(blkList, "Go Developer") || !strings.Contains(blkList, `ui-tone-danger">Hidden<`) {
 		t.Fatal("blocked job not displayed in decision=blocked view")
 	}
 
@@ -775,7 +775,7 @@ func TestJobApply_PreviewAndSubmit(t *testing.T) {
 		t.Fatal(err)
 	}
 	if full := a.do(http.MethodGet, loc, nil, session, nil); full.Code != http.StatusOK ||
-		strings.Contains(full.Body.String(), "data-live-center") || !strings.Contains(full.Body.String(), "No run right now") {
+		strings.Contains(full.Body.String(), "data-live-center") || !strings.Contains(full.Body.String(), "Not running right now") {
 		t.Fatalf("live tab of a parked run: %d %s", full.Code, full.Body.String())
 	}
 	if err := db.InSystemTx(ctx, a.pool, func(tx pgx.Tx) error {
@@ -795,7 +795,7 @@ func TestJobApply_PreviewAndSubmit(t *testing.T) {
 	if !strings.Contains(dupBody, "You already have an active or submitted application for this job.") {
 		t.Errorf("duplicate preview missing duplicate error message, body:\n%s", dupBody)
 	}
-	if !strings.Contains(dupBody, "Application blocked by safety guard") {
+	if !strings.Contains(dupBody, "A safety check stops this application") {
 		t.Error("duplicate preview missing blocked guard button label")
 	}
 
@@ -901,7 +901,7 @@ func TestJobListApplyUX(t *testing.T) {
 		`id="jobs-hint"`,
 		"1. Select jobs · 2. Apply · 3. Watch live and answer questions.",
 		`class="jobs-filters-more"`,
-		`class="job-mode job-mode-form">getafjob applies<`,
+		`class="job-mode job-mode-form">Fillable<`,
 		`class="job-mode job-mode-self">Apply yourself<`,
 		`>Apply<`,
 	} {
