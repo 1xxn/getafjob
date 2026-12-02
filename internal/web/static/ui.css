@@ -3835,6 +3835,13 @@
     font-size: var(--text-sm);
   }
 
+  /* WCAG 2.2 target size: each link at least 24 px high */
+  .cand-gaps a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.5rem;
+  }
+
   .cand-tools {
     display: flex;
     flex-wrap: wrap;
