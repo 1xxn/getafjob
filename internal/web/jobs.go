@@ -49,7 +49,7 @@ func (s *Server) jobPage(w http.ResponseWriter, r *http.Request, u *identity.Use
 		URL:         webLink(j.URL),
 		ApplyURL:    webLink(j.ApplyURL),
 		Open:        j.Open,
-		Computed:    views.When(r.Context(), j.ComputedAt),
+		Computed:    views.Since(r.Context(), j.ComputedAt),
 		ApplyMode:   string(applymode.Of(j.URL, j.ApplyURL)),
 		ApplyHost:   applymode.Host(cmp.Or(j.ApplyURL, j.URL)),
 		Back:        "/jobs",
@@ -720,7 +720,7 @@ func (s *Server) addBoard(w http.ResponseWriter, r *http.Request, u *identity.Us
 func toCrawlStatusData(ctx context.Context, st urlimport.CrawlStatus) views.CrawlStatusData {
 	var lastRun string
 	if st.LastRunAt != nil && !st.LastRunAt.IsZero() {
-		lastRun = views.When(ctx, *st.LastRunAt)
+		lastRun = views.Since(ctx, *st.LastRunAt)
 	}
 	return views.CrawlStatusData{
 		Running: st.Running,

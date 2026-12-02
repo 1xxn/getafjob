@@ -110,7 +110,12 @@ func languageOptions(ctx context.Context, cur string) []ui.Option {
 templ TextsPage(name string, h CandidateHead, f Form, texts []TextRow, placeholders []string) {
 	@candidatePage(T(ctx, "texts.title"), name, h) {
 		<p class="app-hint">{ T(ctx, "texts.text") }</p>
-		<p class="app-hint">{ T(ctx, "texts.placeholders", "list", "{" + strings.Join(placeholders, "}, {") + "}") }</p>
+		<p class="app-hint">
+			{ T(ctx, "texts.placeholders") }
+			for _, ph := range placeholders {
+				{ " " }<code>{ "{" + ph + "}" }</code>
+			}
+		</p>
 		@formNotice(f)
 		<div class="cand-tools">
 			@ui.Button(ui.ButtonProps{Label: T(ctx, "texts.add"), Icon: "plus", Attrs: ui.OpenDialog("dlg-text")})

@@ -501,6 +501,10 @@ func (s *Server) applicationDetail(w http.ResponseWriter, r *http.Request, u *id
 		if d.ReasonKey == "dash.park.answers" && len(d.Questions) > 0 && !d.ApprovalAsked {
 			d.NextKey = "apps.next.answers"
 		}
+		// The next step already says why it waits: no second line that repeats it (#638).
+		if d.ApprovalAsked && d.ReasonKey == "dash.park.approval" || d.NextKey == "apps.next.answers" {
+			d.ReasonKey = ""
+		}
 	}
 	if ev, err := s.Apps.Evidence(ctx, u.ID, appID); err == nil {
 		shot := func(id int64) string {

@@ -181,6 +181,16 @@ document.addEventListener('input', (e) => {
   if ((e.target as Element).id === 'palette-q') filterPalette();
 });
 
+// File pickers (ui.FileInput) show the chosen file's name next to their button; the empty text comes back on reset.
+document.addEventListener('change', (e) => {
+  const input = e.target as HTMLInputElement;
+  if (!input.classList?.contains('ui-file-input')) return;
+  const out = input.parentElement?.querySelector<HTMLElement>('[data-file-name]');
+  if (!out) return;
+  out.dataset.empty ??= out.textContent ?? '';
+  out.textContent = input.files?.[0]?.name ?? out.dataset.empty;
+});
+
 document.addEventListener('keydown', (e) => {
   const { dialog, input, list } = paletteParts();
   if (dialog?.open && input && list && e.target === input) {

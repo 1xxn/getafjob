@@ -127,11 +127,8 @@ templ SetupPage(d SetupData) {
 					}
 					<form method="post" action="/setup/cv" enctype="multipart/form-data" class="wiz-card stack">
 						<input type="hidden" name="kind" value="cv"/>
-						<div class="ui-field">
-							<label for="f-file" class="ui-label">{ T(ctx, "setup.cv.file") }</label>
-							<input id="f-file" name="file" type="file" class="ui-input" required accept=".pdf,.docx,application/pdf" aria-describedby="f-file-hint"/>
-							<p class="ui-hint" id="f-file-hint">{ T(ctx, "setup.cv.hint") }</p>
-						</div>
+						@ui.FileInput(ui.FileProps{FieldProps: ui.FieldProps{Name: "file", Label: T(ctx, "setup.cv.file"), Hint: T(ctx, "setup.cv.hint"), Required: true},
+							Accept: ".pdf,.docx,application/pdf", Choose: T(ctx, "file.choose"), Empty: T(ctx, "file.none")})
 						@setupButtons(d.Step, T(ctx, "setup.cv.upload"))
 					</form>
 				case "profile":

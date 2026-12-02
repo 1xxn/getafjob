@@ -13,7 +13,8 @@ import (
 
 func itoa(n int) string { return strconv.Itoa(n) }
 
-// When formats a time for the reader's locale in the instance time zone, with the zone's abbreviation.
+// When formats a time for the reader's locale in the instance time zone, with the zone's abbreviation: for tooltips
+// and operator pages. Job seekers read Since or DateTime.
 func When(ctx context.Context, t time.Time) string {
 	if Locale(ctx) == "de" {
 		return t.In(Zone(ctx)).Format("02.01.2006 15:04 MST")
@@ -117,6 +118,41 @@ func dayLabel(ctx context.Context, t time.Time) string {
 		return t.In(Zone(ctx)).Format("02.01.")
 	}
 	return t.In(Zone(ctx)).Format("Jan 2")
+}
+
+// Since says when t was for running text: relative within a week ("2 h ago"), then the date ("Nov 23"), with the
+// year only when it is not this year. Never a zone (docs/content-style.md).
+func Since(ctx context.Context, t time.Time) string {
+	if time.Since(t) < 7*24*time.Hour {
+		return Ago(ctx, t)
+	}
+	return Date(ctx, t)
+}
+
+// monthsDE are the German month abbreviations (Duden).
+var monthsDE = [12]string{"Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."}
+
+// Date is a short date: 23. Nov. or Nov 23, with the year when it is not this year.
+func Date(ctx context.Context, t time.Time) string {
+	t = t.In(Zone(ctx))
+	thisYear := t.Year() == time.Now().In(Zone(ctx)).Year()
+	m := t.Month().String()[:3]
+	if Locale(ctx) == "de" {
+		m = monthsDE[t.Month()-1]
+		if thisYear {
+			return strconv.Itoa(t.Day()) + ". " + m
+		}
+		return strconv.Itoa(t.Day()) + ". " + m + " " + strconv.Itoa(t.Year())
+	}
+	if thisYear {
+		return m + " " + strconv.Itoa(t.Day())
+	}
+	return m + " " + strconv.Itoa(t.Day()) + ", " + strconv.Itoa(t.Year())
+}
+
+// DateTime is a date with the time of day and no zone, for appointments and deadlines: Nov 23, 15:00.
+func DateTime(ctx context.Context, t time.Time) string {
+	return Date(ctx, t) + ", " + t.In(Zone(ctx)).Format("15:04")
 }
 
 // Ago says how long ago t was: just now, minutes, hours, then days.

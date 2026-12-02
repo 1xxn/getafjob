@@ -424,7 +424,7 @@ templ appTimelineTab(d AppDetailData) {
 		<ol class="app-timeline">
 			for _, t := range d.Timeline {
 				<li class="app-step" data-to={ t.ToState }>
-					<time datetime={ t.At.UTC().Format(time.RFC3339) }>{ When(ctx, t.At) }</time>
+					<time datetime={ t.At.UTC().Format(time.RFC3339) } title={ When(ctx, t.At) }>{ Since(ctx, t.At) }</time>
 					<div>
 						<p class="app-step-title">
 							if t.Kind == "event" && t.ToState != "" {

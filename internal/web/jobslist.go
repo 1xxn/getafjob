@@ -25,34 +25,6 @@ var bulkActions = map[string]string{"queue": "queue", "save": "save", "skip": "s
 // maxBulk bounds one bulk action (one page of the list).
 const maxBulk = matching.PageSize
 
-const jobsHintCookie = "getafjob_jobs_hint"
-
-func jobsHintDismissed(r *http.Request) bool {
-	c, err := r.Cookie(jobsHintCookie)
-	return err == nil && c.Value == "1"
-}
-
-func (s *Server) dismissJobsHint(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     jobsHintCookie,
-		Value:    "1",
-		Path:     "/",
-		MaxAge:   oneYearSecond,
-		HttpOnly: true,
-		Secure:   true,
-		SameSite: http.SameSiteLaxMode,
-	})
-	if partial(r) {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	http.Redirect(w, r, "/jobs", http.StatusSeeOther)
-}
-
 // listQuery is the job list's state in the URL: filters, sort, page and the job open beside the list.
 type listQuery struct {
 	Query, Decision, Workplace, Location, Source, Freshness, Mode, Sort string
@@ -175,8 +147,7 @@ func (s *Server) jobsPage(w http.ResponseWriter, r *http.Request, u *identity.Us
 	d := views.JobsData{
 		Name: u.DisplayName, Query: lq.Query, Decision: lq.Decision, Workplace: f.Workplace, Location: f.Location,
 		Source: f.Source, MinSalary: f.MinSalary, Freshness: lq.Freshness, Mode: lq.Mode, Sort: f.Sort,
-		ShowHint: !jobsHintDismissed(r),
-		Total:    l.Total, Page: f.Page, Pages: (l.Total + matching.PageSize - 1) / matching.PageSize,
+		Total: l.Total, Page: f.Page, Pages: (l.Total + matching.PageSize - 1) / matching.PageSize,
 		Counts: map[string]int{}, BlockedCount: l.BlockedCount, Back: lq.url(), SaveQuery: lq.saveQuery(),
 	}
 	for k, n := range l.Counts {
@@ -210,7 +181,7 @@ func (s *Server) jobsPage(w http.ResponseWriter, r *http.Request, u *identity.Us
 	if blocklist, err := s.Jobs.Blocklist(r.Context(), u.ID); err == nil {
 		for _, b := range blocklist {
 			d.Blocklist = append(d.Blocklist, views.BlocklistItemData{ID: b.ID, Kind: b.Kind, Pattern: b.Pattern,
-				CreatedAt: views.When(r.Context(), b.CreatedAt)})
+				CreatedAt: views.Since(r.Context(), b.CreatedAt)})
 		}
 	}
 	if s.Discovery != nil {
