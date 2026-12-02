@@ -343,16 +343,50 @@ templ ApplyPreview(d ApplyPreviewData) {
 			</details>
 		}
 		<p class="app-hint">{ T(ctx, "jobs.apply_preview.questions_hint") }</p>
-		<form method="post" action={ templ.URL("/jobs/" + i64(d.JobID) + "/apply") } class="app-actions">
-			if d.Guard.Allowed {
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.apply_preview.confirm_start"), Type: "submit", Variant: "primary", Icon: "send",
-					Attrs: templ.Attributes{"data-action": "apply-confirm"}})
-			} else {
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.apply_preview.blocked_by_guard"), Type: "submit", Variant: "primary", Icon: "ban",
-					Disabled: true, Attrs: templ.Attributes{"data-action": "apply-confirm"}})
+		<form method="post" action={ templ.URL("/jobs/" + i64(d.JobID) + "/apply") } class="stack">
+			if d.First != nil && d.Guard.Allowed {
+				@firstApply(*d.First)
 			}
+			<div class="app-actions">
+				if d.Guard.Allowed {
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.apply_preview.confirm_start"), Type: "submit", Variant: "primary", Icon: "send",
+						Attrs: templ.Attributes{"data-action": "apply-confirm"}})
+				} else {
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.apply_preview.blocked_by_guard"), Type: "submit", Variant: "primary", Icon: "ban",
+						Disabled: true, Attrs: templ.Attributes{"data-action": "apply-confirm"}})
+				}
+			</div>
 		</form>
 	</div>
+}
+
+// firstApply asks once, where it means something, how the next applications go and whether a mail tells the user
+// when one needs them (#667). The answers are saved with the start of this application.
+templ firstApply(f FirstApplyData) {
+	<fieldset class="ui-fieldset jd-first" data-first-apply>
+		<input type="hidden" name="first" value="1"/>
+		<legend class="ui-label">{ T(ctx, "apply.first.title") }</legend>
+		<p class="ui-hint">{ T(ctx, "apply.first.hint") }</p>
+		<div class="ui-options">
+			for _, v := range []string{"suggest", "approve", "autonomous"} {
+				<div class="ui-check ui-radio">
+					<input
+						type="radio"
+						id={ "first-" + v }
+						name="autonomy_level"
+						value={ v }
+						checked?={ f.Level == v }
+						aria-describedby={ "first-" + v + "-hint" }
+					/>
+					<label for={ "first-" + v }>{ T(ctx, "apply.first." + v) }</label>
+					<p class="ui-hint" id={ "first-" + v + "-hint" }>{ T(ctx, "apply.first." + v + "_hint", "fit", f.MinScore, "n", f.Daily) }</p>
+				</div>
+			}
+		</div>
+		if f.Mail {
+			@ui.Checkbox(ui.CheckProps{ID: "first-mail", Name: "first_mail", Label: T(ctx, "apply.first.mail"), Hint: T(ctx, "apply.first.mail_hint"), Checked: true})
+		}
+	</fieldset>
 }
 
 // ApplyPreviewPage is the preview on its own page (links, no script).

@@ -181,6 +181,16 @@ type ApplyPreviewData struct {
 	Answers            []PreviewAnswer
 	Guard              PreviewGuardStatus
 	Notice             string
+	// First asks how the next applications go and how the user hears of them; nil once they chose (#667).
+	First *FirstApplyData
+}
+
+// FirstApplyData is the question of the first application.
+type FirstApplyData struct {
+	Level    string // the current level, preselected
+	MinScore int    // fit from which the next applications start on their own
+	Daily    int    // applications a day that are sent on their own at most
+	Mail     bool   // the instance can send mail
 }
 
 templ CrawlStatus(c CrawlStatusData) {

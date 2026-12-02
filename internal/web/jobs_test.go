@@ -14,10 +14,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/1xxn/getafjob/internal/application"
+	applicationstore "github.com/1xxn/getafjob/internal/application/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/discovery"
 	discoverystore "github.com/1xxn/getafjob/internal/discovery/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/matching"
 	matchingstore "github.com/1xxn/getafjob/internal/matching/adapters/pgstore"
+	"github.com/1xxn/getafjob/internal/notify"
+	notifystore "github.com/1xxn/getafjob/internal/notify/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/platform/db"
 )
 
@@ -733,9 +737,18 @@ func TestJobApply_PreviewAndSubmit(t *testing.T) {
 		t.Fatal("htmx preview returned full HTML document instead of partial")
 	}
 
-	// 7. Instant Apply Execution (POST /jobs/{id}/apply)
+	// The first application asks once how the next ones go and whether a mail tells the user (#667): the current
+	// level is preselected, mail is offered because the instance can send it.
+	for _, want := range []string{"data-first-apply", `name="first" value="1"`, `value="suggest" checked`, "Your next applications",
+		"Jobs with a fit of 80 or more", `name="first_mail"`} {
+		if !strings.Contains(previewHTML, want) {
+			t.Errorf("first preview lacks %q", want)
+		}
+	}
+
+	// 7. Instant Apply Execution (POST /jobs/{id}/apply), with the answers of the first application
 	submitRec := a.do(http.MethodPost, jobApplyPath, url.Values{
-		"cv_id": {cvDocID},
+		"cv_id": {cvDocID}, "first": {"1"}, "autonomy_level": {"approve"}, "first_mail": {"on"},
 	}, session, nil)
 	if submitRec.Code != http.StatusSeeOther {
 		t.Fatalf("apply submit code: got %d, want %d", submitRec.Code, http.StatusSeeOther)
@@ -764,6 +777,15 @@ func TestJobApply_PreviewAndSubmit(t *testing.T) {
 	}
 	if appCvID == nil || appCvID.String() != cvDocID {
 		t.Errorf("application cv_document_id = %v, want %s", appCvID, cvDocID)
+	}
+	// The answers are saved: the level for the next applications and mail when one needs the user; the question
+	// stays away from then on.
+	if st, err := application.NewService(applicationstore.New(a.pool)).Settings(ctx, maxID); err != nil || st.Level != application.LevelApprove || !st.Saved {
+		t.Errorf("settings after the first application: %+v %v", st, err)
+	}
+	if p, err := notify.NewService(notifystore.New(a.pool), nil, nil, nil, "", nil).GetPreferences(ctx, maxID); err != nil ||
+		!p.EmailEnabled || !p.EmailNeedsInput || !p.EmailApprovals {
+		t.Errorf("mail after the first application: %+v %v", p, err)
 	}
 
 	// The live tab follows the application state after the run ended (#510): no screen once it is parked.
@@ -796,6 +818,9 @@ func TestJobApply_PreviewAndSubmit(t *testing.T) {
 	}
 	if !strings.Contains(dupBody, "A safety check stops this application") {
 		t.Error("duplicate preview missing blocked guard button label")
+	}
+	if strings.Contains(dupBody, "data-first-apply") {
+		t.Error("the question of the first application comes back")
 	}
 
 	// POST /jobs/{id}/apply now redirects back to /jobs/{id} without queueing

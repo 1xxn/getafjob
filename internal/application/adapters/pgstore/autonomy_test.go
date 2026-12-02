@@ -40,8 +40,10 @@ func TestAutonomySettingsAndApprovals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Settings() err = %v", err)
 	}
-	if settings != newSettings {
-		t.Fatalf("Settings() = %+v, want %+v", settings, newSettings)
+	want := newSettings
+	want.Saved = true // stored settings count as chosen, the defaults do not (#667)
+	if settings != want {
+		t.Fatalf("Settings() = %+v, want %+v", settings, want)
 	}
 
 	// 3. Application that needs approval because level is 'approve'

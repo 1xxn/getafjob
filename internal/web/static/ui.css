@@ -4099,6 +4099,23 @@
     font-weight: 600;
   }
 
+  /* the question of the first application: set apart from the facts above, right before the button */
+  .jd-first {
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+  }
+
+  /* a floated legend is an ordinary grid item instead of a gap in the border */
+  .jd-first > .ui-label {
+    float: left;
+    padding: 0;
+    font-weight: 600;
+  }
+
   .jd-answers {
     display: grid;
     gap: var(--space-2);
