@@ -325,7 +325,14 @@ func (tab *Tab) Shot(name string) {
 		tab.t.Errorf("screenshot %s: %v", name, err)
 		return
 	}
-	file := filepath.Join(outDir, strings.NewReplacer("/", "_", " ", "_").Replace(tab.t.Name()+"_"+name)+".png")
+	// Page paths with a query become names too; the artifact upload refuses characters that NTFS refuses.
+	safe := strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`/ ":<>|*?\`, r) || r < ' ' {
+			return '_'
+		}
+		return r
+	}, tab.t.Name()+"_"+name)
+	file := filepath.Join(outDir, safe+".png")
 	// Screenshots of test data; the CI artifact upload reads them as another user than the test container.
 	if err := os.WriteFile(file, img, 0o644); err != nil { // test output, readable by the maintainer
 		tab.t.Errorf("screenshot %s: %v", name, err)
