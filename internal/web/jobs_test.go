@@ -316,11 +316,21 @@ func TestJobIngestionAndCrawlControls(t *testing.T) {
 	if !strings.Contains(detailBody, "Acme Cloud Corp") {
 		t.Errorf("detail body missing company name")
 	}
+	// A job added by its link says whether it was known: the first time it was new (#674).
+	if got := flashOf(importRec); got != "flash.import.new" {
+		t.Errorf("first import flash = %q, want flash.import.new", got)
+	}
 
-	// Import job via HTMX
+	// Import job via HTMX: now the job is known and in the list.
 	htmxImport := a.do(http.MethodPost, "/jobs/import", url.Values{"url": {ts.URL + "/jobs/99"}}, session, map[string]string{"HX-Request": "true"})
 	if htmxImport.Code != http.StatusOK || htmxImport.Header().Get("HX-Location") == "" {
 		t.Fatalf("htmx job import failed: code %d, HX-Location %q", htmxImport.Code, htmxImport.Header().Get("HX-Location"))
+	}
+	if got := flashOf(htmxImport); got != "flash.import.known" {
+		t.Errorf("second import flash = %q, want flash.import.known", got)
+	}
+	if c, err := discoverystore.New(a.pool).Coverage(t.Context(), time.Now().AddDate(0, 0, -90), 5); err != nil || c.Reports != 2 || c.New != 1 || c.Known != 1 {
+		t.Errorf("coverage after two imports = %+v, %v", c, err)
 	}
 
 	// 2. Trigger crawl
@@ -961,4 +971,14 @@ func TestJobListApplyUX(t *testing.T) {
 	if strings.Contains(portalPanel, "ui-btn-primary") {
 		t.Errorf("portal panel should not have a primary green button:\n%s", portalPanel)
 	}
+}
+
+// flashOf returns the one-time message a response leaves for the next page.
+func flashOf(rec *httptest.ResponseRecorder) string {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "flash" {
+			return c.Value
+		}
+	}
+	return ""
 }

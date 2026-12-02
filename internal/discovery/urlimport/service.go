@@ -13,6 +13,7 @@ import (
 
 	"github.com/1xxn/getafjob/internal/discovery"
 	"github.com/1xxn/getafjob/internal/discovery/adapters/sources"
+	"github.com/1xxn/getafjob/internal/platform/applymode"
 	"github.com/1xxn/getafjob/internal/platform/netguard"
 )
 
@@ -61,6 +62,9 @@ type CrawlQueue interface {
 	IsQueued(ctx context.Context) (bool, error)
 }
 
+// Listed reports whether a job is in the user's list (not filtered out, not a poor fit).
+type Listed func(ctx context.Context, userID uuid.UUID, jobID int64) (bool, error)
+
 // Service coordinates job URL ingestion, crawl controls, and career site additions.
 type Service struct {
 	client       *http.Client
@@ -69,6 +73,8 @@ type Service struct {
 	boards       discovery.Boards
 	matcher      MatchEvaluator
 	queue        CrawlQueue
+	coverage     discovery.CoverageStore // nil: imports are not reported
+	listed       Listed                  // nil: every known job counts as listed
 	now          func() time.Time
 }
 
@@ -80,6 +86,8 @@ type Options struct {
 	Boards       discovery.Boards
 	Matcher      MatchEvaluator
 	Queue        CrawlQueue
+	Coverage     discovery.CoverageStore
+	Listed       Listed
 	Now          func() time.Time
 }
 
@@ -103,49 +111,102 @@ func NewService(opts Options) *Service {
 		boards:       opts.Boards,
 		matcher:      opts.Matcher,
 		queue:        opts.Queue,
+		coverage:     opts.Coverage,
+		listed:       opts.Listed,
 		now:          now,
 	}
 }
 
-// ImportJob fetches a job posting by URL, extracts its metadata, stores it in the index,
-// and computes the match score against the user's active profile.
-func (s *Service) ImportJob(ctx context.Context, userID uuid.UUID, rawURL string) (int64, error) {
+// Import is a job added by its link and what that says about coverage (#674): whether getafjob knew it and which
+// channel should have found it.
+type Import struct {
+	JobID   int64
+	Outcome discovery.Outcome
+	Channel discovery.Channel
+}
+
+// ImportJob fetches a job posting by URL, extracts its metadata, stores it in the index, computes the match score
+// against the user's profile and reports the job as found elsewhere.
+func (s *Service) ImportJob(ctx context.Context, userID uuid.UUID, rawURL string) (Import, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
-		return 0, ErrInvalidURL
+		return Import{}, ErrInvalidURL
+	}
+	if u, err := url.Parse(rawURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return Import{}, ErrInvalidURL
 	}
 	if !s.allowPrivate && !netguard.PublicURL(rawURL) {
-		return 0, ErrInvalidURL
+		return Import{}, ErrInvalidURL
 	}
+	imp := Import{Channel: ChannelOf(rawURL), Outcome: discovery.OutcomeUnreadable}
+	jobID, change, err := s.importPage(ctx, userID, rawURL)
+	if err == nil {
+		imp.JobID, imp.Outcome = jobID, s.outcome(ctx, userID, jobID, change)
+	}
+	s.report(ctx, rawURL, imp)
+	return imp, err
+}
 
+// outcome tells a job new to the index from a known one, and a known one in the user's list from a hidden one.
+func (s *Service) outcome(ctx context.Context, userID uuid.UUID, jobID int64, change discovery.Change) discovery.Outcome {
+	if change == discovery.ChangeNew {
+		return discovery.OutcomeNew
+	}
+	if s.listed != nil {
+		if ok, err := s.listed(ctx, userID, jobID); err == nil && !ok {
+			return discovery.OutcomeHidden
+		}
+	}
+	return discovery.OutcomeKnown
+}
+
+// report records the import as a job found elsewhere. A lost report must not lose the job, so it fails quietly.
+func (s *Service) report(ctx context.Context, rawURL string, imp Import) {
+	if s.coverage == nil {
+		return
+	}
+	_ = s.coverage.RecordSighting(ctx, discovery.Sighting{URL: rawURL, Host: applymode.Host(rawURL), Channel: imp.Channel,
+		Outcome: imp.Outcome, JobID: imp.JobID, At: s.now()})
+}
+
+// Coverage sums the reports of the last days, with the five most frequent missed hosts per channel.
+func (s *Service) Coverage(ctx context.Context, days int) (discovery.Coverage, error) {
+	if s.coverage == nil {
+		return discovery.Coverage{}, nil
+	}
+	return s.coverage.Coverage(ctx, s.now().AddDate(0, 0, -days), 5)
+}
+
+// importPage reads the page, stores the posting and rates it for the user.
+func (s *Service) importPage(ctx context.Context, userID uuid.UUID, rawURL string) (int64, discovery.Change, error) {
 	resp, err := netguard.Get(ctx, s.client, rawURL, s.allowPrivate)
 	if err != nil {
-		return 0, errors.Join(ErrFetchFailed, err)
+		return 0, "", errors.Join(ErrFetchFailed, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return 0, ErrFetchFailed
+		return 0, "", ErrFetchFailed
 	}
 
 	body, err := netguard.ReadPrefix(resp.Body, maxPage)
 	if err != nil {
-		return 0, errors.Join(ErrFetchFailed, err)
+		return 0, "", errors.Join(ErrFetchFailed, err)
 	}
 
 	extracted, err := Extract(rawURL, body)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	if extracted.Title == "" || extracted.Company == "" {
-		return 0, ErrNoJobFound
+		return 0, "", ErrNoJobFound
 	}
 
 	now := s.now()
 	posting := extracted.ToPosting()
-	jobID, _, err := s.discovery.UpsertPosting(ctx, posting, now)
+	jobID, change, err := s.discovery.UpsertPosting(ctx, posting, now)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 
 	// Evaluate match against user profile if evaluator is configured
@@ -153,7 +214,7 @@ func (s *Service) ImportJob(ctx context.Context, userID uuid.UUID, rawURL string
 		_ = s.matcher.EvaluateAndSave(ctx, userID, jobID, posting, now)
 	}
 
-	return jobID, nil
+	return jobID, change, nil
 }
 
 var _ discovery.ImportChecker = (*Service)(nil)

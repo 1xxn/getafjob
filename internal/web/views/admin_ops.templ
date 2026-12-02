@@ -27,6 +27,21 @@ type AdminSourcesData struct {
 	Total                            int
 	Sources                          []AdminSourceRow
 	Crawl                            CrawlStatusData
+	Coverage                         *AdminCoverage // nil: no coverage data
+}
+
+// AdminCoverage sums the jobs users found elsewhere and added by their link (#674).
+type AdminCoverage struct {
+	Days, Reports, Unreadable int
+	Indexed, Listed           int // percent of the readable reports; -1 without any
+	Rows                      []AdminCoverageRow
+}
+
+// AdminCoverageRow is one channel: how often it came up and how often getafjob missed the job.
+type AdminCoverageRow struct {
+	Channel         string
+	Reports, Missed int
+	Hosts           string // the most frequent missed hosts
 }
 
 // AdminQueueRow counts the jobs of one kind per state.
@@ -105,6 +120,9 @@ templ AdminSourcesPage(d AdminSourcesData) {
 	@adminPage(d.Name, "admin.sources", "/admin/sources") {
 		<p class="app-hint">{ T(ctx, "admin.sources.intro") }</p>
 		@adminDone(d.Notice)
+		if d.Coverage != nil {
+			@adminCoverage(*d.Coverage)
+		}
 		<div class="adm-toolbar">
 			<form method="get" action="/admin/sources" class="adm-filter" role="search">
 				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "q", Label: T(ctx, "admin.sources.search"), HideLabel: true},
@@ -228,4 +246,45 @@ templ AdminQueuePage(d AdminQueueData) {
 			}
 		</section>
 	}
+}
+
+// adminCoverage shows how many of the jobs found elsewhere getafjob knew, and per channel which hosts it missed:
+// the sources to build next (ADR 0038).
+templ adminCoverage(c AdminCoverage) {
+	<section class="stack adm-coverage" aria-labelledby="adm-coverage" data-coverage={ itoa(c.Reports) }>
+		<h2 id="adm-coverage">{ T(ctx, "admin.coverage.title") }</h2>
+		if c.Reports == 0 {
+			<p class="app-hint">{ T(ctx, "admin.coverage.empty", "days", c.Days) }</p>
+		} else {
+			<p>
+				if c.Indexed >= 0 {
+					{ T(ctx, "admin.coverage.summary", "n", c.Reports, "days", c.Days, "indexed", c.Indexed, "listed", c.Listed) }
+				} else {
+					{ T(ctx, "admin.coverage.unreadable_only", "n", c.Reports, "days", c.Days) }
+				}
+			</p>
+			<div class="adm-table" role="region" tabindex="0" aria-label={ T(ctx, "admin.coverage.table") }>
+				<table class="ui-table">
+					<thead>
+						<tr>
+							<th scope="col">{ T(ctx, "admin.coverage.channel") }</th>
+							<th scope="col" class="num">{ T(ctx, "admin.coverage.reports") }</th>
+							<th scope="col" class="num">{ T(ctx, "admin.coverage.missed") }</th>
+							<th scope="col">{ T(ctx, "admin.coverage.hosts") }</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, r := range c.Rows {
+							<tr data-channel={ r.Channel }>
+								<th scope="row">{ T(ctx, "admin.coverage.channel." + r.Channel) }</th>
+								<td class="num">{ itoa(r.Reports) }</td>
+								<td class="num">{ itoa(r.Missed) }</td>
+								<td>{ r.Hosts }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</section>
 }

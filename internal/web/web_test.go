@@ -129,6 +129,8 @@ func newApp(t *testing.T, opts ...func(*web.Server)) *app {
 		Boards:       dstore,
 		Matcher:      &testMatchEvaluator{matching: mstore},
 		Queue:        testCrawlQueue{},
+		Coverage:     dstore,
+		Listed:       listings.Listed,
 		AllowPrivate: true,
 	})
 	srv := &web.Server{Identity: ids, Profile: profiles, Documents: docs, Items: items, Stations: stations, Importer: importer,
