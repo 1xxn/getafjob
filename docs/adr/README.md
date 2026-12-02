@@ -43,3 +43,4 @@ rewritten once accepted: a changed decision gets a new ADR that supersedes the o
 | [0035](0035-design-language.md) | Design language "Precise" | accepted |
 | [0036](0036-start-as-inbox-and-application-phases.md) | Start as the inbox, application phases and the final vocabulary | accepted |
 | [0037](0037-e2e-in-the-pull-request-gate.md) | The pull request gate runs the same stack as main, e2e journeys included | accepted |
+| [0038](0038-find-every-it-job-by-channel.md) | Find every IT job: discovery by channel | accepted |

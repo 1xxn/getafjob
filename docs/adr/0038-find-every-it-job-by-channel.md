@@ -1,0 +1,72 @@
+# 0038. Find every IT job: discovery by channel
+
+- Status: accepted
+- Date: 2026-12-03
+- Deciders: maintainer
+
+## Context and problem statement
+
+A search like "Platform Engineer" should find at least what Google for Jobs shows, and more. getafjob reads 140
+listed company boards (mostly US and international tech firms), 13 applicant tracking systems (ATS), four job
+boards and, when the operator switches them on, LinkedIn, Indeed and Glassdoor with three result pages per query.
+The Bundesagentur source runs only with the users' titles and only when a city is set; board discovery checks 30
+companies per run. Ordinary companies with IT jobs, careers portals on German systems (d.vinci, rexx, onlyfy,
+Umantis, BITE, Concludis, HR4YOU), public employers, Austria and Switzerland are mostly missing. How does getafjob
+find every IT job in DACH?
+
+## Decision drivers
+
+- Completeness for the user's searches comes first. One main user, on an instance that others can use too.
+- No free list of all companies with their websites exists, and most companies have no IT job: walking every
+  company costs millions of requests per pass from one IP (#620).
+- Every posting online sits in one of a few channels: an ATS tenant, a careers page with schema.org JobPosting
+  markup (what Google for Jobs reads), a public job board, a job portal.
+- [0015](0015-humans-handle-checks-no-disguise.md) stays: no disguise, no way around bot checks.
+
+## Considered options
+
+1. Walk a list of all DACH companies and scan each for a careers page.
+2. Cover the channels: find where jobs live, then read what has IT jobs.
+3. Buy a job data feed.
+
+## Decision outcome
+
+Chosen option: 2, with company lists as one input among others.
+
+- **Measure first.** The user reports a job found elsewhere by its link. getafjob says whether it knew the job,
+  adds it, and records which channel should have found it. Coverage is the share known before the report; every
+  miss names the gap.
+- **Portals list everything.** LinkedIn, Indeed, Glassdoor, XING and StepStone read the public listings of the
+  users' searches to the last page each portal serves, for Germany, Austria, Switzerland and remote. They are on
+  by default. Applying there stays with the user (login, 0015); a company board found for the same job replaces
+  the portal copy (the existing merge).
+- **One board registry.** Every board getafjob knows (listed, discovered, enumerated) has a state: has IT jobs
+  (read every crawl), no IT jobs (checked weekly), gone. Budgets per crawl and per host replace the fixed 30 checks
+  per discovery run. From registry boards only IT jobs are stored, decided by the title dictionary at ingest, so
+  non-IT companies with IT jobs are covered without filling the index.
+- **ATS tenants.** The tenants of the supported systems come from the public Common Crawl URL index (hosts like
+  `*.jobs.personio.de`, paths like `jobs.lever.co/<slug>`). The same index counts the tenants of systems without
+  an adapter; the adapters for DACH systems follow that order.
+- **Public job boards.** The Bundesagentur by IT occupation for all of Germany, the boards of Austria (AMS) and
+  Switzerland (job-room.ch), public employers (interamt.de, service.bund.de).
+- **Careers pages.** Domains with JobPosting markup (Web Data Commons, from Common Crawl) and DACH companies with
+  a website (Wikidata) lead to careers pages that embed a known system (a registry board) or carry the markup (a
+  careers page source).
+- **Politeness.** At most one request per second per host, back off on 429 and 5xx, and a host that shows a bot
+  check stays off for the rest of the crawl.
+- **Not done:** following job-board apply redirects (Arbeitnow's `/apply` counts as an apply click there, #621),
+  getting past bot checks (Himalayas job pages), buying data.
+
+### Consequences
+
+- Good, because coverage becomes a number, and each miss says which channel to build.
+- Good, because companies are found through their jobs, not through a list that does not exist.
+- Bad, because the registry grows to tens of thousands of boards; checks must be cheap and spread over time.
+- Bad, because the public datasets lag by weeks to months; board discovery from job-board hits keeps finding new
+  tenants in between.
+- Neutral, because portals are read through public listings only; a portal that blocks stays off without retries.
+
+## More information
+
+Epic: #673 (coverage check #674, portals #675, registry #676, ATS tenants #677, DACH adapters #678, public job
+boards #679, careers pages #680). Replaces the follow-up of #621. Relates to #620 (shared egress IP).
