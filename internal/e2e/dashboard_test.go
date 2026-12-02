@@ -7,12 +7,12 @@ import (
 	"time"
 )
 
-// A new user is led to the setup; the demo user sees numbers, actions, runs, matches and the trend, at both sizes,
-// and a live event refreshes the dashboard in place.
+// A new user is led to the setup; the demo user sees what needs them and new jobs that fit, at both sizes, and a
+// live event refreshes the list in place (ADR 0036).
 func TestDashboard(t *testing.T) {
 	fresh := Open(t, 1440, 900, "light")
 	fresh.Go("/")
-	fresh.El(`#dashboard .ui-empty a[href="/setup"]`)
+	fresh.El(`main .ui-empty a[href="/setup"]`)
 	fresh.Shot("fresh")
 
 	for _, v := range []struct {
@@ -23,15 +23,15 @@ func TestDashboard(t *testing.T) {
 		t.Run(v.name, func(t *testing.T) {
 			tab := OpenIn(t, Demo(t), v.width, v.height, v.scheme)
 			tab.Go("/")
-			tab.El("#dashboard #dash-status")
-			tab.El("#dashboard #dash-new")
+			tab.El("#start-list #start-needs")
+			tab.El("#start-jobs-title")
 			tab.NoOverflow("page")
 			tab.Shot("demo")
 
-			// A live event refreshes the dashboard by morphing it: the page stays, the server's markup wins.
-			tab.Eval("window.__e2e = 1; document.getElementById('dashboard').dataset.e2e = 'old'; return true")
+			// A live event refreshes the list by morphing it: the page stays, the server's markup wins.
+			tab.Eval("window.__e2e = 1; document.getElementById('start-list').dataset.e2e = 'old'; return true")
 			tab.Eval("document.body.dispatchEvent(new CustomEvent('getafjob:app', {detail: {}})); return true")
-			tab.WaitWithin(10*time.Second, "!document.getElementById('dashboard').dataset.e2e")
+			tab.WaitWithin(10*time.Second, "!document.getElementById('start-list').dataset.e2e")
 			if tab.Eval("return window.__e2e") != "1" {
 				t.Fatal("the live refresh reloaded the page")
 			}

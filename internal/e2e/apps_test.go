@@ -7,14 +7,14 @@ import (
 	"time"
 )
 
-// A run started on the fixture site shows in the application list, follows live changes there, parks from the bulk
-// bar, and is tried again from its page; the tabs render and the list fits a phone.
+// A run started on the fixture site shows in the list view of Applications, follows live changes there, parks from
+// the bulk bar, and is tried again from its page; the tabs render and the list fits a phone.
 func TestApplications(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 1440, 900, "light")
 	app := startRun(t, tab)
 	row := `tr[data-app-row][data-id="` + app + `"]`
 
-	tab.Go("/applications")
+	tab.Go("/applications?view=list")
 	tab.WaitWithin(30*time.Second, "document.querySelector('"+row+"')")
 	tab.Shot("list")
 
@@ -23,7 +23,7 @@ func TestApplications(t *testing.T) {
 	tab.WaitFor("document.querySelector('[data-bulk]').classList.contains('jobs-bulk-active')")
 	tab.Click(`#bulk button[value="park"]`)
 	tab.WaitWithin(15*time.Second, "document.querySelector('.ui-toast')")
-	tab.Go("/applications?group=attention")
+	tab.Go("/applications?view=list&phase=in_progress")
 	tab.WaitWithin(30*time.Second, "document.querySelector('"+row+"')?.dataset.state === 'parked'")
 
 	// The page says why and offers to try again; the head follows the new state without a reload.
@@ -57,7 +57,7 @@ func TestApplications(t *testing.T) {
 	}
 
 	phone := OpenIn(t, Demo(t), 375, 812, "dark")
-	phone.Go("/applications")
+	phone.Go("/applications?view=list")
 	phone.El("tr[data-app-row]")
 	phone.NoOverflow("page")
 	phone.Go("/applications/" + app)
