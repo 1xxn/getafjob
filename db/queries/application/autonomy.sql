@@ -61,13 +61,11 @@ UPDATE runs SET adapter = $3 WHERE id = $1 AND user_id = $2;
 SELECT count(*) AS runs, count(*) FILTER (WHERE outcome = 'submitted') AS submitted
 FROM runs WHERE adapter = $1 AND finished_at IS NOT NULL AND finished_at >= $2 AND outcome NOT IN ('guard', 'asked');
 
--- name: NavCounts :one
--- needs_input also counts runs parked to wait for answers (the runner freed the browser); the page lists both.
-SELECT
-  count(*) FILTER (WHERE (approval_asked_at IS NULL OR approved_at IS NOT NULL) AND (state = 'needs_input'
-    OR (state = 'parked' AND (SELECT e.detail->>'reason' FROM application_events e
-      WHERE e.application_id = applications.id AND e.to_state = 'parked' ORDER BY e.id DESC LIMIT 1)
-      LIKE 'waiting for your answers%')))::int AS needs_input,
-  count(*) FILTER (WHERE approval_asked_at IS NOT NULL AND approved_at IS NULL AND state IN ('needs_input', 'parked'))::int AS approvals,
-  count(*) FILTER (WHERE state IN ('running', 'submitting'))::int AS running
-FROM applications WHERE applications.user_id = $1;
+-- name: NavRows :many
+-- The applications the navigation counts, with a pending review and the reason of the last park; the counting rule
+-- lives in application.NavCounts.Count.
+SELECT a.state, (a.approval_asked_at IS NOT NULL AND a.approved_at IS NULL)::bool AS review,
+  COALESCE(CASE WHEN a.state = 'parked' THEN (SELECT e.detail->>'reason' FROM application_events e
+    WHERE e.application_id = a.id AND e.to_state = 'parked' ORDER BY e.id DESC LIMIT 1) END, '')::text AS reason
+FROM applications a
+WHERE a.user_id = $1 AND a.state IN ('needs_input', 'parked', 'failed', 'submit_unknown', 'running', 'submitting');

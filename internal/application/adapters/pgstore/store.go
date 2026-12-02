@@ -1066,11 +1066,13 @@ func (s *Store) BookmarkJob(ctx context.Context, userID uuid.UUID, jobID int64, 
 	return id, err
 }
 
-// NavCounts counts the user's waiting and running applications in one query.
+// NavCounts counts the user's waiting and running applications in one query, by the rule of NavCounts.Count.
 func (s *Store) NavCounts(ctx context.Context, userID uuid.UUID) (c application.NavCounts, err error) {
 	err = s.user(ctx, userID, func(qs *q.Queries) error {
-		r, err := qs.NavCounts(ctx, userID)
-		c = application.NavCounts{NeedsInput: int(r.NeedsInput), Approvals: int(r.Approvals), Running: int(r.Running)}
+		rows, err := qs.NavRows(ctx, userID)
+		for _, r := range rows {
+			c.Count(application.State(r.State), r.Review, r.Reason)
+		}
 		return err
 	})
 	return c, err
