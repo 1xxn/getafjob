@@ -160,6 +160,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		Boards:    dstore,
 		Matcher:   evaluator,
 		Queue:     crawlQueue,
+		Coverage:  dstore,
+		Listed:    listings.Listed,
 	})
 	(&web.Server{Identity: ids, Logger: logger, Profile: profiles, Documents: docs, Items: items, Stations: stations,
 		Importer: cvimport.NewImporter(docs, profiles, stations, extractor), Jobs: listings, Searches: matching.NewSavedSearches(mstore, listings), Discovery: discoverySvc,

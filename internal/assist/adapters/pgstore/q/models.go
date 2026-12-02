@@ -121,6 +121,16 @@ type BoardCheck struct {
 	BoardID    *int64
 }
 
+type CoverageReport struct {
+	ID         int64
+	Url        string
+	Host       string
+	Channel    string
+	Outcome    string
+	JobID      *int64
+	ReportedAt time.Time
+}
+
 type CrawlRun struct {
 	ID         int64
 	StartedAt  time.Time

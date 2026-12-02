@@ -134,7 +134,8 @@ func (s *Server) trackerAddExternal(w http.ResponseWriter, r *http.Request, u *i
 		return
 	}
 	rawURL := strings.TrimSpace(r.PostFormValue("url"))
-	jobID, err := s.Discovery.ImportJob(r.Context(), u.ID, rawURL)
+	imp, err := s.Discovery.ImportJob(r.Context(), u.ID, rawURL)
+	jobID := imp.JobID
 	if err != nil {
 		s.Logger.WarnContext(r.Context(), "tracker external import failed", "err", err)
 		s.flash(w, "flash.pl.import_error")
