@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -57,6 +58,9 @@ type crawlWorker struct {
 	portals []string
 	// crawled reports whether a crawl has finished before; until then a scheduled crawl does nothing (#507).
 	crawled func(context.Context) (bool, error)
+	// catalog receives the built-in board catalog before the first crawl of the process (#694).
+	catalog  discovery.Boards
+	imported atomic.Bool
 }
 
 // notifier tells open pages about progress (crawl, rating); uuid.Nil reaches every user.
@@ -90,6 +94,15 @@ func (w *crawlWorker) Work(ctx context.Context, job *river.Job[CrawlArgs]) error
 	if w.notify != nil {
 		w.notify(ctx, events.TopicCrawl, "started", uuid.Nil)
 		defer w.notify(ctx, events.TopicCrawl, "finished", uuid.Nil)
+	}
+	if w.catalog != nil && !w.imported.Load() {
+		// A failed import only leaves the boards as they were; the next crawl tries again.
+		if added, updated, err := importCatalog(ctx, w.catalog); err != nil {
+			w.logger.WarnContext(ctx, "board catalog not imported", "err", err)
+		} else {
+			w.imported.Store(true)
+			w.logger.InfoContext(ctx, "board catalog imported", "added", added, "updated", updated)
+		}
 	}
 	terms, err := w.terms(ctx)
 	if err != nil {

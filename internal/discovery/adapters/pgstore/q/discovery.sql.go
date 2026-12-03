@@ -231,11 +231,12 @@ const dueBoards = `-- name: DueBoards :many
 SELECT id, ats, slug, company, config, etag, last_modified, it_state, it_jobs, failures
 FROM (SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag,
              coalesce(last_modified, '')::text AS last_modified, it_state, it_jobs, failures, next_check_at,
-             row_number() OVER (PARTITION BY ats ORDER BY next_check_at NULLS FIRST, id) AS n
+             origin = 'enumerated' AS enumerated,
+             row_number() OVER (PARTITION BY ats ORDER BY next_check_at NULLS FIRST, origin = 'enumerated', id) AS n
       FROM boards
       WHERE enabled AND it_state <> 'it' AND (next_check_at IS NULL OR next_check_at <= $1)) due
 WHERE n <= $2::bigint
-ORDER BY next_check_at NULLS FIRST, id
+ORDER BY next_check_at NULLS FIRST, enumerated, id
 LIMIT $3
 `
 
@@ -258,7 +259,8 @@ type DueBoardsRow struct {
 	Failures     int16
 }
 
-// Enabled boards without IT jobs that are due at now, new ones first, at most max_per_system per system.
+// Enabled boards without IT jobs that are due at now, new ones first and of them the catalog and admin boards
+// before enumerated tenants (#694), at most max_per_system per system.
 func (q *Queries) DueBoards(ctx context.Context, arg DueBoardsParams) ([]DueBoardsRow, error) {
 	rows, err := q.db.Query(ctx, dueBoards, arg.Now, arg.MaxPerSystem, arg.MaxRows)
 	if err != nil {

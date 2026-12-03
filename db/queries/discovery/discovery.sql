@@ -100,15 +100,17 @@ SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesc
 FROM boards WHERE enabled AND it_state = 'it' ORDER BY id;
 
 -- name: DueBoards :many
--- Enabled boards without IT jobs that are due at now, new ones first, at most max_per_system per system.
+-- Enabled boards without IT jobs that are due at now, new ones first and of them the catalog and admin boards
+-- before enumerated tenants (#694), at most max_per_system per system.
 SELECT id, ats, slug, company, config, etag, last_modified, it_state, it_jobs, failures
 FROM (SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag,
              coalesce(last_modified, '')::text AS last_modified, it_state, it_jobs, failures, next_check_at,
-             row_number() OVER (PARTITION BY ats ORDER BY next_check_at NULLS FIRST, id) AS n
+             origin = 'enumerated' AS enumerated,
+             row_number() OVER (PARTITION BY ats ORDER BY next_check_at NULLS FIRST, origin = 'enumerated', id) AS n
       FROM boards
       WHERE enabled AND it_state <> 'it' AND (next_check_at IS NULL OR next_check_at <= sqlc.arg(now))) due
 WHERE n <= sqlc.arg(max_per_system)::bigint
-ORDER BY next_check_at NULLS FIRST, id
+ORDER BY next_check_at NULLS FIRST, enumerated, id
 LIMIT sqlc.arg(max_rows);
 
 -- name: TouchSkipped :many
