@@ -35,7 +35,7 @@ func TestInDACH(t *testing.T) {
 		{"Remote, Europe", "", true},
 		{"EMEA", discovery.WorkplaceRemote, true},
 		{"Worldwide", discovery.WorkplaceRemote, true},
-		{"Zagreb", "", true}, // unknown: kept
+		{"Head office", "", true}, // unknown: kept
 		{"Remote - US", "", false},
 		{"Remote (U.S.)", "", false},
 		{"United States", discovery.WorkplaceRemote, false},
@@ -52,6 +52,15 @@ func TestInDACH(t *testing.T) {
 		{"Bengaluru, Karnataka, India", "", false},
 		{"Delaware", "", false},
 		{"Paris, Frankreich", "", false},
+		{"Zagreb", "", false},
+		{"Kuwait City, Kuwait", "", false},
+		{"Doha, Qatar ", "", false},
+		{"Abu Dhabi, United Arab Emirates", "", false},
+		{"Ukraine Anywhere; Kyiv Coworking", "", false},
+		{"Anywhere in the US", discovery.WorkplaceRemote, false},
+		{"BLANK,BLANK,Multiple Locations; Cary", "", false},
+		{"Atlanta, GA; Portland, ME; Wilmington, DE; United States- remote", "", false},
+		{"Wilmington, DE", "", true}, // a lone code: Germany
 	}
 	for _, c := range cases {
 		if got := discovery.InDACH(discovery.Posting{Location: c.location, Workplace: c.wp}); got != c.want {

@@ -56,8 +56,9 @@ Chosen option: 2, with company lists as one input among others.
 - **Careers pages.** Domains with JobPosting markup (Web Data Commons, from Common Crawl) and DACH companies with
   a website (Wikidata) lead to careers pages that embed a known system (a registry board) or carry the markup (a
   careers page source).
-- **Politeness.** At most one request per second per host, back off on 429 and 5xx, and a host that shows a bot
-  check stays off for the rest of the crawl.
+- **Politeness.** At most one request per second per site (the registrable domain: job systems give each tenant a
+  host of its own and limit requests per address across all of them), back off on 429 and 5xx for the whole site,
+  and a host that shows a bot check is not retried and stays off for an hour (#694).
 - **Not done:** following job-board apply redirects (Arbeitnow's `/apply` counts as an apply click there, #621),
   getting past bot checks (Himalayas job pages), buying data.
 

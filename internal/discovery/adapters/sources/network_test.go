@@ -3,6 +3,7 @@ package sources_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -101,8 +102,9 @@ func TestNetwork(t *testing.T) {
 			defer cancel()
 			src := mk(t)
 			b, err := src.Fetch(ctx)
-			if sources.Status(err) == http.StatusTooManyRequests {
-				// Some career APIs rate-limit CI addresses; that says nothing about the adapter.
+			if limited(err) {
+				// Some career APIs rate-limit CI addresses or answer them with a bot check; that says nothing about
+				// the adapter.
 				t.Skipf("rate limited upstream: %v", err)
 			}
 			if err != nil {
@@ -208,7 +210,7 @@ func TestCatalog(t *testing.T) {
 		switch {
 		case curate != "":
 			fmt.Printf("CANDIDATE %-16s %-28s %-24q err=%v total=%d relevant=%d\n", b.ATS, b.Slug, b.Company, err, len(batch.Postings), relevant)
-		case sources.Status(err) == http.StatusTooManyRequests:
+		case limited(err):
 			t.Logf("%s (%s): rate limited upstream: %v", key, b.Company, err)
 		case err != nil:
 			t.Errorf("%s (%s): %v", key, b.Company, err)
@@ -219,4 +221,10 @@ func TestCatalog(t *testing.T) {
 		cancel()
 		time.Sleep(500 * time.Millisecond)
 	}
+}
+
+// limited reports a rate limit or a bot check upstream.
+func limited(err error) bool {
+	var se *discovery.SourceError
+	return sources.Status(err) == http.StatusTooManyRequests || (errors.As(err, &se) && se.Code == sources.BotCheck)
 }

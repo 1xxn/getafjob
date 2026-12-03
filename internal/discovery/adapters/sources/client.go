@@ -19,6 +19,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/net/publicsuffix"
+
 	"github.com/1xxn/getafjob/internal/discovery"
 	"github.com/1xxn/getafjob/internal/platform/buildinfo"
 	"github.com/1xxn/getafjob/internal/platform/netguard"
@@ -34,17 +36,23 @@ type Client struct {
 	attempts  int
 	backoff   func(attempt int) time.Duration
 	sleep     func(ctx context.Context, d time.Duration) error
-	pace      *pacer // nil: no pause between requests to one host
+	pace      *pacer // nil: no pause between requests to one site
 }
 
-// HostGap is the least time between two requests to one host (ADR 0038): many boards share the host of their system.
+// HostGap is the least time between two requests to one site (ADR 0038): many boards share the site of their
+// system, and systems that give each tenant a host of its own limit requests per address across all of them.
 const HostGap = time.Second
 
-// pacer spaces requests per host: each request takes the next free slot of its host.
+// BotCheckPause is how long a host that answered with a bot check is not asked again (ADR 0038): about one crawl.
+const BotCheckPause = time.Hour
+
+// pacer spaces requests per site: each request takes the next free slot of its site. Hosts that showed a bot check
+// stay off for BotCheckPause.
 type pacer struct {
 	mu   sync.Mutex
 	gap  time.Duration
 	next map[string]time.Time
+	off  map[string]time.Time
 }
 
 // maxPacedHosts bounds the slots kept; past slots are dropped when it is reached.
@@ -69,24 +77,64 @@ func (p *pacer) slot(host string, now time.Time) time.Duration {
 	return t.Sub(now)
 }
 
-// waitHost waits for the next free slot of the host of u.
-func (c *Client) waitHost(ctx context.Context, u string) error {
+// stop keeps host off until now+BotCheckPause.
+func (p *pacer) stop(host string, now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.off) >= maxPacedHosts {
+		for h, t := range p.off {
+			if !t.After(now) {
+				delete(p.off, h)
+			}
+		}
+	}
+	p.off[host] = now.Add(BotCheckPause)
+}
+
+// stopped reports whether host is off at now.
+func (p *pacer) stopped(host string, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	t, ok := p.off[host]
+	return ok && now.Before(t)
+}
+
+// hold keeps the site free of requests until now+d: a 429 answers for all boards on it.
+func (p *pacer) hold(site string, now time.Time, d time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if t := now.Add(d); t.After(p.next[site]) {
+		p.next[site] = t
+	}
+}
+
+// site returns the registrable domain of the host of u ("adobe.wd5.myworkdayjobs.com": "myworkdayjobs.com"); an
+// address or a name without a public suffix stands for itself.
+func site(u string) string {
+	p, err := url.Parse(u)
+	if err != nil {
+		return u // an address that does not parse fails in the request; it still takes a slot
+	}
+	if d, err := publicsuffix.EffectiveTLDPlusOne(strings.ToLower(p.Hostname())); err == nil {
+		return d
+	}
+	return strings.ToLower(p.Host)
+}
+
+// waitSite waits for the next free slot of the site of u.
+func (c *Client) waitSite(ctx context.Context, u string) error {
 	if c.pace == nil {
 		return nil
 	}
-	host := u // an address that does not parse fails in the request; it still takes a slot
-	if p, err := url.Parse(u); err == nil {
-		host = strings.ToLower(p.Host)
-	}
-	if d := c.pace.slot(host, time.Now()); d > 0 {
+	if d := c.pace.slot(site(u), time.Now()); d > 0 {
 		return c.sleep(ctx, d)
 	}
 	return nil
 }
 
-// WithHostGap spaces the requests to one host by gap, across every copy of the client (Once).
+// WithHostGap spaces the requests to one site by gap, across every copy of the client (Once).
 func (c *Client) WithHostGap(gap time.Duration) *Client {
-	c.pace = &pacer{gap: gap, next: map[string]time.Time{}}
+	c.pace = &pacer{gap: gap, next: map[string]time.Time{}, off: map[string]time.Time{}}
 	return c
 }
 
@@ -187,6 +235,7 @@ func decode(src string, b []byte, out any) error {
 type statusError struct {
 	code       int
 	retryAfter time.Duration
+	botCheck   bool // the site asks for a human (a challenge page): not retried, never solved (ADR 0015)
 }
 
 func (e *statusError) Error() string { return "http " + strconv.Itoa(e.code) }
@@ -247,19 +296,22 @@ func (c *Client) fetch(ctx context.Context, src string, r request) (answer, erro
 	if len(r.query) > 0 {
 		r.url += "?" + r.query.Encode()
 	}
+	host := strings.ToLower(r.url)
+	if u, err := url.Parse(r.url); err == nil {
+		host = strings.ToLower(u.Host)
+	}
+	if c.pace != nil && c.pace.stopped(host, time.Now()) {
+		return answer{}, &discovery.SourceError{Source: src, Code: BotCheck}
+	}
 	var last error
+	var wait time.Duration
 	for attempt := range c.attempts {
 		if attempt > 0 {
-			wait := c.backoff(attempt - 1)
-			var se *statusError
-			if errors.As(last, &se) && se.retryAfter > 0 {
-				wait = se.retryAfter
-			}
 			if err := c.sleep(ctx, wait); err != nil {
 				return answer{}, err
 			}
 		}
-		if err := c.waitHost(ctx, r.url); err != nil {
+		if err := c.waitSite(ctx, r.url); err != nil {
 			return answer{}, &discovery.SourceError{Source: src, Code: code(ctx, err)}
 		}
 		a, err := c.once(ctx, r)
@@ -267,8 +319,20 @@ func (c *Client) fetch(ctx context.Context, src string, r request) (answer, erro
 			return a, nil
 		}
 		last = err
+		var se *statusError
+		status := errors.As(err, &se)
+		if status && se.botCheck && c.pace != nil {
+			c.pace.stop(host, time.Now())
+		}
 		if !retryable(err) || ctx.Err() != nil {
 			break
+		}
+		wait = c.backoff(attempt)
+		if status && se.retryAfter > 0 {
+			wait = se.retryAfter
+		}
+		if status && se.code == http.StatusTooManyRequests && c.pace != nil {
+			c.pace.hold(site(r.url), time.Now(), wait) // the other boards of the site wait too
 		}
 	}
 	return answer{}, &discovery.SourceError{Source: src, Code: code(ctx, last)}
@@ -321,7 +385,8 @@ func (c *Client) once(ctx context.Context, r request) (answer, error) {
 	}
 	if resp.StatusCode != want {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-		return answer{}, &statusError{code: resp.StatusCode, retryAfter: retryAfter(resp.Header.Get("Retry-After"))}
+		return answer{}, &statusError{code: resp.StatusCode, retryAfter: retryAfter(resp.Header.Get("Retry-After")),
+			botCheck: resp.Header.Get("Cf-Mitigated") == "challenge"}
 	}
 	b, err := netguard.ReadLimited(resp.Body, r.maxBody)
 	return answer{body: b, header: resp.Header}, err
@@ -339,7 +404,7 @@ func retryAfter(v string) time.Duration {
 func retryable(err error) bool {
 	var se *statusError
 	if errors.As(err, &se) {
-		return se.code == http.StatusTooManyRequests || se.code >= 500
+		return !se.botCheck && (se.code == http.StatusTooManyRequests || se.code >= 500)
 	}
 	return !errors.Is(err, netguard.ErrBlocked) && !errors.Is(err, netguard.ErrTooLarge)
 }
@@ -347,6 +412,8 @@ func retryable(err error) bool {
 func code(ctx context.Context, err error) string {
 	var se *statusError
 	switch {
+	case errors.As(err, &se) && se.botCheck:
+		return BotCheck
 	case errors.As(err, &se):
 		return fmt.Sprintf("http_%d", se.code)
 	case errors.Is(err, netguard.ErrBlocked):
@@ -359,6 +426,9 @@ func code(ctx context.Context, err error) string {
 		return "network"
 	}
 }
+
+// BotCheck is the error code of a site that answered with a bot check instead of data.
+const BotCheck = "bot_check"
 
 // Status returns the HTTP status behind a source error from this client, or 0.
 func Status(err error) int {
