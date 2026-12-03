@@ -63,7 +63,7 @@ var TenantSystems = []TenantSystem{
 	{"jazzhr", "com,applytojob,", false}, {"zohorecruit", "com,zohorecruit,", false}, {"pinpoint", "com,pinpointhq,", false},
 	{"homerun", "co,homerun,", false}, {"factorial", "com,factorialhr,", false}, {"dvinci", "com,dvinci-hr,", true},
 	{"concludis", "de,concludis,", true}, {"coveto", "de,coveto,", true}, {"heyrecruit", "de,heyrecruit,", true},
-	{"jobbase", "io,jobbase,", false},
+	{"jobbase", "io,jobbase,", false}, {"onlyfy", "jobs,onlyfy,", true},
 }
 
 // Tenants is what one crawl's index lists.

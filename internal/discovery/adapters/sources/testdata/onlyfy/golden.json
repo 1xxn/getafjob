@@ -1,0 +1,31 @@
+{
+  "complete": true,
+  "postings": [
+    {
+      "Source": "onlyfy:musterwerk",
+      "ExternalID": "wp2c4pyxo01wqxtv2y3acnnuuvj9iuk",
+      "Company": "Musterwerk GmbH",
+      "Title": "Backend-Entwickler Go (m/w/d)",
+      "Location": "München",
+      "URL": "https://musterwerk.onlyfy.jobs/job/wp2c4pyxo01wqxtv2y3acnnuuvj9iuk",
+      "ApplyURL": "",
+      "Description": "Backend-Entwickler Go (m/w/d)\n\nDie Musterwerk GmbH sucht Verstärkung.\n\n• Dienste in Go\n\n• PostgreSQL und Kubernetes",
+      "Posted": "",
+      "Workplace": "",
+      "Extra": null
+    },
+    {
+      "Source": "onlyfy:musterwerk",
+      "ExternalID": "01qsnjmgxmv41a5c95awupdnoiguwuk",
+      "Company": "Musterwerk GmbH",
+      "Title": "Werkstudent IT-Support \u0026 Service (m/w/d)",
+      "Location": "",
+      "URL": "https://musterwerk.onlyfy.jobs/job/01qsnjmgxmv41a5c95awupdnoiguwuk",
+      "ApplyURL": "",
+      "Description": "Du betreust Windows-Clients.",
+      "Posted": "",
+      "Workplace": "",
+      "Extra": null
+    }
+  ]
+}

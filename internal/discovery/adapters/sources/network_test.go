@@ -44,6 +44,7 @@ func TestNetwork(t *testing.T) {
 		"concludis":         func(t *testing.T) discovery.Source { return board(t, c, "concludis", "hhla", "", "") },
 		"coveto":            func(t *testing.T) discovery.Source { return board(t, c, "coveto", "k59791", "", "") },
 		"heyrecruit":        func(t *testing.T) discovery.Source { return board(t, c, "heyrecruit", "wecon", "", "") },
+		"onlyfy":            func(t *testing.T) discovery.Source { return board(t, c, "onlyfy", "vivawest", "", "") },
 		"successfactors": func(t *testing.T) discovery.Source {
 			return board(t, c, "successfactors", "rwe", "RWE", `{"host":"jobs.rwe.com","location":"Germany","max":25}`)
 		},

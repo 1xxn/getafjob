@@ -85,6 +85,7 @@ func TestBoardFromURL(t *testing.T) {
 		"https://www.dvinci-hr.com/":                                             "",
 		"https://k12345.coveto.de/job-backend-go-1268.html":                      "coveto:k12345",
 		"https://musterwerk.heyrecruit.de/?page=job&id=1":                        "heyrecruit:musterwerk",
+		"https://musterwerk.onlyfy.jobs/job/wp2c4pyxo01wqxtv2y3acnnuuvj9iuk":     "onlyfy:musterwerk",
 		"https://musterwerk.concludis.de/prj/lst/":                               "concludis:musterwerk",
 		"https://apply.workable.com/j/A1B2C3":                                    "",
 		"https://boards.greenhouse.io/embed/job_app?token=1":                     "",

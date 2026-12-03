@@ -341,6 +341,14 @@ func TestSources(t *testing.T) {
 		}, func(t *testing.T, c *sources.Client) discovery.Source {
 			return board(t, c, "heyrecruit", "musterwerk", "", "")
 		}},
+		{"onlyfy", map[string][]string{
+			"GET https://musterwerk.onlyfy.jobs/candidate/job/ajax_list?display_length=100&page=1&sort=date&sort_dir=DESC": {"page1.html"},
+			"GET https://musterwerk.onlyfy.jobs/candidate/job/ajax_list?display_length=100&page=2&sort=date&sort_dir=DESC": {"page2.html"},
+			"GET https://musterwerk.onlyfy.jobs/job/show/wp2c4pyxo01wqxtv2y3acnnuuvj9iuk/full?lang=de&mode=candidate":      {"ad1.html"},
+			"GET https://musterwerk.onlyfy.jobs/job/show/01qsnjmgxmv41a5c95awupdnoiguwuk/full?lang=de&mode=candidate":      {"ad2.html"},
+		}, func(t *testing.T, c *sources.Client) discovery.Source {
+			return board(t, c, "onlyfy", "musterwerk", "Musterwerk GmbH", "")
+		}},
 		{"successfactors", map[string][]string{
 			"GET https://jobs.beispielwerk.example/search/?locationsearch=Germany&q=&startrow=0":  {"search.html"},
 			"GET https://jobs.beispielwerk.example/search/?locationsearch=Germany&q=&startrow=25": {"empty.html"},
@@ -435,14 +443,14 @@ func TestArbeitnowKeepsPagesWhenThrottled(t *testing.T) {
 func TestSourceNames(t *testing.T) {
 	cl := sources.NewClient(http.DefaultClient)
 	var names []string
-	for _, ats := range []string{"greenhouse", "ashby", "lever", "smartrecruiters", "personio", "recruitee", "workable", "softgarden", "join", "teamtailor", "dvinci", "concludis", "coveto", "heyrecruit"} {
+	for _, ats := range []string{"greenhouse", "ashby", "lever", "smartrecruiters", "personio", "recruitee", "workable", "softgarden", "join", "teamtailor", "dvinci", "concludis", "coveto", "heyrecruit", "onlyfy"} {
 		names = append(names, board(t, cl, ats, "acme", "", "").Name())
 	}
 	names = append(names, board(t, cl, "rexx", "acme-portal", "", "").Name())
 	names = append(names, board(t, cl, "umantis", "recruitingapp-1", "", "").Name())
 	names = append(names, board(t, cl, "successfactors", "acme", "ACME", `{"host":"jobs.acme.example"}`).Name())
 	sort.Strings(names)
-	want := "ashby:acme concludis:acme coveto:acme dvinci:acme greenhouse:acme heyrecruit:acme join:acme lever:acme personio:acme recruitee:acme rexx:acme-portal smartrecruiters:acme softgarden:acme successfactors:acme teamtailor:acme umantis:recruitingapp-1 workable:acme"
+	want := "ashby:acme concludis:acme coveto:acme dvinci:acme greenhouse:acme heyrecruit:acme join:acme lever:acme onlyfy:acme personio:acme recruitee:acme rexx:acme-portal smartrecruiters:acme softgarden:acme successfactors:acme teamtailor:acme umantis:recruitingapp-1 workable:acme"
 	if got := strings.Join(names, " "); got != want {
 		t.Fatalf("names = %s", got)
 	}

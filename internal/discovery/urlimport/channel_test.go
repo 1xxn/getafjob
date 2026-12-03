@@ -19,7 +19,8 @@ func TestChannelOf(t *testing.T) {
 		"https://jobs.lever.co/muster/0b6c1c3e-1111-2222-3333-444455556666": discovery.ChannelATS,
 		"https://boards.greenhouse.io/muster/jobs/4123456":                  discovery.ChannelATS,
 		"https://muster.rexx-recruitment.com/stellenangebote.html":          discovery.ChannelATSOther,
-		"https://muster.onlyfy.jobs/job/abc123":                             discovery.ChannelATSOther,
+		"https://muster.onlyfy.jobs/job/abc123":                             discovery.ChannelATS,
+		"https://muster.hr4you.org/job/view/123/backend":                    discovery.ChannelATSOther,
 		"https://www.muster-gmbh.de/karriere/platform-engineer":             discovery.ChannelCareers,
 	} {
 		if got := ChannelOf(url); got != want {
