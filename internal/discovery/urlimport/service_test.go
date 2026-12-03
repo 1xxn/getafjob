@@ -16,6 +16,7 @@ import (
 
 type mockDiscovery struct {
 	posted []discovery.Posting
+	added  []discovery.Posting // through AddPosting
 	latest *discovery.CrawlRun
 	active *discovery.ActiveRun
 	change discovery.Change // what the next upsert reports; empty: new
@@ -27,6 +28,11 @@ func (m *mockDiscovery) UpsertPosting(_ context.Context, p discovery.Posting, _ 
 		return int64(len(m.posted)), m.change, nil
 	}
 	return int64(len(m.posted)), discovery.ChangeNew, nil
+}
+
+func (m *mockDiscovery) AddPosting(_ context.Context, p discovery.Posting, _ time.Time) (int64, discovery.Change, error) {
+	m.added = append(m.added, p)
+	return int64(100 + len(m.added)), discovery.ChangeNew, nil
 }
 
 type mockCoverage struct{ seen []discovery.Sighting }

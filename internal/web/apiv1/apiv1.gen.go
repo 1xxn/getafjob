@@ -35,6 +35,27 @@ func (e ApprovalDecisionRequestDecision) Valid() bool {
 	}
 }
 
+// Defines values for ImportJobResponseOutcome.
+const (
+	Hidden ImportJobResponseOutcome = "hidden"
+	Known  ImportJobResponseOutcome = "known"
+	New    ImportJobResponseOutcome = "new"
+)
+
+// Valid indicates whether the value is a known member of the ImportJobResponseOutcome enum.
+func (e ImportJobResponseOutcome) Valid() bool {
+	switch e {
+	case Hidden:
+		return true
+	case Known:
+		return true
+	case New:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MetaApi.
 const (
 	V1 MetaApi = "v1"
@@ -122,6 +143,21 @@ type FormField struct {
 	Type     string  `json:"type"`
 }
 
+// ImportJobRequest defines model for ImportJobRequest.
+type ImportJobRequest struct {
+	Page string `json:"page"`
+	Url  string `json:"url"`
+}
+
+// ImportJobResponse defines model for ImportJobResponse.
+type ImportJobResponse struct {
+	JobId   int64                    `json:"job_id"`
+	Outcome ImportJobResponseOutcome `json:"outcome"`
+}
+
+// ImportJobResponseOutcome defines model for ImportJobResponse.Outcome.
+type ImportJobResponseOutcome string
+
 // InspectRequest defines model for InspectRequest.
 type InspectRequest struct {
 	Fields []FormField `json:"fields"`
@@ -206,6 +242,9 @@ type PostAssistApprovalDecideJSONRequestBody = ApprovalDecisionRequest
 // PostAssistInspectJSONRequestBody defines body for PostAssistInspect for application/json ContentType.
 type PostAssistInspectJSONRequestBody = InspectRequest
 
+// PostAssistJobJSONRequestBody defines body for PostAssistJob for application/json ContentType.
+type PostAssistJobJSONRequestBody = ImportJobRequest
+
 // PostAssistPairJSONRequestBody defines body for PostAssistPair for application/json ContentType.
 type PostAssistPairJSONRequestBody = PairRequest
 
@@ -223,6 +262,9 @@ type ServerInterface interface {
 	// PostAssistInspect Inspect page form fields and return matched values and suggested answers
 	// (POST /assist/inspect)
 	PostAssistInspect(w http.ResponseWriter, r *http.Request)
+	// PostAssistJob Add the job of the page open in the browser
+	// (POST /assist/jobs)
+	PostAssistJob(w http.ResponseWriter, r *http.Request)
 	// PostAssistPair Pair an extension using a one-time pairing code
 	// (POST /assist/pair)
 	PostAssistPair(w http.ResponseWriter, r *http.Request)
@@ -291,6 +333,20 @@ func (siw *ServerInterfaceWrapper) PostAssistInspect(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PostAssistInspect(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostAssistJob operation middleware
+func (siw *ServerInterfaceWrapper) PostAssistJob(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostAssistJob(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -481,6 +537,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/assist/profile", wrapper.GetAssistProfile)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/assist/inspect", wrapper.PostAssistInspect)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/assist/submit", wrapper.PostAssistSubmit)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/assist/jobs", wrapper.PostAssistJob)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/assist/approvals", wrapper.GetAssistApprovals)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/assist/approvals/{id}/decide", wrapper.PostAssistApprovalDecide)
 
@@ -595,6 +652,45 @@ type PostAssistInspectdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response PostAssistInspectdefaultApplicationProblemPlusJSONResponse) VisitPostAssistInspectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostAssistJobRequestObject struct {
+	Body *PostAssistJobJSONRequestBody
+}
+
+type PostAssistJobResponseObject interface {
+	VisitPostAssistJobResponse(w http.ResponseWriter) error
+}
+
+type PostAssistJob200JSONResponse ImportJobResponse
+
+func (response PostAssistJob200JSONResponse) VisitPostAssistJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostAssistJobdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response PostAssistJobdefaultApplicationProblemPlusJSONResponse) VisitPostAssistJobResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -771,6 +867,9 @@ type StrictServerInterface interface {
 	// PostAssistInspect Inspect page form fields and return matched values and suggested answers
 	// (POST /assist/inspect)
 	PostAssistInspect(ctx context.Context, request PostAssistInspectRequestObject) (PostAssistInspectResponseObject, error)
+	// PostAssistJob Add the job of the page open in the browser
+	// (POST /assist/jobs)
+	PostAssistJob(ctx context.Context, request PostAssistJobRequestObject) (PostAssistJobResponseObject, error)
 	// PostAssistPair Pair an extension using a one-time pairing code
 	// (POST /assist/pair)
 	PostAssistPair(ctx context.Context, request PostAssistPairRequestObject) (PostAssistPairResponseObject, error)
@@ -905,6 +1004,37 @@ func (sh *strictHandler) PostAssistInspect(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PostAssistInspectResponseObject); ok {
 		if err := validResponse.VisitPostAssistInspectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostAssistJob operation middleware
+func (sh *strictHandler) PostAssistJob(w http.ResponseWriter, r *http.Request) {
+	var request PostAssistJobRequestObject
+
+	var body PostAssistJobJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PostAssistJob(ctx, request.(PostAssistJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostAssistJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostAssistJobResponseObject); ok {
+		if err := validResponse.VisitPostAssistJobResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

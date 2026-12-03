@@ -85,6 +85,25 @@ func (s *Store) UpsertPosting(ctx context.Context, p discovery.Posting, at time.
 	return id, change, err
 }
 
+// AddPosting stores p unless its source has an open job under the same ID: a page sent from the browser (#686)
+// never changes a job the index holds, it only marks it seen.
+func (s *Store) AddPosting(ctx context.Context, p discovery.Posting, at time.Time) (id int64, change discovery.Change, err error) {
+	err = s.system(ctx, func(qs *q.Queries) error {
+		job, err := qs.JobByFingerprint(ctx, discovery.Fingerprint(p.Source, p.ExternalID))
+		switch {
+		case err == nil && job.Status == "open":
+			id, change = job.ID, discovery.ChangeUnchanged
+			_, err = qs.TouchOpenJobs(ctx, q.TouchOpenJobsParams{At: at, Fingerprints: []string{discovery.Fingerprint(p.Source, p.ExternalID)}})
+			return err
+		case err != nil && !errors.Is(err, pgx.ErrNoRows):
+			return err
+		}
+		id, change, _, err = upsert(ctx, qs, 0, p, at)
+		return err
+	})
+	return id, change, err
+}
+
 func upsert(ctx context.Context, qs *q.Queries, runID int64, p discovery.Posting, at time.Time) (int64, discovery.Change, bool, error) {
 	fp := discovery.Fingerprint(p.Source, p.ExternalID)
 	mk := discovery.MatchKey(p.Company, p.Title)
@@ -289,7 +308,7 @@ func (s *Store) StaleImports(ctx context.Context, seenBefore time.Time, limit in
 	err := s.system(ctx, func(qs *q.Queries) error {
 		rows, err := qs.StaleImportedJobs(ctx, q.StaleImportedJobsParams{SeenBefore: seenBefore, MaxRows: int32(min(limit, 1000))}) //nolint:gosec // bounded above
 		for _, r := range rows {
-			out = append(out, discovery.ImportedJob{ID: r.ID, Fingerprint: r.Fingerprint, URL: r.Url})
+			out = append(out, discovery.ImportedJob{ID: r.ID, Fingerprint: r.Fingerprint, URL: r.Url, LastSeen: r.LastSeen})
 		}
 		return err
 	})

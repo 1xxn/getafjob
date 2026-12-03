@@ -39,8 +39,10 @@ Chosen option: 2, with company lists as one input among others.
 - **Portals list everything.** LinkedIn, XING and StepStone read the public listings of the users' searches to the
   last page each portal serves, for Germany, Austria, Switzerland and remote, within a time budget per crawl. They
   are on by default. Indeed and Glassdoor answer every crawler with a bot check (#571), so they stay off (0015);
-  their jobs come in by link (#674). Applying on a portal stays with the user (login, 0015); a company board found
-  for the same job replaces the portal copy (the existing merge).
+  their jobs come in by link (#674) or from the page the user has open, through the browser extension (#686). The
+  extension sends only the job markup; a JobPosting the server reads itself wins, and a page from the browser
+  ranks below every other source and never changes a job the index holds. Applying on a portal stays with the user
+  (login, 0015); a company board found for the same job replaces the portal copy (the existing merge).
 - **One board registry.** Every board getafjob knows (listed, discovered, enumerated) has a state: has IT jobs
   (read every crawl), no IT jobs (checked weekly), gone. Budgets per crawl and per host replace the fixed 30 checks
   per discovery run. From registry boards only IT jobs in Germany, Austria or Switzerland, or remote and open to
@@ -75,4 +77,4 @@ Chosen option: 2, with company lists as one input among others.
 ## More information
 
 Epic: #673 (coverage check #674, portals #675, registry #676, ATS tenants #677, DACH adapters #678, public job
-boards #679, careers pages #680). Replaces the follow-up of #621. Relates to #620 (shared egress IP).
+boards #679, careers pages #680, browser extension #686). Replaces the follow-up of #621. Relates to #620 (shared egress IP).
