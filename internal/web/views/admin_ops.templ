@@ -33,7 +33,21 @@ type AdminSourcesData struct {
 	Total                            int
 	Sources                          []AdminSourceRow
 	Crawl                            CrawlStatusData
-	Coverage                         *AdminCoverage // nil: no coverage data
+	Coverage                         *AdminCoverage   // nil: no coverage data
+	JobSystems                       *AdminJobSystems // nil: no URL index read yet
+}
+
+// AdminJobSystems is the job systems of the URL index read last, most tenants first (#677).
+type AdminJobSystems struct {
+	Crawl, At string
+	Rows      []AdminJobSystemRow
+}
+
+// AdminJobSystemRow is one job system: its tenants and whether getafjob reads its boards.
+type AdminJobSystemRow struct {
+	System    string
+	Supported bool
+	Tenants   int
 }
 
 // AdminCoverage sums the jobs users found elsewhere and added by their link (#674).
@@ -140,6 +154,9 @@ templ AdminSourcesPage(d AdminSourcesData) {
 		@adminDone(d.Notice)
 		if d.Coverage != nil {
 			@adminCoverage(*d.Coverage)
+		}
+		if d.JobSystems != nil {
+			@adminJobSystems(*d.JobSystems)
 		}
 		<div class="adm-toolbar">
 			<form method="get" action="/admin/sources" class="adm-filter" role="search">
@@ -268,6 +285,41 @@ templ AdminQueuePage(d AdminQueueData) {
 			}
 		</section>
 	}
+}
+
+// adminJobSystems lists the job systems on the web by tenants: those without an adapter are the ones to build next
+// (ADR 0038, #678).
+templ adminJobSystems(s AdminJobSystems) {
+	<section class="stack adm-systems" aria-labelledby="adm-systems">
+		<h2 id="adm-systems">{ T(ctx, "admin.systems.title") }</h2>
+		<p class="app-hint">{ T(ctx, "admin.systems.intro", "crawl", s.Crawl, "time", s.At) }</p>
+		<div class="adm-table" role="region" tabindex="0" aria-label={ T(ctx, "admin.systems.title") }>
+			<table class="ui-table">
+				<thead>
+					<tr>
+						<th scope="col">{ T(ctx, "admin.systems.system") }</th>
+						<th scope="col" class="num">{ T(ctx, "admin.systems.tenants") }</th>
+						<th scope="col">{ T(ctx, "admin.systems.adapter") }</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, r := range s.Rows {
+						<tr data-system={ r.System }>
+							<th scope="row">{ r.System }</th>
+							<td class="num">{ itoa(r.Tenants) }</td>
+							<td>
+								if r.Supported {
+									{ T(ctx, "admin.systems.read") }
+								} else {
+									{ T(ctx, "admin.systems.missing") }
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</section>
 }
 
 // adminCoverage shows how many of the jobs found elsewhere getafjob knew, and per channel which hosts it missed:

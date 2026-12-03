@@ -158,6 +158,67 @@ func (w *boardDiscoveryWorker) Work(ctx context.Context, _ *river.Job[BoardDisco
 	return nil
 }
 
+// TenantsArgs reads the newest Common Crawl URL index once it is out (ADR 0038, #677): boards of the supported
+// systems join the registry, the tenant counts of all systems replace the last ones. Checked daily; a new index
+// comes about monthly.
+type TenantsArgs struct{}
+
+// Kind implements river.JobArgs.
+func (TenantsArgs) Kind() string { return "ats_tenants" }
+
+// InsertOpts runs on the crawl queue (never alongside a crawl); at most one waits or runs.
+func (TenantsArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Crawl, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{
+		ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
+			rivertype.JobStateRetryable, rivertype.JobStateScheduled}}}
+}
+
+// tenantIndex reads a public URL index (sources.CommonCrawl).
+type tenantIndex interface {
+	Latest(ctx context.Context) (string, error)
+	Tenants(ctx context.Context, crawl string, systems []sources.TenantSystem) (sources.Tenants, error)
+}
+
+type tenantsWorker struct {
+	river.WorkerDefaults[TenantsArgs]
+	index  tenantIndex
+	store  discovery.Tenants
+	logger *slog.Logger
+}
+
+// Timeout bounds one read: a few hundred paced requests.
+func (w *tenantsWorker) Timeout(*river.Job[TenantsArgs]) time.Duration { return 2 * time.Hour }
+
+func (w *tenantsWorker) Work(ctx context.Context, _ *river.Job[TenantsArgs]) error {
+	crawl, err := w.index.Latest(ctx)
+	if err != nil {
+		return err
+	}
+	if last, err := w.store.TenantCrawl(ctx); err != nil || last == crawl {
+		return err
+	}
+	t, err := w.index.Tenants(ctx, crawl, sources.TenantSystems)
+	if err != nil {
+		return err
+	}
+	boards := make([]discovery.Board, 0, len(t.Boards))
+	for _, b := range t.Boards {
+		boards = append(boards, discovery.Board{ATS: b.ATS, Slug: b.Slug, Config: b.Config})
+	}
+	var counts []discovery.TenantCount
+	for _, sys := range sources.TenantSystems {
+		if !slices.ContainsFunc(counts, func(c discovery.TenantCount) bool { return c.System == sys.Name }) {
+			counts = append(counts, discovery.TenantCount{System: sys.Name, Supported: sys.Supported, Tenants: t.Counts[sys.Name]})
+		}
+	}
+	added, err := w.store.SaveTenants(ctx, crawl, boards, counts, time.Now())
+	if err != nil {
+		return err
+	}
+	w.logger.InfoContext(ctx, "tenants read", "crawl", crawl, "boards", len(boards), "added", added)
+	return nil
+}
+
 // crawlSources lists what a crawl reads: career sites and job boards, search-based sources when users gave search
 // terms (job portals only as configured in portals, read to the last page, #675), and the company boards of the
 // registry that are due (ADR 0038). A board that cannot be built is skipped and logged. byName maps the source name
@@ -305,7 +366,10 @@ func periodicJobs(cfg config.Config) []*river.PeriodicJob {
 	if cfg.CrawlInterval > 0 {
 		// Not on start: a deploy or restart never starts a crawl, and the first one is always started by hand.
 		jobs = append(jobs, river.NewPeriodicJob(river.PeriodicInterval(cfg.CrawlInterval),
-			func() (river.JobArgs, *river.InsertOpts) { return CrawlArgs{}, nil }, nil))
+			func() (river.JobArgs, *river.InsertOpts) { return CrawlArgs{}, nil }, nil),
+			// On start too: it only reads the index when there is a new one, and restarts must not starve it.
+			river.NewPeriodicJob(river.PeriodicInterval(24*time.Hour),
+				func() (river.JobArgs, *river.InsertOpts) { return TenantsArgs{}, nil }, start))
 	}
 	return jobs
 }

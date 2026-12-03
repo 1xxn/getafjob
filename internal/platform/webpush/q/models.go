@@ -71,6 +71,14 @@ type AssistToken struct {
 	LastUsedAt *time.Time
 }
 
+type AtsTenant struct {
+	System    string
+	Supported bool
+	Tenants   int32
+	Crawl     string
+	CountedAt time.Time
+}
+
 type AuditEvent struct {
 	ID        int64
 	UserID    *uuid.UUID

@@ -49,7 +49,8 @@ Chosen option: 2, with company lists as one input among others.
   weekly (maintainer decision 2026-12-03).
 - **ATS tenants.** The tenants of the supported systems come from the public Common Crawl URL index (hosts like
   `*.jobs.personio.de`, paths like `jobs.lever.co/<slug>`). The same index counts the tenants of systems without
-  an adapter; the adapters for DACH systems follow that order.
+  an adapter; the adapters for DACH systems follow that order. The index is read from data.commoncrawl.org with
+  range requests (a binary search in `cluster.idx`, then only the blocks of each system), once per monthly crawl.
 - **Public job boards.** The Bundesagentur by IT occupation for all of Germany, the boards of Austria (AMS) and
   Switzerland (job-room.ch), public employers (interamt.de, service.bund.de).
 - **Careers pages.** Domains with JobPosting markup (Web Data Commons, from Common Crawl) and DACH companies with

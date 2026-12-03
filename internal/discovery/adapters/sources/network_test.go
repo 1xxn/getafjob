@@ -126,6 +126,24 @@ func TestNetwork(t *testing.T) {
 	}
 }
 
+// TestNetworkCommonCrawl lists the Personio tenants of the newest Common Crawl index.
+func TestNetworkCommonCrawl(t *testing.T) {
+	if os.Getenv("GETAFJOB_NETWORK_TESTS") != "1" {
+		t.Skip("set GETAFJOB_NETWORK_TESTS=1 to read the real APIs")
+	}
+	cc := sources.NewCommonCrawl(sources.NewClient(netguard.NewClient(netguard.ClientOptions{Timeout: 60 * time.Second})))
+	ctx := context.Background()
+	crawl, err := cc.Latest(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := cc.Tenants(ctx, crawl, []sources.TenantSystem{{Name: "personio", Prefix: "de,personio,jobs,", Supported: true}})
+	if err != nil || len(got.Boards) < 100 {
+		t.Fatalf("%s: %d boards, counts %v, %v", crawl, len(got.Boards), got.Counts, err)
+	}
+	t.Logf("%s: %d Personio boards", crawl, len(got.Boards))
+}
+
 // TestCatalog checks every catalog board against its live API: it must answer; boards without a job in Germany or
 // remote for Germany today are logged. With GETAFJOB_CATALOG_FILE it reports on a candidate list (curation).
 func TestCatalog(t *testing.T) {
