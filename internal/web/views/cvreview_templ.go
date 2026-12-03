@@ -393,6 +393,10 @@ func DocumentReviewPage(p DocumentReviewProps) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
+			templ_7745c5c3_Err = ui.Input(rvInput(ctx, "profile.field.years_total", "prof_years_total", p.Profile.Work.YearsTotal, 20, false)).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 			templ_7745c5c3_Err = ui.Input(rvInput(ctx, "profile.field.linkedin", "prof_linkedin", p.Profile.Personal.LinkedIn, 200, false)).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err

@@ -289,6 +289,34 @@ func TestStationsCRUDAndOrdering(t *testing.T) {
 	}
 }
 
+// Years of experience count the covered months once, also where stations overlap (#631).
+func TestYearsOfExperience(t *testing.T) {
+	now := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)
+	w := func(from, to string) WorkExperience {
+		return WorkExperience{StartDate: from, EndDate: to, IsCurrent: to == ""}
+	}
+	for _, tt := range []struct {
+		name string
+		exps []WorkExperience
+		want string
+	}{
+		{"current since Oct 2019", []WorkExperience{w("2019-10", "")}, "7"},
+		{"overlap counted once", []WorkExperience{w("2018-01", "2020-12"), w("2020-01", "2021-12")}, "4"},
+		{"gap not counted", []WorkExperience{w("2015-01", "2016-12"), w("2020-01", "2021-12")}, "4"},
+		{"contained", []WorkExperience{w("2010-01", "2019-12"), w("2012-01", "2013-12")}, "10"},
+		{"years only", []WorkExperience{w("2019", "2021")}, "2"},
+		{"end ahead counts until now", []WorkExperience{w("2024-12", "2027-06")}, "2"},
+		{"under a year", []WorkExperience{w("2026-03", "")}, ""},
+		{"unreadable date", []WorkExperience{w("2019-10", ""), w("Spring 2015", "2016-01")}, ""},
+		{"end before start", []WorkExperience{w("2020-05", "2019-01")}, ""},
+		{"none", nil, ""},
+	} {
+		if got := YearsOfExperience(tt.exps, now); got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
 // Month notations from CVs become YYYY-MM, the form the planner fills from; other dates stay as written.
 func TestMonthDate(t *testing.T) {
 	for in, want := range map[string]string{

@@ -67,6 +67,67 @@ func MonthDate(s string) string {
 	return fmt.Sprintf("%s-%02d", year, n)
 }
 
+// monthIndex reads a YYYY-MM or YYYY station date as months since year 0; a year alone counts from January.
+func monthIndex(s string) (int, bool) {
+	year, month, found := strings.Cut(strings.TrimSpace(s), "-")
+	y, err := strconv.Atoi(year)
+	if err != nil || len(year) != 4 {
+		return 0, false
+	}
+	m := 1
+	if found {
+		if m, err = strconv.Atoi(month); err != nil || len(month) != 2 || m < 1 || m > 12 {
+			return 0, false
+		}
+	}
+	return y*12 + m - 1, true
+}
+
+// YearsOfExperience adds up the months the stations cover, overlaps counted once, and gives the full years, e.g.
+// "7". A station with a month counts its end month; a year alone ends in January of that year ("2019 - 2021" is
+// two years). It gives "" when the stations cover less than a year or a date cannot be read, so nothing is
+// guessed.
+func YearsOfExperience(exps []WorkExperience, now time.Time) string {
+	type span struct{ from, to int }        // to is exclusive
+	cur := now.Year()*12 + int(now.Month()) // the current month counts
+	spans := make([]span, 0, len(exps))
+	for _, w := range exps {
+		from, ok := monthIndex(w.StartDate)
+		if !ok {
+			return ""
+		}
+		to := cur
+		if !w.IsCurrent {
+			end, ok := monthIndex(w.EndDate)
+			if !ok {
+				return ""
+			}
+			to = end
+			if strings.Contains(w.EndDate, "-") {
+				to++
+			}
+			to = min(to, cur) // a contract end ahead counts until now
+		}
+		if from < 1950*12 || to <= from {
+			return ""
+		}
+		spans = append(spans, span{from, to})
+	}
+	slices.SortFunc(spans, func(a, b span) int { return a.from - b.from })
+	months, end := 0, 0
+	for _, s := range spans {
+		s.from = max(s.from, end)
+		if s.to > s.from {
+			months += s.to - s.from
+			end = s.to
+		}
+	}
+	if months < 12 {
+		return ""
+	}
+	return strconv.Itoa(months / 12)
+}
+
 // WorkExperience represents a structured employment position station.
 type WorkExperience struct {
 	ID                 uuid.UUID `json:"id"`

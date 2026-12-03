@@ -396,6 +396,7 @@ func readReviewedProfile(r *http.Request) profile.Profile {
 		Work: profile.Work{
 			CurrentTitle:    v("prof_current_title"),
 			CurrentEmployer: v("prof_current_employer"),
+			YearsTotal:      v("prof_years_total"),
 		},
 		Skills:    splitList(v("prof_skills")),
 		Languages: langs,

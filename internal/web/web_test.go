@@ -1012,6 +1012,11 @@ func TestCVImport(t *testing.T) {
 			t.Errorf("profile lacks %q", want)
 		}
 	}
+	// The years in total come from the stations (#631).
+	years := profile.YearsOfExperience([]profile.WorkExperience{{StartDate: "2021-01", IsCurrent: true}}, time.Now())
+	if !regexp.MustCompile(`name="years_total"[^>]*value="` + years + `"`).MatchString(body) {
+		t.Errorf("profile lacks years of experience %q", years)
+	}
 }
 
 func TestCVReviewAndImport(t *testing.T) {
@@ -1046,6 +1051,10 @@ func TestCVReviewAndImport(t *testing.T) {
 		t.Fatalf("review get %d: %s", rev.Code, rev.Body.String())
 	}
 	revBody := rev.Body.String()
+	years := profile.YearsOfExperience([]profile.WorkExperience{{StartDate: "2021-02", IsCurrent: true}}, time.Now())
+	if !regexp.MustCompile(`name="prof_years_total"[^>]*value="` + years + `"`).MatchString(revBody) {
+		t.Errorf("review lacks years of experience %q", years)
+	}
 	for _, want := range []string{"Lead Platform Engineer", "Muster Cloud GmbH", "TU Berlin", "M.Sc.", "Computer Science", "Built cloud developer platform", `name="prof_present"`, `name="prof_first_name"`, `name="prof_skills"`} {
 		if !strings.Contains(revBody, want) {
 			t.Errorf("review page lacks %q", want)
