@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
+	"html"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -202,11 +203,19 @@ type Arbeitsagentur struct {
 	SkipAgencies bool // leave out temporary work and placement agencies
 	MaxPages     int
 	Days         int
+	// Fields are occupational fields (Berufsfelder) searched across Germany, each to FieldPages pages (ADR 0038).
+	Fields     []string
+	FieldPages int
 }
+
+// ITFields are the occupational fields of the IT occupations (KldB 43). Together they list about 14,000 jobs of the
+// last 28 days; the API serves at most 10,000 results per search.
+var ITFields = []string{"Informatik", "IT-Netzwerktechnik, -Administration, -Organisation", //nolint:misspell // the agency's German names
+	"IT-Systemanalyse, -Anwendungsberatung und -Vertrieb", "Softwareentwicklung und Programmierung"}
 
 // NewArbeitsagentur returns the Arbeitsagentur source.
 func NewArbeitsagentur(c *Client, queries, cities []string) *Arbeitsagentur {
-	return &Arbeitsagentur{c: c, Queries: queries, Cities: cities, RadiusKm: 30, MaxPages: 2, Days: 28}
+	return &Arbeitsagentur{c: c, Queries: queries, Cities: cities, RadiusKm: 30, MaxPages: 2, Days: 28, FieldPages: 100}
 }
 
 const arbeitsagenturAPI = "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service"
@@ -220,24 +229,27 @@ func (s *Arbeitsagentur) Name() string { return "arbeitsagentur" }
 // Fetch implements discovery.Source.
 func (s *Arbeitsagentur) Fetch(ctx context.Context) (discovery.Batch, error) {
 	type search struct {
-		query  string
 		where  url.Values
 		remote bool
+		pages  int
 	}
 	var searches []search
+	for _, f := range s.Fields {
+		searches = append(searches, search{url.Values{"berufsfeld": {f}}, false, s.FieldPages})
+	}
 	for _, q := range s.Queries {
 		for _, city := range s.Cities {
-			searches = append(searches, search{q, url.Values{"wo": {city}, "umkreis": {strconv.Itoa(s.RadiusKm)}}, false})
+			searches = append(searches, search{url.Values{"was": {q}, "wo": {city}, "umkreis": {strconv.Itoa(s.RadiusKm)}}, false, s.MaxPages})
 		}
 		if s.Remote {
-			searches = append(searches, search{q, url.Values{"arbeitszeit": {"ho"}}, true})
+			searches = append(searches, search{url.Values{"was": {q}, "arbeitszeit": {"ho"}}, true, s.MaxPages})
 		}
 	}
 	seen := map[string]bool{}
 	var out []discovery.Posting
 	for _, se := range searches {
-		for page := 1; page <= s.MaxPages; page++ {
-			q := url.Values{"was": {se.query}, "angebotsart": {"1"}, "veroeffentlichtseit": {strconv.Itoa(s.Days)},
+		for page := 1; page <= se.pages; page++ {
+			q := url.Values{"angebotsart": {"1"}, "veroeffentlichtseit": {strconv.Itoa(s.Days)},
 				"size": {"100"}, "page": {strconv.Itoa(page)}}
 			for k, v := range se.where {
 				q[k] = v
@@ -337,6 +349,80 @@ func (s *Arbeitsagentur) Details(ctx context.Context, p *discovery.Posting) erro
 	return nil
 }
 
+// ServiceBund reads the newest jobs of public employers (federal, state and local government) from the RSS feed of
+// service.bund.de and keeps the IT jobs. The feed lists the 500 newest; robots.txt asks for 30 seconds between
+// requests, so job pages are not loaded.
+type ServiceBund struct {
+	c *Client
+	conditional
+}
+
+var _ discovery.Conditional = (*ServiceBund)(nil)
+
+// NewServiceBund returns the service.bund.de source.
+func NewServiceBund(c *Client) *ServiceBund { return &ServiceBund{c: c} }
+
+// Name implements discovery.Source.
+func (s *ServiceBund) Name() string { return "servicebund" }
+
+const serviceBundFeed = "https://www.service.bund.de/Content/Globals/Functions/RSSFeed/RSSGenerator_Stellen.xml"
+
+var (
+	serviceBundEmployer = regexp.MustCompile(`Arbeitgeber:\s*<strong>([^<]{1,300})</strong>`)
+	serviceBundPlace    = regexp.MustCompile(`Ort:\s*<strong>([^<]{1,300})</strong>`)
+	serviceBundID       = regexp.MustCompile(`^https?://www\.service\.bund\.de/IMPORTE/Stellenangebote/([A-Za-z0-9._/-]{1,300})\.html$`)
+	postalCode          = regexp.MustCompile(`^\d{5}\s+`)
+)
+
+// Fetch implements discovery.Source.
+func (s *ServiceBund) Fetch(ctx context.Context) (discovery.Batch, error) {
+	b, v, unchanged, err := s.c.GetConditional(ctx, s.Name(), serviceBundFeed, nil,
+		"application/rss+xml, application/xml, text/xml", s.since)
+	if err != nil || unchanged {
+		return discovery.Batch{NotModified: unchanged, Validators: v}, err
+	}
+	var rss struct {
+		Channel struct {
+			Items []struct {
+				Title       string `xml:"title"`
+				GUID        string `xml:"guid"`
+				PubDate     string `xml:"pubDate"`
+				Description string `xml:"description"`
+			} `xml:"item"`
+		} `xml:"channel"`
+	}
+	if err := xml.Unmarshal(b, &rss); err != nil {
+		return discovery.Batch{}, &discovery.SourceError{Source: s.Name(), Code: "decode"}
+	}
+	var out []discovery.Posting
+	seen := map[string]bool{}
+	for i, it := range rss.Channel.Items {
+		if i >= 1000 {
+			break
+		}
+		link := strings.TrimSpace(it.GUID)
+		m := serviceBundID.FindStringSubmatch(link)
+		if m == nil || seen[m[1]] {
+			continue
+		}
+		seen[m[1]] = true
+		p := discovery.Posting{Source: s.Name(), ExternalID: m[1], Title: strings.TrimSpace(html.UnescapeString(it.Title)),
+			URL: link, Posted: rfcDay(it.PubDate), Location: "Deutschland"}
+		if e := serviceBundEmployer.FindStringSubmatch(it.Description); e != nil {
+			p.Company = strings.TrimSpace(html.UnescapeString(e[1]))
+		}
+		if o := serviceBundPlace.FindStringSubmatch(it.Description); o != nil {
+			if city := postalCode.ReplaceAllString(strings.TrimSpace(html.UnescapeString(o[1])), ""); city != "" {
+				p.Location = city + ", Deutschland"
+			}
+		}
+		if discovery.IsITJob(p) {
+			out = append(out, p)
+		}
+	}
+	return discovery.Batch{Postings: out, Validators: v}, nil // the newest 500 only
+}
+
 // BerlinStartupJobs reads the official engineering RSS feed of berlinstartupjobs.com.
 type BerlinStartupJobs struct {
 	c *Client
@@ -353,7 +439,7 @@ func (s *BerlinStartupJobs) Name() string { return "berlinstartupjobs" }
 
 func rfcDay(s string) string {
 	s = strings.TrimSpace(s)
-	for _, layout := range []string{time.RFC1123Z, time.RFC1123, time.RFC822Z, time.RFC822} {
+	for _, layout := range []string{time.RFC1123Z, time.RFC1123, "Mon, 2 Jan 2006 15:04:05 -0700", time.RFC822Z, time.RFC822} {
 		if t, err := time.Parse(layout, s); err == nil {
 			return t.UTC().Format(time.DateOnly)
 		}

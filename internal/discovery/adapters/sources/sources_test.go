@@ -198,12 +198,18 @@ func TestSources(t *testing.T) {
 			return sources.NewHimalayas(c, []string{"golang"}, "Germany")
 		}},
 		{"arbeitsagentur", map[string][]string{
+			"GET https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs?angebotsart=1&berufsfeld=Informatik&page=1&size=100&veroeffentlichtseit=28":                       {"search.json"},
 			"GET https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs?angebotsart=1&page=1&size=100&umkreis=30&veroeffentlichtseit=28&was=Softwareentwickler&wo=Berlin": {"search.json"},
 			"GET https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobdetails/MTIzNDUtMTAwMDAwMDAwMS1T":                                                                   {"detail.json"},
 			"GET https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobdetails/MTIzNDUtMTAwMDAwMDAwMi1T":                                                                   {"detail.json"},
 		}, func(_ *testing.T, c *sources.Client) discovery.Source {
-			return sources.NewArbeitsagentur(c, []string{"Softwareentwickler"}, []string{"Berlin"})
+			s := sources.NewArbeitsagentur(c, []string{"Softwareentwickler"}, []string{"Berlin"})
+			s.Fields = []string{"Informatik"} // the same jobs again: each is listed once
+			return s
 		}},
+		{"servicebund", map[string][]string{
+			"GET https://www.service.bund.de/Content/Globals/Functions/RSSFeed/RSSGenerator_Stellen.xml": {"feed.xml"},
+		}, func(_ *testing.T, c *sources.Client) discovery.Source { return sources.NewServiceBund(c) }},
 		{"amazon", map[string][]string{
 			"GET https://www.amazon.jobs/en/search.json?base_query=software&country=DEU&offset=0&result_limit=100&sort=recent": {"search.json"},
 		}, func(_ *testing.T, c *sources.Client) discovery.Source {
@@ -422,7 +428,7 @@ func FuzzSources(f *testing.F) {
 		"testdata/arbeitsagentur/search.json", "testdata/amazon/search.json", "testdata/smartrecruiters/page1.json",
 		"testdata/google/feed.xml", "testdata/apple/page1.html", "testdata/eightfold-pcsx/page1.json",
 		"testdata/softgarden/vacancies.html", "testdata/join/company.html", "testdata/successfactors/search.html",
-		"testdata/berlinstartupjobs/feed.xml"} {
+		"testdata/berlinstartupjobs/feed.xml", "testdata/servicebund/feed.xml"} {
 		b, err := os.ReadFile(seed)
 		if err != nil {
 			f.Fatal(err)
@@ -436,7 +442,7 @@ func FuzzSources(f *testing.F) {
 		srcs := []discovery.Source{
 			sources.NewArbeitnow(c, 3), sources.NewHimalayas(c, []string{"go"}, "Germany"),
 			sources.NewArbeitsagentur(c, []string{"go"}, []string{"Berlin"}), sources.NewAmazon(c, []string{"go"}, "DEU"),
-			sources.NewGoogle(c), sources.NewBerlinStartupJobs(c), apple,
+			sources.NewGoogle(c), sources.NewBerlinStartupJobs(c), sources.NewServiceBund(c), apple,
 		}
 		for _, b := range []sources.Board{
 			{ATS: "greenhouse", Slug: "x"}, {ATS: "ashby", Slug: "x"}, {ATS: "lever", Slug: "x"},
