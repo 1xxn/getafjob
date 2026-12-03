@@ -1,0 +1,31 @@
+{
+  "complete": false,
+  "postings": [
+    {
+      "Source": "sitemap:example-jobs",
+      "ExternalID": "013a4943abd47fd20b4c87391ebd0b287ab7568f",
+      "Company": "Musterwerk AG",
+      "Title": "Backend-Entwickler Go (m/w/d)",
+      "Location": "Krefeld, DE",
+      "URL": "https://jobs.example.com/jobposting/013a4943abd47fd20b4c87391ebd0b287ab7568f",
+      "ApplyURL": "",
+      "Description": "Du entwickelst Dienste in Go.",
+      "Posted": "2026-11-20",
+      "Workplace": "",
+      "Extra": null
+    },
+    {
+      "Source": "sitemap:example-jobs",
+      "ExternalID": "56c15866f9122a9b6893349b8f8c6ef016aab8b7",
+      "Company": "Beispiel Stadtwerke GmbH",
+      "Title": "Cloud Engineer (m/w/d)",
+      "Location": "Rhede, DE",
+      "URL": "https://jobs.example.com/jobposting/56c15866f9122a9b6893349b8f8c6ef016aab8b7",
+      "ApplyURL": "",
+      "Description": "Du betreibst Kubernetes.",
+      "Posted": "2026-11-25",
+      "Workplace": "",
+      "Extra": null
+    }
+  ]
+}

@@ -145,6 +145,7 @@
     {"ats": "successfactors", "slug": "schaeffler", "company": "Schaeffler", "config": {"host": "jobs.schaeffler.com", "location": "Germany", "max": 50}},
     {"ats": "successfactors", "slug": "zf", "company": "ZF Group", "config": {"host": "jobs.zf.com", "location": "Germany", "max": 50}},
     {"ats": "sitemap", "slug": "allianz", "company": "Allianz", "config": {"url": "https://careers.allianz.com/sitemap.xml", "pattern": "/global/en/job/([0-9]+)/"}},
+    {"ats": "sitemap", "slug": "bite-jobs", "company": "BITE", "config": {"url": "https://jobs.b-ite.com/sitemap.xml.gz", "pattern": "^https://jobs\\.b-ite\\.com/jobposting/([0-9a-f]{40})$", "employers": true}},
     {"ats": "sitemap", "slug": "meta", "company": "Meta", "config": {"url": "https://www.metacareers.com/jobs/sitemap.xml", "pattern": "/profile/job_details/([0-9]+)/"}},
     {"ats": "sitemap", "slug": "teamviewer", "company": "TeamViewer", "config": {"url": "https://careers.teamviewer.com/sitemap.xml", "pattern": "/jobs/([0-9]+)-"}}
   ]

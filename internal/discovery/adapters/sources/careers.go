@@ -26,6 +26,16 @@ type Sitemap struct {
 	name, company, rawURL string
 	pattern               *regexp.Regexp // job URLs; the first group, if any, is the job ID
 	complete              bool
+	// employers: a job platform's sitemap (BITE, #678); every job page names its own employer.
+	employers bool
+}
+
+// employer is the company a job of the sitemap is filed under before its page is read.
+func (s *Sitemap) employer() string {
+	if s.employers {
+		return ""
+	}
+	return s.company
 }
 
 // Name implements discovery.Source.
@@ -60,7 +70,7 @@ func (s *Sitemap) Fetch(ctx context.Context) (discovery.Batch, error) {
 			continue
 		}
 		seen[id] = true
-		out = append(out, discovery.Posting{Source: s.Name(), ExternalID: id, Company: s.company, URL: loc, Stub: true})
+		out = append(out, discovery.Posting{Source: s.Name(), ExternalID: id, Company: s.employer(), URL: loc, Stub: true})
 		if len(out) >= maxSitemapURLs {
 			return discovery.Batch{Postings: out}, nil
 		}
@@ -111,10 +121,10 @@ func (s *Sitemap) Details(ctx context.Context, p *discovery.Posting) error {
 		return err
 	}
 	jobs := JobPostings(b)
-	if len(jobs) == 0 {
+	if len(jobs) == 0 || (s.employers && jobs[0].Company == "") {
 		return &discovery.SourceError{Source: s.Name(), Code: "no_jobposting"}
 	}
-	jobs[0].fill(p, s.company)
+	jobs[0].fill(p, s.employer())
 	return nil
 }
 

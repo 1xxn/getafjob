@@ -63,6 +63,8 @@ func FromBoard(c *Client, b Board) (discovery.Source, error) {
 			URL      string `json:"url"`
 			Pattern  string `json:"pattern"`
 			Complete bool   `json:"complete"`
+			// Employers marks the sitemap of a job platform: each job names its employer, company names the platform.
+			Employers bool `json:"employers"`
 		}
 		if err := config(b.Config, &cfg); err != nil || company == "" || !strings.HasPrefix(cfg.URL, "https://") ||
 			!netguard.PublicURL(cfg.URL) || len(cfg.URL) > 2048 {
@@ -75,7 +77,8 @@ func FromBoard(c *Client, b Board) (discovery.Source, error) {
 		if err != nil || cfg.Pattern == "" || len(cfg.Pattern) > 200 {
 			return nil, bad("config")
 		}
-		return &Sitemap{c: c, name: slug, company: company, rawURL: cfg.URL, pattern: rx, complete: cfg.Complete}, nil
+		return &Sitemap{c: c, name: slug, company: company, rawURL: cfg.URL, pattern: rx, complete: cfg.Complete,
+			employers: cfg.Employers}, nil
 	case "greenhouse":
 		return &Greenhouse{c: c, board: slug, company: company}, nil
 	case "ashby":
