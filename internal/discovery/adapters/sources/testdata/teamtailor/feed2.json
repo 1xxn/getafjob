@@ -1,0 +1,14 @@
+{
+ "version": "https://jsonfeed.org/version/1.1",
+ "title": "Musterwolke",
+ "items": [
+  {
+   "id": "33333333-3333-4333-8333-333333333333",
+   "title": "Office Manager",
+   "url": "https://musterwolke.teamtailor.com/jobs/1003-office",
+   "date_published": "2026-11-15T08:00:00+01:00",
+   "content_html": "<p>Empfang</p>",
+   "_jobposting": null
+  }
+ ]
+}

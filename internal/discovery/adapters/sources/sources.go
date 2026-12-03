@@ -40,7 +40,7 @@ func FromBoard(c *Client, b Board) (discovery.Source, error) {
 	slug := strings.TrimSpace(b.Slug)
 	bad := func(why string) error { return fmt.Errorf("%w: %s %q: %s", ErrBadBoard, b.ATS, slug, why) }
 	switch b.ATS {
-	case "personio", "recruitee", "softgarden", "join":
+	case "personio", "recruitee", "softgarden", "join", "teamtailor", "rexx":
 		slug = strings.ToLower(slug)
 		if !hostLabel.MatchString(slug) {
 			return nil, bad("slug")
@@ -98,6 +98,13 @@ func FromBoard(c *Client, b Board) (discovery.Source, error) {
 		return &Softgarden{c: c, slug: slug, company: company}, nil
 	case "join":
 		return &Join{c: c, slug: slug, company: company}, nil
+	case "teamtailor":
+		return &Teamtailor{c: c, slug: slug, company: company}, nil
+	case "rexx":
+		if !strings.HasSuffix(slug, "-portal") {
+			return nil, bad("slug")
+		}
+		return &Rexx{c: c, slug: slug, company: company}, nil
 	case "successfactors":
 		var cfg struct {
 			Host     string `json:"host"`

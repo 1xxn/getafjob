@@ -36,6 +36,8 @@ func TestNetwork(t *testing.T) {
 		"berlinstartupjobs": func(*testing.T) discovery.Source { return sources.NewBerlinStartupJobs(c) },
 		"softgarden":        func(t *testing.T) discovery.Source { return board(t, c, "softgarden", "jambit", "", "") },
 		"join":              func(t *testing.T) discovery.Source { return board(t, c, "join", "join", "", "") },
+		"teamtailor":        func(t *testing.T) discovery.Source { return board(t, c, "teamtailor", "bunnynet", "", "") },
+		"rexx":              func(t *testing.T) discovery.Source { return board(t, c, "rexx", "karriere-hse24-portal", "", "") },
 		"successfactors": func(t *testing.T) discovery.Source {
 			return board(t, c, "successfactors", "rwe", "RWE", `{"host":"jobs.rwe.com","location":"Germany","max":25}`)
 		},

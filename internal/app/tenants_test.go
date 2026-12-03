@@ -23,7 +23,7 @@ func (f *fakeIndex) Latest(context.Context) (string, error) { return f.crawl, ni
 func (f *fakeIndex) Tenants(_ context.Context, crawl string, _ []sources.TenantSystem) (sources.Tenants, error) {
 	f.reads++
 	return sources.Tenants{Crawl: crawl, Boards: []sources.Board{{ATS: "personio", Slug: "muster"}},
-		Counts: map[string]int{"personio": 1, "teamtailor": 4}}, nil
+		Counts: map[string]int{"personio": 1, "bamboohr": 4}}, nil
 }
 
 type fakeTenants struct {
@@ -54,7 +54,7 @@ func TestTenantsWorker(t *testing.T) {
 	for _, c := range store.counts {
 		got[c.System] = c
 	}
-	if len(got) != len(store.counts) || got["teamtailor"].Tenants != 4 || got["teamtailor"].Supported ||
+	if len(got) != len(store.counts) || got["bamboohr"].Tenants != 4 || got["bamboohr"].Supported ||
 		!got["personio"].Supported || got["lever"].Tenants != 0 || !got["lever"].Supported {
 		t.Errorf("counts %+v", store.counts)
 	}

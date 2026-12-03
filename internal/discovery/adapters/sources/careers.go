@@ -178,11 +178,17 @@ var (
 		{"personio", regexp.MustCompile(`^https?://([a-z0-9-]+)\.jobs\.personio\.(?:de|com)(?:[/?#]|$)`)},
 		{"recruitee", regexp.MustCompile(`^https?://([a-z0-9-]+)\.recruitee\.com(?:[/?#]|$)`)},
 		{"softgarden", regexp.MustCompile(`^https?://([a-z0-9-]+)\.softgarden\.io(?:[/?#]|$)`)},
+		{"teamtailor", regexp.MustCompile(`^https?://([a-z0-9-]+)\.teamtailor\.com(?:[/?#]|$)`)},
+		{"rexx", regexp.MustCompile(`^https?://([a-z0-9-]+-portal)\.rexx-systems\.com(?:[/?#]|$)`)},
 	}
 	workdayURL  = regexp.MustCompile(`^https?://([a-z0-9-]+)\.(wd[0-9]{1,3}\.myworkday(?:jobs|site)\.com)/(?:[a-z]{2}-[A-Z]{2}/)?([A-Za-z0-9_-]+)`)
 	greenhouseQ = regexp.MustCompile(`^https?://(?:job-)?boards(?:\.eu)?\.greenhouse\.io/embed/job_board(?:/js)?\?(?:.*&)?for=([A-Za-z0-9._-]+)`)
-	urlInText   = regexp.MustCompile(`https?://(?:[A-Za-z0-9.-]+\.(?:greenhouse\.io|ashbyhq\.com|lever\.co|smartrecruiters\.com|workable\.com|personio\.(?:de|com)|recruitee\.com|softgarden\.io|myworkdayjobs\.com|myworkdaysite\.com)|join\.com/companies/)[^\s"'<>\\)]*`)
-	notSlugs    = map[string]bool{"embed": true, "api": true, "j": true, "jobs": true, "v1": true, "static": true, "assets": true}
+	urlInText   = regexp.MustCompile(`https?://(?:[A-Za-z0-9.-]+\.(?:greenhouse\.io|ashbyhq\.com|lever\.co|smartrecruiters\.com|workable\.com|personio\.(?:de|com)|recruitee\.com|softgarden\.io|teamtailor\.com|rexx-systems\.com|myworkdayjobs\.com|myworkdaysite\.com)|join\.com/companies/)[^\s"'<>\\)]*`)
+	// notTenants are host labels of the systems themselves, not of a company.
+	notTenants = map[string]bool{"www": true, "api": true, "app": true, "support": true, "status": true, "docs": true,
+		"help": true, "developer": true, "partner": true, "partners": true, "assets": true, "cdn": true, "tt": true,
+		"integrations": true}
+	notSlugs = map[string]bool{"embed": true, "api": true, "j": true, "jobs": true, "v1": true, "static": true, "assets": true}
 )
 
 // BoardFromURL names the board a link belongs to, if it points into a supported system.
@@ -196,7 +202,7 @@ func BoardFromURL(raw string) (Board, bool) {
 			Config: []byte(`{"host":"` + m[1] + "." + m[2] + `","site":"` + m[3] + `"}`)})
 	}
 	for _, a := range atsByHost {
-		if m := a.rx.FindStringSubmatch(raw); m != nil && m[1] != "www" && m[1] != "api" {
+		if m := a.rx.FindStringSubmatch(raw); m != nil && !notTenants[m[1]] {
 			return checked(Board{ATS: a.ats, Slug: m[1]})
 		}
 	}
