@@ -39,13 +39,13 @@ func TestCrawlSources(t *testing.T) {
 		portals []string
 		want    string
 	}{
-		{searchTerms{}, []string{"linkedin"}, "google apple:germany-DEU arbeitnow berlinstartupjobs greenhouse:acme workday:muster/External"},
-		{searchTerms{Queries: []string{"Go"}}, []string{"linkedin"}, "google apple:germany-DEU arbeitnow berlinstartupjobs himalayas amazon linkedin greenhouse:acme workday:muster/External"},
-		{searchTerms{Queries: []string{"Go"}}, nil, "google apple:germany-DEU arbeitnow berlinstartupjobs himalayas amazon greenhouse:acme workday:muster/External"},
+		{searchTerms{}, []string{"linkedin"}, "google apple:germany-DEU arbeitnow berlinstartupjobs arbeitsagentur servicebund greenhouse:acme workday:muster/External"},
+		{searchTerms{Queries: []string{"Go"}}, []string{"linkedin"}, "google apple:germany-DEU arbeitnow berlinstartupjobs arbeitsagentur servicebund himalayas amazon linkedin greenhouse:acme workday:muster/External"},
+		{searchTerms{Queries: []string{"Go"}}, nil, "google apple:germany-DEU arbeitnow berlinstartupjobs arbeitsagentur servicebund himalayas amazon greenhouse:acme workday:muster/External"},
 		{searchTerms{Queries: []string{"Go"}, Cities: []string{"Berlin"}}, []string{"linkedin", "indeed", "glassdoor"},
-			"google apple:germany-DEU arbeitnow berlinstartupjobs himalayas amazon arbeitsagentur linkedin indeed glassdoor greenhouse:acme workday:muster/External"},
+			"google apple:germany-DEU arbeitnow berlinstartupjobs arbeitsagentur servicebund himalayas amazon linkedin indeed glassdoor greenhouse:acme workday:muster/External"},
 		{searchTerms{Queries: []string{"Go"}}, []string{"linkedin", "xing", "stepstone"},
-			"google apple:germany-DEU arbeitnow berlinstartupjobs himalayas amazon linkedin xing stepstone greenhouse:acme workday:muster/External"},
+			"google apple:germany-DEU arbeitnow berlinstartupjobs arbeitsagentur servicebund himalayas amazon linkedin xing stepstone greenhouse:acme workday:muster/External"},
 	}
 	for _, tc := range cases {
 		got, _, err := crawlSources(context.Background(), c, boards, tc.terms, tc.portals, logger)

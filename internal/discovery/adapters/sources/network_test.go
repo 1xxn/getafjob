@@ -47,9 +47,11 @@ func TestNetwork(t *testing.T) {
 		"arbeitsagentur": func(*testing.T) discovery.Source {
 			s := sources.NewArbeitsagentur(c, []string{"Softwareentwickler"}, []string{"Berlin"})
 			s.MaxPages = 1
+			s.Fields, s.FieldPages = sources.ITFields[:1], 1
 			return s
 		},
-		"google": func(*testing.T) discovery.Source { return sources.NewGoogle(c) },
+		"servicebund": func(*testing.T) discovery.Source { return sources.NewServiceBund(c) },
+		"google":      func(*testing.T) discovery.Source { return sources.NewGoogle(c) },
 		"apple": func(*testing.T) discovery.Source {
 			s := sources.NewApple(c, "germany-DEU")
 			s.MaxPages = 2

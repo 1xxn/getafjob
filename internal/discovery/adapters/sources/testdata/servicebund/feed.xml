@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>service.bund.de - Stellenangebote der Bundes-, Landes- und Kommunalverwaltung.</title>
+    <item>
+<title>IT-Systemadministrator (m/w/d) Rechenzentrum</title>
+<link>https://www.service.bund.de/IMPORTE/Stellenangebote/muster/2026/12/2026-101.html#track=feed-jobs</link>
+<description>
+<![CDATA[
+Arbeitgeber: <strong>Musteramt f&#252;r Informationstechnik</strong><br />
+    Ort: <strong>10115 Berlin</strong>
+ <br />
+<br />Bewerbungsfrist:  <strong>31.12.2026 12:00</strong> <br />
+]]>
+</description>
+<pubDate>Thu, 3 Dec 2026 02:00:12 +0100</pubDate>
+<guid>https://www.service.bund.de/IMPORTE/Stellenangebote/muster/2026/12/2026-101.html</guid>
+    </item>
+    <item>
+<title>Sachbearbeiter/-in (m/w/d) Verwaltung</title>
+<link>https://www.service.bund.de/IMPORTE/Stellenangebote/muster/2026/12/2026-102.html#track=feed-jobs</link>
+<description>
+<![CDATA[
+Arbeitgeber: <strong>Musterbeh&#246;rde</strong><br />
+    Ort: <strong>80331 M&#252;nchen</strong>
+]]>
+</description>
+<pubDate>Thu, 3 Dec 2026 02:00:12 +0100</pubDate>
+<guid>https://www.service.bund.de/IMPORTE/Stellenangebote/muster/2026/12/2026-102.html</guid>
+    </item>
+    <item>
+<title>Softwareentwicklerin bzw. Softwareentwickler (m/w/d) Fachverfahren</title>
+<link>https://www.service.bund.de/IMPORTE/Stellenangebote/beispiel/2026/12/7.html#track=feed-jobs</link>
+<description>
+<![CDATA[
+Arbeitgeber: <strong>Beispielstadt</strong><br />
+    Ort: <strong>Beispielstadt</strong>
+]]>
+</description>
+<pubDate>Wed, 2 Dec 2026 10:00:00 +0100</pubDate>
+<guid>https://www.service.bund.de/IMPORTE/Stellenangebote/beispiel/2026/12/7.html</guid>
+    </item>
+    <item>
+<title>Data Engineer (m/w/d)</title>
+<link>https://example.org/elsewhere</link>
+<description><![CDATA[Arbeitgeber: <strong>Anderswo</strong>]]></description>
+<guid>https://example.org/elsewhere</guid>
+    </item>
+  </channel>
+</rss>

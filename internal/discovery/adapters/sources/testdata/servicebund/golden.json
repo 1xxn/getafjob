@@ -1,0 +1,31 @@
+{
+  "complete": false,
+  "postings": [
+    {
+      "Source": "servicebund",
+      "ExternalID": "muster/2026/12/2026-101",
+      "Company": "Musteramt für Informationstechnik",
+      "Title": "IT-Systemadministrator (m/w/d) Rechenzentrum",
+      "Location": "Berlin, Deutschland",
+      "URL": "https://www.service.bund.de/IMPORTE/Stellenangebote/muster/2026/12/2026-101.html",
+      "ApplyURL": "",
+      "Description": "",
+      "Posted": "2026-12-03",
+      "Workplace": "",
+      "Extra": null
+    },
+    {
+      "Source": "servicebund",
+      "ExternalID": "beispiel/2026/12/7",
+      "Company": "Beispielstadt",
+      "Title": "Softwareentwicklerin bzw. Softwareentwickler (m/w/d) Fachverfahren",
+      "Location": "Beispielstadt, Deutschland",
+      "URL": "https://www.service.bund.de/IMPORTE/Stellenangebote/beispiel/2026/12/7.html",
+      "ApplyURL": "",
+      "Description": "",
+      "Posted": "2026-12-02",
+      "Workplace": "",
+      "Extra": null
+    }
+  ]
+}

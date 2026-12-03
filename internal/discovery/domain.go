@@ -71,6 +71,7 @@ var aggregators = map[string]bool{
 	"berlinstartupjobs": true,
 	"himalayas":         true,
 	"arbeitsagentur":    true,
+	"servicebund":       true,
 	"portal":            true,
 	"linkedin":          true,
 	"xing":              true,

@@ -165,13 +165,14 @@ func (w *boardDiscoveryWorker) Work(ctx context.Context, _ *river.Job[BoardDisco
 func crawlSources(ctx context.Context, c *sources.Client, boards discovery.Registry, terms searchTerms, portals []string, logger *slog.Logger) (
 	out []discovery.Source, byName map[string]discovery.Board, err error,
 ) {
+	// The Bundesagentur lists every IT job of Germany by occupational field; the users' titles and cities add the
+	// jobs filed under other fields.
+	ba := sources.NewArbeitsagentur(c, terms.Queries, terms.Cities)
+	ba.Fields = sources.ITFields
 	out = []discovery.Source{sources.NewGoogle(c), sources.NewApple(c, "germany-DEU"), sources.NewArbeitnow(c, 10),
-		sources.NewBerlinStartupJobs(c)}
+		sources.NewBerlinStartupJobs(c), ba, sources.NewServiceBund(c)}
 	if len(terms.Queries) > 0 {
 		out = append(out, sources.NewHimalayas(c, terms.Queries, "Germany"), sources.NewAmazon(c, terms.Queries, "DEU"))
-		if len(terms.Cities) > 0 {
-			out = append(out, sources.NewArbeitsagentur(c, terms.Queries, terms.Cities))
-		}
 		locs := []string{"Germany"}
 		if len(terms.Cities) > 0 {
 			n := min(len(terms.Cities), 5)
