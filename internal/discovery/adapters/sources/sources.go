@@ -41,7 +41,7 @@ func FromBoard(c *Client, b Board) (discovery.Source, error) {
 	bad := func(why string) error { return fmt.Errorf("%w: %s %q: %s", ErrBadBoard, b.ATS, slug, why) }
 	switch b.ATS {
 	case "personio", "recruitee", "softgarden", "join", "teamtailor", "rexx", "umantis", "dvinci", "concludis", "coveto",
-		"heyrecruit":
+		"heyrecruit", "onlyfy":
 		slug = strings.ToLower(slug)
 		if !hostLabel.MatchString(slug) {
 			return nil, bad("slug")
@@ -119,6 +119,8 @@ func FromBoard(c *Client, b Board) (discovery.Source, error) {
 		return &Coveto{c: c, slug: slug, company: company}, nil
 	case "heyrecruit":
 		return &Heyrecruit{c: c, slug: slug, company: company}, nil
+	case "onlyfy":
+		return &Onlyfy{c: c, slug: slug, company: company}, nil
 	case "successfactors":
 		var cfg struct {
 			Host     string `json:"host"`
