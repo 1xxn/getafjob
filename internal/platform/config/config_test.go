@@ -51,8 +51,8 @@ func TestLoadDefaults(t *testing.T) {
 	if c.DatabaseURL != "" || c.EgressProxy != nil {
 		t.Errorf("optional values set without env")
 	}
-	if c.EasyApplyEnabled {
-		t.Errorf("EasyApplyEnabled default = true, want false")
+	if c.EasyApplyEnabled || c.ExtensionEnabled {
+		t.Errorf("EasyApplyEnabled, ExtensionEnabled default = %v, %v, want false", c.EasyApplyEnabled, c.ExtensionEnabled)
 	}
 	if c.TimeZone == nil || c.TimeZone.String() != "Europe/Berlin" {
 		t.Errorf("TimeZone default = %v, want Europe/Berlin", c.TimeZone)
@@ -72,6 +72,7 @@ func TestLoadValuesAndFiles(t *testing.T) {
 		"GETAFJOB_EGRESS_PROXY":           "http://egress:4750",
 		"GETAFJOB_LIMITS":                 "ON",
 		"GETAFJOB_EASY_APPLY_ENABLED":     "true",
+		"GETAFJOB_EXTENSION_ENABLED":      "true",
 		"GETAFJOB_SHUTDOWN_TIMEOUT":       "5s",
 		"GETAFJOB_HTTP_ADRR":              "typo",
 		"OTHER":                           "ignored",
@@ -93,8 +94,8 @@ func TestLoadValuesAndFiles(t *testing.T) {
 	if c.EgressProxy.Host != "egress:4750" {
 		t.Errorf("EgressProxy = %v", c.EgressProxy)
 	}
-	if !c.EasyApplyEnabled {
-		t.Errorf("EasyApplyEnabled = false, want true")
+	if !c.EasyApplyEnabled || !c.ExtensionEnabled {
+		t.Errorf("EasyApplyEnabled, ExtensionEnabled = %v, %v, want true", c.EasyApplyEnabled, c.ExtensionEnabled)
 	}
 	if !c.Limits {
 		t.Errorf("Limits = off, want on")

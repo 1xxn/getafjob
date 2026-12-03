@@ -556,6 +556,7 @@ func (s *Server) settingsForm(ctx context.Context, u *identity.User, p profile.P
 		}
 	}
 	f.Values["time_zone"] = s.TimeZone.String()
+	f.Values["extension_enabled"] = strconv.FormatBool(s.Assist != nil)
 	f.Values["mailbox_state"], f.Values["mailbox_checked"] = mailboxState(ctx, mb)
 	if s.VAPIDPublicKey == "" { // no key: the instance cannot send web push
 		f.Values["webpush_off"] = "1"

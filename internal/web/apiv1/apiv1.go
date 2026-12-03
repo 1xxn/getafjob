@@ -5,6 +5,7 @@ package apiv1
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -379,8 +380,19 @@ func Mount(mux *http.ServeMux, assistSvc AssistService, jobs JobImporter) http.H
 		})
 	}
 
-	return HandlerWithOptions(NewStrictHandler(server, middlewares), StdHTTPServerOptions{
-		BaseURL:    "/api/v1",
-		BaseRouter: mux,
-	})
+	opts := StdHTTPServerOptions{BaseURL: "/api/v1", BaseRouter: mux}
+	if assistSvc == nil { // the extension is switched off (ADR 0034): its endpoints do not exist
+		opts.Middlewares = []MiddlewareFunc{func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasPrefix(r.URL.Path, "/api/v1/assist/") {
+					w.Header().Set("Content-Type", "application/problem+json")
+					w.WriteHeader(http.StatusNotFound)
+					_ = json.NewEncoder(w).Encode(Problem{Status: http.StatusNotFound, Code: "api.not_found"})
+					return
+				}
+				next.ServeHTTP(w, r)
+			})
+		}}
+	}
+	return HandlerWithOptions(NewStrictHandler(server, middlewares), opts)
 }

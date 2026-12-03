@@ -149,6 +149,7 @@ fi
 if [ "$ENV_NAME" = "staging" ]; then
   export GETAFJOB_HTTP_PORT="${GETAFJOB_HTTP_PORT:-8080}"
   export GETAFJOB_HTTPS_PORT="${GETAFJOB_HTTPS_PORT:-8443}"
+  export GETAFJOB_EXTENSION_ENABLED="${GETAFJOB_EXTENSION_ENABLED:-true}" # staging tries the browser extension
 else
   export GETAFJOB_HTTP_PORT="${GETAFJOB_HTTP_PORT:-80}"
   export GETAFJOB_HTTPS_PORT="${GETAFJOB_HTTPS_PORT:-443}"
