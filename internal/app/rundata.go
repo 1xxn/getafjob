@@ -63,6 +63,13 @@ func (d runData) RunData(ctx context.Context, userID uuid.UUID, jobID int64) (*r
 	if err != nil {
 		return nil, err
 	}
+	appKey := "" // consent answers fill only their own application (#625)
+	if d.apps != nil {
+		if app, err := d.apps.ByJob(ctx, userID, jobID); err == nil {
+			appKey = app.ID.String()
+		}
+	}
+	answers = profile.AnswersFor(answers, appKey)
 	blocks, err := d.items.TextBlocks(ctx, userID)
 	if err != nil {
 		return nil, err

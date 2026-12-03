@@ -38,6 +38,7 @@ func (r assistProfileReader) ReadAssistProfile(ctx context.Context, userID uuid.
 		return nil, nil, nil, nil, err
 	}
 
+	answers = profile.AnswersFor(answers, "") // consent is given per employer, never by the extension (#625)
 	ans := make([]assist.Answer, len(answers))
 	for i, a := range answers {
 		ans[i] = assist.Answer{ID: a.ID.String(), Question: a.Question, Answer: a.Answer}

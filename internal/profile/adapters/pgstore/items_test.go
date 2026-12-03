@@ -32,6 +32,21 @@ func TestItems(t *testing.T) {
 	if err != nil || len(answers) != 1 || answers[0].Answer != "No" {
 		t.Fatalf("answers = %+v, %v", answers, err)
 	}
+	// Consent for one application is its own entry and keeps its scope when edited (#625).
+	app := uuid.NewString()
+	cid, err := items.SaveAnswer(ctx, max, profile.Answer{Question: "I agree to the privacy policy", Answer: "Yes", Application: app})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := items.SaveAnswer(ctx, max, profile.Answer{ID: cid, Question: "I agree to the privacy policy", Answer: "No"}); err != nil {
+		t.Fatal(err)
+	}
+	if all, err := items.Answers(ctx, max); err != nil || len(all) != 2 || len(profile.AnswersFor(all, app)) != 2 || len(profile.AnswersFor(all, "")) != 1 {
+		t.Fatalf("scoped answers = %+v, %v", all, err)
+	}
+	if err := items.Delete(ctx, max, profile.ItemAnswer, cid); err != nil {
+		t.Fatal(err)
+	}
 	var ve *profile.ValidationError
 	if _, err := items.SaveAnswer(ctx, max, profile.Answer{Question: "?", Answer: ""}); !errors.As(err, &ve) {
 		t.Fatalf("empty answer: %v", err)

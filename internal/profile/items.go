@@ -30,6 +30,38 @@ type Answer struct {
 	ID       uuid.UUID `json:"-"`
 	Question string    `json:"question"`
 	Answer   string    `json:"answer"`
+	// Application limits the answer to one application (its id). Consent is given per employer, so a consent
+	// answer is kept for its application unless the user chose AllEmployers (#625).
+	Application  string `json:"application,omitempty"`
+	AllEmployers bool   `json:"all_employers,omitempty"`
+}
+
+// consentRx finds questions that give consent or accept an employer's terms or privacy notice (normalized).
+var consentRx = regexp.MustCompile(`\b(consent|i agree|agree to|i accept|accept the|privacy|data protection|personal data|gdpr|` +
+	`terms and conditions|terms of (use|service)|einwillig|einverstanden|zustimm|datenschutz|personenbezogen|dsgvo|` +
+	`nutzungsbedingungen|agb\b)`)
+
+// IsConsent reports a question that gives consent to one employer, such as its privacy notice or terms.
+func IsConsent(question string) bool { return consentRx.MatchString(NormalizeQuestion(question)) }
+
+// For reports whether the answer may fill a form of the application (its id; "" for no application): an answer
+// kept for another application never does, nor a consent answer the user did not give for all employers.
+func (a Answer) For(application string) bool {
+	if a.Application != "" {
+		return a.Application == application
+	}
+	return a.AllEmployers || !IsConsent(a.Question)
+}
+
+// AnswersFor keeps the answers that may fill a form of the application.
+func AnswersFor(answers []Answer, application string) []Answer {
+	out := make([]Answer, 0, len(answers))
+	for _, a := range answers {
+		if a.For(application) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // TextBlock is a reusable text (cover letter parts, motivation) with placeholders like {company}.
@@ -71,14 +103,14 @@ func NormalizeQuestion(q string) string {
 	return q
 }
 
-// FindAnswer returns the answer saved for the same question.
-func FindAnswer(answers []Answer, question string) (Answer, bool) {
+// FindAnswer returns the answer saved for the same question and application ("" for the general bank).
+func FindAnswer(answers []Answer, question, application string) (Answer, bool) {
 	key := NormalizeQuestion(question)
 	if key == "" {
 		return Answer{}, false
 	}
 	for _, a := range answers {
-		if NormalizeQuestion(a.Question) == key {
+		if a.Application == application && NormalizeQuestion(a.Question) == key {
 			return a, true
 		}
 	}
@@ -95,6 +127,11 @@ func (a Answer) Validate() []FieldError {
 	}
 	if strings.TrimSpace(a.Answer) == "" {
 		c.add("answer", "profile.error.required")
+	}
+	if a.Application != "" {
+		if _, err := uuid.Parse(a.Application); err != nil {
+			c.add("application", "profile.error.invalid")
+		}
 	}
 	return c.errs
 }

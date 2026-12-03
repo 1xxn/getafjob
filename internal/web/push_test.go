@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -677,7 +678,7 @@ func TestFormAnswerPerControl(t *testing.T) {
 func TestQuestionsRenderMatchingControls(t *testing.T) {
 	var b strings.Builder
 	d := views.HandoffData{Name: "Max", AppID: uuid.NewString(), Questions: []views.HandoffQuestion{
-		{Question: "I agree to the privacy policy*", Input: "checkbox"},
+		{Question: "I agree to the privacy policy*", Input: "checkbox", Consent: true},
 		{Question: "Work permit?", Input: "radio", Options: []string{"Yes", "No"}},
 		{Question: "Country", Input: "select", Options: []string{"Germany", "Austria", "Switzerland", "France", "Spain", "Italy"}},
 		{Question: "Start date", Input: "date"},
@@ -695,6 +696,11 @@ func TestQuestionsRenderMatchingControls(t *testing.T) {
 	}
 	if strings.Contains(html, "<textarea") {
 		t.Error("no question here is free text")
+	}
+	// Consent is kept for this application unless the user remembers it for all employers: that switch starts off.
+	if !regexp.MustCompile(`name="save-0" value="1"[^>]*>`).MatchString(html) || regexp.MustCompile(`name="save-0" value="1"[^>]*checked`).MatchString(html) ||
+		!strings.Contains(html, "Remember for all employers") || !regexp.MustCompile(`name="save-1" value="1"[^>]*checked`).MatchString(html) {
+		t.Error("consent switch should read for all employers and start off; others start on")
 	}
 }
 

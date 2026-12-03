@@ -19,8 +19,10 @@ func (s *Server) suggestAnswers(r *http.Request, u *identity.User, qs []views.Ha
 	if err != nil || len(bank) == 0 {
 		return
 	}
+	bank = profile.AnswersFor(bank, "")
 	for i := range qs {
-		if qs[i].Draft != "" || qs[i].Input == "file" {
+		// Consent is given to each employer: never ticked in advance (#625).
+		if qs[i].Draft != "" || qs[i].Input == "file" || qs[i].Consent {
 			continue
 		}
 		if a, ok := similarAnswer(qs[i].Question, bank); ok && fitsQuestion(qs[i], a.Answer) {

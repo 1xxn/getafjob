@@ -21,11 +21,53 @@ func TestNormalizeQuestion(t *testing.T) {
 
 func TestFindAnswer(t *testing.T) {
 	bank := []Answer{{Question: "Notice period?", Answer: "3 months"}, {Question: "Kündigungsfrist", Answer: "3 Monate"}}
-	if a, ok := FindAnswer(bank, "Notice Period * (required)"); !ok || a.Answer != "3 months" {
+	if a, ok := FindAnswer(bank, "Notice Period * (required)", ""); !ok || a.Answer != "3 months" {
 		t.Errorf("found %+v, %v", a, ok)
 	}
-	if _, ok := FindAnswer(bank, "Notice period in weeks"); ok {
+	if _, ok := FindAnswer(bank, "Notice period in weeks", ""); ok {
 		t.Error("a different question matched")
+	}
+	if _, ok := FindAnswer(bank, "Notice period?", "0192f3a4-0000-7000-8000-000000000001"); ok {
+		t.Error("a general answer matched for one application")
+	}
+}
+
+// Consent is per employer: kept for its application, or for all employers only when chosen (#625).
+func TestAnswerFor(t *testing.T) {
+	const app, other = "0192f3a4-0000-7000-8000-000000000001", "0192f3a4-0000-7000-8000-000000000002"
+	for _, q := range []string{"I agree to the processing of personal data", "Privacy Policy *", "Ich stimme der Datenschutzerklärung zu",
+		"Einwilligung zur Speicherung meiner Daten", "I have read and accept the terms and conditions", "AGB gelesen"} {
+		if !IsConsent(q) {
+			t.Errorf("IsConsent(%q) = false", q)
+		}
+	}
+	for _, q := range []string{"Notice period", "Years of experience with Go", "Do you need a visa?", "Tagbetrieb oder Schicht"} {
+		if IsConsent(q) {
+			t.Errorf("IsConsent(%q) = true", q)
+		}
+	}
+	consent := "I agree to the processing of personal data"
+	for _, tt := range []struct {
+		a    Answer
+		app  string
+		want bool
+	}{
+		{Answer{Question: "Notice period"}, app, true},
+		{Answer{Question: consent}, app, false}, // from before #625: not for every employer
+		{Answer{Question: consent, AllEmployers: true}, app, true},
+		{Answer{Question: consent, Application: app}, app, true},
+		{Answer{Question: consent, Application: app}, other, false},
+		{Answer{Question: consent, Application: app}, "", false},
+	} {
+		if got := tt.a.For(tt.app); got != tt.want {
+			t.Errorf("%+v.For(%q) = %v", tt.a, tt.app, got)
+		}
+	}
+	if got := AnswersFor([]Answer{{Question: "Notice period"}, {Question: consent}}, app); len(got) != 1 {
+		t.Errorf("AnswersFor = %+v", got)
+	}
+	if errs := (Answer{Question: consent, Answer: "Yes", Application: "x"}).Validate(); len(errs) != 1 {
+		t.Errorf("invalid application id passed: %v", errs)
 	}
 }
 
