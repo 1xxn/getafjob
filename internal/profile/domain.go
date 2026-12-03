@@ -234,3 +234,88 @@ func WebURL(v string) string {
 	}
 	return "https://" + strings.TrimLeft(v, "/")
 }
+
+// fields addresses the profile's text and yes/no facts by the keys the planner uses ("personal.city",
+// "work.years_total"); a yes/no fact has b set.
+func (p *Profile) fields(key string) (s *string, b *bool) {
+	pe, w := &p.Personal, &p.Work
+	switch key {
+	case "personal.first_name":
+		return &pe.FirstName, nil
+	case "personal.last_name":
+		return &pe.LastName, nil
+	case "personal.email":
+		return &pe.Email, nil
+	case "personal.phone":
+		return &pe.Phone, nil
+	case "personal.street":
+		return &pe.Street, nil
+	case "personal.postal_code":
+		return &pe.PostalCode, nil
+	case "personal.city":
+		return &pe.City, nil
+	case "personal.country":
+		return &pe.Country, nil
+	case "personal.linkedin":
+		return &pe.LinkedIn, nil
+	case "personal.github":
+		return &pe.GitHub, nil
+	case "personal.website":
+		return &pe.Website, nil
+	case "personal.pronouns":
+		return &pe.Pronouns, nil
+	case "work.current_title":
+		return &w.CurrentTitle, nil
+	case "work.current_employer":
+		return &w.CurrentEmployer, nil
+	case "work.years_total":
+		return &w.YearsTotal, nil
+	case "work.years_relevant":
+		return &w.YearsRelevant, nil
+	case "work.notice_period":
+		return &w.NoticePeriod, nil
+	case "work.earliest_start":
+		return &w.EarliestStart, nil
+	case "work.salary_expectation":
+		return &w.SalaryExpectation, nil
+	case "work.drivers_license":
+		return &w.DriversLicense, nil
+	case "work.workplace_preferred":
+		return &w.WorkplacePreferred, nil
+	case "work.work_authorized_eu":
+		return nil, &w.WorkAuthorizedEU
+	case "work.needs_sponsorship":
+		return nil, &w.NeedsSponsorship
+	case "work.willing_to_relocate":
+		return nil, &w.WillingToRelocate
+	}
+	return nil, nil
+}
+
+// Fact returns a text or yes/no fact ("true" or "false") by its planner key; yesNo reports a yes/no fact and ok
+// a known key.
+func (p Profile) Fact(key string) (v string, yesNo, ok bool) {
+	s, b := p.fields(key)
+	switch {
+	case s != nil:
+		return *s, false, true
+	case b != nil:
+		return map[bool]string{true: "true", false: "false"}[*b], true, true
+	}
+	return "", false, false
+}
+
+// SetFact changes a fact by its planner key; a yes/no fact takes "true" or "false". It reports whether the key and
+// value fit; the caller validates the profile as a whole.
+func (p *Profile) SetFact(key, value string) bool {
+	s, b := p.fields(key)
+	switch {
+	case s != nil:
+		*s = strings.TrimSpace(value)
+		return true
+	case b != nil && (value == "true" || value == "false"):
+		*b = value == "true"
+		return true
+	}
+	return false
+}

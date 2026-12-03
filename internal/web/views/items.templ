@@ -11,6 +11,7 @@ import (
 type AnswerRow struct {
 	ID, Question, Answer string
 	Uses                 int  // applications that used it
+	Open                 bool // opened from a link to this answer (#624)
 	OneApplication       bool // consent kept for one application (#625)
 	AllEmployers         bool // consent the user gave for every employer
 }
@@ -53,7 +54,7 @@ templ AnswersPage(name string, h CandidateHead, f Form, d AnswersData) {
 				<p class="app-hint" role="status">{ T(ctx, "answers.count", "shown", len(d.Rows), "total", d.Total) }</p>
 			}
 			for _, a := range d.Rows {
-				<details class="cand-item" data-answer={ a.ID }>
+				<details class="cand-item" id={ "answer-" + a.ID } data-answer={ a.ID } open?={ a.Open }>
 					<summary>
 						<span class="cand-item-title">{ a.Question }</span>
 						<span class="cand-item-meta">

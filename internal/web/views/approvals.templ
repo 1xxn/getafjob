@@ -1,6 +1,10 @@
 package views
 
-import "github.com/1xxn/getafjob/internal/web/views/ui"
+import (
+	"strconv"
+
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
 
 // ApprovalReview shows what will be sent: why it waits, the filled fields with their source, and the CV.
 templ ApprovalReview(d AppDetailData, cv CVVariantData) {
@@ -21,16 +25,16 @@ templ ApprovalReview(d AppDetailData, cv CVVariantData) {
 		} else {
 			<h4 class="job-panel-sub">{ T(ctx, "evidence.fields.title") }</h4>
 			<dl class="jd-fields">
-				for _, f := range d.Fields {
-					@fieldItem(f.Label, f.Shown(ctx), sourceKey(f.Source))
+				for i, f := range d.Fields {
+					@reviewField(d.AppID, i, f)
 				}
 			</dl>
 		}
 		@CVVariantSwitcher(cv)
-		<p class="app-hint">
-			{ T(ctx, "approvals.edit_hint") }
-			<a href="/answers">{ T(ctx, "nav.answers") }</a>
-		</p>
+		if d.ReviewError != "" {
+			@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: d.ReviewError})
+		}
+		<p class="app-hint">{ T(ctx, "approvals.edit_hint") }</p>
 		<div class="app-actions">
 			<form method="post" action={ templ.URL("/approvals/" + d.AppID + "/approve") }>
 				@ui.Button(ui.ButtonProps{Label: T(ctx, "approvals.approve"), Type: "submit", Variant: "primary", Icon: "check",
@@ -42,5 +46,52 @@ templ ApprovalReview(d AppDetailData, cv CVVariantData) {
 					Attrs: templ.Attributes{"name": "action", "value": "reject"}})
 			</form>
 		</div>
+	</div>
+}
+
+// reviewField is one filled value: what was filled in, or the source's new value, and where to change it (#624).
+templ reviewField(appID string, i int, f EvidenceFieldRow) {
+	<div class="jd-field" data-source={ f.Source } data-changed?={ f.Changed } data-saved?={ f.Saved }>
+		<dt>{ f.Label }</dt>
+		<dd>
+			if f.Changed {
+				<span class="app-value">{ reviewValue(ctx, f) }</span>
+			} else {
+				<span class="app-value">{ f.Shown(ctx) }</span>
+			}
+			<span class="jd-field-meta">
+				if f.Saved {
+					@ui.Badge(T(ctx, "approvals.saved"), ui.Success)
+				} else if f.Changed {
+					@ui.Badge(T(ctx, "approvals.changed"), ui.Accent)
+				} else {
+					@ui.Badge(T(ctx, sourceKey(f.Source)), ui.Neutral)
+				}
+				if href := sourceHref(f.Source); f.Edit == "" && href != "" {
+					<a href={ templ.URL(href) } class="jd-field-edit">{ T(ctx, "approvals.change") }</a>
+				}
+			</span>
+			if f.Edit != "" {
+				<details class="jd-field-box">
+					<summary class="jd-field-edit">{ T(ctx, "approvals.change") }</summary>
+					<form
+						method="post"
+						action={ templ.URL("/approvals/" + appID + "/field") }
+						class="jd-field-form"
+						{ HX(ctx, "hx-post", "/approvals/" + appID + "/field", "hx-target", "closest [data-review]", "hx-swap", "outerHTML transition:false")... }
+					>
+						<input type="hidden" name="source" value={ f.Source }/>
+						if f.Edit == "yesno" {
+							@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{ID: "rv-" + strconv.Itoa(i), Name: "value", Label: f.Label}, Options: []ui.Option{
+								{Value: "true", Label: T(ctx, "evidence.fields.yes"), Selected: f.Current == "true"},
+								{Value: "false", Label: T(ctx, "evidence.fields.no"), Selected: f.Current == "false"}}})
+						} else {
+							@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "rv-" + strconv.Itoa(i), Name: "value", Label: f.Label}, Value: f.Current, MaxLength: 5000})
+						}
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "approvals.change_save"), Type: "submit", Variant: "secondary"})
+					</form>
+				</details>
+			}
+		</dd>
 	</div>
 }

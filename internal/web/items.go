@@ -30,7 +30,7 @@ func (s *Server) renderAnswers(w http.ResponseWriter, r *http.Request, u *identi
 			continue
 		}
 		d.Rows = append(d.Rows, views.AnswerRow{ID: a.ID.String(), Question: a.Question, Answer: a.Answer, Uses: uses[a.ID.String()],
-			OneApplication: a.Application != "", AllEmployers: a.AllEmployers})
+			OneApplication: a.Application != "", AllEmployers: a.AllEmployers, Open: a.ID.String() == r.URL.Query().Get("open")})
 	}
 	s.render(w, r, status, views.AnswersPage(u.DisplayName, s.candidateHead(r.Context(), u, "answers"), f, d))
 }

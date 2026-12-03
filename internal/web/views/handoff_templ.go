@@ -335,6 +335,12 @@ type EvidenceFieldRow struct {
 	Value  string
 	Source string
 	Kind   string // field kind; a checkbox shows as yes or no
+	// The review changes a value at its source (#624): Edit is "text" or "yesno" when it can, Current the source's
+	// value now, Changed whether it differs from what was filled in and Saved whether it was just changed.
+	Edit    string
+	Current string
+	Changed bool
+	Saved   bool
 }
 
 // Shown is the value as the user reads it: a checkbox is yes or no, not the browser's "checked".
@@ -449,7 +455,7 @@ func LiveIndicator(runs []ActiveRunItem) templ.Component {
 			var templ_7745c5c3_Var18 string
 			templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.JoinStringErrs(T(ctx, "live.indicator", "count", len(runs)))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `handoff.templ`, Line: 153, Col: 49}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `handoff.templ`, Line: 159, Col: 49}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var18))
 			if templ_7745c5c3_Err != nil {
@@ -488,6 +494,7 @@ type HandoffData struct {
 	ConfirmationURL     string
 	Confirmed           bool
 	Timeline            []TimelineRow
+	ReviewError         string // a change in the review that was not saved (#624)
 }
 
 var _ = templruntime.GeneratedTemplate
