@@ -3674,6 +3674,18 @@
     font-weight: 600;
   }
 
+  .app-confirm {
+    display: grid;
+    gap: var(--space-1);
+    max-width: 20rem;
+    margin: var(--space-4) 0 0;
+  }
+
+  .app-confirm figcaption {
+    color: var(--text-2);
+    font-size: var(--text-sm);
+  }
+
   .app-list {
     margin: 0 0 var(--space-3);
     padding-left: var(--space-4);

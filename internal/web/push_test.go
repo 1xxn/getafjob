@@ -367,6 +367,7 @@ type fakeAppStore struct {
 	ev     application.Evidence
 	shots  map[int64]string
 	qs     []application.Question
+	notes  *application.NoteData
 }
 
 func (f *fakeAppStore) Create(context.Context, uuid.UUID, int64, application.State, time.Time) (uuid.UUID, error) {
@@ -513,6 +514,9 @@ func (f *fakeAppStore) UserScreenshots(context.Context, uuid.UUID) ([]string, er
 }
 
 func (f *fakeAppStore) GetNotes(_ context.Context, _, appID uuid.UUID) (application.NoteData, error) {
+	if f.notes != nil {
+		return *f.notes, nil
+	}
 	return application.NoteData{ApplicationID: appID}, nil
 }
 
@@ -571,6 +575,7 @@ func TestEvidencePageAndScreenshotEndpoint(t *testing.T) {
 			Timeline: []application.TimelineEntry{
 				{At: now.Add(-2 * time.Minute), Kind: "checkpoint", Step: "execute", Page: 1, URL: "https://jobs.example.org/apply", CheckpointID: 9},
 				{At: now.Add(-time.Minute), Kind: "checkpoint", Step: "submit", Page: 1, URL: "https://jobs.example.org/apply", CheckpointID: 10},
+				{At: now.Add(-time.Minute), Kind: "event", Step: "submit", FromState: application.Submitting, ToState: application.Submitted, Actor: application.ActorRunner},
 				{At: now, Kind: "event", Step: "confirm", FromState: application.Submitted, ToState: application.Confirmed, Actor: application.ActorRunner, Detail: "page"},
 			},
 		},
@@ -591,7 +596,9 @@ func TestEvidencePageAndScreenshotEndpoint(t *testing.T) {
 		"fields":   {"First name", "profile:personal.first_name", "Salary expectation", "answer:0192f3a4"},
 		"evidence": {"/applications/" + appID.String() + "/screenshots/10", "/applications/" + appID.String() + "/screenshots/11", "https://jobs.example.org/apply/thanks"},
 		"timeline": {`data-to="confirmed"`},
-		"overview": {`data-state="confirmed"`},
+		// The overview says when it went out, shows the confirmation and asks for a follow-up date (#632).
+		"overview": {`data-state="confirmed"`, `<time datetime="2026-11-08T11:59:00Z">`, "/applications/" + appID.String() + "/screenshots/11",
+			`href="/applications/` + appID.String() + `?tab=notes">Set a date`},
 	}
 	for tab, wants := range tabs {
 		rec := httptest.NewRecorder()
@@ -613,8 +620,21 @@ func TestEvidencePageAndScreenshotEndpoint(t *testing.T) {
 		}
 	}
 
+	// Dates from the notes show on the overview.
+	follow, interview := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC), time.Date(2026, 11, 25, 14, 0, 0, 0, time.UTC)
+	st.notes = &application.NoteData{ApplicationID: appID, FollowUpAt: &follow, InterviewAt: &interview}
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/applications/"+appID.String()+"/screenshots/10", nil)
+	req := httptest.NewRequest(http.MethodGet, "/applications/"+appID.String(), nil)
+	req.SetPathValue("id", appID.String())
+	srv.applicationPage(rec, req, u)
+	for _, want := range []string{`data-fact="follow-up"`, "Nov 20", `data-fact="interview"`, "Nov 25, "} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("overview lacks %q", want)
+		}
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/applications/"+appID.String()+"/screenshots/10", nil)
 	req.SetPathValue("id", appID.String())
 	req.SetPathValue("checkpoint", "10")
 	srv.applicationScreenshot(rec, req, u)

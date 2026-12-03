@@ -185,6 +185,22 @@ type AppDetailData struct {
 	Attempted bool   // a submit was tried once: getafjob never sends it again, the user applies directly
 	Actions   []AppAction
 	Notes     NoteForm
+	// Overview facts (#632).
+	SentAt      time.Time // first change to sent or confirmed; zero when not sent
+	PostingURL  string    // the posting on the employer's or board's site
+	PostingHost string
+	FollowUpAt  time.Time // from the notes; zero when not set
+	InterviewAt time.Time
+}
+
+// sentLike reports a state after the application went out, when following up and interviews matter.
+func sentLike(state string) bool {
+	switch state {
+	case "submitted", "confirmed", "interview", "offer":
+		return true
+	default:
+		return false
+	}
 }
 
 // NoteForm is the notes tab: free text, salary talk and dates.
@@ -355,21 +371,63 @@ templ appOverviewTab(d AppDetailData) {
 		}
 	}
 	@ui.Card(ui.CardProps{Title: T(ctx, "apps.summary")}) {
-		<dl class="app-facts">
+		<dl class="app-facts" data-app-facts>
 			<div><dt>{ T(ctx, "apps.col.state") }</dt><dd>{ T(ctx, d.StateKey) }</dd></div>
-			<div><dt>{ T(ctx, "apps.tab.fields") }</dt><dd>{ itoa(len(d.Fields)) }</dd></div>
-			<div><dt>{ T(ctx, "apps.tab.timeline") }</dt><dd>{ itoa(len(d.Timeline)) }</dd></div>
-			<div>
-				<dt>{ T(ctx, "evidence.confirmation.title") }</dt>
+			<div data-fact="sent">
+				<dt>{ T(ctx, "apps.fact.sent") }</dt>
 				<dd>
-					if d.Confirmed {
-						{ T(ctx, "apps.confirmed_yes") }
+					if d.SentAt.IsZero() {
+						{ T(ctx, "apps.fact.not_yet") }
 					} else {
-						{ T(ctx, "apps.confirmed_no") }
+						<time datetime={ d.SentAt.UTC().Format(time.RFC3339) }>{ DateTime(ctx, d.SentAt) }</time>
 					}
 				</dd>
 			</div>
+			if d.PostingURL != "" {
+				<div data-fact="posting">
+					<dt>{ T(ctx, "apps.fact.posting") }</dt>
+					<dd><a href={ templ.URL(d.PostingURL) } rel="noopener noreferrer external" target="_blank">{ or(d.PostingHost, d.PostingURL) }</a></dd>
+				</div>
+			}
+			if sentLike(d.State) {
+				<div data-fact="follow-up">
+					<dt>{ T(ctx, "apps.notes.follow_up") }</dt>
+					<dd>
+						if d.FollowUpAt.IsZero() {
+							<a href={ templ.URL("/applications/" + d.AppID + "?tab=notes") }>{ T(ctx, "apps.fact.set_date") }</a>
+						} else {
+							{ Date(ctx, d.FollowUpAt) }
+						}
+					</dd>
+				</div>
+			}
+			if !d.InterviewAt.IsZero() {
+				<div data-fact="interview">
+					<dt>{ T(ctx, "apps.notes.interview") }</dt>
+					<dd>{ DateTime(ctx, d.InterviewAt) }</dd>
+				</div>
+			}
+			if d.ConfirmationShotURL == "" {
+				<div data-fact="confirmation">
+					<dt>{ T(ctx, "evidence.confirmation.title") }</dt>
+					<dd>
+						if d.Confirmed {
+							{ T(ctx, "apps.confirmed_yes") }
+						} else {
+							{ T(ctx, "apps.fact.not_yet") }
+						}
+					</dd>
+				</div>
+			}
 		</dl>
+		if d.ConfirmationShotURL != "" {
+			<figure class="app-confirm" data-fact="confirmation">
+				<a href={ templ.URL("/applications/" + d.AppID + "?tab=evidence") }>
+					<img src={ d.ConfirmationShotURL } alt={ T(ctx, "evidence.confirmation.title") } class="app-shot" loading="lazy"/>
+				</a>
+				<figcaption>{ T(ctx, "evidence.confirmation.title") }</figcaption>
+			</figure>
+		}
 	}
 }
 
