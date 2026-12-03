@@ -73,6 +73,8 @@ var aggregators = map[string]bool{
 	"arbeitsagentur":    true,
 	"portal":            true,
 	"linkedin":          true,
+	"xing":              true,
+	"stepstone":         true,
 	"indeed":            true,
 	"glassdoor":         true,
 }

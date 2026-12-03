@@ -65,16 +65,24 @@ func portalLocations(single string, many []string) []string {
 	return []string{or(single, "Germany")}
 }
 
-// LinkedIn searches public job listings via LinkedIn's guest search endpoint.
+// LinkedIn searches public job listings via LinkedIn's guest search endpoint: the jobs of the last 30 days, newest
+// first, to the last page LinkedIn serves (#675).
 type LinkedIn struct {
 	c *Client
 	conditional
 	Queries   []string
 	Location  string
 	Locations []string
-	MaxPages  int
-	Pause     time.Duration
+	// Remote are locations searched for remote jobs only (LinkedIn's workplace filter), such as "European Union".
+	Remote   []string
+	MaxPages int // pages per search; LinkedIn serves up to 1000 results, 10 a page
+	Pause    time.Duration
+	Budget   time.Duration // reading stops after it with what it has; 0: no limit
 }
+
+// PortalBudget is how long one crawl reads one portal at most: the crawl has 90 minutes, and the newest jobs come
+// first, so what a crawl leaves out was mostly read by the one before.
+const PortalBudget = 45 * time.Minute
 
 // NewLinkedIn returns the LinkedIn source.
 func NewLinkedIn(c *Client, queries []string, location string) *LinkedIn {
@@ -82,9 +90,16 @@ func NewLinkedIn(c *Client, queries []string, location string) *LinkedIn {
 		c:        c,
 		Queries:  queries,
 		Location: or(location, "Germany"),
-		MaxPages: 3,
-		Pause:    1500 * time.Millisecond,
+		MaxPages: 100,
+		Pause:    2 * time.Second,
+		Budget:   PortalBudget,
 	}
+}
+
+// linkedInSearch is one location of a search; remote adds the workplace filter.
+type linkedInSearch struct {
+	location string
+	remote   bool
 }
 
 // Name implements discovery.Source.
@@ -95,59 +110,91 @@ func (s *LinkedIn) Fetch(ctx context.Context) (discovery.Batch, error) {
 	if len(s.Queries) == 0 {
 		return discovery.Batch{}, nil
 	}
+	// One cursor per location and query; they advance in turns, a page each, so a throttled crawl has read every
+	// search equally deep instead of leaving the last ones out.
+	type cursor struct {
+		search linkedInSearch
+		query  string
+		start  int
+		done   bool
+	}
+	var cursors []*cursor
+	for _, l := range portalLocations(s.Location, s.Locations) {
+		for _, q := range s.Queries {
+			cursors = append(cursors, &cursor{search: linkedInSearch{location: l}, query: q})
+		}
+	}
+	for _, l := range s.Remote {
+		for _, q := range s.Queries {
+			cursors = append(cursors, &cursor{search: linkedInSearch{location: l, remote: true}, query: q})
+		}
+	}
 	seen := map[string]int{}
 	var out []discovery.Posting
 	var lastValidators discovery.Validators
-	locs := portalLocations(s.Location, s.Locations)
-	for li, loc := range locs {
-		for qi, q := range s.Queries {
-			for page := 0; page < s.MaxPages; page++ {
-				if li > 0 || qi > 0 || page > 0 {
-					if err := s.c.sleep(ctx, s.Pause); err != nil {
-						return discovery.Batch{}, err
-					}
-				}
-				start := page * 25
-				vals := url.Values{"keywords": {q}, "location": {loc}, "start": {strconv.Itoa(start)}}
-				endpoint := "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
-
-				var b []byte
-				var next discovery.Validators
-				var notModified bool
-				var err error
-				if len(locs) == 1 && qi == 0 && page == 0 && (s.since.ETag != "" || s.since.LastModified != "") {
-					b, next, notModified, err = s.c.GetConditional(ctx, s.Name(), endpoint, vals, "text/html", s.since)
-					if notModified {
-						return discovery.Batch{NotModified: true, Validators: next}, nil
-					}
-				} else {
-					b, err = s.c.GetBytes(ctx, s.Name(), endpoint, vals, "text/html")
-				}
-				if Status(err) == http.StatusTooManyRequests && len(out) > 0 {
-					return discovery.Batch{Postings: out, Validators: lastValidators}, nil
-				}
-				if err != nil {
+	endpoint := "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
+	first := true
+	deadline := budgetEnd(s.Budget)
+	for page := 0; page < s.MaxPages; page++ {
+		active := false
+		for _, cur := range cursors {
+			if cur.done {
+				continue
+			}
+			if overBudget(deadline) {
+				return discovery.Batch{Postings: out, Validators: lastValidators}, nil
+			}
+			if !first {
+				if err := s.c.sleep(ctx, s.Pause); err != nil {
 					return discovery.Batch{}, err
 				}
-				if next.ETag != "" || next.LastModified != "" {
-					lastValidators = next
-				}
-				postings := parseLinkedInSearch(b, s.Name())
-				if len(postings) == 0 {
-					break
-				}
-				for _, p := range postings {
-					if i, dup := seen[p.ExternalID]; dup {
-						out[i] = p
-						continue
-					}
-					seen[p.ExternalID] = len(out)
-					out = append(out, p)
-				}
-				if len(postings) < 25 {
-					break
-				}
 			}
+			vals := url.Values{"keywords": {cur.query}, "location": {cur.search.location}, "start": {strconv.Itoa(cur.start)},
+				"sortBy": {"DD"}, "f_TPR": {"r2592000"}}
+			if cur.search.remote {
+				vals.Set("f_WT", "2")
+			}
+			var b []byte
+			var next discovery.Validators
+			var notModified bool
+			var err error
+			if first && len(cursors) == 1 && (s.since.ETag != "" || s.since.LastModified != "") {
+				b, next, notModified, err = s.c.GetConditional(ctx, s.Name(), endpoint, vals, "text/html", s.since)
+				if notModified {
+					return discovery.Batch{NotModified: true, Validators: next}, nil
+				}
+			} else {
+				b, err = s.c.GetBytes(ctx, s.Name(), endpoint, vals, "text/html")
+			}
+			first = false
+			if Status(err) == http.StatusTooManyRequests && len(out) > 0 {
+				return discovery.Batch{Postings: out, Validators: lastValidators}, nil // throttled: keep what we have
+			}
+			if err != nil {
+				return discovery.Batch{}, err
+			}
+			if next.ETag != "" || next.LastModified != "" {
+				lastValidators = next
+			}
+			postings := parseLinkedInSearch(b, s.Name())
+			if len(postings) == 0 {
+				cur.done = true // past the last page
+				continue
+			}
+			// LinkedIn serves 10 or 25 jobs a page; the next page starts after the jobs this one had.
+			cur.start += len(postings)
+			active = true
+			for _, p := range postings {
+				if i, dup := seen[p.ExternalID]; dup {
+					out[i] = p
+					continue
+				}
+				seen[p.ExternalID] = len(out)
+				out = append(out, p)
+			}
+		}
+		if !active {
+			break
 		}
 	}
 	return discovery.Batch{Postings: out, Validators: lastValidators}, nil
@@ -908,3 +955,13 @@ func innerHTML(n *xhtml.Node) string {
 	}
 	return b.String()
 }
+
+// budgetEnd is when a portal stops reading; zero for no limit.
+func budgetEnd(budget time.Duration) time.Time {
+	if budget <= 0 {
+		return time.Time{}
+	}
+	return time.Now().Add(budget)
+}
+
+func overBudget(end time.Time) bool { return !end.IsZero() && time.Now().After(end) }

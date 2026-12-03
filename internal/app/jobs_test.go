@@ -48,6 +48,8 @@ func TestCrawlSources(t *testing.T) {
 		{searchTerms{Queries: []string{"Go"}}, nil, "google apple:germany-DEU arbeitnow berlinstartupjobs himalayas amazon greenhouse:acme workday:muster/External"},
 		{searchTerms{Queries: []string{"Go"}, Cities: []string{"Berlin"}}, []string{"linkedin", "indeed", "glassdoor"},
 			"google apple:germany-DEU arbeitnow berlinstartupjobs himalayas amazon arbeitsagentur linkedin indeed glassdoor greenhouse:acme workday:muster/External"},
+		{searchTerms{Queries: []string{"Go"}}, []string{"linkedin", "xing", "stepstone"},
+			"google apple:germany-DEU arbeitnow berlinstartupjobs himalayas amazon linkedin xing stepstone greenhouse:acme workday:muster/External"},
 	}
 	for _, tc := range cases {
 		got, _, err := crawlSources(context.Background(), c, boards, tc.terms, tc.portals, logger)
