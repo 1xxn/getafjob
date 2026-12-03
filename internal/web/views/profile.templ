@@ -512,9 +512,11 @@ templ PreferencesPage(name string, f Form, section string) {
 					<details class="set-advanced">
 						<summary>{ T(ctx, "settings.advanced") }</summary>
 						<div class="stack">
-							<h3>{ T(ctx, "profile.assist.title") }</h3>
-							<p class="muted">{ T(ctx, "profile.assist.hint") }</p>
-							<button { HX(ctx)... } type="submit" formaction="/preferences/assist/pair" class="ui-btn ui-btn-secondary">{ T(ctx, "profile.assist.generate_code") }</button>
+							if f.Values["extension_enabled"] == "true" {
+								<h3>{ T(ctx, "profile.assist.title") }</h3>
+								<p class="muted">{ T(ctx, "profile.assist.hint") }</p>
+								<button { HX(ctx)... } type="submit" formaction="/preferences/assist/pair" class="ui-btn ui-btn-secondary">{ T(ctx, "profile.assist.generate_code") }</button>
+							}
 							<h3>{ T(ctx, "profile.home_runner.title") }</h3>
 							<p class="muted">{ T(ctx, "profile.home_runner.hint") }</p>
 							<button { HX(ctx)... } type="submit" formaction="/preferences/runner/token" class="ui-btn ui-btn-secondary">{ T(ctx, "profile.home_runner.generate_token") }</button>

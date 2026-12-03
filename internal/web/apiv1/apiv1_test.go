@@ -101,6 +101,26 @@ func TestGetMeta(t *testing.T) {
 	}
 }
 
+// With the extension switched off its endpoints do not exist, also for an old token (ADR 0034, #703).
+func TestAssistOffIs404(t *testing.T) {
+	mux := http.NewServeMux()
+	Mount(mux, nil, nil)
+	for _, path := range []string{"/api/v1/assist/pair", "/api/v1/assist/profile", "/api/v1/assist/jobs"} {
+		rec := httptest.NewRecorder()
+		method := http.MethodPost
+		if path == "/api/v1/assist/profile" {
+			method = http.MethodGet
+		}
+		req := httptest.NewRequest(method, path, strings.NewReader("{}"))
+		req.Header.Set("Authorization", "Bearer old-token")
+		req.Header.Set("Content-Type", "application/json")
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "api.not_found") {
+			t.Errorf("%s: %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func TestUnknownRouteIs404(t *testing.T) {
 	mux := http.NewServeMux()
 	Mount(mux, nil, nil)

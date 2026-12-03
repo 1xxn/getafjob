@@ -88,6 +88,8 @@ type Config struct {
 	PortalSearches []string
 	// EasyApplyEnabled is an operator switch enabling the Easy Apply module (#43). Default: false.
 	EasyApplyEnabled bool
+	// ExtensionEnabled is the operator switch of the browser extension and its API (ADR 0034, #703). Default: false.
+	ExtensionEnabled bool
 	// DevFixtureHost is the host:port of the development fixture site whose plain http origin may take form values;
 	// honored only when PublicURL is local.
 	DevFixtureHost string
@@ -175,6 +177,7 @@ var specs = []spec{
 	{"CRAWL_INTERVAL", "6h", setCrawlInterval},
 	{"PORTAL_SEARCHES", "linkedin,xing,stepstone", setPortalSearches},
 	{"EASY_APPLY_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.EasyApplyEnabled, v) }},
+	{"EXTENSION_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.ExtensionEnabled, v) }},
 	{"DEV_FIXTURE_HOST", "", func(c *Config, v string) error { c.DevFixtureHost = strings.ToLower(strings.TrimSpace(v)); return nil }},
 	{"DEV_STYLEGUIDE", "false", func(c *Config, v string) error { return setBool(&c.DevStyleGuide, v) }},
 	{"LIMITS", "off", setLimits},

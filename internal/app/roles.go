@@ -139,7 +139,13 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	tcipher := trackingcrypto.NewCipher(env)
 	trackingSvc := tracking.NewService(tstore, trackingimap.NewClient(cfg.EgressProxy), tcipher, newAppTransitionAdapter(apps))
 	items := profile.NewItems(pstore, env)
-	assistSvc := newAssistService(pool, profiles, items, docs, apps, logger)
+	// The extension is off unless the operator switches it on (ADR 0034): no pairing, its API answers 404.
+	var assistAPI apiv1.AssistService
+	var assistWeb web.AssistService
+	if cfg.ExtensionEnabled {
+		svc := newAssistService(pool, profiles, items, docs, apps, logger)
+		assistAPI, assistWeb = svc, svc
+	}
 
 	dstore := discoverystore.New(pool)
 	mstore := matchingstore.New(pool)
@@ -162,10 +168,10 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		Coverage:  dstore,
 		Listed:    listings.Listed,
 	})
-	apiv1.Mount(mux, assistSvc, discoverySvc)
+	apiv1.Mount(mux, assistAPI, discoverySvc)
 	(&web.Server{Identity: ids, Logger: logger, Profile: profiles, Documents: docs, Items: items, Stations: stations,
 		Importer: cvimport.NewImporter(docs, profiles, stations, extractor), Jobs: listings, Searches: matching.NewSavedSearches(mstore, listings), Discovery: discoverySvc,
-		PushStore: webpush.NewStore(pool), VAPIDPublicKey: vapidPub, Apps: apps, Tracking: trackingSvc, Notify: notifySvc, Assist: assistSvc, Portals: portalsSvc, Privacy: privacySvc, Shots: sealedFiles, Handoffs: gw, Events: liveEvents, StyleGuide: cfg.DevStyleGuide, TimeZone: cfg.TimeZone,
+		PushStore: webpush.NewStore(pool), VAPIDPublicKey: vapidPub, Apps: apps, Tracking: trackingSvc, Notify: notifySvc, Assist: assistWeb, Portals: portalsSvc, Privacy: privacySvc, Shots: sealedFiles, Handoffs: gw, Events: liveEvents, StyleGuide: cfg.DevStyleGuide, TimeZone: cfg.TimeZone,
 		System: systemFacts{pool: pool, cfg: cfg}, Ops: adminOps{pool: pool, queue: inserter},
 		Maintenance: newMaintenanceControl(pool, maint, cfg)}).Register(mux)
 
