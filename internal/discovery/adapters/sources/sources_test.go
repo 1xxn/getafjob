@@ -175,6 +175,12 @@ func TestSources(t *testing.T) {
 		}, func(t *testing.T, c *sources.Client) discovery.Source {
 			return board(t, c, "recruitee", "beispielbau", "", "")
 		}},
+		{"teamtailor", map[string][]string{
+			"GET https://musterwolke.teamtailor.com/jobs.json":        {"feed.json"},
+			"GET https://musterwolke.teamtailor.com/jobs.json?page=2": {"feed2.json"},
+		}, func(t *testing.T, c *sources.Client) discovery.Source {
+			return board(t, c, "teamtailor", "musterwolke", "", "")
+		}},
 		{"workable", map[string][]string{
 			"GET https://apply.workable.com/api/v1/widget/accounts/musterlabs?details=true": {"account.json"},
 		}, func(t *testing.T, c *sources.Client) discovery.Source {
@@ -290,6 +296,13 @@ func TestSources(t *testing.T) {
 		}, func(t *testing.T, c *sources.Client) discovery.Source {
 			return board(t, c, "join", "beispielwerk", "", "")
 		}},
+		{"rexx", map[string][]string{
+			"GET https://musterwerk-portal.rexx-systems.com/stellenangebote.html":                    {"list.html"},
+			"GET https://musterwerk-portal.rexx-systems.com/Backend-Entwickler-Go-mwd-de-j101.html":  {"job101.html"},
+			"GET https://musterwerk-portal.rexx-systems.com/Werkstudent-IT-Support-mwd-de-j102.html": {"job102.html"},
+		}, func(t *testing.T, c *sources.Client) discovery.Source {
+			return board(t, c, "rexx", "musterwerk-portal", "", "")
+		}},
 		{"successfactors", map[string][]string{
 			"GET https://jobs.beispielwerk.example/search/?locationsearch=Germany&q=&startrow=0":  {"search.html"},
 			"GET https://jobs.beispielwerk.example/search/?locationsearch=Germany&q=&startrow=25": {"empty.html"},
@@ -384,12 +397,13 @@ func TestArbeitnowKeepsPagesWhenThrottled(t *testing.T) {
 func TestSourceNames(t *testing.T) {
 	cl := sources.NewClient(http.DefaultClient)
 	var names []string
-	for _, ats := range []string{"greenhouse", "ashby", "lever", "smartrecruiters", "personio", "recruitee", "workable", "softgarden", "join"} {
+	for _, ats := range []string{"greenhouse", "ashby", "lever", "smartrecruiters", "personio", "recruitee", "workable", "softgarden", "join", "teamtailor"} {
 		names = append(names, board(t, cl, ats, "acme", "", "").Name())
 	}
+	names = append(names, board(t, cl, "rexx", "acme-portal", "", "").Name())
 	names = append(names, board(t, cl, "successfactors", "acme", "ACME", `{"host":"jobs.acme.example"}`).Name())
 	sort.Strings(names)
-	want := "ashby:acme greenhouse:acme join:acme lever:acme personio:acme recruitee:acme smartrecruiters:acme softgarden:acme successfactors:acme workable:acme"
+	want := "ashby:acme greenhouse:acme join:acme lever:acme personio:acme recruitee:acme rexx:acme-portal smartrecruiters:acme softgarden:acme successfactors:acme teamtailor:acme workable:acme"
 	if got := strings.Join(names, " "); got != want {
 		t.Fatalf("names = %s", got)
 	}

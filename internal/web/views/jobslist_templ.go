@@ -98,7 +98,7 @@ func sourceOptions(ctx context.Context, cur string) []ui.Option {
 	pairs := []string{"", T(ctx, "jobs.source.any"), "greenhouse", "Greenhouse", "lever", "Lever", "ashby", "Ashby",
 		"workday", "Workday", "personio", "Personio", "softgarden", "softgarden", "join", "JOIN",
 		"successfactors", "SuccessFactors", "smartrecruiters", "SmartRecruiters", "recruitee", "Recruitee",
-		"workable", "Workable"}
+		"workable", "Workable", "teamtailor", "Teamtailor", "rexx", "rexx"}
 	known := false
 	for i := 0; i < len(pairs); i += 2 {
 		known = known || pairs[i] == cur
