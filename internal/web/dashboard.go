@@ -280,6 +280,7 @@ func (s *Server) needsYou(w http.ResponseWriter, r *http.Request, u *identity.Us
 	case views.NeedTakeOver, views.NeedQuestion:
 		s.suggestAnswers(r, u, o.Detail.Questions)
 	case views.NeedReview:
+		s.reviewEdits(ctx, u, &o.Detail)
 		if s.Jobs != nil {
 			if j, err := s.Jobs.Detail(ctx, u.ID, det.JobID); err == nil {
 				o.CV = s.buildCVVariantData(ctx, u.ID, j, "")

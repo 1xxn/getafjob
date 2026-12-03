@@ -38,6 +38,51 @@ func sourceKey(source string) string {
 	return "apps.source.other"
 }
 
+// reviewValue is a changed value as the reader sees it: a yes/no fact as yes or no.
+func reviewValue(ctx context.Context, f EvidenceFieldRow) string {
+	if f.Edit == "yesno" {
+		if f.Current == "true" {
+			return T(ctx, "evidence.fields.yes")
+		}
+		return T(ctx, "evidence.fields.no")
+	}
+	return f.Current
+}
+
+// sourceHref is where the user changes a filled value: its profile field, its answer, the documents or the texts;
+// "" when it was typed for this application only (#624).
+func sourceHref(source string) string {
+	i := strings.IndexAny(source, "#.:")
+	if i < 0 {
+		return ""
+	}
+	kind, rest := source[:i], source[i+1:]
+	switch kind {
+	case "profile":
+		switch {
+		case strings.HasPrefix(rest, "preferences."):
+			return "/settings/search"
+		case strings.HasPrefix(rest, "work_experience.") || strings.HasPrefix(rest, "education."):
+			return "/profile#stations"
+		case rest == "personal.full_name":
+			return "/profile#f-first_name"
+		case strings.HasPrefix(rest, "personal.") || strings.HasPrefix(rest, "work."):
+			return "/profile#f-" + rest[strings.IndexByte(rest, '.')+1:]
+		}
+		return "/profile"
+	case "answer":
+		if len(rest) == 36 && strings.Count(rest, "-") == 4 {
+			return "/answers?open=" + rest + "#answer-" + rest
+		}
+		return "/answers"
+	case "document":
+		return "/documents"
+	case "textblock":
+		return "/texts"
+	}
+	return ""
+}
+
 // questionText is the label of a form question for people: the runner joins label parts with " | " and adds the
 // placeholder as "(placeholder: ...)"; the raw text stays the key of the answer bank.
 func questionText(q string) string {

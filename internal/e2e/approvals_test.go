@@ -49,6 +49,12 @@ func TestApprovals(t *testing.T) {
 	tab.Click(reviewItem + " a")
 	tab.WaitFor("location.search.startsWith('?app=') && document.querySelector('[data-review]')")
 	tab.Shot("review")
+	// A value is changed where it comes from, right in the review (#624); the same value again keeps the run.
+	if tab.Eval("return !!document.querySelector('.jd-field-box input[name=value]')") == "true" {
+		tab.Eval("const d = document.querySelector('.jd-field-box:has(input[name=value])'); d.open = true; d.querySelector('button[type=submit]').click()")
+		tab.WaitWithin(15*time.Second, "document.querySelector('[data-review] [data-saved]')")
+		tab.Shot("review-saved")
+	}
 	tab.Click(`[data-action="review-approve"]`)
 	tab.WaitWithin(15*time.Second, "document.querySelector('.ui-toast')")
 	tab.WaitWithin(30*time.Second, "document.querySelectorAll(`"+reviewItem+"`).length < "+before)

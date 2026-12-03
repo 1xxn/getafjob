@@ -90,3 +90,21 @@ func TestLinesAndWebURL(t *testing.T) {
 		}
 	}
 }
+
+// The review changes profile facts by the planner's keys (#624).
+func TestProfileFacts(t *testing.T) {
+	var p Profile
+	if !p.SetFact("personal.city", " Hamburg ") || !p.SetFact("work.needs_sponsorship", "true") || p.SetFact("work.needs_sponsorship", "Yes") ||
+		p.SetFact("personal.full_name", "Max") || p.SetFact("skills", "Go") {
+		t.Fatal("SetFact accepted or refused the wrong keys")
+	}
+	if v, yn, ok := p.Fact("personal.city"); v != "Hamburg" || yn || !ok {
+		t.Errorf("city = %q %v %v", v, yn, ok)
+	}
+	if v, yn, ok := p.Fact("work.needs_sponsorship"); v != "true" || !yn || !ok {
+		t.Errorf("sponsorship = %q %v %v", v, yn, ok)
+	}
+	if _, _, ok := p.Fact("preferences.talent_pool"); ok {
+		t.Error("a preference is no profile fact")
+	}
+}

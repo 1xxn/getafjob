@@ -179,13 +179,18 @@ func TestApprovalCVVariantAndSetCV(t *testing.T) {
 }
 
 type fakeProfileStore struct {
-	pref []byte
+	pref, sealed []byte
+	version      int64
 }
 
 func (f *fakeProfileStore) Load(context.Context, uuid.UUID) (profile.Stored, error) {
-	return profile.Stored{Preferences: f.pref}, nil
+	return profile.Stored{Preferences: f.pref, Sealed: f.sealed, Version: f.version}, nil
 }
-func (f *fakeProfileStore) SaveProfile(context.Context, uuid.UUID, []byte, int64, time.Time) (bool, error) {
+func (f *fakeProfileStore) SaveProfile(_ context.Context, _ uuid.UUID, sealed []byte, version int64, _ time.Time) (bool, error) {
+	if version != f.version {
+		return false, nil
+	}
+	f.sealed, f.version = sealed, f.version+1
 	return true, nil
 }
 func (f *fakeProfileStore) SavePreferences(_ context.Context, _ uuid.UUID, p []byte, _ time.Time) error {

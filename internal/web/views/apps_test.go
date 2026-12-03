@@ -39,3 +39,40 @@ func TestAnswerSentOffersTheNextRunOnlyWhenOneWaits(t *testing.T) {
 		}
 	}
 }
+
+// Every filled value links to where it is changed (#624).
+func TestSourceHref(t *testing.T) {
+	const id = "0192f3a4-1111-7000-8000-000000000001"
+	for src, want := range map[string]string{
+		"profile.personal.city":           "/profile#f-city",
+		"profile.work.years_total":        "/profile#f-years_total",
+		"profile.personal.full_name":      "/profile#f-first_name",
+		"profile.preferences.talent_pool": "/settings/search",
+		"profile.work_experience.0.title": "/profile#stations",
+		"profile.education.1.degree":      "/profile#stations",
+		"answer#" + id:                    "/answers?open=" + id + "#answer-" + id,
+		"answer:0192f3a4":                 "/answers",
+		"document#" + id:                  "/documents",
+		"textblock#" + id:                 "/texts",
+		"input":                           "",
+		"user":                            "",
+	} {
+		if got := sourceHref(src); got != want {
+			t.Errorf("sourceHref(%q) = %q, want %q", src, got, want)
+		}
+	}
+}
+
+func TestApprovalReviewLinksSources(t *testing.T) {
+	d := AppDetailData{HandoffData: HandoffData{AppID: "a1", Fields: []EvidenceFieldRow{
+		{Label: "City", Value: "Berlin", Source: "profile.personal.city"},
+		{Label: "Typed", Value: "x", Source: "input"},
+	}}}
+	var b strings.Builder
+	if err := ApprovalReview(d, CVVariantData{}).Render(t.Context(), &b); err != nil {
+		t.Fatal(err)
+	}
+	if html := b.String(); !strings.Contains(html, `href="/profile#f-city" class="jd-field-edit"`) || strings.Count(html, "jd-field-edit") != 1 {
+		t.Errorf("review links: %s", html)
+	}
+}

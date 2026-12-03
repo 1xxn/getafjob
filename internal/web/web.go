@@ -172,6 +172,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("GET /approvals/{id}/review", s.page(s.approvalReview))
 	mux.Handle("POST /approvals/{id}/approve", s.page(s.approvalApprove))
 	mux.Handle("POST /approvals/{id}/cv", s.page(s.approvalSetCV))
+	mux.Handle("POST /approvals/{id}/field", s.page(s.approvalField))
 	mux.Handle("GET /needs-input", http.HandlerFunc(startRedirect))
 	mux.Handle("GET /inbox", http.HandlerFunc(startRedirect))
 	mux.Handle("GET /applications", s.page(s.applicationsPage))

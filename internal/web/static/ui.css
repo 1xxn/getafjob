@@ -4106,6 +4106,41 @@
     min-width: 0;
   }
 
+  .jd-field-meta {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    margin-inline-start: auto;
+  }
+
+  .jd-field-edit {
+    font-size: var(--text-sm);
+  }
+
+  .jd-field-box[open] {
+    flex-basis: 100%;
+    text-align: end;
+  }
+
+  .jd-field-box > summary {
+    cursor: pointer;
+    color: var(--accent-text);
+    text-decoration: underline;
+    list-style: none;
+  }
+
+  .jd-field-box > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .jd-field-form {
+    text-align: start;
+    display: grid;
+    gap: var(--space-2);
+    justify-items: start;
+    margin-top: var(--space-2);
+  }
+
   .jd-more summary {
     cursor: pointer;
     font-weight: 600;

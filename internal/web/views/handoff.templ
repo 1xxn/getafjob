@@ -93,6 +93,12 @@ type EvidenceFieldRow struct {
 	Value  string
 	Source string
 	Kind   string // field kind; a checkbox shows as yes or no
+	// The review changes a value at its source (#624): Edit is "text" or "yesno" when it can, Current the source's
+	// value now, Changed whether it differs from what was filled in and Saved whether it was just changed.
+	Edit    string
+	Current string
+	Changed bool
+	Saved   bool
 }
 
 // Shown is the value as the user reads it: a checkbox is yes or no, not the browser's "checked".
@@ -179,4 +185,5 @@ type HandoffData struct {
 	ConfirmationURL     string
 	Confirmed           bool
 	Timeline            []TimelineRow
+	ReviewError         string // a change in the review that was not saved (#624)
 }
