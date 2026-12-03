@@ -3,6 +3,7 @@ package sources_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,5 +98,33 @@ func TestWebDataCommons(t *testing.T) {
 	}
 	if _, err := w.Sites(ctx, "../x"); err == nil {
 		t.Error("bad release accepted")
+	}
+}
+
+func TestWikidata(t *testing.T) {
+	ctx := context.Background()
+	answers := []string{"companies.json"}
+	for range 11 { // three countries, four kinds of company
+		answers = append(answers, "empty.json")
+	}
+	cl, r := client(t, "wikidata", map[string][]string{"GET https://wdqs.example/sparql?*": answers})
+	w := sources.NewWikidata(cl).WithBase("https://wdqs.example/sparql", func() time.Time {
+		return time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	})
+	release, err := w.Release(ctx)
+	if err != nil || release != "2026-12" {
+		t.Fatalf("release %q, %v", release, err)
+	}
+	sites, err := w.Sites(ctx, release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []discovery.Site{{Domain: "muster.de", Company: "Muster AG"}, {Domain: "beispiel-labs.de", Company: "Beispiel Labs"},
+		{Domain: "ohne-name.at"}}
+	if !slices.Equal(sites, want) {
+		t.Errorf("sites = %v, want %v", sites, want)
+	}
+	if len(r.seen) != 12 || !strings.Contains(r.seen[0], "format=json") || !strings.Contains(r.seen[0], "Q183") {
+		t.Errorf("requests %v", r.seen)
 	}
 }

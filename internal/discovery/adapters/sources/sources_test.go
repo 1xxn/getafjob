@@ -39,6 +39,14 @@ func (r *replay) RoundTrip(req *http.Request) (*http.Response, error) {
 	r.mu.Lock()
 	r.seen = append(r.seen, key)
 	files := r.routes[key]
+	if len(files) == 0 { // a route ending in "*" answers every address it starts
+		for k, f := range r.routes {
+			if p, ok := strings.CutSuffix(k, "*"); ok && len(f) > 0 && strings.HasPrefix(key, p) {
+				key, files = k, f
+				break
+			}
+		}
+	}
 	var file string
 	if len(files) > 0 {
 		file, r.routes[key] = files[0], files[1:]

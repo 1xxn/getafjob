@@ -7,8 +7,9 @@ import (
 )
 
 // Career sites (ADR 0038, #680): company websites from public lists (domains with schema.org JobPosting markup from
-// Web Data Commons) are checked for a careers page. A known system the page embeds joins the registry as a board;
-// JobPosting markup on the page, or on the job pages it links to, makes a careers board.
+// Web Data Commons, DACH companies with a website from Wikidata) are checked for a careers page. A known system the
+// page embeds joins the registry as a board; JobPosting markup on the page, or on the job pages it links to, makes a
+// careers board.
 
 // Limits of one site run and how long a result holds. The client paces requests per site, so the budget bounds
 // the run, not the load on any one site.
