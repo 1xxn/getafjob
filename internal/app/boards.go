@@ -49,27 +49,31 @@ func adminBoards(ctx context.Context, args []string, env Env) int {
 		return ExitOK
 	}
 
-	catalog, err := sources.Catalog()
-	if err != nil {
-		_, _ = fmt.Fprintln(env.Stderr, err)
-		return ExitError
-	}
-	check := sources.NewClient(http.DefaultClient) // only for validation, nothing is fetched
-	boards := make([]discovery.Board, 0, len(catalog))
-	for _, b := range catalog {
-		if _, err := sources.FromBoard(check, b); err != nil {
-			_, _ = fmt.Fprintln(env.Stderr, err)
-			return ExitError
-		}
-		boards = append(boards, discovery.Board{ATS: b.ATS, Slug: b.Slug, Company: b.Company, Config: b.Config})
-	}
-	added, updated, err := store.ImportBoards(ctx, boards)
+	added, updated, err := importCatalog(ctx, store)
 	if err != nil {
 		_, _ = fmt.Fprintln(env.Stderr, "import failed:", err)
 		return ExitError
 	}
 	_, _ = fmt.Fprintf(env.Stdout, "%d boards added, %d updated\n", added, updated)
 	return ExitOK
+}
+
+// importCatalog adds the built-in catalog of company boards; known boards keep their state. The worker runs it
+// before its first crawl, so boards added in a release are read without a manual import (#694).
+func importCatalog(ctx context.Context, store discovery.Boards) (added, updated int, err error) {
+	catalog, err := sources.Catalog()
+	if err != nil {
+		return 0, 0, err
+	}
+	check := sources.NewClient(http.DefaultClient) // only for validation, nothing is fetched
+	boards := make([]discovery.Board, 0, len(catalog))
+	for _, b := range catalog {
+		if _, err := sources.FromBoard(check, b); err != nil {
+			return 0, 0, err
+		}
+		boards = append(boards, discovery.Board{ATS: b.ATS, Slug: b.Slug, Company: b.Company, Config: b.Config})
+	}
+	return store.ImportBoards(ctx, boards)
 }
 
 // adminCrawl queues a crawl now; the worker runs it after a crawl that may be running.

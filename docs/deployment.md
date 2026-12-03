@@ -66,12 +66,10 @@ Manual rollback:
 ./deploy/rollback.sh v0.0.9       # roll back to an explicit version
 ```
 
-After initial startup, import the built-in employer board catalog and generate your first admin invitation:
+After initial startup, generate your first admin invitation. The worker adds the built-in employer board catalog
+before its first crawl (`getafjob admin boards import` does the same by hand).
 
 ```bash
-docker compose -f deploy/compose.yaml -f deploy/compose.prod.yaml exec -T serve \
-  /usr/local/bin/getafjob admin boards import
-
 docker compose -f deploy/compose.yaml -f deploy/compose.prod.yaml exec -T serve \
   /usr/local/bin/getafjob admin invite -email you@example.com -role admin
 ```

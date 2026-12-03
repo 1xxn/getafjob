@@ -1,10 +1,17 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/riverqueue/river"
+
+	"github.com/1xxn/getafjob/internal/discovery"
 	"github.com/1xxn/getafjob/internal/discovery/adapters/sources"
 	"github.com/1xxn/getafjob/internal/platform/db/dbtest"
 )
@@ -37,5 +44,40 @@ func TestAdminBoards(t *testing.T) {
 	env, _, _ = testEnv(vars)
 	if code := Main(t.Context(), []string{"admin", "boards", "delete"}, env); code != ExitUsage {
 		t.Fatalf("unknown subcommand: code %d", code)
+	}
+}
+
+type fakeCatalog struct {
+	calls, boards int
+	err           error
+}
+
+func (f *fakeCatalog) ImportBoards(_ context.Context, b []discovery.Board) (int, int, error) {
+	f.calls++
+	f.boards = len(b)
+	return len(b), 0, f.err
+}
+
+func (f *fakeCatalog) EnabledBoards(context.Context) ([]discovery.Board, error) { return nil, nil }
+
+// The worker brings in the built-in catalog before its first crawl, once per process; a failed import is tried
+// again by the next crawl (#694).
+func TestCrawlImportsCatalog(t *testing.T) {
+	stop := errors.New("stop after the import")
+	cat := &fakeCatalog{err: errors.New("db down")}
+	w := &crawlWorker{logger: slog.New(slog.NewTextHandler(io.Discard, nil)), catalog: cat,
+		terms: func(context.Context) (searchTerms, error) { return searchTerms{}, stop }}
+	job := &river.Job[CrawlArgs]{Args: CrawlArgs{Manual: true}}
+	for i := range 3 {
+		if err := w.Work(t.Context(), job); !errors.Is(err, stop) {
+			t.Fatalf("crawl %d: %v", i+1, err)
+		}
+		if i == 0 {
+			cat.err = nil
+		}
+	}
+	catalog, _ := sources.Catalog()
+	if cat.calls != 2 || cat.boards != len(catalog) {
+		t.Errorf("imports = %d of %d boards, want 2 of %d", cat.calls, cat.boards, len(catalog))
 	}
 }

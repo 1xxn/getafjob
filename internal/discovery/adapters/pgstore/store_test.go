@@ -704,6 +704,11 @@ func TestCrawlBoardsRegistry(t *testing.T) {
 	for i := range discovery.MaxChecksPerSystem + 2 {
 		boards = append(boards, discovery.Board{ATS: "greenhouse", Slug: "g" + strconv.Itoa(i)})
 	}
+	// An enumerated tenant known before the catalog still waits behind the catalog boards of its system (#694).
+	if _, err := pool.Exec(ctx, `INSERT INTO boards (ats, slug, company, config, origin)
+		VALUES ('greenhouse', 'tenant', '', '{}', 'enumerated')`); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := st.ImportBoards(ctx, boards); err != nil {
 		t.Fatal(err)
 	}
@@ -742,6 +747,9 @@ func TestCrawlBoardsRegistry(t *testing.T) {
 	for _, b := range got {
 		if b.ATS == "greenhouse" {
 			greenhouse++
+			if b.Slug == "tenant" {
+				t.Error("enumerated tenant read before catalog boards")
+			}
 			continue
 		}
 		ashby = append(ashby, b.Slug)
