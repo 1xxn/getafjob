@@ -419,13 +419,17 @@ func (s *Server) applicationPage(w http.ResponseWriter, r *http.Request, u *iden
 	if !slices.Contains([]string{"live", "fields", "timeline", "evidence", "notes"}, d.Tab) {
 		d.Tab = "overview"
 	}
-	if d.Tab == "notes" && s.Apps != nil {
+	if (d.Tab == "notes" || d.Tab == "overview") && s.Apps != nil {
 		if n, err := s.Apps.GetNotes(r.Context(), u.ID, uuid.MustParse(d.AppID)); err == nil {
 			d.Notes = views.NoteForm{Notes: n.Notes, Salary: n.SalaryDiscussed}
 			if n.InterviewAt != nil {
+				d.InterviewAt = *n.InterviewAt
 				d.Notes.InterviewAt = n.InterviewAt.In(views.Zone(r.Context())).Format("2006-01-02T15:04")
 			}
 			if n.FollowUpAt != nil {
+				// A day without a time: noon keeps it on the same day in every zone the reader may have.
+				y, m, day := n.FollowUpAt.Date()
+				d.FollowUpAt = time.Date(y, m, day, 12, 0, 0, 0, time.UTC)
 				d.Notes.FollowUpAt = n.FollowUpAt.Format("2006-01-02")
 			}
 		}
@@ -482,6 +486,9 @@ func (s *Server) applicationDetail(w http.ResponseWriter, r *http.Request, u *id
 			d.ApplyMode = string(applymode.Of(j.URL, j.ApplyURL))
 			d.ApplyHost = applymode.Host(cmp.Or(j.ApplyURL, j.URL))
 			d.ExternalURL = webLink(cmp.Or(j.ApplyURL, j.URL))
+			if d.PostingURL = webLink(j.URL); d.PostingURL != "" {
+				d.PostingHost = strings.TrimPrefix(applymode.Host(j.URL), "www.")
+			}
 		}
 	}
 	if app.State == application.NeedsInput || (app.State == application.Parked && !app.Attempted) {
@@ -522,6 +529,9 @@ func (s *Server) applicationDetail(w http.ResponseWriter, r *http.Request, u *id
 		d.ConfirmationURL = webLink(ev.ConfirmationURL)
 		d.Confirmed = ev.Confirmed || app.State == application.Confirmed
 		for _, t := range ev.Timeline {
+			if d.SentAt.IsZero() && t.Kind == "event" && (t.ToState == application.Submitted || t.ToState == application.Confirmed) {
+				d.SentAt = t.At
+			}
 			d.Timeline = append(d.Timeline, views.TimelineRow{At: t.At, Kind: t.Kind, Step: t.Step, FromState: string(t.FromState),
 				ToState: string(t.ToState), Actor: string(t.Actor), Page: t.Page, URL: t.URL, Detail: t.Detail,
 				ScreenshotURL: shot(t.CheckpointID)})
