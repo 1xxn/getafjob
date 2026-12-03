@@ -1,0 +1,34 @@
+{
+  "complete": true,
+  "postings": [
+    {
+      "Source": "dvinci:musterwerk",
+      "ExternalID": "201",
+      "Company": "Musterwerk GmbH",
+      "Title": "Backend-Entwickler Go (m/w/d)",
+      "Location": "München, DE; Augsburg, DE",
+      "URL": "https://musterwerk.dvinci-hr.com/de/jobs/201/backend-entwickler-go-mwd",
+      "ApplyURL": "",
+      "Description": "Wir sind Musterwerk.\n\n• Dienste in Go\n\n• PostgreSQL und Kubernetes\n\n30 Tage Urlaub",
+      "Posted": "2026-11-27",
+      "Workplace": "",
+      "SalaryMin": 60000,
+      "SalaryMax": 72000,
+      "SalaryCurrency": "EUR",
+      "Extra": null
+    },
+    {
+      "Source": "dvinci:musterwerk",
+      "ExternalID": "203",
+      "Company": "Musterwerk",
+      "Title": "Werkstudent IT-Support (m/w/d)",
+      "Location": "Augsburg",
+      "URL": "https://musterwerk.dvinci-hr.com/de/jobs/203/werkstudent-it-support-mwd",
+      "ApplyURL": "",
+      "Description": "Hilf uns im Support.\n\nWindows-Clients und Microsoft 365",
+      "Posted": "",
+      "Workplace": "",
+      "Extra": null
+    }
+  ]
+}

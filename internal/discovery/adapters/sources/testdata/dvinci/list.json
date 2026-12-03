@@ -1,0 +1,32 @@
+[
+  {"id": 201, "language": "de", "position": "Backend-Entwickler Go (m/w/d)",
+   "jobPublicationURL": "https://musterwerk.dvinci-hr.com/de/jobs/201/backend-entwickler-go-mwd",
+   "startDate": "2026-11-27T23:00Z", "endDate": null,
+   "introduction": null, "tasks": "<p>Plain tasks</p>", "profile": null, "weOffer": null, "closingText": null,
+   "renderedContent": {
+     "introduction": {"body": "<p>Wir sind <strong>Musterwerk</strong>.</p>"},
+     "position": {"body": "<h1>Backend-Entwickler Go (m/w/d)</h1>"},
+     "tasks": {"body": "<ul><li>Dienste in Go</li><li>PostgreSQL und Kubernetes</li></ul>"},
+     "profile": {"body": ""},
+     "weOffer": {"body": "<p>30 Tage Urlaub</p>"},
+     "contact": {"body": "<p>Erika Musterfrau</p>"}
+   },
+   "jobOpening": {"id": 11, "location": "München",
+     "locations": [{"id": "MUC", "name": "München", "country": {"name": "Deutschland", "isoA2": "DE"},
+                    "address": {"city": "München", "zipCode": "80331", "country": {"isoA2": "DE"}}},
+                   {"id": "AUG", "name": "Augsburg", "country": {"isoA2": "DE"}, "address": null}],
+     "company": {"id": 1, "name": "Musterwerk GmbH"},
+     "salary": {"currency": "EUR", "value": {"minValue": 5000, "maxValue": 6000, "unitText": "MONTH"}}}},
+  {"id": 202, "language": "en", "position": "Backend Developer Go (m/f/d)",
+   "jobPublicationURL": "https://musterwerk.dvinci-hr.com/en/jobs/202/backend-developer-go-mfd",
+   "renderedContent": {}, "jobOpening": {"id": 11, "locations": []}},
+  {"id": 203, "language": "de", "position": " Werkstudent IT-Support (m/w/d) ",
+   "jobPublicationURL": "https://musterwerk.dvinci-hr.com/de/jobs/203/werkstudent-it-support-mwd",
+   "startDate": null,
+   "introduction": "<p>Hilf uns im Support.</p>", "tasks": "<p>Windows-Clients und Microsoft 365</p>",
+   "profile": null, "weOffer": null, "closingText": null, "renderedContent": {},
+   "jobOpening": {"id": 12, "location": "Augsburg", "locations": [], "company": null, "salary": null}},
+  {"id": 204, "language": "de", "position": "Fake",
+   "jobPublicationURL": "https://evil.example.org/de/jobs/204/fake",
+   "jobOpening": {"id": 13}}
+]

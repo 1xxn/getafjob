@@ -3,6 +3,7 @@ package sources
 import (
 	"bytes"
 	"encoding/json"
+	"html"
 	"strings"
 
 	xhtml "golang.org/x/net/html"
@@ -191,8 +192,8 @@ func place(v any) string {
 func jobPosting(m map[string]any) (JobPosting, bool) {
 	p := JobPosting{
 		ID:          identifier(m["identifier"]),
-		Title:       text(m["title"]),
-		Company:     text(m["hiringOrganization"]),
+		Title:       html.UnescapeString(text(m["title"])), // some pages escape it twice ("&amp;")
+		Company:     html.UnescapeString(text(m["hiringOrganization"])),
 		Description: htmltext.Text(text(m["description"])),
 		Posted:      day(text(m["datePosted"])),
 		URL:         or(text(m["url"]), text(m["sameAs"])),

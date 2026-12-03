@@ -1,0 +1,44 @@
+{
+  "complete": true,
+  "postings": [
+    {
+      "Source": "umantis:recruitingapp-1234",
+      "ExternalID": "101",
+      "Company": "Musterwerk",
+      "Title": "Backend-Entwickler Go (m/w/d)",
+      "Location": "",
+      "URL": "https://recruitingapp-1234.de.umantis.com/Vacancies/101/Description/1",
+      "ApplyURL": "",
+      "Description": "Backend-Entwickler Go (m/w/d)\n\nDu entwickelst Dienste in Go mit PostgreSQL und Kubernetes.\n\nStandort: München",
+      "Posted": "",
+      "Workplace": "",
+      "Extra": null
+    },
+    {
+      "Source": "umantis:recruitingapp-1234",
+      "ExternalID": "102",
+      "Company": "Musterwerk",
+      "Title": "Werkstudent IT-Support \u0026 Service (m/w/d)",
+      "Location": "",
+      "URL": "https://recruitingapp-1234.de.umantis.com/Vacancies/102/Description/1",
+      "ApplyURL": "",
+      "Description": "Du hilfst bei Windows-Clients, Microsoft 365 und Netzwerken.",
+      "Posted": "",
+      "Workplace": "",
+      "Extra": null
+    },
+    {
+      "Source": "umantis:recruitingapp-1234",
+      "ExternalID": "103",
+      "Company": "Musterwerk",
+      "Title": "Cloud Engineer (m/w/d)",
+      "Location": "Augsburg, DE",
+      "URL": "https://recruitingapp-1234.de.umantis.com/Vacancies/103/Description/1",
+      "ApplyURL": "",
+      "Description": "Du betreibst Kubernetes auf AWS.",
+      "Posted": "2026-11-30",
+      "Workplace": "",
+      "Extra": null
+    }
+  ]
+}

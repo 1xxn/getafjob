@@ -59,10 +59,10 @@ var TenantSystems = []TenantSystem{
 	{"teamtailor", "com,teamtailor,", true}, {"bamboohr", "com,bamboohr,", false}, {"icims", "com,icims,", false},
 	{"taleo", "net,taleo,", false}, {"avature", "net,avature,", false}, {"jobvite", "com,jobvite,jobs)/", false},
 	{"rippling", "com,rippling,ats)/", false}, {"gem", "com,gem,jobs)/", false},
-	{"rexx", "com,rexx-systems,", true}, {"umantis", "com,umantis,", false}, {"breezy", "hr,breezy,", false},
+	{"rexx", "com,rexx-systems,", true}, {"umantis", "com,umantis,", true}, {"breezy", "hr,breezy,", false},
 	{"jazzhr", "com,applytojob,", false}, {"zohorecruit", "com,zohorecruit,", false}, {"pinpoint", "com,pinpointhq,", false},
-	{"homerun", "co,homerun,", false}, {"factorial", "com,factorialhr,", false}, {"dvinci", "com,dvinci-hr,", false},
-	{"concludis", "de,concludis,", false}, {"coveto", "de,coveto,", false}, {"heyrecruit", "de,heyrecruit,", false},
+	{"homerun", "co,homerun,", false}, {"factorial", "com,factorialhr,", false}, {"dvinci", "com,dvinci-hr,", true},
+	{"concludis", "de,concludis,", true}, {"coveto", "de,coveto,", true}, {"heyrecruit", "de,heyrecruit,", true},
 	{"jobbase", "io,jobbase,", false},
 }
 

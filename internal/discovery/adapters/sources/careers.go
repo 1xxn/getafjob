@@ -180,10 +180,15 @@ var (
 		{"softgarden", regexp.MustCompile(`^https?://([a-z0-9-]+)\.softgarden\.io(?:[/?#]|$)`)},
 		{"teamtailor", regexp.MustCompile(`^https?://([a-z0-9-]+)\.teamtailor\.com(?:[/?#]|$)`)},
 		{"rexx", regexp.MustCompile(`^https?://([a-z0-9-]+-portal)\.rexx-systems\.com(?:[/?#]|$)`)},
+		{"umantis", regexp.MustCompile(`^https?://(recruitingapp-[0-9]{1,6})\.de\.umantis\.com(?:[/?#]|$)`)},
+		{"dvinci", regexp.MustCompile(`^https?://([a-z0-9-]+)\.dvinci-hr\.com(?:[/?#]|$)`)},
+		{"concludis", regexp.MustCompile(`^https?://([a-z0-9-]+)\.concludis\.de(?:[/?#]|$)`)},
+		{"coveto", regexp.MustCompile(`^https?://([a-z0-9-]+)\.coveto\.de(?:[/?#]|$)`)},
+		{"heyrecruit", regexp.MustCompile(`^https?://([a-z0-9-]+)\.heyrecruit\.de(?:[/?#]|$)`)},
 	}
 	workdayURL  = regexp.MustCompile(`^https?://([a-z0-9-]+)\.(wd[0-9]{1,3}\.myworkday(?:jobs|site)\.com)/(?:[a-z]{2}-[A-Z]{2}/)?([A-Za-z0-9_-]+)`)
 	greenhouseQ = regexp.MustCompile(`^https?://(?:job-)?boards(?:\.eu)?\.greenhouse\.io/embed/job_board(?:/js)?\?(?:.*&)?for=([A-Za-z0-9._-]+)`)
-	urlInText   = regexp.MustCompile(`https?://(?:[A-Za-z0-9.-]+\.(?:greenhouse\.io|ashbyhq\.com|lever\.co|smartrecruiters\.com|workable\.com|personio\.(?:de|com)|recruitee\.com|softgarden\.io|teamtailor\.com|rexx-systems\.com|myworkdayjobs\.com|myworkdaysite\.com)|join\.com/companies/)[^\s"'<>\\)]*`)
+	urlInText   = regexp.MustCompile(`https?://(?:[A-Za-z0-9.-]+\.(?:greenhouse\.io|ashbyhq\.com|lever\.co|smartrecruiters\.com|workable\.com|personio\.(?:de|com)|recruitee\.com|softgarden\.io|teamtailor\.com|rexx-systems\.com|de\.umantis\.com|dvinci-hr\.com|concludis\.de|coveto\.de|heyrecruit\.de|myworkdayjobs\.com|myworkdaysite\.com)|join\.com/companies/)[^\s"'<>\\)]*`)
 	// notTenants are host labels of the systems themselves, not of a company.
 	notTenants = map[string]bool{"www": true, "api": true, "app": true, "support": true, "status": true, "docs": true,
 		"help": true, "developer": true, "partner": true, "partners": true, "assets": true, "cdn": true, "tt": true,

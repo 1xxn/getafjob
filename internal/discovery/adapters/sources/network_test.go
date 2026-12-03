@@ -39,6 +39,11 @@ func TestNetwork(t *testing.T) {
 		"join":              func(t *testing.T) discovery.Source { return board(t, c, "join", "join", "", "") },
 		"teamtailor":        func(t *testing.T) discovery.Source { return board(t, c, "teamtailor", "bunnynet", "", "") },
 		"rexx":              func(t *testing.T) discovery.Source { return board(t, c, "rexx", "karriere-hse24-portal", "", "") },
+		"umantis":           func(t *testing.T) discovery.Source { return board(t, c, "umantis", "recruitingapp-5181", "", "") },
+		"dvinci":            func(t *testing.T) discovery.Source { return board(t, c, "dvinci", "realcore", "", "") },
+		"concludis":         func(t *testing.T) discovery.Source { return board(t, c, "concludis", "hhla", "", "") },
+		"coveto":            func(t *testing.T) discovery.Source { return board(t, c, "coveto", "k59791", "", "") },
+		"heyrecruit":        func(t *testing.T) discovery.Source { return board(t, c, "heyrecruit", "wecon", "", "") },
 		"successfactors": func(t *testing.T) discovery.Source {
 			return board(t, c, "successfactors", "rwe", "RWE", `{"host":"jobs.rwe.com","location":"Germany","max":25}`)
 		},
@@ -111,8 +116,9 @@ func TestNetwork(t *testing.T) {
 				t.Fatalf("fetch: %v", err)
 			}
 			valid := 0
+			_, detailer := src.(discovery.Detailer)
 			for _, p := range b.Postings {
-				if discovery.ValidPosting(p) {
+				if discovery.ValidPosting(p) || (detailer && discovery.ValidStub(p)) {
 					valid++
 				}
 			}
@@ -122,9 +128,10 @@ func TestNetwork(t *testing.T) {
 			t.Logf("%d postings (%d valid), complete %v", len(b.Postings), valid, b.Complete)
 			if d, ok := src.(discovery.Detailer); ok {
 				p := b.Postings[0]
-				if err := d.Details(ctx, &p); err != nil || p.Description == "" {
-					t.Fatalf("details: %v (description %d bytes)", err, len(p.Description))
+				if err := d.Details(ctx, &p); err != nil || p.Description == "" || p.Title == "" {
+					t.Fatalf("details: %v (title %q, description %d bytes)", err, p.Title, len(p.Description))
 				}
+				t.Logf("first: %s | %s | %s", p.Title, p.Company, p.Location)
 			}
 		})
 	}

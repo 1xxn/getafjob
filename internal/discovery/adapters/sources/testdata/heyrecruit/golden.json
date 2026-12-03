@@ -1,0 +1,31 @@
+{
+  "complete": true,
+  "postings": [
+    {
+      "Source": "heyrecruit:musterwerk",
+      "ExternalID": "137062",
+      "Company": "Musterwerk GmbH",
+      "Title": "Backend-Entwickler Go (m/w/d) in München",
+      "Location": "München, Bayern, DE",
+      "URL": "https://musterwerk.heyrecruit.de/?page=job\u0026id=137062\u0026location=16530",
+      "ApplyURL": "",
+      "Description": "Du entwickelst Dienste in Go.",
+      "Posted": "2026-11-04",
+      "Workplace": "",
+      "Extra": null
+    },
+    {
+      "Source": "heyrecruit:musterwerk",
+      "ExternalID": "146786",
+      "Company": "Musterwerk",
+      "Title": "Cloud Engineer (m/w/d)",
+      "Location": "Remote (Deutschland)",
+      "URL": "https://musterwerk.heyrecruit.de/?page=job\u0026id=146786\u0026location=21348",
+      "ApplyURL": "",
+      "Description": "Du betreibst Kubernetes.",
+      "Posted": "",
+      "Workplace": "remote",
+      "Extra": null
+    }
+  ]
+}
