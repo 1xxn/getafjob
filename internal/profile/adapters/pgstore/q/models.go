@@ -111,6 +111,10 @@ type Board struct {
 	LastCrawledAt *time.Time
 	LastError     *string
 	CreatedAt     time.Time
+	ItState       string
+	ItJobs        int32
+	NextCheckAt   *time.Time
+	Failures      int16
 }
 
 type BoardCheck struct {
@@ -386,6 +390,11 @@ type Session struct {
 	Family     uuid.UUID
 	RotatedAt  *time.Time
 	ReplacedAt *time.Time
+}
+
+type SkippedPosting struct {
+	Fingerprint string
+	SeenAt      time.Time
 }
 
 type SubmitAttempt struct {

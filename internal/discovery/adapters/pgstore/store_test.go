@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -341,7 +342,10 @@ func (s *stubbed) Details(_ context.Context, p *discovery.Posting) error {
 	if p.ExternalID == "broken" {
 		return errors.New("no_jobposting")
 	}
-	p.Title, p.Company, p.Location, p.Description = "Job "+p.ExternalID, "Example Social", "Berlin", "Details"
+	p.Title, p.Company, p.Location, p.Description = "Software Engineer "+p.ExternalID, "Example Social", "Berlin", "Details"
+	if p.ExternalID == "chef" {
+		p.Title = "Koch (m/w/d)"
+	}
 	return nil
 }
 
@@ -354,21 +358,29 @@ func TestCrawlStubs(t *testing.T) {
 		return discovery.Posting{Source: "sitemap:example", ExternalID: id, URL: "https://careers.example.com/jobs/" + id, Stub: true}
 	}
 	src := &stubbed{source: source{name: "sitemap:example", batch: discovery.Batch{Complete: true,
-		Postings: []discovery.Posting{stub("1"), stub("2"), stub("broken")}}}}
+		Postings: []discovery.Posting{stub("1"), stub("2"), stub("broken"), stub("chef")}}}}
 
 	rep, err := svc.Crawl(ctx, []discovery.Source{src})
-	if err != nil || rep.Stats.Changes[discovery.ChangeNew] != 2 || rep.Stats.DetailsFailed != 1 || src.calls.Load() != 3 {
+	if err != nil || rep.Stats.Changes[discovery.ChangeNew] != 2 || rep.Stats.DetailsFailed != 1 || rep.Stats.NotIT != 1 ||
+		src.calls.Load() != 4 {
 		t.Fatalf("crawl 1: stats %+v, calls %d, %v", rep.Stats, src.calls.Load(), err)
 	}
-	if _, ok := load(t, pool, "sitemap:example", "broken"); ok {
-		t.Fatal("stub without details stored")
+	for _, id := range []string{"broken", "chef"} {
+		if _, ok := load(t, pool, "sitemap:example", id); ok {
+			t.Fatalf("%s stored: no details, or not an IT job", id)
+		}
+	}
+	if o := rep.Outcomes["sitemap:example"]; o != (discovery.SourceOutcome{ITJobs: 2, Pending: true}) {
+		t.Errorf("outcome = %+v", o)
 	}
 
 	src.calls.Store(0)
 	now = now.Add(6 * time.Hour)
 	rep, err = svc.Crawl(ctx, []discovery.Source{src})
-	// Known jobs are only seen again; the broken one is asked again, nothing closes.
-	if err != nil || rep.Stats.Seen != 2 || src.calls.Load() != 1 || rep.Stats.Closed != 0 || len(rep.Stats.Changes) != 0 {
+	// Known jobs are only seen again, the job that is not IT is not loaded again; the broken one is asked again,
+	// nothing closes.
+	if err != nil || rep.Stats.Seen != 2 || rep.Stats.NotIT != 1 || src.calls.Load() != 1 || rep.Stats.Closed != 0 ||
+		len(rep.Stats.Changes) != 0 {
 		t.Fatalf("crawl 2: stats %+v, calls %d, %v", rep.Stats, src.calls.Load(), err)
 	}
 	var last time.Time
@@ -650,5 +662,116 @@ func TestSaveBoardStatesUpdatesSlugCompany(t *testing.T) {
 	}
 	if got["realtimeboardglobal"] != "Miro" {
 		t.Errorf("realtimeboardglobal company = %q, want %q (explicit name kept)", got["realtimeboardglobal"], "Miro")
+	}
+}
+
+// Company sources store only IT jobs; job boards store everything (ADR 0038).
+func TestCrawlITOnly(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := context.Background()
+	svc := discovery.NewService(pgstore.New(pool))
+	board := &source{name: "greenhouse:acme", batch: discovery.Batch{Complete: true, Postings: []discovery.Posting{
+		posting("greenhouse:acme", "1", "ACME", "Backend Engineer", "Berlin"),
+		posting("greenhouse:acme", "2", "ACME", "Koch (m/w/d)", "Berlin"),
+	}}}
+	jobBoard := &source{name: "arbeitnow", batch: discovery.Batch{Postings: []discovery.Posting{
+		posting("arbeitnow", "3", "Muster GmbH", "Koch (m/w/d)", "Hamburg"),
+	}}}
+	rep, err := svc.Crawl(ctx, []discovery.Source{board, jobBoard})
+	if err != nil || rep.Stats.NotIT != 1 || rep.Stats.Changes[discovery.ChangeNew] != 2 {
+		t.Fatalf("stats %+v, %v", rep.Stats, err)
+	}
+	if _, ok := load(t, pool, "greenhouse:acme", "2"); ok {
+		t.Error("a company board stored a job that is not IT")
+	}
+	mustLoad(t, pool, "greenhouse:acme", "1")
+	mustLoad(t, pool, "arbeitnow", "3")
+	if o := rep.Outcomes["greenhouse:acme"]; o != (discovery.SourceOutcome{ITJobs: 1}) {
+		t.Errorf("board outcome = %+v", o)
+	}
+}
+
+func TestCrawlBoardsRegistry(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := context.Background()
+	st := pgstore.New(pool)
+	boards := []discovery.Board{{ATS: "ashby", Slug: "it"}, {ATS: "ashby", Slug: "later"}, {ATS: "ashby", Slug: "due"},
+		{ATS: "ashby", Slug: "gone"}, {ATS: "ashby", Slug: "new"}}
+	for i := range discovery.MaxChecksPerSystem + 2 {
+		boards = append(boards, discovery.Board{ATS: "greenhouse", Slug: "g" + strconv.Itoa(i)})
+	}
+	if _, _, err := st.ImportBoards(ctx, boards); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]int64{}
+	rows, err := pool.Query(ctx, "SELECT slug, id FROM boards")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var slug string
+		var id int64
+		if err := rows.Scan(&slug, &id); err != nil {
+			t.Fatal(err)
+		}
+		ids[slug] = id
+	}
+	rows.Close()
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) *time.Time { x := now.Add(d); return &x }
+	v := discovery.Validators{ETag: `"e"`}
+	if err := st.SaveBoardStates(ctx, []discovery.BoardState{
+		{ID: ids["it"], Validators: v, Registry: discovery.RegistryEntry{State: discovery.ITListed, ITJobs: 3}},
+		{ID: ids["later"], Registry: discovery.RegistryEntry{State: discovery.ITNone, NextCheck: at(time.Hour)}},
+		{ID: ids["due"], Registry: discovery.RegistryEntry{State: discovery.ITNone, NextCheck: at(-time.Hour)}},
+		{ID: ids["gone"], Validators: v, Error: "http_404",
+			Registry: discovery.RegistryEntry{State: discovery.ITGone, Failures: 3, NextCheck: at(-2 * time.Hour)}},
+	}, now.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.CrawlBoards(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ashby []string
+	greenhouse := 0
+	for _, b := range got {
+		if b.ATS == "greenhouse" {
+			greenhouse++
+			continue
+		}
+		ashby = append(ashby, b.Slug)
+	}
+	// IT boards first, then due ones: new before the longest due.
+	if want := []string{"it", "new", "gone", "due"}; !slices.Equal(ashby, want) || greenhouse != discovery.MaxChecksPerSystem {
+		t.Fatalf("ashby %v (want %v), greenhouse %d", ashby, want, greenhouse)
+	}
+	if got[0].Registry != (discovery.RegistryEntry{State: discovery.ITListed, ITJobs: 3}) || got[0].Validators != v {
+		t.Errorf("IT board = %+v", got[0])
+	}
+	var etag *string
+	if err := pool.QueryRow(ctx, "SELECT etag FROM boards WHERE id = $1", ids["gone"]).Scan(&etag); err != nil || etag != nil {
+		t.Errorf("gone board keeps validators: %v, %v", etag, err)
+	}
+}
+
+func TestSkipped(t *testing.T) {
+	st := pgstore.New(dbtest.AppPool(t))
+	ctx := context.Background()
+	at := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	if err := st.Skip(ctx, []string{"a", "b", "a"}, at); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Skipped(ctx, []string{"a", "c"}, at.Add(discovery.SkipMemory-time.Hour))
+	if err != nil || len(got) != 1 || !got["a"] {
+		t.Fatalf("skipped = %v, %v", got, err)
+	}
+	// b was not seen for SkipMemory and is forgotten; a was seen again and stays.
+	if err := st.Skip(ctx, nil, at.Add(discovery.SkipMemory+time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	got, err = st.Skipped(ctx, []string{"a", "b"}, at.Add(discovery.SkipMemory+time.Hour))
+	if err != nil || len(got) != 1 || !got["a"] {
+		t.Fatalf("after forgetting: %v, %v", got, err)
 	}
 }

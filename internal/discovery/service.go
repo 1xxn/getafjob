@@ -53,6 +53,8 @@ type Report struct {
 	Validators map[string]Validators
 	// Companies records the first non-empty posting company per crawled source.
 	Companies map[string]string
+	// Outcomes records what the crawl saw of each source, for the board registry.
+	Outcomes map[string]SourceOutcome
 }
 
 type fetched struct {
@@ -61,10 +63,11 @@ type fetched struct {
 	err   error
 }
 
-// item is a valid posting and the source that delivered it.
+// item is a valid posting and the source that delivered it; stub marks one that came as a stub.
 type item struct {
-	src Source
-	p   Posting
+	src  Source
+	p    Posting
+	stub bool
 }
 
 // crawlFailed is the error key of a crawl that stopped before its end; source names never contain a space.
@@ -83,7 +86,7 @@ func (s *Service) Crawl(ctx context.Context, sources []Source) (rep Report, err 
 		return Report{}, err
 	}
 	rep = Report{RunID: runID, Stats: Stats{Changes: map[Change]int{}}, Errors: map[string]string{},
-		Validators: map[string]Validators{}, Companies: map[string]string{}}
+		Validators: map[string]Validators{}, Companies: map[string]string{}, Outcomes: map[string]SourceOutcome{}}
 	defer func() {
 		if err == nil {
 			return
@@ -101,15 +104,18 @@ func (s *Service) Crawl(ctx context.Context, sources []Source) (rep Report, err 
 		name := r.src.Name()
 		if r.err != nil {
 			rep.Errors[name] = errorCode(r.err)
+			rep.Outcomes[name] = SourceOutcome{Error: rep.Errors[name]}
 			runs[name] = SourceRun{Name: name}
 			continue
 		}
+		rep.Outcomes[name] = SourceOutcome{}
 		_, detailer := r.src.(Detailer)
 		if !detailer { // a detailer may leave jobs without details for later; a 304 would hide them
 			rep.Validators[name] = r.batch.Validators
 		}
 		if r.batch.NotModified && !detailer {
 			runs[name] = SourceRun{Name: name, OK: true} // not complete: closes nothing
+			rep.Outcomes[name] = SourceOutcome{NotModified: true}
 			unchanged = append(unchanged, name)
 			rep.Stats.NotModified++
 			continue
@@ -123,9 +129,15 @@ func (s *Service) Crawl(ctx context.Context, sources []Source) (rep Report, err 
 				continue
 			}
 			listed[Fingerprint(p.Source, p.ExternalID)] = true
-			if p.Stub {
-				stubs = append(stubs, item{src: r.src, p: p})
-			} else {
+			if c := strings.TrimSpace(p.Company); c != "" && rep.Companies[name] == "" {
+				rep.Companies[name] = c // also from jobs that are not stored
+			}
+			switch {
+			case p.Stub:
+				stubs = append(stubs, item{src: r.src, p: p, stub: true})
+			case ITOnly(p.Source) && !IsITJob(p): // before details: their pages are not loaded
+				rep.Stats.NotIT++
+			default:
 				items = append(items, item{src: r.src, p: p})
 			}
 		}
@@ -134,7 +146,7 @@ func (s *Service) Crawl(ctx context.Context, sources []Source) (rep Report, err 
 	if err := s.unchanged(ctx, unchanged, listed, now, &rep.Stats); err != nil {
 		return rep, err
 	}
-	newStubs, err := s.seen(ctx, stubs, now, &rep.Stats)
+	newStubs, err := s.seen(ctx, stubs, now, &rep)
 	if err != nil {
 		return rep, err
 	}
@@ -144,6 +156,10 @@ func (s *Service) Crawl(ctx context.Context, sources []Source) (rep Report, err 
 		return !IsAggregator(items[i].p.Source) && IsAggregator(items[j].p.Source)
 	})
 	if err := s.details(ctx, items, &rep.Stats); err != nil {
+		return rep, err
+	}
+	items, err = s.judgeStubs(ctx, items, now, &rep)
+	if err != nil {
 		return rep, err
 	}
 
@@ -160,6 +176,11 @@ func (s *Service) Crawl(ctx context.Context, sources []Source) (rep Report, err 
 		change, dup, err := s.store.Upsert(ctx, runID, it.p, now)
 		if err != nil {
 			return rep, err
+		}
+		if ITOnly(it.p.Source) {
+			o := rep.Outcomes[it.src.Name()]
+			o.ITJobs++
+			rep.Outcomes[it.src.Name()] = o
 		}
 		if dup {
 			rep.Stats.Duplicates++
@@ -244,8 +265,9 @@ func (s *Service) unchanged(ctx context.Context, sources []string, listed map[st
 	return err
 }
 
-// seen marks the known open jobs among stubs as seen and returns the stubs of jobs the index does not have yet.
-func (s *Service) seen(ctx context.Context, stubs []item, now time.Time, st *Stats) ([]item, error) {
+// seen marks the known open jobs among stubs as seen and returns the stubs of jobs the index does not have yet,
+// without those judged not to be IT jobs before. Known jobs of ITOnly sources count as their IT jobs.
+func (s *Service) seen(ctx context.Context, stubs []item, now time.Time, rep *Report) ([]item, error) {
 	if len(stubs) == 0 {
 		return nil, nil
 	}
@@ -257,14 +279,52 @@ func (s *Service) seen(ctx context.Context, stubs []item, now time.Time, st *Sta
 	if err != nil {
 		return nil, err
 	}
-	st.Seen += len(known)
+	rep.Stats.Seen += len(known)
+	var rest []string
+	for i, it := range stubs {
+		switch {
+		case known[fps[i]] && ITOnly(it.p.Source):
+			o := rep.Outcomes[it.src.Name()]
+			o.ITJobs++
+			rep.Outcomes[it.src.Name()] = o
+		case !known[fps[i]] && ITOnly(it.p.Source):
+			rest = append(rest, fps[i])
+		}
+	}
+	skipped, err := s.store.Skipped(ctx, rest, now)
+	if err != nil {
+		return nil, err
+	}
+	rep.Stats.NotIT += len(skipped)
 	var out []item
 	for i, it := range stubs {
-		if !known[fps[i]] {
+		if !known[fps[i]] && !skipped[fps[i]] {
 			out = append(out, it)
 		}
 	}
 	return out, nil
+}
+
+// judgeStubs drops the stubs of ITOnly sources that turned out not to be IT jobs once their details came, and
+// remembers them, so their pages are not loaded again. A stub left without details marks its source pending.
+func (s *Service) judgeStubs(ctx context.Context, items []item, now time.Time, rep *Report) ([]item, error) {
+	var skip []string
+	out := items[:0]
+	for _, it := range items {
+		switch {
+		case !it.stub || !ITOnly(it.p.Source):
+		case it.p.Stub:
+			o := rep.Outcomes[it.src.Name()]
+			o.Pending = true
+			rep.Outcomes[it.src.Name()] = o
+		case !IsITJob(it.p):
+			skip = append(skip, Fingerprint(it.p.Source, it.p.ExternalID))
+			rep.Stats.NotIT++
+			continue
+		}
+		out = append(out, it)
+	}
+	return out, s.store.Skip(ctx, skip, now)
 }
 
 func (s *Service) fetchAll(ctx context.Context, sources []Source) []fetched {

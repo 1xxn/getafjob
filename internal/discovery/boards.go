@@ -11,11 +11,13 @@ import (
 // Board discovery: companies that appear only on job boards may have their own board in a supported system. A board
 // found that way is added only if it lists one of the company's jobs.
 
-// Limits of one discovery run and how long a result holds.
+// Limits of one discovery run and how long a result holds. A run checks companies until DiscoveryBudget is spent;
+// the requests per host are paced by the client (ADR 0038), so the budget bounds the load on every system.
 const (
-	MaxBoardChecks   = 30   // companies per run
-	maxCandidateRows = 3000 // job-board hits read per run
-	maxHitsPerCheck  = 5    // hits per company that a board may confirm
+	DiscoveryBudget  = 15 * time.Minute
+	maxCompanies     = 1000  // companies per run at most
+	maxCandidateRows = 20000 // job-board hits read per run
+	maxHitsPerCheck  = 5     // hits per company that a board may confirm
 	BoardRecheck     = 30 * 24 * time.Hour
 	BoardRetry       = 24 * time.Hour // after an inconclusive check (no answer at all)
 )
@@ -125,18 +127,23 @@ type BoardDiscovery struct {
 	finder      BoardFinder
 	now         func() time.Time
 	parallelism int
+	budget      time.Duration
 }
 
 // NewBoardDiscovery returns a discovery over the stored hits, the known boards and finder.
 func NewBoardDiscovery(checks BoardChecks, boards Boards, finder BoardFinder) *BoardDiscovery {
-	return &BoardDiscovery{checks: checks, boards: boards, finder: finder, now: time.Now, parallelism: 4}
+	return &BoardDiscovery{checks: checks, boards: boards, finder: finder, now: time.Now, parallelism: 4,
+		budget: DiscoveryBudget}
 }
+
+// WithBudget replaces the time budget of a run (tests).
+func (d *BoardDiscovery) WithBudget(b time.Duration) *BoardDiscovery { d.budget = b; return d }
 
 // WithClock replaces the clock (tests).
 func (d *BoardDiscovery) WithClock(now func() time.Time) *BoardDiscovery { d.now = now; return d }
 
-// Run checks up to MaxBoardChecks companies. Companies that have a board already are recorded as found without a
-// request.
+// Run checks companies, newest hits first, until the budget is spent. Companies that have a board already are
+// recorded as found without a request; companies left when the budget ends wait for the next run.
 func (d *BoardDiscovery) Run(ctx context.Context) (DiscoveryStats, error) {
 	var st DiscoveryStats
 	hits, err := d.checks.BoardCandidates(ctx, d.now(), maxCandidateRows)
@@ -149,6 +156,9 @@ func (d *BoardDiscovery) Run(ctx context.Context) (DiscoveryStats, error) {
 	}
 	known := map[string]bool{}
 	for _, b := range list {
+		if b.Registry.State == ITGone {
+			continue // the company may have moved to another system
+		}
 		if k := CompanyKey(b.Company); k != "" {
 			known[k] = true
 		}
@@ -162,10 +172,14 @@ func (d *BoardDiscovery) Run(ctx context.Context) (DiscoveryStats, error) {
 			checks = append(checks, BoardCheck{CompanyKey: key, Result: CheckFound})
 		}
 	}
-	cands := GroupCandidates(hits, known, MaxBoardChecks)
+	cands := GroupCandidates(hits, known, maxCompanies)
 	found := make([]BoardCheck, len(cands))
+	end := d.now().Add(d.budget)
 	parallel(len(cands), d.parallelism, func(i int) {
 		c := cands[i]
+		if !d.now().Before(end) {
+			return // over budget: not checked, not recorded
+		}
 		b, ok, err := d.finder.FindBoard(ctx, c)
 		switch {
 		case ok:
@@ -179,6 +193,7 @@ func (d *BoardDiscovery) Run(ctx context.Context) (DiscoveryStats, error) {
 	if err := ctx.Err(); err != nil {
 		return st, err // canceled: results may be wrong, record nothing
 	}
+	found = slices.DeleteFunc(found, func(c BoardCheck) bool { return c.Result == "" })
 	for _, c := range found {
 		st.Checked++
 		switch c.Result {

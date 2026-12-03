@@ -218,8 +218,72 @@ func (q *Queries) DescribedJobs(ctx context.Context, fingerprints []string) ([]s
 	return items, nil
 }
 
+const dueBoards = `-- name: DueBoards :many
+SELECT id, ats, slug, company, config, etag, last_modified, it_state, it_jobs, failures
+FROM (SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag,
+             coalesce(last_modified, '')::text AS last_modified, it_state, it_jobs, failures, next_check_at,
+             row_number() OVER (PARTITION BY ats ORDER BY next_check_at NULLS FIRST, id) AS n
+      FROM boards
+      WHERE enabled AND it_state <> 'it' AND (next_check_at IS NULL OR next_check_at <= $1)) due
+WHERE n <= $2::bigint
+ORDER BY next_check_at NULLS FIRST, id
+LIMIT $3
+`
+
+type DueBoardsParams struct {
+	Now          *time.Time
+	MaxPerSystem int64
+	MaxRows      int32
+}
+
+type DueBoardsRow struct {
+	ID           int64
+	Ats          string
+	Slug         string
+	Company      string
+	Config       []byte
+	Etag         string
+	LastModified string
+	ItState      string
+	ItJobs       int32
+	Failures     int16
+}
+
+// Enabled boards without IT jobs that are due at now, new ones first, at most max_per_system per system.
+func (q *Queries) DueBoards(ctx context.Context, arg DueBoardsParams) ([]DueBoardsRow, error) {
+	rows, err := q.db.Query(ctx, dueBoards, arg.Now, arg.MaxPerSystem, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DueBoardsRow{}
+	for rows.Next() {
+		var i DueBoardsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Ats,
+			&i.Slug,
+			&i.Company,
+			&i.Config,
+			&i.Etag,
+			&i.LastModified,
+			&i.ItState,
+			&i.ItJobs,
+			&i.Failures,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const enabledBoards = `-- name: EnabledBoards :many
-SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified
+SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified,
+       it_state
 FROM boards WHERE enabled ORDER BY id
 `
 
@@ -231,6 +295,7 @@ type EnabledBoardsRow struct {
 	Config       []byte
 	Etag         string
 	LastModified string
+	ItState      string
 }
 
 func (q *Queries) EnabledBoards(ctx context.Context) ([]EnabledBoardsRow, error) {
@@ -250,6 +315,7 @@ func (q *Queries) EnabledBoards(ctx context.Context) ([]EnabledBoardsRow, error)
 			&i.Config,
 			&i.Etag,
 			&i.LastModified,
+			&i.ItState,
 		); err != nil {
 			return nil, err
 		}
@@ -280,6 +346,66 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) error {
 		arg.Errors,
 	)
 	return err
+}
+
+const forgetSkipped = `-- name: ForgetSkipped :exec
+DELETE FROM skipped_postings WHERE seen_at < $1
+`
+
+func (q *Queries) ForgetSkipped(ctx context.Context, before time.Time) error {
+	_, err := q.db.Exec(ctx, forgetSkipped, before)
+	return err
+}
+
+const iTBoards = `-- name: ITBoards :many
+SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified,
+       it_state, it_jobs, failures
+FROM boards WHERE enabled AND it_state = 'it' ORDER BY id
+`
+
+type ITBoardsRow struct {
+	ID           int64
+	Ats          string
+	Slug         string
+	Company      string
+	Config       []byte
+	Etag         string
+	LastModified string
+	ItState      string
+	ItJobs       int32
+	Failures     int16
+}
+
+// Enabled boards with IT jobs: read in every crawl.
+func (q *Queries) ITBoards(ctx context.Context) ([]ITBoardsRow, error) {
+	rows, err := q.db.Query(ctx, iTBoards)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ITBoardsRow{}
+	for rows.Next() {
+		var i ITBoardsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Ats,
+			&i.Slug,
+			&i.Company,
+			&i.Config,
+			&i.Etag,
+			&i.LastModified,
+			&i.ItState,
+			&i.ItJobs,
+			&i.Failures,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertCoverageReport = `-- name: InsertCoverageReport :exec
@@ -386,6 +512,22 @@ func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) (int64, er
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const insertSkipped = `-- name: InsertSkipped :exec
+INSERT INTO skipped_postings (fingerprint, seen_at)
+SELECT DISTINCT unnest($1::text[]), $2::timestamptz
+ON CONFLICT (fingerprint) DO UPDATE SET seen_at = EXCLUDED.seen_at
+`
+
+type InsertSkippedParams struct {
+	Fingerprints []string
+	At           time.Time
+}
+
+func (q *Queries) InsertSkipped(ctx context.Context, arg InsertSkippedParams) error {
+	_, err := q.db.Exec(ctx, insertSkipped, arg.Fingerprints, arg.At)
+	return err
 }
 
 const insertSnapshot = `-- name: InsertSnapshot :exec
@@ -583,18 +725,29 @@ func (q *Queries) RecordBoardCheck(ctx context.Context, arg RecordBoardCheckPara
 const saveBoardState = `-- name: SaveBoardState :exec
 UPDATE boards
 SET last_crawled_at = $1,
-    last_error      = nullif($2::text, ''),
-    company         = CASE WHEN $3::text <> ''
+    it_state        = $2::text,
+    it_jobs         = $3::integer,
+    failures        = $4::smallint,
+    next_check_at   = $5::timestamptz,
+    last_error      = nullif($6::text, ''),
+    company         = CASE WHEN $7::text <> ''
                             AND (boards.company = '' OR lower(boards.company) = lower(replace(replace(boards.slug, '-', ' '), '_', ' ')))
-                           THEN $3::text
+                           THEN $7::text
                            ELSE boards.company END,
-    etag            = CASE WHEN $2::text = '' THEN nullif($4::text, '') ELSE etag END,
-    last_modified   = CASE WHEN $2::text = '' THEN nullif($5::text, '') ELSE last_modified END
-WHERE id = $6
+    etag            = CASE WHEN $2::text = 'gone' THEN NULL
+                           WHEN $6::text = '' THEN nullif($8::text, '') ELSE etag END,
+    last_modified   = CASE WHEN $2::text = 'gone' THEN NULL
+                           WHEN $6::text = '' THEN nullif($9::text, '')
+                           ELSE last_modified END
+WHERE id = $10
 `
 
 type SaveBoardStateParams struct {
 	At           *time.Time
+	ItState      string
+	ItJobs       int32
+	Failures     int16
+	NextCheckAt  *time.Time
 	LastError    string
 	Company      string
 	Etag         string
@@ -602,10 +755,14 @@ type SaveBoardStateParams struct {
 	ID           int64
 }
 
-// A failed fetch keeps the validators of the last good one.
+// A failed fetch keeps the validators of the last good one; a gone board loses them.
 func (q *Queries) SaveBoardState(ctx context.Context, arg SaveBoardStateParams) error {
 	_, err := q.db.Exec(ctx, saveBoardState,
 		arg.At,
+		arg.ItState,
+		arg.ItJobs,
+		arg.Failures,
+		arg.NextCheckAt,
 		arg.LastError,
 		arg.Company,
 		arg.Etag,
@@ -681,6 +838,36 @@ type TouchOpenJobsParams struct {
 
 func (q *Queries) TouchOpenJobs(ctx context.Context, arg TouchOpenJobsParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, touchOpenJobs, arg.At, arg.Fingerprints)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var fingerprint string
+		if err := rows.Scan(&fingerprint); err != nil {
+			return nil, err
+		}
+		items = append(items, fingerprint)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const touchSkipped = `-- name: TouchSkipped :many
+UPDATE skipped_postings SET seen_at = $1 WHERE fingerprint = ANY($2::text[])
+RETURNING fingerprint
+`
+
+type TouchSkippedParams struct {
+	At           time.Time
+	Fingerprints []string
+}
+
+func (q *Queries) TouchSkipped(ctx context.Context, arg TouchSkippedParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, touchSkipped, arg.At, arg.Fingerprints)
 	if err != nil {
 		return nil, err
 	}

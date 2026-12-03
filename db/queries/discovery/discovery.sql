@@ -89,8 +89,39 @@ ON CONFLICT (ats, slug) DO UPDATE SET company = EXCLUDED.company, config = EXCLU
 RETURNING (xmax = 0)::bool AS inserted;
 
 -- name: EnabledBoards :many
-SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified
+SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified,
+       it_state
 FROM boards WHERE enabled ORDER BY id;
+
+-- name: ITBoards :many
+-- Enabled boards with IT jobs: read in every crawl.
+SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified,
+       it_state, it_jobs, failures
+FROM boards WHERE enabled AND it_state = 'it' ORDER BY id;
+
+-- name: DueBoards :many
+-- Enabled boards without IT jobs that are due at now, new ones first, at most max_per_system per system.
+SELECT id, ats, slug, company, config, etag, last_modified, it_state, it_jobs, failures
+FROM (SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag,
+             coalesce(last_modified, '')::text AS last_modified, it_state, it_jobs, failures, next_check_at,
+             row_number() OVER (PARTITION BY ats ORDER BY next_check_at NULLS FIRST, id) AS n
+      FROM boards
+      WHERE enabled AND it_state <> 'it' AND (next_check_at IS NULL OR next_check_at <= sqlc.arg(now))) due
+WHERE n <= sqlc.arg(max_per_system)::bigint
+ORDER BY next_check_at NULLS FIRST, id
+LIMIT sqlc.arg(max_rows);
+
+-- name: TouchSkipped :many
+UPDATE skipped_postings SET seen_at = sqlc.arg(at) WHERE fingerprint = ANY(sqlc.arg(fingerprints)::text[])
+RETURNING fingerprint;
+
+-- name: InsertSkipped :exec
+INSERT INTO skipped_postings (fingerprint, seen_at)
+SELECT DISTINCT unnest(sqlc.arg(fingerprints)::text[]), sqlc.arg(at)::timestamptz
+ON CONFLICT (fingerprint) DO UPDATE SET seen_at = EXCLUDED.seen_at;
+
+-- name: ForgetSkipped :exec
+DELETE FROM skipped_postings WHERE seen_at < sqlc.arg(before);
 
 -- name: TouchOpenJobs :many
 UPDATE jobs SET last_seen = sqlc.arg(at) WHERE fingerprint = ANY(sqlc.arg(fingerprints)::text[]) AND status = 'open'
@@ -123,16 +154,23 @@ SET checked_at = EXCLUDED.checked_at, recheck_at = EXCLUDED.recheck_at, result =
     board_id = EXCLUDED.board_id;
 
 -- name: SaveBoardState :exec
--- A failed fetch keeps the validators of the last good one.
+-- A failed fetch keeps the validators of the last good one; a gone board loses them.
 UPDATE boards
 SET last_crawled_at = sqlc.arg(at),
+    it_state        = sqlc.arg(it_state)::text,
+    it_jobs         = sqlc.arg(it_jobs)::integer,
+    failures        = sqlc.arg(failures)::smallint,
+    next_check_at   = sqlc.narg(next_check_at)::timestamptz,
     last_error      = nullif(sqlc.arg(last_error)::text, ''),
     company         = CASE WHEN sqlc.arg(company)::text <> ''
                             AND (boards.company = '' OR lower(boards.company) = lower(replace(replace(boards.slug, '-', ' '), '_', ' ')))
                            THEN sqlc.arg(company)::text
                            ELSE boards.company END,
-    etag            = CASE WHEN sqlc.arg(last_error)::text = '' THEN nullif(sqlc.arg(etag)::text, '') ELSE etag END,
-    last_modified   = CASE WHEN sqlc.arg(last_error)::text = '' THEN nullif(sqlc.arg(last_modified)::text, '') ELSE last_modified END
+    etag            = CASE WHEN sqlc.arg(it_state)::text = 'gone' THEN NULL
+                           WHEN sqlc.arg(last_error)::text = '' THEN nullif(sqlc.arg(etag)::text, '') ELSE etag END,
+    last_modified   = CASE WHEN sqlc.arg(it_state)::text = 'gone' THEN NULL
+                           WHEN sqlc.arg(last_error)::text = '' THEN nullif(sqlc.arg(last_modified)::text, '')
+                           ELSE last_modified END
 WHERE id = sqlc.arg(id);
 
 -- name: InsertCoverageReport :exec

@@ -45,7 +45,7 @@ func (CrawlArgs) InsertOpts() river.InsertOpts {
 type crawlWorker struct {
 	river.WorkerDefaults[CrawlArgs]
 	svc     *discovery.Service
-	boards  discovery.Boards
+	boards  discovery.Registry
 	states  discovery.BoardStates
 	client  *sources.Client
 	terms   func(context.Context) (searchTerms, error)
@@ -95,7 +95,7 @@ func (w *crawlWorker) Work(ctx context.Context, job *river.Job[CrawlArgs]) error
 	if err != nil {
 		return err
 	}
-	srcs, ids, err := crawlSources(ctx, w.client, w.boards, terms, w.portals, w.logger)
+	srcs, boards, err := crawlSources(ctx, w.client, w.boards, terms, w.portals, w.logger)
 	if err != nil {
 		return err
 	}
@@ -104,7 +104,8 @@ func (w *crawlWorker) Work(ctx context.Context, job *river.Job[CrawlArgs]) error
 		return err // validators stay as they were, so the next crawl fetches everything again
 	}
 	w.metrics.crawl(ctx, rep, len(srcs), time.Since(start))
-	if err := w.states.SaveBoardStates(ctx, boardStates(ids, rep), time.Now()); err != nil {
+	now := time.Now()
+	if err := w.states.SaveBoardStates(ctx, boardStates(boards, rep, now), now); err != nil {
 		return err
 	}
 	w.logger.InfoContext(ctx, "crawl finished", "run", rep.RunID, "sources", len(srcs), "fetched", rep.Stats.Fetched,
@@ -141,9 +142,9 @@ type boardDiscoveryWorker struct {
 	metrics   *crawlMetrics
 }
 
-// Timeout bounds one run (about 30 companies with a few requests each).
+// Timeout bounds one run: its budget and the checks under way when the budget ends.
 func (w *boardDiscoveryWorker) Timeout(*river.Job[BoardDiscoveryArgs]) time.Duration {
-	return 20 * time.Minute
+	return discovery.DiscoveryBudget + 15*time.Minute
 }
 
 func (w *boardDiscoveryWorker) Work(ctx context.Context, _ *river.Job[BoardDiscoveryArgs]) error {
@@ -158,10 +159,11 @@ func (w *boardDiscoveryWorker) Work(ctx context.Context, _ *river.Job[BoardDisco
 }
 
 // crawlSources lists what a crawl reads: career sites and job boards, search-based sources when users gave search
-// terms (job portals only as configured in portals, read to the last page, #675), and every enabled company board. A board that cannot be built is skipped and logged. ids maps the
-// source name of each board to its ID.
-func crawlSources(ctx context.Context, c *sources.Client, boards discovery.Boards, terms searchTerms, portals []string, logger *slog.Logger) (
-	out []discovery.Source, ids map[string]int64, err error,
+// terms (job portals only as configured in portals, read to the last page, #675), and the company boards of the
+// registry that are due (ADR 0038). A board that cannot be built is skipped and logged. byName maps the source name
+// of each board to the board.
+func crawlSources(ctx context.Context, c *sources.Client, boards discovery.Registry, terms searchTerms, portals []string, logger *slog.Logger) (
+	out []discovery.Source, byName map[string]discovery.Board, err error,
 ) {
 	out = []discovery.Source{sources.NewGoogle(c), sources.NewApple(c, "germany-DEU"), sources.NewArbeitnow(c, 10),
 		sources.NewBerlinStartupJobs(c)}
@@ -202,11 +204,11 @@ func crawlSources(ctx context.Context, c *sources.Client, boards discovery.Board
 			}
 		}
 	}
-	list, err := boards.EnabledBoards(ctx)
+	list, err := boards.CrawlBoards(ctx, time.Now())
 	if err != nil {
 		return nil, nil, err
 	}
-	ids = map[string]int64{}
+	byName = map[string]discovery.Board{}
 	for _, b := range list {
 		src, err := sources.FromBoard(c, sources.Board{ATS: b.ATS, Slug: b.Slug, Company: b.Company, Config: b.Config})
 		if err != nil {
@@ -216,17 +218,23 @@ func crawlSources(ctx context.Context, c *sources.Client, boards discovery.Board
 		if cs, ok := src.(discovery.Conditional); ok {
 			cs.SetValidators(b.Validators)
 		}
-		ids[src.Name()] = b.ID
+		byName[src.Name()] = b
 		out = append(out, src)
 	}
-	return out, ids, nil
+	return out, byName, nil
 }
 
-// boardStates turns a crawl report into the state of each board: its error code, or the validators of its answer.
-func boardStates(ids map[string]int64, rep discovery.Report) []discovery.BoardState {
-	out := make([]discovery.BoardState, 0, len(ids))
-	for name, id := range ids {
-		out = append(out, discovery.BoardState{ID: id, Company: rep.Companies[name], Error: rep.Errors[name], Validators: rep.Validators[name]})
+// boardStates turns a crawl report into the state of each board: its error code or the validators of its answer, and
+// its registry state after the crawl at at.
+func boardStates(boards map[string]discovery.Board, rep discovery.Report, at time.Time) []discovery.BoardState {
+	out := make([]discovery.BoardState, 0, len(boards))
+	for name, b := range boards {
+		reg := b.Registry
+		if o, ok := rep.Outcomes[name]; ok {
+			reg = reg.Next(o, at)
+		}
+		out = append(out, discovery.BoardState{ID: b.ID, Company: rep.Companies[name], Error: rep.Errors[name],
+			Validators: rep.Validators[name], Registry: reg})
 	}
 	slices.SortFunc(out, func(a, b discovery.BoardState) int { return cmp.Compare(a.ID, b.ID) })
 	return out
@@ -237,7 +245,7 @@ func sourceClient(cfg config.Config) *sources.Client {
 	hc := netguard.NewClient(netguard.ClientOptions{Proxy: cfg.EgressProxy, Timeout: 2 * time.Minute})
 	// Client spans only: no trace headers go to third-party sites; netguard still checks every connection.
 	hc.Transport = otelhttp.NewTransport(hc.Transport, otelhttp.WithPropagators(propagation.NewCompositeTextMapPropagator()))
-	return sources.NewClient(hc)
+	return sources.NewClient(hc).WithHostGap(sources.HostGap)
 }
 
 // CleanupArgs removes expired sign-in tokens, sessions, invitations, and screenshots past retention, and seals

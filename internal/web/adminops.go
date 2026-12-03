@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,8 @@ type SourceStat struct {
 	Enabled            bool
 	LastCrawled        *time.Time
 	LastError          string
+	ITState            string // registry state (ADR 0038): unknown, it, none, gone
+	ITJobs             int
 }
 
 // QueueCount is how many jobs of a kind are in a state.
@@ -83,7 +86,7 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, u *identit
 		return
 	}
 	q, state := r.URL.Query().Get("q"), r.URL.Query().Get("state")
-	if state != "failing" && state != "disabled" {
+	if !slices.Contains([]string{"failing", "disabled", "it", "none", "gone", "unknown"}, state) {
 		state = ""
 	}
 	list, total, err := s.Ops.Sources(r.Context(), q, state, 200)
@@ -95,7 +98,7 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, u *identit
 		Back: "/admin/sources?" + url.Values{"q": {q}, "state": {state}}.Encode()}
 	for _, x := range list {
 		row := views.AdminSourceRow{ID: strconv.FormatInt(x.ID, 10), ATS: x.ATS, Slug: x.Slug, Company: x.Company,
-			Enabled: x.Enabled, Error: x.LastError}
+			Enabled: x.Enabled, Error: x.LastError, ITState: x.ITState, ITJobs: x.ITJobs}
 		if x.LastCrawled != nil {
 			row.LastCrawled = views.When(r.Context(), *x.LastCrawled)
 		}

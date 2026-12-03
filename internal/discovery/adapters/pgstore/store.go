@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -383,11 +384,66 @@ func (s *Store) EnabledBoards(ctx context.Context) ([]discovery.Board, error) {
 		rows, err := qs.EnabledBoards(ctx)
 		for _, r := range rows {
 			out = append(out, discovery.Board{ID: r.ID, ATS: r.Ats, Slug: r.Slug, Company: r.Company, Config: r.Config,
-				Validators: discovery.Validators{ETag: r.Etag, LastModified: r.LastModified}})
+				Validators: discovery.Validators{ETag: r.Etag, LastModified: r.LastModified},
+				Registry:   discovery.RegistryEntry{State: discovery.ITState(r.ItState)}})
 		}
 		return err
 	})
 	return out, err
+}
+
+// CrawlBoards lists the boards a crawl at now reads: every enabled board with IT jobs, then the due others.
+func (s *Store) CrawlBoards(ctx context.Context, now time.Time) ([]discovery.Board, error) {
+	var out []discovery.Board
+	board := func(id int64, ats, slug, company string, cfg []byte, etag, lm, state string, itJobs int32, failures int16) discovery.Board {
+		return discovery.Board{ID: id, ATS: ats, Slug: slug, Company: company, Config: cfg,
+			Validators: discovery.Validators{ETag: etag, LastModified: lm},
+			Registry:   discovery.RegistryEntry{State: discovery.ITState(state), ITJobs: int(itJobs), Failures: int(failures)}}
+	}
+	err := s.system(ctx, func(qs *q.Queries) error {
+		it, err := qs.ITBoards(ctx)
+		if err != nil {
+			return err
+		}
+		for _, r := range it {
+			out = append(out, board(r.ID, r.Ats, r.Slug, r.Company, r.Config, r.Etag, r.LastModified, r.ItState, r.ItJobs, r.Failures))
+		}
+		due, err := qs.DueBoards(ctx, q.DueBoardsParams{Now: &now, MaxPerSystem: discovery.MaxChecksPerSystem,
+			MaxRows: discovery.MaxBoardChecks})
+		for _, r := range due {
+			out = append(out, board(r.ID, r.Ats, r.Slug, r.Company, r.Config, r.Etag, r.LastModified, r.ItState, r.ItJobs, r.Failures))
+		}
+		return err
+	})
+	return out, err
+}
+
+// Skipped marks remembered non-IT jobs as seen at and returns the fingerprints it found.
+func (s *Store) Skipped(ctx context.Context, fingerprints []string, at time.Time) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(fingerprints) == 0 {
+		return out, nil
+	}
+	err := s.system(ctx, func(qs *q.Queries) error {
+		fps, err := qs.TouchSkipped(ctx, q.TouchSkippedParams{At: at, Fingerprints: fingerprints})
+		for _, fp := range fps {
+			out[fp] = true
+		}
+		return err
+	})
+	return out, err
+}
+
+// Skip remembers non-IT jobs and forgets those not seen for discovery.SkipMemory.
+func (s *Store) Skip(ctx context.Context, fingerprints []string, at time.Time) error {
+	return s.system(ctx, func(qs *q.Queries) error {
+		if len(fingerprints) > 0 {
+			if err := qs.InsertSkipped(ctx, q.InsertSkippedParams{Fingerprints: fingerprints, At: at}); err != nil {
+				return err
+			}
+		}
+		return qs.ForgetSkipped(ctx, at.Add(-discovery.SkipMemory))
+	})
 }
 
 // BoardCandidates returns open job-board hits of companies without a check that still holds.
@@ -450,13 +506,20 @@ func discoveredBoard(ctx context.Context, qs *q.Queries, b discovery.Board) (id 
 	return id, err == nil, err
 }
 
-// SaveBoardStates records when each board was crawled, its error code and, after a good fetch, its validators.
+// SaveBoardStates records when each board was crawled, its error code, its registry state and, after a good fetch,
+// its validators.
 func (s *Store) SaveBoardStates(ctx context.Context, states []discovery.BoardState, at time.Time) error {
 	return s.system(ctx, func(qs *q.Queries) error {
 		for _, st := range states {
+			r := st.Registry
+			if r.State == "" {
+				r.State = discovery.ITUnknown
+			}
 			if err := qs.SaveBoardState(ctx, q.SaveBoardStateParams{
 				ID: st.ID, At: &at, LastError: st.Error, Company: st.Company,
 				Etag: st.Validators.ETag, LastModified: st.Validators.LastModified,
+				ItState: string(r.State), ItJobs: int32(min(r.ITJobs, math.MaxInt32)), //nolint:gosec // bounded
+				Failures: int16(min(r.Failures, math.MaxInt16)), NextCheckAt: r.NextCheck, //nolint:gosec // bounded
 			}); err != nil {
 				return err
 			}

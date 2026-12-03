@@ -47,7 +47,7 @@ func (o adminOps) Runners(ctx context.Context, now time.Time) ([]web.RunnerStat,
 }
 
 // Sources lists boards matching q (company or slug); state "failing" keeps boards with an error, "disabled" the
-// switched off ones. total counts all matches, the list holds at most limit.
+// switched off ones, "it", "none", "gone" and "unknown" the enabled boards in that registry state. total counts all matches, the list holds at most limit.
 func (o adminOps) Sources(ctx context.Context, q, state string, limit int) (list []web.SourceStat, total int, err error) {
 	where := []string{"true"}
 	args := []any{}
@@ -60,6 +60,9 @@ func (o adminOps) Sources(ctx context.Context, q, state string, limit int) (list
 		where = append(where, "enabled AND last_error IS NOT NULL AND last_error <> ''")
 	case "disabled":
 		where = append(where, "NOT enabled")
+	case "it", "none", "gone", "unknown":
+		args = append(args, state)
+		where = append(where, "enabled AND it_state = $"+strconv.Itoa(len(args)))
 	}
 	cond := strings.Join(where, " AND ") // fixed fragments only; values travel as parameters
 	args = append(args, min(max(limit, 1), 500))
@@ -68,14 +71,15 @@ func (o adminOps) Sources(ctx context.Context, q, state string, limit int) (list
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM boards WHERE "+cond, args[:len(args)-1]...).Scan(&total); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, ats, slug, company, enabled, last_crawled_at, coalesce(last_error, '')
+		rows, err := tx.Query(ctx, `SELECT id, ats, slug, company, enabled, last_crawled_at, coalesce(last_error, ''),
+			       it_state, it_jobs
 			FROM boards WHERE `+cond+` ORDER BY (last_error IS NOT NULL AND last_error <> '') DESC, company, slug LIMIT `+lim, args...)
 		if err != nil {
 			return err
 		}
 		list, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (web.SourceStat, error) {
 			var s web.SourceStat
-			err := r.Scan(&s.ID, &s.ATS, &s.Slug, &s.Company, &s.Enabled, &s.LastCrawled, &s.LastError)
+			err := r.Scan(&s.ID, &s.ATS, &s.Slug, &s.Company, &s.Enabled, &s.LastCrawled, &s.LastError, &s.ITState, &s.ITJobs)
 			return s, err
 		})
 		return err
