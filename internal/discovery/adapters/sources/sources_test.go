@@ -236,6 +236,13 @@ func TestSources(t *testing.T) {
 		}, func(t *testing.T, c *sources.Client) discovery.Source {
 			return board(t, c, "sitemap", "example", "Example Social", `{"url":"https://careers.example.com/sitemap.xml","pattern":"/jobs/(\\d+)/$"}`)
 		}},
+		{"sitemap-employers", map[string][]string{
+			"GET https://jobs.example.com/sitemap.xml.gz":                                      {"sitemap.xml"},
+			"GET https://jobs.example.com/jobposting/013a4943abd47fd20b4c87391ebd0b287ab7568f": {"job1.html"},
+			"GET https://jobs.example.com/jobposting/56c15866f9122a9b6893349b8f8c6ef016aab8b7": {"job2.html"},
+		}, func(t *testing.T, c *sources.Client) discovery.Source {
+			return board(t, c, "sitemap", "example-jobs", "Example Jobs", employersSitemap)
+		}},
 		{"careers", map[string][]string{
 			"GET https://www.beispielwerk.example/karriere": {"page.html"},
 		}, func(t *testing.T, c *sources.Client) discovery.Source {
@@ -437,6 +444,20 @@ func TestArbeitnowKeepsPagesWhenThrottled(t *testing.T) {
 	b, err := sources.NewArbeitnow(cl, 5).Fetch(context.Background())
 	if err != nil || b.Complete || len(b.Postings) == 0 {
 		t.Fatalf("batch = %d postings, complete %v, err %v", len(b.Postings), b.Complete, err)
+	}
+}
+
+// employersSitemap is the config of a job platform's sitemap (BITE).
+const employersSitemap = `{"url":"https://jobs.example.com/sitemap.xml.gz","pattern":"^https://jobs\\.example\\.com/jobposting/([0-9a-f]{40})$","employers":true}`
+
+// A job of a platform's sitemap without an employer is not filed under the platform.
+func TestSitemapEmployersNeedEmployer(t *testing.T) {
+	const u = "https://jobs.example.com/jobposting/8f41c6225787caa4109e54506be44f0aaf9d2ff1"
+	cl, _ := client(t, "sitemap-employers", map[string][]string{"GET " + u: {"job3.html"}})
+	src := board(t, cl, "sitemap", "example-jobs", "Example Jobs", employersSitemap)
+	p := discovery.Posting{Source: src.Name(), ExternalID: "8f41c6225787caa4109e54506be44f0aaf9d2ff1", URL: u, Stub: true}
+	if err := src.(discovery.Detailer).Details(context.Background(), &p); err == nil {
+		t.Fatalf("details = %+v, want an error", p)
 	}
 }
 
