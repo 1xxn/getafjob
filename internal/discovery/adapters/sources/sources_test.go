@@ -246,9 +246,9 @@ func TestSources(t *testing.T) {
 			return board(t, c, "eightfold", "example.com", "Example Software", `{"host":"apply.careers.example.com","api":"pcsx","location":"Germany"}`)
 		}},
 		{"linkedin", map[string][]string{
-			"GET https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=golang&location=Germany&start=0": {"search.html"},
-			"GET https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/4000000001":                                              {"detail1.html"},
-			"GET https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/4000000002":                                              {"detail2.html"},
+			"GET https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?f_TPR=r2592000&keywords=golang&location=Germany&sortBy=DD&start=0": {"search.html"},
+			"GET https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/4000000001":                                                                       {"detail1.html"},
+			"GET https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/4000000002":                                                                       {"detail2.html"},
 		}, func(_ *testing.T, c *sources.Client) discovery.Source {
 			s := sources.NewLinkedIn(c, []string{"golang"}, "Germany")
 			s.MaxPages = 1

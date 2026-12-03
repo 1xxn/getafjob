@@ -61,6 +61,21 @@ func TestNetwork(t *testing.T) {
 		"microsoft": func(t *testing.T) discovery.Source {
 			return board(t, c, "eightfold", "microsoft.com", "Microsoft", `{"host":"apply.careers.microsoft.com","api":"pcsx","location":"Germany"}`)
 		},
+		"linkedin": func(*testing.T) discovery.Source {
+			s := sources.NewLinkedIn(c, []string{"Platform Engineer"}, "Germany")
+			s.MaxPages = 2
+			return s
+		},
+		"xing": func(*testing.T) discovery.Source {
+			s := sources.NewXING(c, []string{"Platform Engineer"}, []string{"Deutschland"})
+			s.MaxPages = 2
+			return s
+		},
+		"stepstone": func(*testing.T) discovery.Source {
+			s := sources.NewStepStone(c, []string{"Platform Engineer"}, []string{"www.stepstone.de"})
+			s.MaxPages = 2
+			return s
+		},
 		"amazon": func(*testing.T) discovery.Source {
 			s := sources.NewAmazon(c, []string{"software"}, "DEU")
 			s.MaxPerQuery = 100

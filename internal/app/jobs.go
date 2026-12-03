@@ -158,7 +158,7 @@ func (w *boardDiscoveryWorker) Work(ctx context.Context, _ *river.Job[BoardDisco
 }
 
 // crawlSources lists what a crawl reads: career sites and job boards, search-based sources when users gave search
-// terms (job portals only as configured in portals), and every enabled company board. A board that cannot be built is skipped and logged. ids maps the
+// terms (job portals only as configured in portals, read to the last page, #675), and every enabled company board. A board that cannot be built is skipped and logged. ids maps the
 // source name of each board to its ID.
 func crawlSources(ctx context.Context, c *sources.Client, boards discovery.Boards, terms searchTerms, portals []string, logger *slog.Logger) (
 	out []discovery.Source, ids map[string]int64, err error,
@@ -181,9 +181,16 @@ func crawlSources(ctx context.Context, c *sources.Client, boards discovery.Board
 		for _, p := range portals {
 			switch p {
 			case "linkedin":
-				li := sources.NewLinkedIn(c, terms.Queries, locs[0])
-				li.Locations = locs
+				// The whole of DACH and remote jobs open to the EU, whatever the cities: missing a job costs more
+				// than reading a page (ADR 0038).
+				li := sources.NewLinkedIn(c, terms.Queries, "Germany")
+				li.Locations = []string{"Germany", "Austria", "Switzerland"}
+				li.Remote = []string{"European Union"}
 				out = append(out, li)
+			case "xing":
+				out = append(out, sources.NewXING(c, terms.Queries, []string{"Deutschland", "Österreich", "Schweiz"}))
+			case "stepstone":
+				out = append(out, sources.NewStepStone(c, terms.Queries, []string{"www.stepstone.de", "www.stepstone.at"}))
 			case "indeed":
 				in := sources.NewIndeed(c, terms.Queries, locs[0])
 				in.Locations = locs

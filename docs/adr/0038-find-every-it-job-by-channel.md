@@ -36,10 +36,11 @@ Chosen option: 2, with company lists as one input among others.
 - **Measure first.** The user reports a job found elsewhere by its link. getafjob says whether it knew the job,
   adds it, and records which channel should have found it. Coverage is the share known before the report; every
   miss names the gap.
-- **Portals list everything.** LinkedIn, Indeed, Glassdoor, XING and StepStone read the public listings of the
-  users' searches to the last page each portal serves, for Germany, Austria, Switzerland and remote. They are on
-  by default. Applying there stays with the user (login, 0015); a company board found for the same job replaces
-  the portal copy (the existing merge).
+- **Portals list everything.** LinkedIn, XING and StepStone read the public listings of the users' searches to the
+  last page each portal serves, for Germany, Austria, Switzerland and remote, within a time budget per crawl. They
+  are on by default. Indeed and Glassdoor answer every crawler with a bot check (#571), so they stay off (0015);
+  their jobs come in by link (#674). Applying on a portal stays with the user (login, 0015); a company board found
+  for the same job replaces the portal copy (the existing merge).
 - **One board registry.** Every board getafjob knows (listed, discovered, enumerated) has a state: has IT jobs
   (read every crawl), no IT jobs (checked weekly), gone. Budgets per crawl and per host replace the fixed 30 checks
   per discovery run. From registry boards only IT jobs are stored, decided by the title dictionary at ingest, so
