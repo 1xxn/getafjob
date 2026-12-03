@@ -1,6 +1,10 @@
 package views
 
-import "github.com/1xxn/getafjob/internal/web/views/ui"
+import (
+	"context"
+
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
 
 // AdminRunnerRow is one runner; Quiet marks one without a run for a while.
 type AdminRunnerRow struct {
@@ -19,6 +23,8 @@ type AdminRunnersData struct {
 type AdminSourceRow struct {
 	ID, ATS, Slug, Company, LastCrawled, Error string
 	Enabled                                    bool
+	ITState                                    string // registry state: unknown, it, none, gone
+	ITJobs                                     int
 }
 
 // AdminSourcesData is the sources page: a filter, the boards and the crawl.
@@ -71,6 +77,18 @@ func switchAction(enabled bool) string {
 		return "disable"
 	}
 	return "enable"
+}
+
+// registryLabel says what the registry knows of a board's jobs.
+func registryLabel(ctx context.Context, s AdminSourceRow) string {
+	switch s.ITState {
+	case "it":
+		return T(ctx, "admin.sources.reg.it", "n", s.ITJobs)
+	case "none", "gone":
+		return T(ctx, "admin.sources.reg."+s.ITState)
+	default:
+		return T(ctx, "admin.sources.reg.unknown")
+	}
 }
 
 func sourceName(s AdminSourceRow) string {
@@ -130,7 +148,11 @@ templ AdminSourcesPage(d AdminSourcesData) {
 				@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "state", Label: T(ctx, "admin.sources.state"), HideLabel: true},
 					Options: []ui.Option{{Value: "", Label: T(ctx, "admin.sources.state.all"), Selected: d.State == ""},
 						{Value: "failing", Label: T(ctx, "admin.sources.state.failing"), Selected: d.State == "failing"},
-						{Value: "disabled", Label: T(ctx, "admin.sources.state.disabled"), Selected: d.State == "disabled"}}})
+						{Value: "disabled", Label: T(ctx, "admin.sources.state.disabled"), Selected: d.State == "disabled"},
+						{Value: "it", Label: T(ctx, "admin.sources.state.it"), Selected: d.State == "it"},
+						{Value: "none", Label: T(ctx, "admin.sources.state.none"), Selected: d.State == "none"},
+						{Value: "gone", Label: T(ctx, "admin.sources.state.gone"), Selected: d.State == "gone"},
+						{Value: "unknown", Label: T(ctx, "admin.sources.state.unknown"), Selected: d.State == "unknown"}}})
 				@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.sources.filter"), Type: "submit", Icon: "filter"})
 			</form>
 			<form method="post" action="/admin/sources/crawl">
@@ -165,7 +187,7 @@ templ AdminSourcesPage(d AdminSourcesData) {
 								}
 							</span>
 							<span class="adm-meta">
-								{ s.Slug }
+								{ s.Slug + " · " + registryLabel(ctx, s) }
 								if s.LastCrawled != "" {
 									{ " · " + T(ctx, "admin.sources.crawled", "time", s.LastCrawled) }
 								}

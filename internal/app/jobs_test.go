@@ -5,9 +5,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/1xxn/getafjob/internal/discovery"
 	"github.com/1xxn/getafjob/internal/discovery/adapters/sources"
@@ -16,11 +16,7 @@ import (
 
 type fakeBoards []discovery.Board
 
-func (f fakeBoards) ImportBoards(context.Context, []discovery.Board) (int, int, error) {
-	return 0, 0, nil
-}
-
-func (f fakeBoards) EnabledBoards(context.Context) ([]discovery.Board, error) { return f, nil }
+func (f fakeBoards) CrawlBoards(context.Context, time.Time) ([]discovery.Board, error) { return f, nil }
 
 func names(srcs []discovery.Source) string {
 	out := make([]string, len(srcs))
@@ -74,14 +70,35 @@ func TestAdminCrawl(t *testing.T) {
 }
 
 func TestBoardStates(t *testing.T) {
-	ids := map[string]int64{"greenhouse:acme": 1, "lever:umbrella": 2, "ashby:globex": 3}
+	at := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	boards := map[string]discovery.Board{
+		"greenhouse:acme": {ID: 1}, "lever:umbrella": {ID: 2, Registry: discovery.RegistryEntry{State: discovery.ITListed}},
+		"ashby:globex": {ID: 3, Registry: discovery.RegistryEntry{State: discovery.ITListed}},
+	}
 	rep := discovery.Report{
 		Errors:     map[string]string{"lever:umbrella": "http_503"},
 		Validators: map[string]discovery.Validators{"greenhouse:acme": {ETag: `"a"`}},
+		Outcomes: map[string]discovery.SourceOutcome{"greenhouse:acme": {ITJobs: 2}, "lever:umbrella": {Error: "http_503"},
+			"ashby:globex": {}},
 	}
-	got := boardStates(ids, rep)
-	want := []discovery.BoardState{{ID: 1, Validators: discovery.Validators{ETag: `"a"`}}, {ID: 2, Error: "http_503"}, {ID: 3}}
-	if !slices.Equal(got, want) {
-		t.Errorf("states = %+v", got)
+	got := boardStates(boards, rep, at)
+	type row struct {
+		id       int64
+		err      string
+		etag     string
+		state    discovery.ITState
+		failures int
+		next     bool
+	}
+	want := []row{{1, "", `"a"`, discovery.ITListed, 0, false}, {2, "http_503", "", discovery.ITListed, 1, false},
+		{3, "", "", discovery.ITNone, 0, true}}
+	if len(got) != len(want) {
+		t.Fatalf("states = %+v", got)
+	}
+	for i, g := range got {
+		r := row{g.ID, g.Error, g.Validators.ETag, g.Registry.State, g.Registry.Failures, g.Registry.NextCheck != nil}
+		if r != want[i] {
+			t.Errorf("state %d = %+v, want %+v", i, r, want[i])
+		}
 	}
 }

@@ -82,7 +82,8 @@ func TestBoardDiscovery(t *testing.T) {
 		hit("Beispiel", "QA Lead"),
 	}}
 	finder := &fakeFinder{}
-	d := discovery.NewBoardDiscovery(checks, fakeKnown{{ATS: "greenhouse", Slug: "beispiel", Company: "Beispiel"}}, finder)
+	d := discovery.NewBoardDiscovery(checks, fakeKnown{{ATS: "greenhouse", Slug: "beispiel", Company: "Beispiel"},
+		{ATS: "lever", Slug: "muster", Company: "Muster", Registry: discovery.RegistryEntry{State: discovery.ITGone}}}, finder)
 	st, err := d.Run(t.Context())
 	if err != nil || st != (discovery.DiscoveryStats{Checked: 3, Found: 1, Added: 1, Errors: 1}) {
 		t.Fatalf("stats = %+v, %v", st, err)
@@ -116,5 +117,18 @@ func TestBoardDiscoveryCanceled(t *testing.T) {
 	cancel()
 	if _, err := discovery.NewBoardDiscovery(checks, fakeKnown{}, &fakeFinder{}).Run(ctx); !errors.Is(err, context.Canceled) || checks.recorded != nil {
 		t.Errorf("err = %v, recorded = %v", err, checks.recorded)
+	}
+}
+
+func TestBoardDiscoveryBudget(t *testing.T) {
+	checks := &fakeChecks{hits: []discovery.Hit{hit("Acme", "Go Developer"), hit("Beispiel", "QA Lead")}}
+	finder := &fakeFinder{}
+	known := fakeKnown{{ATS: "greenhouse", Slug: "beispiel", Company: "Beispiel"}}
+	st, err := discovery.NewBoardDiscovery(checks, known, finder).WithBudget(0).Run(t.Context())
+	if err != nil || st != (discovery.DiscoveryStats{}) || len(finder.asked) != 0 {
+		t.Fatalf("stats = %+v, %v, asked %v", st, err, finder.asked)
+	}
+	if len(checks.recorded) != 1 || checks.recorded[0].CompanyKey != "beispiel" {
+		t.Errorf("recorded = %+v", checks.recorded) // only the company with a known board, no request
 	}
 }

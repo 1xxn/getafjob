@@ -23,6 +23,7 @@ var publicTables = map[string]bool{
 	"job_snapshots":      true,
 	"board_checks":       true,
 	"coverage_reports":   true,
+	"skipped_postings":   true,
 	"schema_migrations":  true,
 	"river_job":          true,
 	"river_leader":       true,

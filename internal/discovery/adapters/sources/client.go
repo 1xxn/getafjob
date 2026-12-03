@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/1xxn/getafjob/internal/discovery"
@@ -33,6 +34,60 @@ type Client struct {
 	attempts  int
 	backoff   func(attempt int) time.Duration
 	sleep     func(ctx context.Context, d time.Duration) error
+	pace      *pacer // nil: no pause between requests to one host
+}
+
+// HostGap is the least time between two requests to one host (ADR 0038): many boards share the host of their system.
+const HostGap = time.Second
+
+// pacer spaces requests per host: each request takes the next free slot of its host.
+type pacer struct {
+	mu   sync.Mutex
+	gap  time.Duration
+	next map[string]time.Time
+}
+
+// maxPacedHosts bounds the slots kept; past slots are dropped when it is reached.
+const maxPacedHosts = 10000
+
+// slot reserves the next request to host and returns how long to wait for it.
+func (p *pacer) slot(host string, now time.Time) time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.next) >= maxPacedHosts {
+		for h, t := range p.next {
+			if !t.After(now) {
+				delete(p.next, h)
+			}
+		}
+	}
+	t := p.next[host]
+	if t.Before(now) {
+		t = now
+	}
+	p.next[host] = t.Add(p.gap)
+	return t.Sub(now)
+}
+
+// waitHost waits for the next free slot of the host of u.
+func (c *Client) waitHost(ctx context.Context, u string) error {
+	if c.pace == nil {
+		return nil
+	}
+	host := u // an address that does not parse fails in the request; it still takes a slot
+	if p, err := url.Parse(u); err == nil {
+		host = strings.ToLower(p.Host)
+	}
+	if d := c.pace.slot(host, time.Now()); d > 0 {
+		return c.sleep(ctx, d)
+	}
+	return nil
+}
+
+// WithHostGap spaces the requests to one host by gap, across every copy of the client (Once).
+func (c *Client) WithHostGap(gap time.Duration) *Client {
+	c.pace = &pacer{gap: gap, next: map[string]time.Time{}}
+	return c
 }
 
 // NewClient returns a client on hc (netguard.NewClient with the egress proxy in production).
@@ -187,6 +242,9 @@ func (c *Client) fetch(ctx context.Context, src string, r request) (answer, erro
 			if err := c.sleep(ctx, wait); err != nil {
 				return answer{}, err
 			}
+		}
+		if err := c.waitHost(ctx, r.url); err != nil {
+			return answer{}, &discovery.SourceError{Source: src, Code: code(ctx, err)}
 		}
 		a, err := c.once(ctx, r)
 		if err == nil {

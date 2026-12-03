@@ -47,6 +47,7 @@ type Stats struct {
 	Changes       map[Change]int `json:"changes"`
 	Closed        int            `json:"closed"`
 	Rechecked     int            `json:"rechecked,omitempty"` // jobs added by URL whose page was looked at again
+	NotIT         int            `json:"not_it,omitempty"`    // jobs of company sources left out: not IT jobs
 }
 
 // CrawlRun records one crawl's metadata and statistics.
@@ -72,6 +73,12 @@ type Store interface {
 	// Upsert records one posting; duplicate reports a job-board copy of a job already in the index. An empty
 	// description keeps the stored one.
 	Upsert(ctx context.Context, runID int64, p Posting, at time.Time) (change Change, duplicate bool, err error)
+	// Skipped marks the jobs of fingerprints that were judged not to be IT jobs as seen at, and returns the
+	// fingerprints it found.
+	Skipped(ctx context.Context, fingerprints []string, at time.Time) (map[string]bool, error)
+	// Skip remembers jobs that are not IT jobs, so their pages are not loaded again; it forgets those not seen for
+	// SkipMemory.
+	Skip(ctx context.Context, fingerprints []string, at time.Time) error
 	// UpsertPosting records one posting directly (e.g. from single URL ingestion) and returns its ID.
 	UpsertPosting(ctx context.Context, p Posting, at time.Time) (id int64, change Change, err error)
 	OpenJobs(ctx context.Context, sources []string) ([]OpenJob, error)
@@ -96,15 +103,17 @@ type Board struct {
 	Company    string
 	Config     []byte
 	Validators Validators
+	Registry   RegistryEntry
 }
 
 // BoardState is what a crawl leaves on a board: validators of a successful fetch, or an error code (validators
-// then stay as they were).
+// then stay as they were, unless the board is gone), and its registry state.
 type BoardState struct {
 	ID         int64
 	Company    string
 	Validators Validators
 	Error      string
+	Registry   RegistryEntry
 }
 
 // Boards stores the boards to crawl.
@@ -112,6 +121,13 @@ type Boards interface {
 	// ImportBoards adds new boards and refreshes name and config of known ones; enabled and crawl state stay.
 	ImportBoards(ctx context.Context, boards []Board) (inserted, updated int, err error)
 	EnabledBoards(ctx context.Context) ([]Board, error)
+}
+
+// Registry lists the boards a crawl reads.
+type Registry interface {
+	// CrawlBoards lists the boards a crawl at now reads: every enabled board with IT jobs, and of the others those
+	// that are due, new ones first, at most MaxBoardChecks and MaxChecksPerSystem per system.
+	CrawlBoards(ctx context.Context, now time.Time) ([]Board, error)
 }
 
 // BoardStates records the outcome of a crawl per board.
