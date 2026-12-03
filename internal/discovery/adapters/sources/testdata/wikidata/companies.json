@@ -1,0 +1,15 @@
+{
+  "head": {"vars": ["site", "de", "en"]},
+  "results": {"bindings": [
+    {"site": {"type": "uri", "value": "https://www.muster.de/unternehmen/"},
+     "de": {"xml:lang": "de", "type": "literal", "value": "Muster AG"},
+     "en": {"xml:lang": "en", "type": "literal", "value": "Muster Inc."}},
+    {"site": {"type": "uri", "value": "http://Beispiel-Labs.de"},
+     "en": {"xml:lang": "en", "type": "literal", "value": "Beispiel Labs"}},
+    {"site": {"type": "uri", "value": "https://karriere.muster.de/"},
+     "de": {"xml:lang": "de", "type": "literal", "value": "Muster Holding"}},
+    {"site": {"type": "uri", "value": "ftp://files.example.de/"}},
+    {"site": {"type": "uri", "value": "https://192.168.1.1/"}},
+    {"site": {"type": "uri", "value": "https://ohne-name.at"}}
+  ]}
+}
