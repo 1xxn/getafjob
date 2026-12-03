@@ -102,6 +102,15 @@ func (q *Queries) BoardCandidates(ctx context.Context, arg BoardCandidatesParams
 	return items, nil
 }
 
+const clearTenantCounts = `-- name: ClearTenantCounts :exec
+DELETE FROM ats_tenants
+`
+
+func (q *Queries) ClearTenantCounts(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, clearTenantCounts)
+	return err
+}
+
 const closeJob = `-- name: CloseJob :one
 UPDATE jobs SET status = 'closed', closed_at = $2 WHERE id = $1 AND status = 'open'
 RETURNING title, location, content_hash
@@ -459,6 +468,30 @@ func (q *Queries) InsertDiscoveredBoard(ctx context.Context, arg InsertDiscovere
 	return id, err
 }
 
+const insertEnumeratedBoards = `-- name: InsertEnumeratedBoards :execrows
+INSERT INTO boards (ats, slug, config, origin)
+SELECT b.ats, b.slug, b.config::jsonb, 'enumerated'
+FROM (SELECT unnest($1::text[]) AS ats, unnest($2::text[]) AS slug,
+             unnest($3::text[]) AS config) AS b
+WHERE NOT EXISTS (SELECT 1 FROM boards o WHERE o.ats = b.ats AND lower(o.slug) = lower(b.slug))
+ON CONFLICT (ats, slug) DO NOTHING
+`
+
+type InsertEnumeratedBoardsParams struct {
+	Ats     []string
+	Slugs   []string
+	Configs []string
+}
+
+// Boards from a URL index (#677); a board known under any spelling of its slug stays as it is.
+func (q *Queries) InsertEnumeratedBoards(ctx context.Context, arg InsertEnumeratedBoardsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertEnumeratedBoards, arg.Ats, arg.Slugs, arg.Configs)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertJob = `-- name: InsertJob :one
 INSERT INTO jobs (fingerprint, match_key, source, external_id, company, title, location, workplace, url, apply_url,
                   description, posted, salary_min, salary_max, salary_currency, content_hash, first_seen, last_seen)
@@ -556,6 +589,31 @@ func (q *Queries) InsertSnapshot(ctx context.Context, arg InsertSnapshotParams) 
 		arg.ContentHash,
 		arg.Diff,
 		arg.CreatedAt,
+	)
+	return err
+}
+
+const insertTenantCounts = `-- name: InsertTenantCounts :exec
+INSERT INTO ats_tenants (system, supported, tenants, crawl, counted_at)
+SELECT unnest($1::text[]), unnest($2::boolean[]), unnest($3::bigint[]),
+       $4::text, $5::timestamptz
+`
+
+type InsertTenantCountsParams struct {
+	Systems   []string
+	Supported []bool
+	Tenants   []int64
+	Crawl     string
+	CountedAt time.Time
+}
+
+func (q *Queries) InsertTenantCounts(ctx context.Context, arg InsertTenantCountsParams) error {
+	_, err := q.db.Exec(ctx, insertTenantCounts,
+		arg.Systems,
+		arg.Supported,
+		arg.Tenants,
+		arg.Crawl,
+		arg.CountedAt,
 	)
 	return err
 }
@@ -824,6 +882,17 @@ func (q *Queries) StartRun(ctx context.Context, arg StartRunParams) (int64, erro
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const tenantCrawl = `-- name: TenantCrawl :one
+SELECT coalesce(max(crawl), '')::text FROM ats_tenants
+`
+
+func (q *Queries) TenantCrawl(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, tenantCrawl)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const touchOpenJobs = `-- name: TouchOpenJobs :many

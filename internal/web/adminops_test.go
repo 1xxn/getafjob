@@ -37,6 +37,11 @@ func (f *fakeOps) Queue(context.Context, time.Time) ([]web.QueueCount, []web.Que
 		[]web.QueueFailure{{ID: 42, Kind: "match", State: "discarded", Attempt: 3, Error: "boom", At: time.Now()}}, nil
 }
 
+func (f *fakeOps) Tenants(context.Context) (web.TenantCensus, error) {
+	return web.TenantCensus{Crawl: "CC-MAIN-2026-47", At: time.Now(), Systems: []web.TenantStat{
+		{System: "greenhouse", Supported: true, Tenants: 6517}, {System: "teamtailor", Tenants: 878}}}, nil
+}
+
 func (f *fakeOps) Retry(_ context.Context, id int64) error {
 	f.retried = append(f.retried, id)
 	return nil
@@ -54,7 +59,9 @@ func TestAdminOpsPages(t *testing.T) {
 		"/admin/sources": `data-source="7"`,
 		// the coverage of jobs found elsewhere stands above the boards (#674), here still without reports
 		"/admin/sources?q=": `id="adm-coverage"`,
-		"/admin/queue":      `data-job="42"`,
+		// the job systems of the URL index, those without an adapter included (#677)
+		"/admin/sources?state=": `data-system="teamtailor"`,
+		"/admin/queue":          `data-job="42"`,
 	} {
 		if rec := a.do(http.MethodGet, path, nil, user, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("user sees %s: %d", path, rec.Code)

@@ -87,6 +87,23 @@ func (o adminOps) Sources(ctx context.Context, q, state string, limit int) (list
 	return list, total, err
 }
 
+// Tenants lists the job systems of the URL index read last, most tenants first (#677).
+func (o adminOps) Tenants(ctx context.Context) (c web.TenantCensus, err error) {
+	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT system, supported, tenants, crawl, counted_at FROM ats_tenants ORDER BY tenants DESC, system`)
+		if err != nil {
+			return err
+		}
+		c.Systems, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (web.TenantStat, error) {
+			var s web.TenantStat
+			err := r.Scan(&s.System, &s.Supported, &s.Tenants, &c.Crawl, &c.At)
+			return s, err
+		})
+		return err
+	})
+	return c, err
+}
+
 // SetSourceEnabled switches a board on or off; false when there is none with the ID.
 func (o adminOps) SetSourceEnabled(ctx context.Context, id int64, enabled bool) (bool, error) {
 	var n int64

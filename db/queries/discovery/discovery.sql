@@ -191,3 +191,23 @@ FROM coverage_reports
 WHERE reported_at >= $1 AND outcome IN ('new', 'unreadable')
 GROUP BY channel, host
 ORDER BY channel, n DESC, host;
+
+-- name: InsertEnumeratedBoards :execrows
+-- Boards from a URL index (#677); a board known under any spelling of its slug stays as it is.
+INSERT INTO boards (ats, slug, config, origin)
+SELECT b.ats, b.slug, b.config::jsonb, 'enumerated'
+FROM (SELECT unnest(sqlc.arg(ats)::text[]) AS ats, unnest(sqlc.arg(slugs)::text[]) AS slug,
+             unnest(sqlc.arg(configs)::text[]) AS config) AS b
+WHERE NOT EXISTS (SELECT 1 FROM boards o WHERE o.ats = b.ats AND lower(o.slug) = lower(b.slug))
+ON CONFLICT (ats, slug) DO NOTHING;
+
+-- name: ClearTenantCounts :exec
+DELETE FROM ats_tenants;
+
+-- name: InsertTenantCounts :exec
+INSERT INTO ats_tenants (system, supported, tenants, crawl, counted_at)
+SELECT unnest(sqlc.arg(systems)::text[]), unnest(sqlc.arg(supported)::boolean[]), unnest(sqlc.arg(tenants)::bigint[]),
+       sqlc.arg(crawl)::text, sqlc.arg(counted_at)::timestamptz;
+
+-- name: TenantCrawl :one
+SELECT coalesce(max(crawl), '')::text FROM ats_tenants;
