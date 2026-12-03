@@ -1,0 +1,31 @@
+{
+  "complete": true,
+  "postings": [
+    {
+      "Source": "coveto:k12345",
+      "ExternalID": "1268",
+      "Company": "Musterwerk GmbH",
+      "Title": "Backend-Entwickler Go (w/m/d)",
+      "Location": "München, DE",
+      "URL": "https://k12345.coveto.de/job-backend-entwickler-go-w-m-d-muenchen-1268.html",
+      "ApplyURL": "",
+      "Description": "Du entwickelst Dienste in Go und PostgreSQL.",
+      "Posted": "2026-11-29",
+      "Workplace": "",
+      "Extra": null
+    },
+    {
+      "Source": "coveto:k12345",
+      "ExternalID": "1295",
+      "Company": "Musterwerk GmbH",
+      "Title": "Werkstudent IT-Support (w/m/d)",
+      "Location": "Augsburg, DE",
+      "URL": "https://k12345.coveto.de/job-werkstudent-it-support-w-m-d-augsburg-1295.html",
+      "ApplyURL": "",
+      "Description": "Du betreust Windows-Clients.",
+      "Posted": "",
+      "Workplace": "",
+      "Extra": null
+    }
+  ]
+}

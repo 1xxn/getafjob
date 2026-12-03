@@ -38,46 +38,24 @@ func (s *Rexx) Fetch(ctx context.Context) (discovery.Batch, error) {
 	company := or(s.company, pretty(strings.TrimSuffix(s.slug, "-portal")))
 	var out []discovery.Posting
 	seen := map[string]bool{}
-	z := xhtml.NewTokenizer(bytes.NewReader(b))
-	var href string
-	var title strings.Builder
-	for {
-		tt := z.Next()
-		switch tt {
-		case xhtml.ErrorToken:
-			return discovery.Batch{Postings: out, Complete: len(out) < maxRexxJobs}, nil
-		case xhtml.StartTagToken:
-			if name, attrs := z.TagName(); string(name) == "a" && attrs {
-				href, title = tagAttr(z, "href"), strings.Builder{}
-			}
-		case xhtml.TextToken:
-			if href != "" {
-				title.Write(z.Text())
-			}
-		case xhtml.EndTagToken:
-			if name, _ := z.TagName(); string(name) != "a" || href == "" {
-				continue
-			}
-			u, t := href, strings.Join(strings.Fields(title.String()), " ")
-			href = ""
-			path, ok := strings.CutPrefix(u, "https://"+host)
-			if !ok {
-				continue
-			}
-			path, _, _ = strings.Cut(path, "?") // drop the session id
-			m := rexxJob.FindStringSubmatch(path)
-			if m == nil || t == "" || len(t) > 300 || seen[m[1]] {
-				continue
-			}
-			seen[m[1]] = true
-			out = append(out, discovery.Posting{Source: s.Name(), ExternalID: m[1], Company: company, Title: t,
-				URL: "https://" + host + path})
-			if len(out) >= maxRexxJobs {
-				return discovery.Batch{Postings: out}, nil
-			}
-		case xhtml.SelfClosingTagToken, xhtml.CommentToken, xhtml.DoctypeToken:
+	for _, l := range pageLinks(b) {
+		path, ok := strings.CutPrefix(l.href, "https://"+host)
+		if !ok {
+			continue
+		}
+		path, _, _ = strings.Cut(path, "?") // drop the session id
+		m := rexxJob.FindStringSubmatch(path)
+		if m == nil || l.text == "" || len(l.text) > 300 || seen[m[1]] {
+			continue
+		}
+		seen[m[1]] = true
+		out = append(out, discovery.Posting{Source: s.Name(), ExternalID: m[1], Company: company, Title: l.text,
+			URL: "https://" + host + path})
+		if len(out) >= maxRexxJobs {
+			return discovery.Batch{Postings: out}, nil
 		}
 	}
+	return discovery.Batch{Postings: out, Complete: true}, nil
 }
 
 // Details implements discovery.Detailer: the job page's JobPosting adds description, place and date.
@@ -94,6 +72,37 @@ func (s *Rexx) Details(ctx context.Context, p *discovery.Posting) error {
 	jobs[0].fill(p, p.Company)
 	p.Title = or(p.Title, title)
 	return nil
+}
+
+// pageLink is a link of a page and its text, spaces collapsed.
+type pageLink struct{ href, text string }
+
+// pageLinks returns the links of a page in order.
+func pageLinks(b []byte) []pageLink {
+	var out []pageLink
+	z := xhtml.NewTokenizer(bytes.NewReader(b))
+	var href string
+	var text strings.Builder
+	for {
+		switch z.Next() {
+		case xhtml.ErrorToken:
+			return out
+		case xhtml.StartTagToken:
+			if name, attrs := z.TagName(); string(name) == "a" && attrs {
+				href, text = tagAttr(z, "href"), strings.Builder{}
+			}
+		case xhtml.TextToken:
+			if href != "" {
+				text.Write(z.Text())
+			}
+		case xhtml.EndTagToken:
+			if name, _ := z.TagName(); string(name) == "a" && href != "" {
+				out = append(out, pageLink{href: href, text: strings.Join(strings.Fields(text.String()), " ")})
+				href = ""
+			}
+		case xhtml.SelfClosingTagToken, xhtml.CommentToken, xhtml.DoctypeToken:
+		}
+	}
 }
 
 // tagAttr returns the value of the named attribute of the current tag.

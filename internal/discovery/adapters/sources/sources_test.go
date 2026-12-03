@@ -303,6 +303,44 @@ func TestSources(t *testing.T) {
 		}, func(t *testing.T, c *sources.Client) discovery.Source {
 			return board(t, c, "rexx", "musterwerk-portal", "", "")
 		}},
+		{"umantis", map[string][]string{
+			"GET https://recruitingapp-1234.de.umantis.com/Jobs/1?lang=ger":             {"list.html"},
+			"GET https://recruitingapp-1234.de.umantis.com/Jobs/1?lang=ger&tc66856=p2":  {"list2.html"},
+			"GET https://recruitingapp-1234.de.umantis.com/Jobs/1?lang=ger&tc66856=p3":  {"list3.html"},
+			"GET https://recruitingapp-1234.de.umantis.com/Vacancies/101/Description/1": {"job101.html"},
+			"GET https://recruitingapp-1234.de.umantis.com/Vacancies/102/Description/1": {"job102.html"},
+			"GET https://recruitingapp-1234.de.umantis.com/Vacancies/103/Description/1": {"job103.html"},
+		}, func(t *testing.T, c *sources.Client) discovery.Source {
+			return board(t, c, "umantis", "recruitingapp-1234", "", "")
+		}},
+		{"dvinci", map[string][]string{
+			"GET https://musterwerk.dvinci-hr.com/jobPublication/list.json": {"list.json"},
+		}, func(t *testing.T, c *sources.Client) discovery.Source {
+			return board(t, c, "dvinci", "musterwerk", "", "")
+		}},
+		{"concludis", map[string][]string{
+			"GET https://musterwerk.concludis.de/prj/lst/a181a603769c1f98ad927e7367c7aa51/GesamtlisteOffenePositionen.htm":         {"list.html"},
+			"GET https://musterwerk.concludis.de/prj/shw/15756c350dae3457b2718a29dc0018cb_0/6912/Backend-Entwickler_Go_m_w_d.htm":  {"job6912.html"},
+			"GET https://musterwerk.concludis.de/prj/shw/2b763288faedb7707c0748abe015ab6c_0/7347/Werkstudent_IT-Support_m_w_d.htm": {"job7347.html"},
+		}, func(t *testing.T, c *sources.Client) discovery.Source {
+			return board(t, c, "concludis", "musterwerk", "", "")
+		}},
+		{"coveto", map[string][]string{
+			"GET https://k12345.coveto.de/public/jobs/":                                        {"page1.html"},
+			"GET https://k12345.coveto.de/public/jobs/?page=2":                                 {"page2.html"},
+			"GET https://k12345.coveto.de/public/jobs/?page=3":                                 {"page3.html"},
+			"GET https://k12345.coveto.de/job-backend-entwickler-go-w-m-d-muenchen-1268.html":  {"job1268.html"},
+			"GET https://k12345.coveto.de/job-werkstudent-it-support-w-m-d-augsburg-1295.html": {"job1295.html"},
+		}, func(t *testing.T, c *sources.Client) discovery.Source {
+			return board(t, c, "coveto", "k12345", "", "")
+		}},
+		{"heyrecruit", map[string][]string{
+			"GET https://musterwerk.heyrecruit.de/":                                   {"page.html"},
+			"GET https://musterwerk.heyrecruit.de/?page=job&id=137062&location=16530": {"job137062.html"},
+			"GET https://musterwerk.heyrecruit.de/?page=job&id=146786&location=21348": {"job146786.html"},
+		}, func(t *testing.T, c *sources.Client) discovery.Source {
+			return board(t, c, "heyrecruit", "musterwerk", "", "")
+		}},
 		{"successfactors", map[string][]string{
 			"GET https://jobs.beispielwerk.example/search/?locationsearch=Germany&q=&startrow=0":  {"search.html"},
 			"GET https://jobs.beispielwerk.example/search/?locationsearch=Germany&q=&startrow=25": {"empty.html"},
@@ -397,13 +435,14 @@ func TestArbeitnowKeepsPagesWhenThrottled(t *testing.T) {
 func TestSourceNames(t *testing.T) {
 	cl := sources.NewClient(http.DefaultClient)
 	var names []string
-	for _, ats := range []string{"greenhouse", "ashby", "lever", "smartrecruiters", "personio", "recruitee", "workable", "softgarden", "join", "teamtailor"} {
+	for _, ats := range []string{"greenhouse", "ashby", "lever", "smartrecruiters", "personio", "recruitee", "workable", "softgarden", "join", "teamtailor", "dvinci", "concludis", "coveto", "heyrecruit"} {
 		names = append(names, board(t, cl, ats, "acme", "", "").Name())
 	}
 	names = append(names, board(t, cl, "rexx", "acme-portal", "", "").Name())
+	names = append(names, board(t, cl, "umantis", "recruitingapp-1", "", "").Name())
 	names = append(names, board(t, cl, "successfactors", "acme", "ACME", `{"host":"jobs.acme.example"}`).Name())
 	sort.Strings(names)
-	want := "ashby:acme greenhouse:acme join:acme lever:acme personio:acme recruitee:acme rexx:acme-portal smartrecruiters:acme softgarden:acme successfactors:acme teamtailor:acme workable:acme"
+	want := "ashby:acme concludis:acme coveto:acme dvinci:acme greenhouse:acme heyrecruit:acme join:acme lever:acme personio:acme recruitee:acme rexx:acme-portal smartrecruiters:acme softgarden:acme successfactors:acme teamtailor:acme umantis:recruitingapp-1 workable:acme"
 	if got := strings.Join(names, " "); got != want {
 		t.Fatalf("names = %s", got)
 	}

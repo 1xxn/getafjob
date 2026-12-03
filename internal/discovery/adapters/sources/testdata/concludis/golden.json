@@ -1,0 +1,31 @@
+{
+  "complete": true,
+  "postings": [
+    {
+      "Source": "concludis:musterwerk",
+      "ExternalID": "6912",
+      "Company": "Musterwerk GmbH",
+      "Title": "Backend-Entwickler Go \u0026 Kubernetes (m/w/d)",
+      "Location": "Hamburg, DE",
+      "URL": "https://musterwerk.concludis.de/prj/shw/15756c350dae3457b2718a29dc0018cb_0/6912/Backend-Entwickler_Go_m_w_d.htm",
+      "ApplyURL": "",
+      "Description": "Backend-Entwickler Go\n\nDu entwickelst Dienste in Go.",
+      "Posted": "2026-11-20",
+      "Workplace": "",
+      "Extra": null
+    },
+    {
+      "Source": "concludis:musterwerk",
+      "ExternalID": "7347",
+      "Company": "Musterwerk",
+      "Title": "Werkstudent IT-Support (m/w/d)",
+      "Location": "Bremen, DE",
+      "URL": "https://musterwerk.concludis.de/prj/shw/2b763288faedb7707c0748abe015ab6c_0/7347/Werkstudent_IT-Support_m_w_d.htm",
+      "ApplyURL": "",
+      "Description": "Du betreust Windows-Clients.",
+      "Posted": "2026-11-25",
+      "Workplace": "",
+      "Extra": null
+    }
+  ]
+}
