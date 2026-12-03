@@ -17,6 +17,7 @@ type HandoffQuestion struct {
 	Options   []string // choices of radio, select and checkbox groups
 	Suggested bool     // the draft comes from a similar question in the answer bank
 	Keep      bool     // no run waits: the answer always goes to the bank, so no switch
+	Consent   bool     // consent to this employer: kept for this application unless remembered for all (#625)
 }
 
 func choiceOptions(q HandoffQuestion) []ui.Option {
@@ -74,7 +75,11 @@ templ questionControl(i int, q HandoffQuestion) {
 			default:
 				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: id, Name: name, Label: questionText(q.Question), Hint: hint}, Value: q.Draft})
 		}
-		if q.Input != "file" && !q.Keep {
+		if q.Consent {
+			<input type="hidden" name={ "save-" + n } value="0"/>
+			@ui.Checkbox(ui.CheckProps{ID: "save-" + n, Name: "save-" + n, Value: "1", Label: T(ctx, "ni.save_all_employers"),
+				Hint: T(ctx, "ni.save_all_employers_hint"), Switch: true})
+		} else if q.Input != "file" && !q.Keep {
 			<input type="hidden" name={ "save-" + n } value="0"/>
 			@ui.Checkbox(ui.CheckProps{ID: "save-" + n, Name: "save-" + n, Value: "1", Label: T(ctx, "ni.save_bank"), Checked: true, Switch: true})
 		}

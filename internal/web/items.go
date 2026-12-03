@@ -29,7 +29,8 @@ func (s *Server) renderAnswers(w http.ResponseWriter, r *http.Request, u *identi
 		if needle != "" && !strings.Contains(strings.ToLower(a.Question+" "+a.Answer), needle) {
 			continue
 		}
-		d.Rows = append(d.Rows, views.AnswerRow{ID: a.ID.String(), Question: a.Question, Answer: a.Answer, Uses: uses[a.ID.String()]})
+		d.Rows = append(d.Rows, views.AnswerRow{ID: a.ID.String(), Question: a.Question, Answer: a.Answer, Uses: uses[a.ID.String()],
+			OneApplication: a.Application != "", AllEmployers: a.AllEmployers})
 	}
 	s.render(w, r, status, views.AnswersPage(u.DisplayName, s.candidateHead(r.Context(), u, "answers"), f, d))
 }

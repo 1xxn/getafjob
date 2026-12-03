@@ -135,3 +135,30 @@ func TestApplicationAnswerRaceFallback(t *testing.T) {
 		t.Fatalf("changes = %+v, state = %s; want single EvRequeue to queued", st.changes, st.app.State)
 	}
 }
+
+// Consent goes to the bank for its application only, or for all employers when the switch is on; other answers
+// follow the switch while a run waits (#625).
+func TestBankAnswer(t *testing.T) {
+	app := uuid.New()
+	const consent = "I agree to the processing of personal data *"
+	for _, tt := range []struct {
+		q           string
+		save        []string
+		live        bool
+		keep        bool
+		scoped, all bool
+	}{
+		{consent, []string{"0"}, true, true, true, false},
+		{consent, nil, false, true, true, false},
+		{consent, []string{"0", "1"}, true, true, false, true},
+		{"Notice period", []string{"0"}, true, false, false, false},
+		{"Notice period", []string{"0", "1"}, true, true, false, false},
+		{"Notice period", []string{"0"}, false, true, false, false},
+		{"Notice period", nil, true, true, false, false},
+	} {
+		a, keep := bankAnswer(app, tt.q, "Yes", tt.save, tt.live)
+		if keep != tt.keep || (a.Application == app.String()) != tt.scoped || a.AllEmployers != tt.all {
+			t.Errorf("%q save=%v live=%v: %+v keep=%v", tt.q, tt.save, tt.live, a, keep)
+		}
+	}
+}

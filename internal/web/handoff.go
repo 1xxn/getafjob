@@ -294,6 +294,25 @@ func formAnswer(input string, values []string) string {
 	}
 }
 
+// bankAnswer is how an answer goes to the bank and whether it goes there. save holds the switch: "0" then "1" when
+// it is on; a form without it saves (older pages). Without a waiting run (live false) the answers always go to the
+// bank: the next run reads them from there. An answer kept out of the bank has no id: the run fills it with the
+// source "input" (ADR 0013). Consent is given per employer: it is always kept, for this application only unless the
+// switch, which then means "for all employers" and is off by default, is on (#625).
+func bankAnswer(appID uuid.UUID, q, a string, save []string, live bool) (profile.Answer, bool) {
+	on := len(save) > 0 && save[len(save)-1] == "1"
+	ans := profile.Answer{Question: q, Answer: a}
+	if profile.IsConsent(q) {
+		if on {
+			ans.AllEmployers = true
+		} else {
+			ans.Application = appID.String()
+		}
+		return ans, true
+	}
+	return ans, !live || len(save) == 0 || on
+}
+
 // applicationAnswer saves answers provided during a handoff to the answer bank and resumes the application.
 func (s *Server) applicationAnswer(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
@@ -333,12 +352,9 @@ func (s *Server) applicationAnswer(w http.ResponseWriter, r *http.Request, u *id
 		if q == "" || a == "" {
 			continue
 		}
-		// save-<i> is "0" then "1" when the switch is on; a form without it saves (older pages). Without a waiting
-		// run the answers always go to the bank: the next run reads them from there. An answer kept out of the bank
-		// has no id: the run fills it with the source "input" (ADR 0013).
 		id := ""
-		if save := r.Form["save-"+key]; s.Items != nil && (sess == nil || len(save) == 0 || save[len(save)-1] == "1") {
-			savedID, err := s.Items.SaveAnswer(r.Context(), u.ID, profile.Answer{Question: q, Answer: a})
+		if ans, keep := bankAnswer(appID, q, a, r.Form["save-"+key], sess != nil); s.Items != nil && keep {
+			savedID, err := s.Items.SaveAnswer(r.Context(), u.ID, ans)
 			if err != nil {
 				s.failed(w, r, u, err)
 				return
@@ -495,7 +511,7 @@ func (s *Server) applicationDetail(w http.ResponseWriter, r *http.Request, u *id
 		if asked, err := s.Apps.Questions(ctx, u.ID, appID); err == nil {
 			for _, q := range asked {
 				if q.Kind == application.QuestionField && q.Label != "" {
-					d.Questions = append(d.Questions, views.HandoffQuestion{Kind: q.Kind, Question: q.Label,
+					d.Questions = append(d.Questions, views.HandoffQuestion{Kind: q.Kind, Question: q.Label, Consent: profile.IsConsent(q.Label),
 						Input: q.Input, Options: q.Options, Keep: app.State != application.NeedsInput})
 				}
 			}

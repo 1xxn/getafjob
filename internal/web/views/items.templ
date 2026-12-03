@@ -10,7 +10,9 @@ import (
 // AnswerRow is one saved answer.
 type AnswerRow struct {
 	ID, Question, Answer string
-	Uses                 int // applications that used it
+	Uses                 int  // applications that used it
+	OneApplication       bool // consent kept for one application (#625)
+	AllEmployers         bool // consent the user gave for every employer
 }
 
 // TextRow is one text block.
@@ -55,6 +57,11 @@ templ AnswersPage(name string, h CandidateHead, f Form, d AnswersData) {
 					<summary>
 						<span class="cand-item-title">{ a.Question }</span>
 						<span class="cand-item-meta">
+							if a.OneApplication {
+								@ui.Badge(T(ctx, "answers.one_application"), ui.Neutral)
+							} else if a.AllEmployers {
+								@ui.Badge(T(ctx, "answers.all_employers"), ui.Neutral)
+							}
 							if a.Uses > 0 {
 								@ui.Badge(T(ctx, "answers.uses", "n", a.Uses), ui.Accent)
 							} else {

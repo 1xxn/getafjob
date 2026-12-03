@@ -307,7 +307,7 @@ func (s *Server) jobApplyPreview(w http.ResponseWriter, r *http.Request, u *iden
 
 	if s.Items != nil {
 		if ans, err := s.Items.Answers(r.Context(), u.ID); err == nil {
-			for _, a := range ans {
+			for _, a := range profile.AnswersFor(ans, "") { // consent is given per application (#625)
 				d.Answers = append(d.Answers, views.PreviewAnswer{
 					Question: a.Question,
 					Answer:   a.Answer,

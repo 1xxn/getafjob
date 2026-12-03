@@ -91,14 +91,23 @@ func (s *Items) Answers(ctx context.Context, userID uuid.UUID) ([]Answer, error)
 	return out, err
 }
 
-// SaveAnswer stores a new (ID nil) or changed answer. A question that is already in the bank updates that entry.
+// SaveAnswer stores a new (ID nil) or changed answer. A question that is already in the bank for the same
+// application updates that entry; a changed answer given without a scope keeps the one it had.
 func (s *Items) SaveAnswer(ctx context.Context, userID uuid.UUID, a Answer) (uuid.UUID, error) {
 	a.Question, a.Answer = cleanLine(a.Question), trimText(a.Answer)
+	existing, err := s.Answers(ctx, userID)
+	if err != nil {
+		return uuid.Nil, err
+	}
 	if a.ID == uuid.Nil {
-		if existing, err := s.Answers(ctx, userID); err != nil {
-			return uuid.Nil, err
-		} else if old, ok := FindAnswer(existing, a.Question); ok {
+		if old, ok := FindAnswer(existing, a.Question, a.Application); ok {
 			a.ID = old.ID
+		}
+	} else if a.Application == "" && !a.AllEmployers {
+		for _, old := range existing {
+			if old.ID == a.ID {
+				a.Application, a.AllEmployers = old.Application, old.AllEmployers
+			}
 		}
 	}
 	return s.save(ctx, userID, ItemAnswer, a.ID, a, a.Validate())
