@@ -25,6 +25,8 @@ var publicTables = map[string]bool{
 	"coverage_reports":   true,
 	"skipped_postings":   true,
 	"ats_tenants":        true,
+	"career_sites":       true,
+	"site_lists":         true,
 	"schema_migrations":  true,
 	"river_job":          true,
 	"river_leader":       true,

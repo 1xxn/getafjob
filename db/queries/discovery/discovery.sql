@@ -213,3 +213,29 @@ SELECT unnest(sqlc.arg(systems)::text[]), unnest(sqlc.arg(supported)::boolean[])
 
 -- name: TenantCrawl :one
 SELECT coalesce(max(crawl), '')::text FROM ats_tenants;
+
+-- name: SiteListRelease :one
+SELECT coalesce((SELECT release FROM site_lists WHERE list = sqlc.arg(list)::text), '')::text;
+
+-- name: SaveSiteListRelease :exec
+INSERT INTO site_lists (list, release, read_at) VALUES ($1, $2, $3)
+ON CONFLICT (list) DO UPDATE SET release = EXCLUDED.release, read_at = EXCLUDED.read_at;
+
+-- name: InsertCareerSites :execrows
+-- Sites of a list release (#680); a known site stays as it is.
+INSERT INTO career_sites (domain, company, list, added_at)
+SELECT s.domain, s.company, sqlc.arg(list)::text, sqlc.arg(added_at)::timestamptz
+FROM (SELECT unnest(sqlc.arg(domains)::text[]) AS domain, unnest(sqlc.arg(companies)::text[]) AS company) AS s
+ON CONFLICT (domain) DO NOTHING;
+
+-- name: DueCareerSites :many
+SELECT domain, company FROM career_sites
+WHERE next_check_at IS NULL OR next_check_at <= sqlc.arg(now)::timestamptz
+ORDER BY next_check_at NULLS FIRST, added_at, domain
+LIMIT sqlc.arg(max_sites);
+
+-- name: RecordSiteCheck :exec
+UPDATE career_sites
+SET result = sqlc.arg(result)::text, checked_at = sqlc.arg(checked_at)::timestamptz,
+    next_check_at = sqlc.arg(next_check_at)::timestamptz
+WHERE domain = sqlc.arg(domain)::text;

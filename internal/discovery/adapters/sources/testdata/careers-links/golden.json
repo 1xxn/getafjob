@@ -1,0 +1,31 @@
+{
+  "complete": false,
+  "postings": [
+    {
+      "Source": "careers:muster-bau.example",
+      "ExternalID": "https://muster-bau.example/karriere/stellen/systemadministrator-linux/",
+      "Company": "Muster Bau GmbH",
+      "Title": "Systemadministrator Linux (m/w/d)",
+      "Location": "Musterstadt, BY, DE",
+      "URL": "https://muster-bau.example/karriere/stellen/systemadministrator-linux/",
+      "ApplyURL": "",
+      "Description": "Sie betreuen unsere Linux-Server.\n\n• Ansible\n\n• Monitoring",
+      "Posted": "2026-11-20",
+      "Workplace": "",
+      "Extra": null
+    },
+    {
+      "Source": "careers:muster-bau.example",
+      "ExternalID": "https://muster-bau.example/karriere/stellen/anwendungsentwickler-java/",
+      "Company": "Muster Bau",
+      "Title": "Anwendungsentwickler Java (m/w/d)",
+      "Location": "Musterstadt, DE",
+      "URL": "https://muster-bau.example/karriere/stellen/anwendungsentwickler-java/",
+      "ApplyURL": "",
+      "Description": "Sie entwickeln unsere Baustellen-Software.",
+      "Posted": "2026-11-28",
+      "Workplace": "",
+      "Extra": null
+    }
+  ]
+}

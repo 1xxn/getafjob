@@ -133,6 +133,16 @@ type BoardCheck struct {
 	BoardID    *int64
 }
 
+type CareerSite struct {
+	Domain      string
+	Company     string
+	List        string
+	AddedAt     time.Time
+	Result      *string
+	CheckedAt   *time.Time
+	NextCheckAt *time.Time
+}
+
 type CoverageReport struct {
 	ID         int64
 	Url        string
@@ -398,6 +408,12 @@ type Session struct {
 	Family     uuid.UUID
 	RotatedAt  *time.Time
 	ReplacedAt *time.Time
+}
+
+type SiteList struct {
+	List    string
+	Release string
+	ReadAt  time.Time
 }
 
 type SkippedPosting struct {

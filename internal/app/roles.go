@@ -236,6 +236,8 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	river.AddWorker(workers, &boardDiscoveryWorker{
 		discovery: discovery.NewBoardDiscovery(store, store, sources.NewFinder(client)), logger: logger, metrics: metrics})
 	river.AddWorker(workers, &tenantsWorker{index: sources.NewCommonCrawl(client), store: store, logger: logger})
+	river.AddWorker(workers, &careerSitesWorker{logger: logger, sites: discovery.NewSiteDiscovery(store,
+		sources.NewSiteFinder(client), sources.NewWebDataCommons(client))})
 	apps := newApplications(applicationstore.New(pool), cfg)
 	ids := identity.NewService(pgstore.New(pool), nil, cfg.PublicURL)
 	docs := profile.NewDocuments(pstore, sealed, env)

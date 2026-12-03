@@ -232,6 +232,41 @@ func (w *tenantsWorker) Work(ctx context.Context, _ *river.Job[TenantsArgs]) err
 	return nil
 }
 
+// CareerSitesArgs checks company websites for careers pages (ADR 0038, #680): new releases of the site lists are
+// read first, then the due sites until the budget is spent. Daily, never alongside a crawl.
+type CareerSitesArgs struct{}
+
+// Kind implements river.JobArgs.
+func (CareerSitesArgs) Kind() string { return "career_sites" }
+
+// InsertOpts runs on the crawl queue; at most one waits or runs.
+func (CareerSitesArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Crawl, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{
+		ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
+			rivertype.JobStateRetryable, rivertype.JobStateScheduled}}}
+}
+
+type careerSitesWorker struct {
+	river.WorkerDefaults[CareerSitesArgs]
+	sites  *discovery.SiteDiscovery
+	logger *slog.Logger
+}
+
+// Timeout bounds one run: the check budget and the list downloads.
+func (w *careerSitesWorker) Timeout(*river.Job[CareerSitesArgs]) time.Duration {
+	return discovery.SiteBudget + 15*time.Minute
+}
+
+func (w *careerSitesWorker) Work(ctx context.Context, _ *river.Job[CareerSitesArgs]) error {
+	st, err := w.sites.Run(ctx)
+	if err != nil {
+		return err
+	}
+	w.logger.InfoContext(ctx, "career sites checked", "listed", st.Listed, "list_errors", st.ListErrors,
+		"checked", st.Checked, "found", st.Found, "added", st.Added, "errors", st.Errors)
+	return nil
+}
+
 // crawlSources lists what a crawl reads: career sites and job boards, search-based sources when users gave search
 // terms (job portals only as configured in portals, read to the last page, #675), and the company boards of the
 // registry that are due (ADR 0038). A board that cannot be built is skipped and logged. byName maps the source name
@@ -382,7 +417,10 @@ func periodicJobs(cfg config.Config) []*river.PeriodicJob {
 			func() (river.JobArgs, *river.InsertOpts) { return CrawlArgs{}, nil }, nil),
 			// On start too: it only reads the index when there is a new one, and restarts must not starve it.
 			river.NewPeriodicJob(river.PeriodicInterval(24*time.Hour),
-				func() (river.JobArgs, *river.InsertOpts) { return TenantsArgs{}, nil }, start))
+				func() (river.JobArgs, *river.InsertOpts) { return TenantsArgs{}, nil }, start),
+			// On start too: a run checks only due sites within its budget.
+			river.NewPeriodicJob(river.PeriodicInterval(24*time.Hour),
+				func() (river.JobArgs, *river.InsertOpts) { return CareerSitesArgs{}, nil }, start))
 	}
 	return jobs
 }

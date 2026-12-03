@@ -1,0 +1,7 @@
+pld,tld,file_lookup
+muster.de,de,part_0.gz
+acme.com,com,part_0.gz
+beispiel.at,at,part_1.gz
+MUSTER.de,de,part_2.gz
+bad_domain!.ch,ch,part_2.gz
+schweiz.ch,ch,part_3.gz
