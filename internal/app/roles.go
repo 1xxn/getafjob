@@ -140,7 +140,6 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	trackingSvc := tracking.NewService(tstore, trackingimap.NewClient(cfg.EgressProxy), tcipher, newAppTransitionAdapter(apps))
 	items := profile.NewItems(pstore, env)
 	assistSvc := newAssistService(pool, profiles, items, docs, apps, logger)
-	apiv1.Mount(mux, assistSvc)
 
 	dstore := discoverystore.New(pool)
 	mstore := matchingstore.New(pool)
@@ -163,6 +162,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		Coverage:  dstore,
 		Listed:    listings.Listed,
 	})
+	apiv1.Mount(mux, assistSvc, discoverySvc)
 	(&web.Server{Identity: ids, Logger: logger, Profile: profiles, Documents: docs, Items: items, Stations: stations,
 		Importer: cvimport.NewImporter(docs, profiles, stations, extractor), Jobs: listings, Searches: matching.NewSavedSearches(mstore, listings), Discovery: discoverySvc,
 		PushStore: webpush.NewStore(pool), VAPIDPublicKey: vapidPub, Apps: apps, Tracking: trackingSvc, Notify: notifySvc, Assist: assistSvc, Portals: portalsSvc, Privacy: privacySvc, Shots: sealedFiles, Handoffs: gw, Events: liveEvents, StyleGuide: cfg.DevStyleGuide, TimeZone: cfg.TimeZone,

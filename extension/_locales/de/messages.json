@@ -1,0 +1,29 @@
+{
+  "addJob": {
+    "message": "Diesen Job übernehmen"
+  },
+  "addJobBusy": {
+    "message": "Job wird übernommen..."
+  },
+  "jobNew": {
+    "message": "Übernommen. getafjob kannte diesen Job noch nicht."
+  },
+  "jobKnown": {
+    "message": "getafjob kannte diesen Job schon. Er steht in deiner Liste."
+  },
+  "jobHidden": {
+    "message": "getafjob kannte diesen Job schon, deine Filter blenden ihn aber aus."
+  },
+  "jobNone": {
+    "message": "Diese Seite enthält keinen lesbaren Job. Öffne einen einzelnen Job, keine Liste."
+  },
+  "jobTooLarge": {
+    "message": "Die Job-Daten dieser Seite sind zu groß zum Senden."
+  },
+  "jobInvalid": {
+    "message": "Nur Jobs auf öffentlichen Webseiten lassen sich übernehmen."
+  },
+  "jobFailed": {
+    "message": "Der Job konnte nicht übernommen werden. Versuch es später noch einmal."
+  }
+}

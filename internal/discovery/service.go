@@ -233,6 +233,9 @@ func (s *Service) recheckImports(ctx context.Context, runID int64, now time.Time
 		case ImportGone:
 			gone = append(gone, j.ID)
 		case ImportUnknown:
+			if now.Sub(j.LastSeen) >= StaleAfter {
+				gone = append(gone, j.ID)
+			}
 		}
 	}
 	st.Rechecked += len(jobs)

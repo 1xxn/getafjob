@@ -949,8 +949,8 @@ func (q *Queries) SiteListRelease(ctx context.Context, list string) (string, err
 }
 
 const staleImportedJobs = `-- name: StaleImportedJobs :many
-SELECT id, fingerprint, url FROM jobs
-WHERE status = 'open' AND source LIKE 'import:%' AND last_seen < $1
+SELECT id, fingerprint, url, last_seen FROM jobs
+WHERE status = 'open' AND (source LIKE 'import:%' OR source LIKE 'browser:%') AND last_seen < $1
 ORDER BY last_seen, id
 LIMIT $2
 `
@@ -964,6 +964,7 @@ type StaleImportedJobsRow struct {
 	ID          int64
 	Fingerprint string
 	Url         string
+	LastSeen    time.Time
 }
 
 func (q *Queries) StaleImportedJobs(ctx context.Context, arg StaleImportedJobsParams) ([]StaleImportedJobsRow, error) {
@@ -975,7 +976,12 @@ func (q *Queries) StaleImportedJobs(ctx context.Context, arg StaleImportedJobsPa
 	items := []StaleImportedJobsRow{}
 	for rows.Next() {
 		var i StaleImportedJobsRow
-		if err := rows.Scan(&i.ID, &i.Fingerprint, &i.Url); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Fingerprint,
+			&i.Url,
+			&i.LastSeen,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -44,9 +44,11 @@ type CrawlStatus struct {
 	LastErrors int
 }
 
-// JobUpserter stores a single posting in the index and returns its ID.
+// JobUpserter stores a single posting in the index and returns its ID. AddPosting leaves an open job under the same
+// ID as it is.
 type JobUpserter interface {
 	UpsertPosting(ctx context.Context, p discovery.Posting, at time.Time) (int64, discovery.Change, error)
+	AddPosting(ctx context.Context, p discovery.Posting, at time.Time) (int64, discovery.Change, error)
 	LatestCrawlRun(ctx context.Context) (*discovery.CrawlRun, error)
 	ActiveCrawlRun(ctx context.Context, since time.Time) (*discovery.ActiveRun, error)
 }
@@ -128,18 +130,59 @@ type Import struct {
 // ImportJob fetches a job posting by URL, extracts its metadata, stores it in the index, computes the match score
 // against the user's profile and reports the job as found elsewhere.
 func (s *Service) ImportJob(ctx context.Context, userID uuid.UUID, rawURL string) (Import, error) {
-	rawURL = strings.TrimSpace(rawURL)
-	if rawURL == "" {
-		return Import{}, ErrInvalidURL
+	rawURL, err := s.checkURL(rawURL)
+	if err != nil {
+		return Import{}, err
 	}
+	return s.record(ctx, userID, rawURL, func() (int64, discovery.Change, error) { return s.importPage(ctx, userID, rawURL) })
+}
+
+// ImportBrowserPage adds the job of a page the user has open in their browser (#686), where getafjob itself may
+// meet a bot check. A job the server reads from the page itself (schema.org JobPosting) wins. Otherwise the page
+// from the browser counts, which nobody can verify: it is stored under "browser:<host>", which every other source
+// replaces, never changes an open job the index holds and applies only at the page itself.
+func (s *Service) ImportBrowserPage(ctx context.Context, userID uuid.UUID, rawURL string, page []byte) (Import, error) {
+	rawURL, err := s.checkURL(rawURL)
+	if err != nil {
+		return Import{}, err
+	}
+	return s.record(ctx, userID, rawURL, func() (int64, discovery.Change, error) {
+		if body, err := s.fetchPage(ctx, rawURL); err == nil && len(sources.JobPostings(body)) > 0 {
+			if e, err := Extract(rawURL, body); err == nil && e.Title != "" && e.Company != "" {
+				return s.save(ctx, userID, e, s.discovery.UpsertPosting)
+			}
+		}
+		e, err := Extract(rawURL, page)
+		if err != nil {
+			return 0, "", err
+		}
+		e.Source, e.ATS, e.ApplyURL = BrowserSource(rawURL), "", rawURL
+		return s.save(ctx, userID, e, s.discovery.AddPosting)
+	})
+}
+
+// BrowserSource is the source of a job sent from the browser.
+func BrowserSource(rawURL string) string {
+	u, _ := url.Parse(rawURL)
+	return "browser:" + strings.TrimPrefix(u.Hostname(), "www.")
+}
+
+// checkURL trims rawURL and accepts only public http and https links.
+func (s *Service) checkURL(rawURL string) (string, error) {
+	rawURL = strings.TrimSpace(rawURL)
 	if u, err := url.Parse(rawURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return Import{}, ErrInvalidURL
+		return "", ErrInvalidURL
 	}
 	if !s.allowPrivate && !netguard.PublicURL(rawURL) {
-		return Import{}, ErrInvalidURL
+		return "", ErrInvalidURL
 	}
+	return rawURL, nil
+}
+
+// record runs an import and reports it as a job found elsewhere.
+func (s *Service) record(ctx context.Context, userID uuid.UUID, rawURL string, run func() (int64, discovery.Change, error)) (Import, error) {
 	imp := Import{Channel: ChannelOf(rawURL), Outcome: discovery.OutcomeUnreadable}
-	jobID, change, err := s.importPage(ctx, userID, rawURL)
+	jobID, change, err := run()
 	if err == nil {
 		imp.JobID, imp.Outcome = jobID, s.outcome(ctx, userID, jobID, change)
 	}
@@ -179,41 +222,49 @@ func (s *Service) Coverage(ctx context.Context, days int) (discovery.Coverage, e
 
 // importPage reads the page, stores the posting and rates it for the user.
 func (s *Service) importPage(ctx context.Context, userID uuid.UUID, rawURL string) (int64, discovery.Change, error) {
-	resp, err := netguard.Get(ctx, s.client, rawURL, s.allowPrivate)
+	body, err := s.fetchPage(ctx, rawURL)
 	if err != nil {
-		return 0, "", errors.Join(ErrFetchFailed, err)
+		return 0, "", err
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return 0, "", ErrFetchFailed
-	}
-
-	body, err := netguard.ReadPrefix(resp.Body, maxPage)
-	if err != nil {
-		return 0, "", errors.Join(ErrFetchFailed, err)
-	}
-
 	extracted, err := Extract(rawURL, body)
 	if err != nil {
 		return 0, "", err
 	}
-	if extracted.Title == "" || extracted.Company == "" {
+	return s.save(ctx, userID, extracted, s.discovery.UpsertPosting)
+}
+
+// fetchPage reads the page at rawURL.
+func (s *Service) fetchPage(ctx context.Context, rawURL string) ([]byte, error) {
+	resp, err := netguard.Get(ctx, s.client, rawURL, s.allowPrivate)
+	if err != nil {
+		return nil, errors.Join(ErrFetchFailed, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, ErrFetchFailed
+	}
+	body, err := netguard.ReadPrefix(resp.Body, maxPage)
+	if err != nil {
+		return nil, errors.Join(ErrFetchFailed, err)
+	}
+	return body, nil
+}
+
+// save stores the job and rates it for the user.
+func (s *Service) save(ctx context.Context, userID uuid.UUID, e ExtractedJob,
+	store func(context.Context, discovery.Posting, time.Time) (int64, discovery.Change, error)) (int64, discovery.Change, error) {
+	if e.Title == "" || e.Company == "" {
 		return 0, "", ErrNoJobFound
 	}
-
 	now := s.now()
-	posting := extracted.ToPosting()
-	jobID, change, err := s.discovery.UpsertPosting(ctx, posting, now)
+	posting := e.ToPosting()
+	jobID, change, err := store(ctx, posting, now)
 	if err != nil {
 		return 0, "", err
 	}
-
-	// Evaluate match against user profile if evaluator is configured
 	if s.matcher != nil {
 		_ = s.matcher.EvaluateAndSave(ctx, userID, jobID, posting, now)
 	}
-
 	return jobID, change, nil
 }
 

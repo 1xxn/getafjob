@@ -119,6 +119,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           break;
         }
 
+        case 'IMPORT_JOB': {
+          // Only the popup sends a job, after the user's click there (#686); content scripts never do.
+          if (sender.tab) {
+            sendResponse({ success: false, error: 'not_allowed' });
+            break;
+          }
+          const res = await apiRequest('/assist/jobs', 'POST', { url: msg.url, page: msg.page });
+          sendResponse({ success: true, data: res });
+          break;
+        }
+
         case 'GET_PROFILE': {
           const res = await apiRequest('/assist/profile', 'GET');
           sendResponse({ success: true, data: res });

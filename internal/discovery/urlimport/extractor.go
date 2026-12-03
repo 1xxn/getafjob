@@ -57,7 +57,33 @@ var (
 	salaryRegex     = regexp.MustCompile(`(?i)(€|\$|£|EUR|USD|GBP)\s*([0-9]{1,3}(?:[.,][0-9]{3})*k?)\s*(?:-|–|—|to)\s*(?:€|\$|£|EUR|USD|GBP)?\s*([0-9]{1,3}(?:[.,][0-9]{3})*k?)`)
 	singleSalRegex  = regexp.MustCompile(`(?i)(€|\$|£|EUR|USD|GBP)\s*([0-9]{1,3}(?:[.,][0-9]{3})*k?)\s*(?:/yr|/year|p\.a\.|per year)`)
 	jobIDPattern    = regexp.MustCompile(`/(?:jobs?|positions?|opening|postings?|detail)/([A-Za-z0-9_-]+)`)
+	idValue         = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 )
+
+// idParams are query parameters that carry the job's ID on boards whose paths do not (Indeed, Glassdoor, LinkedIn
+// searches, Greenhouse embeds).
+var idParams = []string{"jk", "jl", "gh_jid", "currentJobId", "jobId", "job_id"}
+
+// viewWords are path segments after "/jobs/" that name a page, not a job.
+var viewWords = map[string]bool{"view": true, "details": true, "show": true, "apply": true, "search": true}
+
+// externalID identifies the job of u within its source: a known ID parameter, the segment after a jobs folder,
+// the last path segment or the whole URL.
+func externalID(u *url.URL, source, rawURL string) string {
+	q := u.Query()
+	for _, k := range idParams {
+		if v := q.Get(k); idValue.MatchString(v) {
+			return v
+		}
+	}
+	if m := jobIDPattern.FindStringSubmatch(u.Path); len(m) > 1 && !viewWords[strings.ToLower(m[1])] {
+		return m[1]
+	}
+	if parts := strings.FieldsFunc(u.Path, func(r rune) bool { return r == '/' }); len(parts) > 0 {
+		return parts[len(parts)-1]
+	}
+	return discovery.Fingerprint(source, rawURL)
+}
 
 type metaTags struct {
 	title       string
@@ -94,16 +120,7 @@ func Extract(rawURL string, page []byte) (ExtractedJob, error) {
 	}
 
 	// 2. Extract External ID
-	if m := jobIDPattern.FindStringSubmatch(parsedURL.Path); len(m) > 1 {
-		out.ExternalID = m[1]
-	} else {
-		pathParts := strings.FieldsFunc(parsedURL.Path, func(r rune) bool { return r == '/' })
-		if len(pathParts) > 0 {
-			out.ExternalID = pathParts[len(pathParts)-1]
-		} else {
-			out.ExternalID = discovery.Fingerprint(out.Source, rawURL)
-		}
-	}
+	out.ExternalID = externalID(parsedURL, out.Source, rawURL)
 
 	// 3. Schema.org JobPosting JSON-LD
 	postings := sources.JobPostings(page)

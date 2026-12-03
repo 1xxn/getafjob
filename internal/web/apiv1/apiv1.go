@@ -14,11 +14,18 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/1xxn/getafjob/internal/assist"
+	"github.com/1xxn/getafjob/internal/discovery/urlimport"
 	"github.com/1xxn/getafjob/internal/platform/buildinfo"
 )
 
 // newPairLimiter bounds pairing attempts for the whole instance: pairing is rare, guessing needs many tries.
 func newPairLimiter() *rate.Limiter { return rate.NewLimiter(rate.Every(2*time.Second), 10) }
+
+// newImportLimiter bounds jobs sent from browsers for the whole instance: each one may make the server read a page.
+func newImportLimiter() *rate.Limiter { return rate.NewLimiter(rate.Every(time.Second), 20) }
+
+// maxImportPage is the most job markup a browser may send (the spec's maxLength).
+const maxImportPage = 768 << 10
 
 type userCtxKeyType struct{}
 
@@ -35,10 +42,17 @@ type AssistService interface {
 	DecideApproval(ctx context.Context, userID, applicationID uuid.UUID, decision string) error
 }
 
+// JobImporter adds the job of a page open in the user's browser (#686).
+type JobImporter interface {
+	ImportBrowserPage(ctx context.Context, userID uuid.UUID, rawURL string, page []byte) (urlimport.Import, error)
+}
+
 // Server implements the generated StrictServerInterface.
 type Server struct {
-	Assist AssistService
-	pairs  *rate.Limiter // nil: no limit (tests)
+	Assist  AssistService
+	Jobs    JobImporter   // nil: jobs cannot be sent
+	pairs   *rate.Limiter // nil: no limit (tests)
+	imports *rate.Limiter // nil: no limit (tests)
 }
 
 var _ StrictServerInterface = (*Server)(nil)
@@ -240,6 +254,36 @@ func (s *Server) PostAssistSubmit(ctx context.Context, req PostAssistSubmitReque
 	}, nil
 }
 
+// PostAssistJob adds the job of the page open in the user's browser.
+func (s *Server) PostAssistJob(ctx context.Context, req PostAssistJobRequestObject) (PostAssistJobResponseObject, error) {
+	problem := func(status int, code string) (PostAssistJobResponseObject, error) {
+		return PostAssistJobdefaultApplicationProblemPlusJSONResponse{StatusCode: status, Body: Problem{Status: status, Code: code}}, nil
+	}
+	userID, ok := ctx.Value(userCtxKey).(uuid.UUID)
+	switch {
+	case !ok || userID == uuid.Nil:
+		return problem(http.StatusUnauthorized, "api.unauthorized")
+	case s.Jobs == nil:
+		return problem(http.StatusServiceUnavailable, "api.service_unavailable")
+	case len(req.Body.Page) > maxImportPage:
+		return problem(http.StatusRequestEntityTooLarge, "import.page_too_large")
+	case len(req.Body.Url) > 2048:
+		return problem(http.StatusBadRequest, "import.invalid_url")
+	case s.imports != nil && !s.imports.Allow():
+		return problem(http.StatusTooManyRequests, "api.rate_limited")
+	}
+	imp, err := s.Jobs.ImportBrowserPage(ctx, userID, req.Body.Url, []byte(req.Body.Page))
+	switch {
+	case errors.Is(err, urlimport.ErrInvalidURL):
+		return problem(http.StatusBadRequest, "import.invalid_url")
+	case errors.Is(err, urlimport.ErrNoJobFound):
+		return problem(http.StatusUnprocessableEntity, "import.no_job")
+	case err != nil:
+		return problem(http.StatusInternalServerError, "api.internal_error")
+	}
+	return PostAssistJob200JSONResponse{JobId: imp.JobID, Outcome: ImportJobResponseOutcome(imp.Outcome)}, nil
+}
+
 // GetAssistApprovals lists pending application approvals.
 func (s *Server) GetAssistApprovals(ctx context.Context, _ GetAssistApprovalsRequestObject) (GetAssistApprovalsResponseObject, error) {
 	userID, ok := ctx.Value(userCtxKey).(uuid.UUID)
@@ -317,8 +361,8 @@ func (s *Server) PostAssistApprovalDecide(ctx context.Context, req PostAssistApp
 }
 
 // Mount registers the API on mux under /api/v1.
-func Mount(mux *http.ServeMux, assistSvc AssistService) http.Handler {
-	server := &Server{Assist: assistSvc, pairs: newPairLimiter()}
+func Mount(mux *http.ServeMux, assistSvc AssistService, jobs JobImporter) http.Handler {
+	server := &Server{Assist: assistSvc, Jobs: jobs, pairs: newPairLimiter(), imports: newImportLimiter()}
 	var middlewares []StrictMiddlewareFunc
 	if assistSvc != nil {
 		middlewares = append(middlewares, func(f StrictHandlerFunc, _ string) StrictHandlerFunc {

@@ -70,8 +70,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 SELECT id, fingerprint, source, last_seen FROM jobs WHERE status = 'open' AND source = ANY(sqlc.arg(sources)::text[]);
 
 -- name: StaleImportedJobs :many
-SELECT id, fingerprint, url FROM jobs
-WHERE status = 'open' AND source LIKE 'import:%' AND last_seen < sqlc.arg(seen_before)
+SELECT id, fingerprint, url, last_seen FROM jobs
+WHERE status = 'open' AND (source LIKE 'import:%' OR source LIKE 'browser:%') AND last_seen < sqlc.arg(seen_before)
 ORDER BY last_seen, id
 LIMIT sqlc.arg(max_rows);
 

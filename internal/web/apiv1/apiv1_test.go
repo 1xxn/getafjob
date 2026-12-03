@@ -4,14 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/1xxn/getafjob/internal/assist"
+	"github.com/1xxn/getafjob/internal/discovery"
+	"github.com/1xxn/getafjob/internal/discovery/urlimport"
 )
 
 type fakeAssistService struct {
@@ -82,7 +86,7 @@ func (f *fakeAssistService) DecideApproval(_ context.Context, _, appID uuid.UUID
 
 func TestGetMeta(t *testing.T) {
 	mux := http.NewServeMux()
-	Mount(mux, nil)
+	Mount(mux, nil, nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/meta", nil))
 	if rec.Code != http.StatusOK {
@@ -99,7 +103,7 @@ func TestGetMeta(t *testing.T) {
 
 func TestUnknownRouteIs404(t *testing.T) {
 	mux := http.NewServeMux()
-	Mount(mux, nil)
+	Mount(mux, nil, nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/nope", nil))
 	if rec.Code != http.StatusNotFound {
@@ -122,7 +126,7 @@ func TestAssistEndpoints(t *testing.T) {
 	}
 
 	mux := http.NewServeMux()
-	Mount(mux, svc)
+	Mount(mux, svc, nil)
 
 	// 1. Unauthorized access to /assist/profile
 	rec := httptest.NewRecorder()
@@ -242,7 +246,7 @@ func TestAssistEndpoints(t *testing.T) {
 // Pairing attempts are rate limited, so pairing codes cannot be guessed by trying many.
 func TestPairIsRateLimited(t *testing.T) {
 	mux := http.NewServeMux()
-	Mount(mux, &fakeAssistService{})
+	Mount(mux, &fakeAssistService{}, nil)
 	codes := map[int]int{}
 	for range 15 {
 		body, _ := json.Marshal(PairRequest{Code: "WRONG", ClientName: "Firefox"})
@@ -252,5 +256,73 @@ func TestPairIsRateLimited(t *testing.T) {
 	}
 	if codes[http.StatusTooManyRequests] == 0 || codes[http.StatusBadRequest] > 10 {
 		t.Fatalf("status counts = %v, want at most 10 tries and then 429", codes)
+	}
+}
+
+type fakeImporter struct {
+	user uuid.UUID
+	url  string
+}
+
+func (f *fakeImporter) ImportBrowserPage(_ context.Context, userID uuid.UUID, rawURL string, page []byte) (urlimport.Import, error) {
+	f.user, f.url = userID, rawURL
+	switch string(page) {
+	case "none":
+		return urlimport.Import{Outcome: discovery.OutcomeUnreadable}, urlimport.ErrNoJobFound
+	case "broken":
+		return urlimport.Import{}, errors.New("store down")
+	}
+	return urlimport.Import{JobID: 42, Outcome: discovery.OutcomeKnown}, nil
+}
+
+func TestPostAssistJob(t *testing.T) {
+	svc := &fakeAssistService{}
+	tok, _, _ := svc.Pair(t.Context(), "GAJ-TEST", "Chrome")
+	jobs := &fakeImporter{}
+	mux := http.NewServeMux()
+	Mount(mux, svc, jobs)
+	post := func(bearer, page string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(ImportJobRequest{Url: "https://de.indeed.com/viewjob?jk=1", Page: page})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/assist/jobs", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, c := range []struct {
+		name, bearer, page string
+		status             int
+	}{
+		{"no token", "", "<html></html>", http.StatusUnauthorized},
+		{"wrong token", "nope", "<html></html>", http.StatusUnauthorized},
+		{"no job", tok.TokenPlain, "none", http.StatusUnprocessableEntity},
+		{"store fails", tok.TokenPlain, "broken", http.StatusInternalServerError},
+		{"too large", tok.TokenPlain, strings.Repeat("a", maxImportPage+1), http.StatusRequestEntityTooLarge},
+		{"added", tok.TokenPlain, "<html></html>", http.StatusOK},
+	} {
+		if rec := post(c.bearer, c.page); rec.Code != c.status {
+			t.Errorf("%s: status = %d, want %d: %s", c.name, rec.Code, c.status, rec.Body.String())
+		}
+	}
+	var resp ImportJobResponse
+	if err := json.Unmarshal(post(tok.TokenPlain, "<html></html>").Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.JobId != 42 || resp.Outcome != Known || jobs.user != tok.UserID || jobs.url != "https://de.indeed.com/viewjob?jk=1" {
+		t.Errorf("response %+v for %s at %s", resp, jobs.user, jobs.url)
+	}
+
+	mux = http.NewServeMux()
+	Mount(mux, svc, nil)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/assist/jobs", strings.NewReader(`{"url":"https://example.com/","page":""}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+tok.TokenPlain)
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("without importer: status = %d", rec.Code)
 	}
 }

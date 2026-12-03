@@ -1,0 +1,38 @@
+{
+  "addJob": {
+    "message": "Add this job",
+    "description": "Popup button: send the job open in the tab to getafjob"
+  },
+  "addJobBusy": {
+    "message": "Adding the job...",
+    "description": "While the job is sent"
+  },
+  "jobNew": {
+    "message": "Added. getafjob did not know this job yet.",
+    "description": "Outcome: the job was new to the index"
+  },
+  "jobKnown": {
+    "message": "getafjob knew this job already. It is in your list.",
+    "description": "Outcome: known and listed"
+  },
+  "jobHidden": {
+    "message": "getafjob knew this job already, but your filters hide it.",
+    "description": "Outcome: known, filtered out"
+  },
+  "jobNone": {
+    "message": "This page holds no job that can be read. Open a single job, not a list.",
+    "description": "No job markup found"
+  },
+  "jobTooLarge": {
+    "message": "The job data on this page is too large to send.",
+    "description": "Markup over the size limit"
+  },
+  "jobInvalid": {
+    "message": "Only jobs on public web pages can be added.",
+    "description": "URL refused"
+  },
+  "jobFailed": {
+    "message": "The job could not be added. Try again later.",
+    "description": "Any other failure"
+  }
+}

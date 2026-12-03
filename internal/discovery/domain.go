@@ -78,6 +78,7 @@ var aggregators = map[string]bool{
 	"stepstone":         true,
 	"indeed":            true,
 	"glassdoor":         true,
+	"browser":           true, // a page sent from a user's browser (#686): unverified, so every other source wins
 }
 
 // IsAggregator reports whether source is a job board rather than a company's own board.
@@ -168,8 +169,9 @@ func ShouldClose(j OpenJob, runs map[string]SourceRun, listed map[string]bool, n
 	return now.Sub(j.LastSeen) >= StaleAfter
 }
 
-// Jobs added by URL ("import:<host>") belong to no crawled source, so nothing would ever close them. Each crawl looks
-// at the pages of up to MaxImportChecks of them that were not seen for ImportRecheck.
+// Jobs added by URL ("import:<host>") or from the browser ("browser:<host>") belong to no crawled source, so nothing
+// would ever close them. Each crawl looks at the pages of up to MaxImportChecks of them that were not seen for
+// ImportRecheck; one whose page cannot be read closes once it was not seen for StaleAfter, like a job-board job.
 const (
 	ImportRecheck   = 3 * 24 * time.Hour
 	MaxImportChecks = 50
@@ -180,12 +182,13 @@ type ImportedJob struct {
 	ID          int64
 	Fingerprint string
 	URL         string
+	LastSeen    time.Time
 }
 
 // ImportState is what a look at an imported job's page found.
 type ImportState int
 
-// Import states. Unknown (no answer, an unexpected status) changes nothing; the next crawl looks again.
+// Import states. Unknown (no answer, an unexpected status, a bot check) changes nothing; the next crawl looks again.
 const (
 	ImportUnknown ImportState = iota
 	ImportOpen

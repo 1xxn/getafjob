@@ -109,6 +109,31 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
 
+  /assist/jobs:
+    post:
+      operationId: postAssistJob
+      summary: Add the job of the page open in the browser
+      description: >-
+        The extension sends the job markup of the page the user has open (title, meta tags, schema.org JSON-LD and
+        microdata), not the whole page. A JobPosting the server reads from the URL itself wins over it.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportJobRequest"
+      responses:
+        "200":
+          description: The job and whether getafjob knew it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportJobResponse"
+        default:
+          $ref: "#/components/responses/Problem"
+
   /assist/approvals:
     get:
       operationId: getAssistApprovals
@@ -386,6 +411,30 @@ components:
           format: uuid
         status:
           type: string
+
+    ImportJobRequest:
+      type: object
+      additionalProperties: false
+      required: [url, page]
+      properties:
+        url:
+          type: string
+          maxLength: 2048
+        page:
+          type: string
+          maxLength: 786432
+
+    ImportJobResponse:
+      type: object
+      additionalProperties: false
+      required: [job_id, outcome]
+      properties:
+        job_id:
+          type: integer
+          format: int64
+        outcome:
+          type: string
+          enum: [new, known, hidden]
 
     ApprovalsList:
       type: object

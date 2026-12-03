@@ -562,8 +562,9 @@ type checker map[string]discovery.ImportState
 
 func (c checker) CheckImport(_ context.Context, url string) discovery.ImportState { return c[url] }
 
-// A crawl rechecks jobs added by URL that were not seen for ImportRecheck: gone ones close, open ones are seen
-// again, an unknown answer changes nothing; recently seen ones are left alone.
+// A crawl rechecks jobs added by URL or from the browser that were not seen for ImportRecheck: gone ones close, open
+// ones are seen again, an unknown answer changes nothing until the job was not seen for StaleAfter; recently seen
+// ones are left alone.
 func TestCrawlRechecksImports(t *testing.T) {
 	pool := dbtest.AppPool(t)
 	ctx := context.Background()
@@ -579,19 +580,24 @@ func TestCrawlRechecksImports(t *testing.T) {
 	}
 	gone, open, silent := add("1", "Platform Engineer", old), add("2", "Backend Engineer", old), add("3", "SRE", old)
 	fresh := add("4", "Data Engineer", now.Add(-time.Hour))
+	stale := posting("browser:jobs.example.org", "5", "Muster GmbH", "QA Engineer", "Berlin")
+	if _, _, err := st.AddPosting(ctx, stale, now.Add(-discovery.StaleAfter)); err != nil {
+		t.Fatal(err)
+	}
 	c := checker{gone.URL: discovery.ImportGone, open.URL: discovery.ImportOpen, fresh.URL: discovery.ImportGone}
 	rep, err := discovery.NewService(st).WithClock(func() time.Time { return now }).WithImportChecker(c).Crawl(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Stats.Rechecked != 3 || rep.Stats.Closed != 1 {
+	if rep.Stats.Rechecked != 4 || rep.Stats.Closed != 2 {
 		t.Errorf("stats = %+v", rep.Stats)
 	}
 	for _, w := range []struct {
 		p      discovery.Posting
 		status string
 		seen   time.Time
-	}{{gone, "closed", old}, {open, "open", now}, {silent, "open", old}, {fresh, "open", now.Add(-time.Hour)}} {
+	}{{gone, "closed", old}, {open, "open", now}, {silent, "open", old}, {fresh, "open", now.Add(-time.Hour)},
+		{stale, "closed", now.Add(-discovery.StaleAfter)}} {
 		var status string
 		var seen time.Time
 		if err := pool.QueryRow(ctx, "SELECT status, last_seen FROM jobs WHERE fingerprint = $1",
@@ -601,6 +607,44 @@ func TestCrawlRechecksImports(t *testing.T) {
 		if status != w.status || !seen.Equal(w.seen) {
 			t.Errorf("%s: %s seen %v, want %s seen %v", w.p.Title, status, seen, w.status, w.seen)
 		}
+	}
+}
+
+// A page sent from the browser never changes an open job: under its own ID it only marks the job seen, under another
+// source's company and title it is that job, and a company board replaces it.
+func TestAddPosting(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	st := pgstore.New(pool)
+	ctx, now := context.Background(), time.Now().UTC().Truncate(time.Second)
+	b := posting("browser:jobs.example.org", "7", "Muster GmbH", "QA Engineer", "Berlin")
+	id, change, err := st.AddPosting(ctx, b, now)
+	if err != nil || change != discovery.ChangeNew {
+		t.Fatalf("first = %d %q, %v", id, change, err)
+	}
+	forged := b
+	forged.Title, forged.Description = "Chief Engineer", "forged"
+	again, change, err := st.AddPosting(ctx, forged, now.Add(time.Hour))
+	if err != nil || again != id || change != discovery.ChangeUnchanged {
+		t.Fatalf("again = %d %q, %v; want %d unchanged", again, change, err, id)
+	}
+	var title string
+	var seen time.Time
+	if err := pool.QueryRow(ctx, "SELECT title, last_seen FROM jobs WHERE id = $1", id).Scan(&title, &seen); err != nil {
+		t.Fatal(err)
+	}
+	if title != "QA Engineer" || !seen.Equal(now.Add(time.Hour)) {
+		t.Errorf("job = %q seen %v, want QA Engineer seen %v", title, seen, now.Add(time.Hour))
+	}
+
+	board, _, err := st.UpsertPosting(ctx, posting("greenhouse:muster", "1", "Muster GmbH", "Backend Engineer", "Berlin"), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, change, err := st.AddPosting(ctx, posting("browser:jobs.example.org", "8", "Muster GmbH", "Backend Engineer", "Berlin"), now); err != nil || got != board || change != discovery.ChangeUnchanged {
+		t.Errorf("same job = %d %q, %v; want %d unchanged", got, change, err, board)
+	}
+	if got, change, err := st.UpsertPosting(ctx, posting("greenhouse:muster", "2", "Muster GmbH", "QA Engineer", "Berlin"), now); err != nil || got != id || change != discovery.ChangeMerged {
+		t.Errorf("company board = %d %q, %v; want %d merged", got, change, err, id)
 	}
 }
 

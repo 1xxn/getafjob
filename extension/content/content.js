@@ -409,11 +409,59 @@
     });
   }, true);
 
-  // Listen for trigger from popup
+  // The job markup of the page (#686): its title, the meta tags getafjob reads, schema.org JSON-LD and JobPosting
+  // microdata without form fields. Nothing else of the page is sent: it may show the user's own account.
+  const MAX_JOB_PAGE = 700 * 1024;
+  const JOB_META = new Set(['og:title', 'twitter:title', 'og:site_name', 'og:publisher', 'publisher',
+    'og:description', 'description', 'twitter:description', 'og:url', 'job:location', 'location']);
+  const NOT_SENT = 'input, textarea, select, button, form, script, style, iframe, object, embed, noscript, template';
+
+  function collectJob() {
+    const doc = document.implementation.createHTMLDocument('');
+    doc.title = document.title;
+    for (const m of document.querySelectorAll('meta[content]')) {
+      const key = (m.getAttribute('property') || m.getAttribute('name') || '').toLowerCase();
+      if (JOB_META.has(key)) {
+        const c = doc.createElement('meta');
+        c.setAttribute(m.hasAttribute('property') ? 'property' : 'name', key);
+        c.setAttribute('content', m.getAttribute('content'));
+        doc.head.appendChild(c);
+      }
+    }
+    for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+      const c = doc.createElement('script');
+      c.type = 'application/ld+json';
+      c.textContent = s.textContent;
+      doc.head.appendChild(c);
+    }
+    const h1 = document.querySelector('h1');
+    if (h1) {
+      const c = doc.createElement('h1');
+      c.textContent = h1.textContent.trim();
+      doc.body.appendChild(c);
+    }
+    const page = () => '<!DOCTYPE html>' + doc.documentElement.outerHTML;
+    const plain = page();
+    for (const item of document.querySelectorAll('[itemscope][itemtype*="JobPosting"]:not([itemprop])')) {
+      const c = doc.importNode(item, true);
+      c.querySelectorAll(NOT_SENT).forEach((e) => e.remove());
+      doc.body.appendChild(c);
+    }
+    const withItems = page();
+    const html = withItems.length <= MAX_JOB_PAGE ? withItems : plain;
+    if (html.length > MAX_JOB_PAGE) {
+      return { success: false, error: 'too_large' };
+    }
+    return { success: true, url: location.href, page: html };
+  }
+
+  // Listen for triggers from the popup
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'TRIGGER_INSPECT') {
       inspectAndShowDock();
       sendResponse({ success: true });
+    } else if (msg.type === 'COLLECT_JOB') {
+      sendResponse(collectJob());
     }
   });
 
