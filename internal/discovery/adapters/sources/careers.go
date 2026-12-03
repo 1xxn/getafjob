@@ -120,18 +120,39 @@ func (s *Sitemap) Details(ctx context.Context, p *discovery.Posting) error {
 	if err != nil {
 		return err
 	}
-	jobs := JobPostings(b)
-	if len(jobs) == 0 || (s.employers && jobs[0].Company == "") {
-		return &discovery.SourceError{Source: s.Name(), Code: "no_jobposting"}
+	return pageDetails(b, s.Name(), s.employers, s.employer(), p)
+}
+
+// pageDetails fills a stub from the first JobPosting of its page; the stub's title stays when the page has none.
+// With employers, a job must name its employer.
+func pageDetails(page []byte, source string, employers bool, company string, p *discovery.Posting) error {
+	jobs := JobPostings(page)
+	if len(jobs) == 0 || (employers && jobs[0].Company == "") {
+		return &discovery.SourceError{Source: source, Code: "no_jobposting"}
 	}
-	jobs[0].fill(p, s.employer())
+	title := p.Title
+	jobs[0].fill(p, company)
+	p.Title = or(p.Title, title)
 	return nil
 }
 
-// CareersPage reads the JobPostings embedded in one careers page.
+// CareersPage reads the JobPostings embedded in one careers page and, with a pattern, the links to job pages that
+// carry their own JobPosting (#680).
 type CareersPage struct {
 	c                     *Client
 	name, company, rawURL string
+	pattern               *regexp.Regexp // job page links; nil: only the page's own JobPostings
+	// employers: a job's own employer comes first (pages found on websites may belong to a job board or an
+	// agency); company stands in for jobs that name none.
+	employers bool
+}
+
+// employer is the company a job of the page is filed under.
+func (s *CareersPage) employer() string {
+	if s.employers {
+		return ""
+	}
+	return s.company
 }
 
 // Name implements discovery.Source.
@@ -144,16 +165,69 @@ func (s *CareersPage) Fetch(ctx context.Context) (discovery.Batch, error) {
 		return discovery.Batch{}, err
 	}
 	var out []discovery.Posting
+	seen := map[string]bool{}
 	for _, j := range JobPostings(b) {
 		if !strings.HasPrefix(j.URL, "https://") || !netguard.PublicURL(j.URL) {
 			continue
 		}
 		p := discovery.Posting{Source: s.Name(), ExternalID: or(j.ID, j.URL), URL: j.URL}
-		j.fill(&p, s.company)
+		j.fill(&p, s.employer())
+		p.Company = or(p.Company, s.company)
+		seen[j.URL] = true
 		out = append(out, p)
+	}
+	if s.pattern != nil {
+		base, err := url.Parse(s.rawURL)
+		if err != nil {
+			return discovery.Batch{}, &discovery.SourceError{Source: s.Name(), Code: "config"}
+		}
+		for _, l := range pageLinks(b) {
+			u := sameSiteLink(base, l.href)
+			if u == "" || seen[u] || !s.pattern.MatchString(u) || fileExt.MatchString(u) || len(out) >= maxSitemapURLs {
+				continue
+			}
+			seen[u] = true
+			out = append(out, discovery.Posting{Source: s.Name(), ExternalID: u, URL: u, Title: l.text,
+				Company: s.employer(), Stub: true})
+		}
 	}
 	// A page may show only some jobs (paging, filters), so missing ones are not closed at once.
 	return discovery.Batch{Postings: out}, nil
+}
+
+// careersLinks is a CareersPage with a pattern: the stubs of its job links get their details from their pages.
+type careersLinks struct{ *CareersPage }
+
+// Details implements discovery.Detailer: a linked job page's JobPosting fills the stub.
+func (s careersLinks) Details(ctx context.Context, p *discovery.Posting) error {
+	b, err := s.c.GetBytes(ctx, s.Name(), p.URL, nil, "text/html")
+	if err != nil {
+		return err
+	}
+	if err := pageDetails(b, s.Name(), false, s.employer(), p); err != nil {
+		return err
+	}
+	p.Company = or(p.Company, s.company)
+	return nil
+}
+
+// sameSiteLink resolves href against base and returns it if it is an https address on the host of base, without
+// its fragment; otherwise "".
+func sameSiteLink(base *url.URL, href string) string {
+	href = strings.TrimSpace(href)
+	if href == "" || strings.HasPrefix(href, "#") || len(href) > 2048 {
+		return ""
+	}
+	u, err := base.Parse(href)
+	if err != nil || u.Scheme != "https" || !strings.EqualFold(u.Host, base.Host) || u.User != nil {
+		return ""
+	}
+	u.Fragment, u.RawFragment = "", ""
+	s := u.String()
+	if !netguard.PublicURL(s) {
+		return ""
+	}
+	return s
 }
 
 // ATS detection: links and scripts on careers pages and the apply links of job boards name the system and the
@@ -203,7 +277,7 @@ var (
 	// notTenants are host labels of the systems themselves, not of a company.
 	notTenants = map[string]bool{"www": true, "api": true, "app": true, "support": true, "status": true, "docs": true,
 		"help": true, "developer": true, "partner": true, "partners": true, "assets": true, "cdn": true, "tt": true,
-		"integrations": true}
+		"integrations": true, "certificate": true}
 	notSlugs = map[string]bool{"embed": true, "api": true, "j": true, "jobs": true, "v1": true, "static": true, "assets": true}
 )
 

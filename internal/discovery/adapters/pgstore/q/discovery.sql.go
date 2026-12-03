@@ -292,6 +292,43 @@ func (q *Queries) DueBoards(ctx context.Context, arg DueBoardsParams) ([]DueBoar
 	return items, nil
 }
 
+const dueCareerSites = `-- name: DueCareerSites :many
+SELECT domain, company FROM career_sites
+WHERE next_check_at IS NULL OR next_check_at <= $1::timestamptz
+ORDER BY next_check_at NULLS FIRST, added_at, domain
+LIMIT $2
+`
+
+type DueCareerSitesParams struct {
+	Now      time.Time
+	MaxSites int32
+}
+
+type DueCareerSitesRow struct {
+	Domain  string
+	Company string
+}
+
+func (q *Queries) DueCareerSites(ctx context.Context, arg DueCareerSitesParams) ([]DueCareerSitesRow, error) {
+	rows, err := q.db.Query(ctx, dueCareerSites, arg.Now, arg.MaxSites)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DueCareerSitesRow{}
+	for rows.Next() {
+		var i DueCareerSitesRow
+		if err := rows.Scan(&i.Domain, &i.Company); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const enabledBoards = `-- name: EnabledBoards :many
 SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified,
        it_state
@@ -417,6 +454,34 @@ func (q *Queries) ITBoards(ctx context.Context) ([]ITBoardsRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const insertCareerSites = `-- name: InsertCareerSites :execrows
+INSERT INTO career_sites (domain, company, list, added_at)
+SELECT s.domain, s.company, $1::text, $2::timestamptz
+FROM (SELECT unnest($3::text[]) AS domain, unnest($4::text[]) AS company) AS s
+ON CONFLICT (domain) DO NOTHING
+`
+
+type InsertCareerSitesParams struct {
+	List      string
+	AddedAt   time.Time
+	Domains   []string
+	Companies []string
+}
+
+// Sites of a list release (#680); a known site stays as it is.
+func (q *Queries) InsertCareerSites(ctx context.Context, arg InsertCareerSitesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertCareerSites,
+		arg.List,
+		arg.AddedAt,
+		arg.Domains,
+		arg.Companies,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertCoverageReport = `-- name: InsertCoverageReport :exec
@@ -782,6 +847,30 @@ func (q *Queries) RecordBoardCheck(ctx context.Context, arg RecordBoardCheckPara
 	return err
 }
 
+const recordSiteCheck = `-- name: RecordSiteCheck :exec
+UPDATE career_sites
+SET result = $1::text, checked_at = $2::timestamptz,
+    next_check_at = $3::timestamptz
+WHERE domain = $4::text
+`
+
+type RecordSiteCheckParams struct {
+	Result      string
+	CheckedAt   time.Time
+	NextCheckAt time.Time
+	Domain      string
+}
+
+func (q *Queries) RecordSiteCheck(ctx context.Context, arg RecordSiteCheckParams) error {
+	_, err := q.db.Exec(ctx, recordSiteCheck,
+		arg.Result,
+		arg.CheckedAt,
+		arg.NextCheckAt,
+		arg.Domain,
+	)
+	return err
+}
+
 const saveBoardState = `-- name: SaveBoardState :exec
 UPDATE boards
 SET last_crawled_at = $1,
@@ -830,6 +919,33 @@ func (q *Queries) SaveBoardState(ctx context.Context, arg SaveBoardStateParams) 
 		arg.ID,
 	)
 	return err
+}
+
+const saveSiteListRelease = `-- name: SaveSiteListRelease :exec
+INSERT INTO site_lists (list, release, read_at) VALUES ($1, $2, $3)
+ON CONFLICT (list) DO UPDATE SET release = EXCLUDED.release, read_at = EXCLUDED.read_at
+`
+
+type SaveSiteListReleaseParams struct {
+	List    string
+	Release string
+	ReadAt  time.Time
+}
+
+func (q *Queries) SaveSiteListRelease(ctx context.Context, arg SaveSiteListReleaseParams) error {
+	_, err := q.db.Exec(ctx, saveSiteListRelease, arg.List, arg.Release, arg.ReadAt)
+	return err
+}
+
+const siteListRelease = `-- name: SiteListRelease :one
+SELECT coalesce((SELECT release FROM site_lists WHERE list = $1::text), '')::text
+`
+
+func (q *Queries) SiteListRelease(ctx context.Context, list string) (string, error) {
+	row := q.db.QueryRow(ctx, siteListRelease, list)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const staleImportedJobs = `-- name: StaleImportedJobs :many

@@ -224,6 +224,12 @@ func (c *Client) GetBytes(ctx context.Context, src, u string, query url.Values, 
 	return c.do(ctx, src, request{method: http.MethodGet, url: u, query: query, accept: accept})
 }
 
+// GetPage fetches the HTML page at u and returns it with the address it came from after redirects.
+func (c *Client) GetPage(ctx context.Context, src, u string) (page []byte, final string, err error) {
+	a, err := c.fetch(ctx, src, request{method: http.MethodGet, url: u, accept: "text/html"})
+	return a.body, a.final, err
+}
+
 func decode(src string, b []byte, out any) error {
 	if err := json.Unmarshal(b, out); err != nil {
 		return &discovery.SourceError{Source: src, Code: "decode"}
@@ -282,6 +288,7 @@ type answer struct {
 	body        []byte
 	header      http.Header
 	notModified bool
+	final       string // the address answered, after redirects
 }
 
 func (c *Client) do(ctx context.Context, src string, r request) ([]byte, error) {
@@ -389,7 +396,11 @@ func (c *Client) once(ctx context.Context, r request) (answer, error) {
 			botCheck: resp.Header.Get("Cf-Mitigated") == "challenge"}
 	}
 	b, err := netguard.ReadLimited(resp.Body, r.maxBody)
-	return answer{body: b, header: resp.Header}, err
+	final := r.url
+	if resp.Request != nil && resp.Request.URL != nil {
+		final = resp.Request.URL.String()
+	}
+	return answer{body: b, header: resp.Header, final: final}, err
 }
 
 // retryAfter reads a Retry-After in seconds, capped at 30s (a longer wait means "try in the next crawl").

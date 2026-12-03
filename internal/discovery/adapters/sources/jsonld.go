@@ -34,7 +34,8 @@ type JobPosting struct {
 }
 
 // JobPostings reads the schema.org JobPostings from the JSON-LD blocks of an HTML page: single objects, arrays,
-// @graph and ItemList entries. Broken blocks are skipped; sizes and nesting are capped.
+// @graph and ItemList entries, or from HTML microdata when there are none. Broken blocks are skipped; sizes and
+// nesting are capped.
 func JobPostings(page []byte) []JobPosting {
 	var out []JobPosting
 	for _, block := range ldBlocks(page) {
@@ -47,6 +48,11 @@ func JobPostings(page []byte) []JobPosting {
 		collect(v, 0, &out)
 		if len(out) >= maxLDPostings {
 			return out[:maxLDPostings]
+		}
+	}
+	if len(out) == 0 { // the same jobs may be marked up both ways
+		for _, item := range microdataItems(page) {
+			collect(item, 0, &out)
 		}
 	}
 	return out

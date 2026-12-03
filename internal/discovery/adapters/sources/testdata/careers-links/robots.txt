@@ -1,0 +1,4 @@
+# Muster Bau
+User-agent: *
+Disallow: /intern/
+Allow: /intern/presse/

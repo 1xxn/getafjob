@@ -48,8 +48,12 @@ func (r *replay) RoundTrip(req *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Request: req}, nil
 	}
 	if strings.HasPrefix(file, "status:") {
-		code := map[string]int{"status:429": 429, "status:500": 500}[file]
+		code := map[string]int{"status:403": 403, "status:404": 404, "status:429": 429, "status:500": 500}[file]
 		return &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("")), Request: req}, nil
+	}
+	if size, ok := strings.CutPrefix(file, "range:"); ok { // a range answer: the first byte of a file of size
+		return &http.Response{StatusCode: http.StatusPartialContent, Header: http.Header{"Content-Range": {"bytes 0-0/" + size}},
+			Body: io.NopCloser(strings.NewReader("x")), Request: req}, nil
 	}
 	b, err := os.ReadFile(filepath.Join(r.dir, file))
 	if err != nil {
@@ -247,6 +251,13 @@ func TestSources(t *testing.T) {
 			"GET https://www.beispielwerk.example/karriere": {"page.html"},
 		}, func(t *testing.T, c *sources.Client) discovery.Source {
 			return board(t, c, "careers", "beispielwerk", "Beispielwerk", `{"url":"https://www.beispielwerk.example/karriere"}`)
+		}},
+		{"careers-links", map[string][]string{
+			"GET https://muster-bau.example/karriere/":                                   {"karriere.html"},
+			"GET https://muster-bau.example/karriere/stellen/systemadministrator-linux/": {"job-admin.html"},
+			"GET https://muster-bau.example/karriere/stellen/anwendungsentwickler-java/": {"job-java.html"},
+		}, func(t *testing.T, c *sources.Client) discovery.Source {
+			return board(t, c, "careers", "muster-bau.example", "Muster Bau", musterBauCareers)
 		}},
 		{"eightfold-v2", map[string][]string{
 			"GET https://careers.example.org/api/apply/v2/jobs?domain=example.org&location=Germany&num=100&start=0": {"jobs.json"},

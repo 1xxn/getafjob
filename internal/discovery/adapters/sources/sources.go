@@ -60,22 +60,30 @@ func FromBoard(c *Client, b Board) (discovery.Source, error) {
 	switch b.ATS {
 	case "sitemap", "careers":
 		var cfg struct {
-			URL      string `json:"url"`
+			URL string `json:"url"`
+			// Pattern matches the job pages of a sitemap or the job links of a careers page (optional there).
 			Pattern  string `json:"pattern"`
 			Complete bool   `json:"complete"`
-			// Employers marks the sitemap of a job platform: each job names its employer, company names the platform.
+			// Employers: each job names its employer, company names the platform or site.
 			Employers bool `json:"employers"`
 		}
 		if err := config(b.Config, &cfg); err != nil || company == "" || !strings.HasPrefix(cfg.URL, "https://") ||
 			!netguard.PublicURL(cfg.URL) || len(cfg.URL) > 2048 {
 			return nil, bad("config")
 		}
-		if b.ATS == "careers" {
-			return &CareersPage{c: c, name: slug, company: company, rawURL: cfg.URL}, nil
+		var rx *regexp.Regexp
+		if cfg.Pattern != "" || b.ATS == "sitemap" {
+			var err error
+			if rx, err = regexp.Compile(cfg.Pattern); err != nil || cfg.Pattern == "" || len(cfg.Pattern) > 200 {
+				return nil, bad("config")
+			}
 		}
-		rx, err := regexp.Compile(cfg.Pattern)
-		if err != nil || cfg.Pattern == "" || len(cfg.Pattern) > 200 {
-			return nil, bad("config")
+		if b.ATS == "careers" {
+			page := &CareersPage{c: c, name: slug, company: company, rawURL: cfg.URL, pattern: rx, employers: cfg.Employers}
+			if rx != nil {
+				return careersLinks{page}, nil
+			}
+			return page, nil
 		}
 		return &Sitemap{c: c, name: slug, company: company, rawURL: cfg.URL, pattern: rx, complete: cfg.Complete,
 			employers: cfg.Employers}, nil

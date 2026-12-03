@@ -90,6 +90,7 @@ func TestBoardFromURL(t *testing.T) {
 		"https://apply.workable.com/j/A1B2C3":                                    "",
 		"https://boards.greenhouse.io/embed/job_app?token=1":                     "",
 		"https://www.jobs.personio.de/":                                          "",
+		"https://certificate.softgarden.io/muster":                               "",
 		"https://evil.example.org/boards.greenhouse.io/acme":                     "",
 		"https://boards.greenhouse.io.evil.example.org/acme":                     "",
 		"javascript:alert(1)":                                                    "",
