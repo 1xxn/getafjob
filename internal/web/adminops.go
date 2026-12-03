@@ -33,6 +33,20 @@ type SourceStat struct {
 	ITJobs             int
 }
 
+// TenantCensus is how many tenants each job system has in the URL index read last (#677); no Crawl before the first.
+type TenantCensus struct {
+	Crawl   string
+	At      time.Time
+	Systems []TenantStat // most tenants first
+}
+
+// TenantStat is one job system: its tenants and whether getafjob reads its boards.
+type TenantStat struct {
+	System    string
+	Supported bool
+	Tenants   int
+}
+
 // QueueCount is how many jobs of a kind are in a state.
 type QueueCount struct {
 	Kind, State string
@@ -55,6 +69,7 @@ type AdminOps interface {
 	SetSourceEnabled(ctx context.Context, id int64, enabled bool) (bool, error)
 	Queue(ctx context.Context, now time.Time) ([]QueueCount, []QueueFailure, error)
 	Retry(ctx context.Context, id int64) error
+	Tenants(ctx context.Context) (TenantCensus, error)
 }
 
 // runnerIdle is how long a runner may go without a run before it counts as quiet.
@@ -110,6 +125,12 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, u *identit
 		}
 		if c, err := s.Discovery.Coverage(r.Context(), coverageDays); err == nil {
 			d.Coverage = adminCoverage(c)
+		}
+	}
+	if c, err := s.Ops.Tenants(r.Context()); err == nil && c.Crawl != "" {
+		d.JobSystems = &views.AdminJobSystems{Crawl: c.Crawl, At: views.When(r.Context(), c.At)}
+		for _, x := range c.Systems {
+			d.JobSystems.Rows = append(d.JobSystems.Rows, views.AdminJobSystemRow{System: x.System, Supported: x.Supported, Tenants: x.Tenants})
 		}
 	}
 	s.render(w, r, http.StatusOK, views.AdminSourcesPage(d))

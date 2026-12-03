@@ -135,6 +135,7 @@ type request struct {
 	accept  string
 	maxBody int64
 	since   *discovery.Validators // conditional request; 304 is then an answer
+	span    *[2]int64             // byte range, both ends included; only 206 is then an answer
 }
 
 // GetJSON fetches u with query and decodes the JSON answer into out.
@@ -153,6 +154,21 @@ func (c *Client) PostJSON(ctx context.Context, src, u string, body, out any) err
 		return err
 	}
 	return decode(src, b, out)
+}
+
+// GetRange fetches the bytes from through to of u (both included) and the full size of u from Content-Range.
+// A server that ignores the range is an error: the whole file may be large.
+func (c *Client) GetRange(ctx context.Context, src, u string, from, to int64) (b []byte, size int64, err error) {
+	a, err := c.fetch(ctx, src, request{method: http.MethodGet, url: u, accept: "*/*", span: &[2]int64{from, to}})
+	if err != nil {
+		return nil, 0, err
+	}
+	cr := a.header.Get("Content-Range") // "bytes 0-99/1234"
+	_, total, ok := strings.Cut(cr, "/")
+	if size, err = strconv.ParseInt(total, 10, 64); !ok || err != nil {
+		return nil, 0, &discovery.SourceError{Source: src, Code: "bad_range"}
+	}
+	return a.body, size, nil
 }
 
 // GetBytes fetches u (XML feeds, HTML pages).
@@ -282,6 +298,11 @@ func (c *Client) once(ctx context.Context, r request) (answer, error) {
 	if r.body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	want := http.StatusOK
+	if r.span != nil {
+		req.Header.Set("Range", "bytes="+strconv.FormatInt(r.span[0], 10)+"-"+strconv.FormatInt(r.span[1], 10))
+		want = http.StatusPartialContent
+	}
 	if v := r.since; v != nil {
 		if v.ETag != "" {
 			req.Header.Set("If-None-Match", v.ETag)
@@ -298,7 +319,7 @@ func (c *Client) once(ctx context.Context, r request) (answer, error) {
 	if r.since != nil && resp.StatusCode == http.StatusNotModified {
 		return answer{header: resp.Header, notModified: true}, nil
 	}
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != want {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		return answer{}, &statusError{code: resp.StatusCode, retryAfter: retryAfter(resp.Header.Get("Retry-After"))}
 	}

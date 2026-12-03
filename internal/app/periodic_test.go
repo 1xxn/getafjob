@@ -14,11 +14,12 @@ import (
 	"github.com/1xxn/getafjob/internal/platform/queue"
 )
 
-// A crawl interval of 0 (the development stack) schedules no crawl; every other periodic job stays.
+// A crawl interval of 0 (the development stack) schedules no crawl and no index read; every other periodic job
+// stays.
 func TestPeriodicJobsWithoutCrawl(t *testing.T) {
 	with := periodicJobs(config.Config{CrawlInterval: 6 * time.Hour})
 	without := periodicJobs(config.Config{})
-	if len(with) != len(without)+1 {
+	if len(with) != len(without)+2 {
 		t.Fatalf("jobs with crawl %d, without %d", len(with), len(without))
 	}
 }

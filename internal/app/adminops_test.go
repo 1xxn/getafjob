@@ -81,6 +81,18 @@ func TestAdminOps(t *testing.T) {
 		t.Errorf("disabled = %+v", list)
 	}
 
+	if c, err := ops.Tenants(ctx); err != nil || c.Crawl != "" || len(c.Systems) != 0 {
+		t.Fatalf("tenants before any index = %+v, %v", c, err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO ats_tenants (system, supported, tenants, crawl, counted_at) VALUES
+		('teamtailor', false, 878, 'CC-MAIN-2026-47', $1), ('greenhouse', true, 6517, 'CC-MAIN-2026-47', $1)`, now); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := ops.Tenants(ctx); err != nil || c.Crawl != "CC-MAIN-2026-47" || len(c.Systems) != 2 ||
+		c.Systems[0].System != "greenhouse" || !c.Systems[0].Supported || c.Systems[1].Tenants != 878 {
+		t.Fatalf("tenants = %+v, %v", c, err)
+	}
+
 	counts, failures, err := ops.Queue(ctx, now)
 	if err != nil || len(failures) != 1 || failures[0].ID != failed || failures[0].Error != "boom" {
 		t.Fatalf("queue = %+v %+v %v", counts, failures, err)
