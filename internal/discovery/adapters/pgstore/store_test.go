@@ -259,6 +259,30 @@ func TestCrawlLoadsDetailsOnce(t *testing.T) {
 	}
 }
 
+// Details stop when DetailBudget is spent; the rest waits for the next crawl (#706).
+func TestCrawlDetailBudget(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	var calls atomic.Int64
+	start := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	// Every look at the clock is ten minutes later: the budget allows one detail after it is set.
+	clock := func() time.Time { return start.Add(time.Duration(calls.Add(1)) * 10 * time.Minute) }
+	svc := discovery.NewService(pgstore.New(pool)).WithClock(clock)
+	var list []discovery.Posting
+	for _, id := range []string{"20001", "20002", "20003"} {
+		p := posting("arbeitsagentur", id, "Musterfirma GmbH", "Go Developer "+id, "Berlin, Deutschland")
+		p.Description = ""
+		list = append(list, p)
+	}
+	src := &detailed{source: source{name: "arbeitsagentur", batch: discovery.Batch{Postings: list}}}
+	rep, err := svc.Crawl(context.Background(), []discovery.Source{src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Stats.Details != 1 || rep.Stats.DetailsLeft != 2 || src.calls.Load() != 1 {
+		t.Fatalf("stats = %+v, calls = %d", rep.Stats, src.calls.Load())
+	}
+}
+
 func TestCrawlCanceled(t *testing.T) {
 	pool := dbtest.AppPool(t)
 	ctx, cancel := context.WithCancel(context.Background())

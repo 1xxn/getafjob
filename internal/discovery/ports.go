@@ -43,6 +43,7 @@ type Stats struct {
 	Invalid       int            `json:"invalid"`
 	Details       int            `json:"details"`
 	DetailsFailed int            `json:"details_failed"`
+	DetailsLeft   int            `json:"details_left"` // waiting for a later crawl: budget or cap reached
 	Duplicates    int            `json:"duplicates"`
 	Changes       map[Change]int `json:"changes"`
 	Closed        int            `json:"closed"`
