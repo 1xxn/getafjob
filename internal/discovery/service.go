@@ -9,11 +9,12 @@ import (
 	"time"
 )
 
-// Detail requests per crawl, in total and per source (one large sitemap must not starve the others); the rest
-// follow in the next crawls.
+// Detail requests per crawl: as many as fit in DetailBudget, at most MaxDetails; the rest follow in the next
+// crawls. Sources take turns and each gives its newest postings first, so one large source (the Bundesagentur, a
+// sitemap of 1,400 stubs) does not starve the others, and the per-site pacing (sources.HostGap) sets its pace (#706).
 const (
-	MaxDetails          = 300
-	MaxDetailsPerSource = 100
+	DetailBudget = 15 * time.Minute
+	MaxDetails   = 5000
 )
 
 // Service runs crawls.
@@ -339,8 +340,34 @@ func (s *Service) fetchAll(ctx context.Context, sources []Source) []fetched {
 	return out
 }
 
-// details loads missing descriptions, and whole postings for new stubs, at most MaxDetails per crawl. A failed
-// request leaves the posting as it was (a stub is then skipped); the next crawl tries again.
+// detailOrder orders the postings that need details: sources take turns, in the order they first appear, and each
+// gives its newest postings first (Posted, undated last).
+func detailOrder(items []item, need []int) []int {
+	var names []string
+	bySource := map[string][]int{}
+	for _, i := range need {
+		name := items[i].src.Name()
+		if _, ok := bySource[name]; !ok {
+			names = append(names, name)
+		}
+		bySource[name] = append(bySource[name], i)
+	}
+	for _, idx := range bySource {
+		sort.SliceStable(idx, func(a, b int) bool { return items[idx[a]].p.Posted > items[idx[b]].p.Posted })
+	}
+	out := make([]int, 0, len(need))
+	for round := 0; len(out) < len(need); round++ {
+		for _, name := range names {
+			if idx := bySource[name]; round < len(idx) {
+				out = append(out, idx[round])
+			}
+		}
+	}
+	return out
+}
+
+// details loads missing descriptions, and whole postings for new stubs, for DetailBudget and at most MaxDetails per
+// crawl. A failed request leaves the posting as it was (a stub is then skipped); the next crawl tries again.
 func (s *Service) details(ctx context.Context, items []item, st *Stats) error {
 	var need []int
 	var fps []string
@@ -357,17 +384,24 @@ func (s *Service) details(ctx context.Context, items []item, st *Stats) error {
 	if err != nil {
 		return err
 	}
-	var todo []int
-	perSource := map[string]int{}
+	var open []int
 	for k, i := range need {
-		name := items[i].src.Name()
-		if !described[fps[k]] && len(todo) < MaxDetails && perSource[name] < MaxDetailsPerSource {
-			perSource[name]++
-			todo = append(todo, i)
+		if !described[fps[k]] {
+			open = append(open, i)
 		}
 	}
-	failed := make([]bool, len(todo))
+	todo := detailOrder(items, open)
+	if len(todo) > MaxDetails {
+		st.DetailsLeft += len(todo) - MaxDetails
+		todo = todo[:MaxDetails]
+	}
+	deadline := s.now().Add(DetailBudget)
+	failed, left := make([]bool, len(todo)), make([]bool, len(todo))
 	s.parallel(len(todo), func(k int) {
+		if s.now().After(deadline) {
+			left[k] = true
+			return
+		}
 		it := &items[todo[k]]
 		p := it.p
 		err := it.src.(Detailer).Details(ctx, &p)
@@ -378,10 +412,13 @@ func (s *Service) details(ctx context.Context, items []item, st *Stats) error {
 		}
 		it.p = p
 	})
-	for _, f := range failed {
-		if f {
+	for k, f := range failed {
+		switch {
+		case left[k]:
+			st.DetailsLeft++
+		case f:
 			st.DetailsFailed++
-		} else {
+		default:
 			st.Details++
 		}
 	}

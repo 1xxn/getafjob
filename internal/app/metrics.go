@@ -16,7 +16,7 @@ const metricsScope = "github.com/1xxn/getafjob/internal/discovery"
 // crawlMetrics turns crawl and board discovery reports into metrics (one sample per run).
 type crawlMetrics struct {
 	duration     metric.Float64Histogram
-	postings     metric.Int64Counter // fetched, invalid, duplicate, seen, details, details_failed, closed
+	postings     metric.Int64Counter // fetched, invalid, duplicate, seen, details, details_failed, details_left, closed
 	changes      metric.Int64Counter // by change
 	sources      metric.Int64Counter // by outcome: ok, not_modified, error
 	sourceErrors metric.Int64Counter // by code
@@ -57,7 +57,7 @@ func (c *crawlMetrics) crawl(ctx context.Context, rep discovery.Report, sources 
 	st := rep.Stats
 	for name, n := range map[string]int{
 		"fetched": st.Fetched, "invalid": st.Invalid, "duplicate": st.Duplicates, "seen": st.Seen,
-		"details": st.Details, "details_failed": st.DetailsFailed, "closed": st.Closed,
+		"details": st.Details, "details_failed": st.DetailsFailed, "details_left": st.DetailsLeft, "closed": st.Closed,
 	} {
 		c.postings.Add(ctx, int64(n), step(name))
 	}

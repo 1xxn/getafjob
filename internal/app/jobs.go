@@ -123,7 +123,8 @@ func (w *crawlWorker) Work(ctx context.Context, job *river.Job[CrawlArgs]) error
 	}
 	w.logger.InfoContext(ctx, "crawl finished", "run", rep.RunID, "sources", len(srcs), "fetched", rep.Stats.Fetched,
 		"new", rep.Stats.Changes[discovery.ChangeNew], "updated", rep.Stats.Changes[discovery.ChangeUpdated],
-		"closed", rep.Stats.Closed, "not_modified", rep.Stats.NotModified, "failed_sources", len(rep.Errors))
+		"closed", rep.Stats.Closed, "not_modified", rep.Stats.NotModified, "details", rep.Stats.Details,
+		"details_left", rep.Stats.DetailsLeft, "failed_sources", len(rep.Errors))
 	if c, err := river.ClientFromContextSafely[pgx.Tx](ctx); err == nil {
 		if _, err := c.Insert(ctx, BoardDiscoveryArgs{}, nil); err != nil {
 			w.logger.WarnContext(ctx, "board discovery not queued", "err", err)
