@@ -33,8 +33,8 @@ const (
 	SkipMemory         = 30 * 24 * time.Hour // a job judged not IT is remembered while seen within this
 )
 
-// ITOnly reports whether a source stores only IT jobs: company boards and career sites do, job boards and portals
-// (read with the users' searches) store everything they list.
+// ITOnly reports whether a source stores only jobs InScope: company boards and career sites do, job boards and
+// portals (read with the users' searches) store everything they list.
 func ITOnly(source string) bool {
 	return !IsAggregator(source) && !strings.HasPrefix(source, "import:")
 }
@@ -46,7 +46,7 @@ func IsITJob(p Posting) bool { return vocab.IsITJob(p.Title, p.Description) }
 type SourceOutcome struct {
 	Error       string // error code; empty when the source answered
 	NotModified bool
-	ITJobs      int  // IT jobs listed (only counted for ITOnly sources)
+	ITJobs      int  // jobs in scope listed (only counted for ITOnly sources)
 	Pending     bool // jobs that could not be judged yet (no details this crawl)
 }
 

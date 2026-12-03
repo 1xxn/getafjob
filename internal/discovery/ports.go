@@ -46,8 +46,8 @@ type Stats struct {
 	Duplicates    int            `json:"duplicates"`
 	Changes       map[Change]int `json:"changes"`
 	Closed        int            `json:"closed"`
-	Rechecked     int            `json:"rechecked,omitempty"` // jobs added by URL whose page was looked at again
-	NotIT         int            `json:"not_it,omitempty"`    // jobs of company sources left out: not IT jobs
+	Rechecked     int            `json:"rechecked,omitempty"`    // jobs added by URL whose page was looked at again
+	OutOfScope    int            `json:"out_of_scope,omitempty"` // jobs of company sources left out: not IT or not in DACH
 }
 
 // CrawlRun records one crawl's metadata and statistics.

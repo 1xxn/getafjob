@@ -181,7 +181,7 @@ func TestCatalog(t *testing.T) {
 		}
 		relevant := 0
 		for _, p := range batch.Postings {
-			if discovery.ValidPosting(p) && sources.ForGermany(p) {
+			if discovery.ValidPosting(p) && discovery.InDACH(p) {
 				relevant++
 			}
 		}

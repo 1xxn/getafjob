@@ -1208,7 +1208,7 @@
   "admin.runners.idle": "Bereit",
   "admin.runners.last": "letzter Lauf {time}",
   "admin.runners.day": "letzte 24 Stunden: {runs} {runs|Lauf|Läufe}, {submitted} gesendet, {stopped} gestoppt",
-  "admin.sources.intro": "Die Firmen-Boards, die der Crawl liest: solche mit IT-Jobs in jedem Crawl, die anderen einmal pro Woche, verschwundene einmal im Monat. Boards mit Fehler stehen oben; schalte eins ab, um es aus dem Crawl zu nehmen.",
+  "admin.sources.intro": "Die Firmen-Boards, die der Crawl liest: solche mit IT-Jobs in Deutschland, Österreich, der Schweiz oder remote in jedem Crawl, die anderen einmal pro Woche, verschwundene einmal im Monat. Boards mit Fehler stehen oben; schalte eins ab, um es aus dem Crawl zu nehmen.",
   "admin.coverage.title": "Abdeckung",
   "admin.coverage.empty": "In den letzten {days} Tagen wurde kein Job per Link hinzugefügt. Jeder Job, der von woanders per Link dazukommt, erscheint hier, mit der Angabe, ob getafjob ihn kannte.",
   "admin.coverage.summary": "{n} woanders {n|gefundener Job|gefundene Jobs} in den letzten {days} Tagen: {indexed} % waren schon im Index, {listed} % in der Liste.",
