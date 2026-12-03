@@ -43,8 +43,10 @@ Chosen option: 2, with company lists as one input among others.
   for the same job replaces the portal copy (the existing merge).
 - **One board registry.** Every board getafjob knows (listed, discovered, enumerated) has a state: has IT jobs
   (read every crawl), no IT jobs (checked weekly), gone. Budgets per crawl and per host replace the fixed 30 checks
-  per discovery run. From registry boards only IT jobs are stored, decided by the title dictionary at ingest, so
-  non-IT companies with IT jobs are covered without filling the index.
+  per discovery run. From registry boards only IT jobs in Germany, Austria or Switzerland, or remote and open to
+  them, are stored, decided by the title dictionary and the location at ingest, so non-IT companies with IT jobs
+  are covered without filling the index; only such jobs make a board "has IT jobs", so a US-only board is checked
+  weekly (maintainer decision 2026-12-03).
 - **ATS tenants.** The tenants of the supported systems come from the public Common Crawl URL index (hosts like
   `*.jobs.personio.de`, paths like `jobs.lever.co/<slug>`). The same index counts the tenants of systems without
   an adapter; the adapters for DACH systems follow that order.

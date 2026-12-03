@@ -135,8 +135,8 @@ func (s *Service) Crawl(ctx context.Context, sources []Source) (rep Report, err 
 			switch {
 			case p.Stub:
 				stubs = append(stubs, item{src: r.src, p: p, stub: true})
-			case ITOnly(p.Source) && !IsITJob(p): // before details: their pages are not loaded
-				rep.Stats.NotIT++
+			case ITOnly(p.Source) && !InScope(p): // before details: their pages are not loaded
+				rep.Stats.OutOfScope++
 			default:
 				items = append(items, item{src: r.src, p: p})
 			}
@@ -266,7 +266,7 @@ func (s *Service) unchanged(ctx context.Context, sources []string, listed map[st
 }
 
 // seen marks the known open jobs among stubs as seen and returns the stubs of jobs the index does not have yet,
-// without those judged not to be IT jobs before. Known jobs of ITOnly sources count as their IT jobs.
+// without those judged out of scope before. Known jobs of ITOnly sources count as their IT jobs.
 func (s *Service) seen(ctx context.Context, stubs []item, now time.Time, rep *Report) ([]item, error) {
 	if len(stubs) == 0 {
 		return nil, nil
@@ -295,7 +295,7 @@ func (s *Service) seen(ctx context.Context, stubs []item, now time.Time, rep *Re
 	if err != nil {
 		return nil, err
 	}
-	rep.Stats.NotIT += len(skipped)
+	rep.Stats.OutOfScope += len(skipped)
 	var out []item
 	for i, it := range stubs {
 		if !known[fps[i]] && !skipped[fps[i]] {
@@ -305,7 +305,7 @@ func (s *Service) seen(ctx context.Context, stubs []item, now time.Time, rep *Re
 	return out, nil
 }
 
-// judgeStubs drops the stubs of ITOnly sources that turned out not to be IT jobs once their details came, and
+// judgeStubs drops the stubs of ITOnly sources that turned out out of scope (InScope) once their details came, and
 // remembers them, so their pages are not loaded again. A stub left without details marks its source pending.
 func (s *Service) judgeStubs(ctx context.Context, items []item, now time.Time, rep *Report) ([]item, error) {
 	var skip []string
@@ -317,9 +317,9 @@ func (s *Service) judgeStubs(ctx context.Context, items []item, now time.Time, r
 			o := rep.Outcomes[it.src.Name()]
 			o.Pending = true
 			rep.Outcomes[it.src.Name()] = o
-		case !IsITJob(it.p):
+		case !InScope(it.p):
 			skip = append(skip, Fingerprint(it.p.Source, it.p.ExternalID))
-			rep.Stats.NotIT++
+			rep.Stats.OutOfScope++
 			continue
 		}
 		out = append(out, it)

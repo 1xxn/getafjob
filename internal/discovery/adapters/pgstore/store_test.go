@@ -361,7 +361,7 @@ func TestCrawlStubs(t *testing.T) {
 		Postings: []discovery.Posting{stub("1"), stub("2"), stub("broken"), stub("chef")}}}}
 
 	rep, err := svc.Crawl(ctx, []discovery.Source{src})
-	if err != nil || rep.Stats.Changes[discovery.ChangeNew] != 2 || rep.Stats.DetailsFailed != 1 || rep.Stats.NotIT != 1 ||
+	if err != nil || rep.Stats.Changes[discovery.ChangeNew] != 2 || rep.Stats.DetailsFailed != 1 || rep.Stats.OutOfScope != 1 ||
 		src.calls.Load() != 4 {
 		t.Fatalf("crawl 1: stats %+v, calls %d, %v", rep.Stats, src.calls.Load(), err)
 	}
@@ -379,7 +379,7 @@ func TestCrawlStubs(t *testing.T) {
 	rep, err = svc.Crawl(ctx, []discovery.Source{src})
 	// Known jobs are only seen again, the job that is not IT is not loaded again; the broken one is asked again,
 	// nothing closes.
-	if err != nil || rep.Stats.Seen != 2 || rep.Stats.NotIT != 1 || src.calls.Load() != 1 || rep.Stats.Closed != 0 ||
+	if err != nil || rep.Stats.Seen != 2 || rep.Stats.OutOfScope != 1 || src.calls.Load() != 1 || rep.Stats.Closed != 0 ||
 		len(rep.Stats.Changes) != 0 {
 		t.Fatalf("crawl 2: stats %+v, calls %d, %v", rep.Stats, src.calls.Load(), err)
 	}
@@ -665,7 +665,7 @@ func TestSaveBoardStatesUpdatesSlugCompany(t *testing.T) {
 	}
 }
 
-// Company sources store only IT jobs; job boards store everything (ADR 0038).
+// Company sources store only IT jobs in DACH or remote; job boards store everything (ADR 0038).
 func TestCrawlITOnly(t *testing.T) {
 	pool := dbtest.AppPool(t)
 	ctx := context.Background()
@@ -673,16 +673,20 @@ func TestCrawlITOnly(t *testing.T) {
 	board := &source{name: "greenhouse:acme", batch: discovery.Batch{Complete: true, Postings: []discovery.Posting{
 		posting("greenhouse:acme", "1", "ACME", "Backend Engineer", "Berlin"),
 		posting("greenhouse:acme", "2", "ACME", "Koch (m/w/d)", "Berlin"),
+		posting("greenhouse:acme", "4", "ACME", "Backend Engineer", "Austin, TX"),
 	}}}
 	jobBoard := &source{name: "arbeitnow", batch: discovery.Batch{Postings: []discovery.Posting{
 		posting("arbeitnow", "3", "Muster GmbH", "Koch (m/w/d)", "Hamburg"),
 	}}}
 	rep, err := svc.Crawl(ctx, []discovery.Source{board, jobBoard})
-	if err != nil || rep.Stats.NotIT != 1 || rep.Stats.Changes[discovery.ChangeNew] != 2 {
+	if err != nil || rep.Stats.OutOfScope != 2 || rep.Stats.Changes[discovery.ChangeNew] != 2 {
 		t.Fatalf("stats %+v, %v", rep.Stats, err)
 	}
 	if _, ok := load(t, pool, "greenhouse:acme", "2"); ok {
 		t.Error("a company board stored a job that is not IT")
+	}
+	if _, ok := load(t, pool, "greenhouse:acme", "4"); ok {
+		t.Error("a company board stored a job outside DACH")
 	}
 	mustLoad(t, pool, "greenhouse:acme", "1")
 	mustLoad(t, pool, "arbeitnow", "3")
