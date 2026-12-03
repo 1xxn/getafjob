@@ -3,6 +3,7 @@ package cvimport
 import (
 	"context"
 	"reflect"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -20,11 +21,12 @@ type Importer struct {
 	profiles *profile.Service
 	stations *profile.Stations
 	text     TextSource
+	now      func() time.Time
 }
 
 // NewImporter wires the import.
 func NewImporter(docs *profile.Documents, profiles *profile.Service, stations *profile.Stations, text TextSource) *Importer {
-	return &Importer{docs: docs, profiles: profiles, stations: stations, text: text}
+	return &Importer{docs: docs, profiles: profiles, stations: stations, text: text, now: time.Now}
 }
 
 // Extract extracts structured profile and career station data from a document without modifying the database.
@@ -40,7 +42,10 @@ func (i *Importer) Extract(ctx context.Context, userID, docID uuid.UUID) (Parsed
 	if err != nil {
 		return ParsedCV{}, err
 	}
-	return ParseAll(text), nil
+	parsed := ParseAll(text)
+	// Forms and the level match ask for the years in total; the CV's stations give them (#631).
+	parsed.Profile.Work.YearsTotal = profile.YearsOfExperience(parsed.Experiences, i.now())
+	return parsed, nil
 }
 
 // Import reads the document, finds what the heuristics can and stores it in the empty fields of the profile

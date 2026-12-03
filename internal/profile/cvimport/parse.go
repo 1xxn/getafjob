@@ -693,7 +693,8 @@ func Merge(cur, found profile.Profile) profile.Profile {
 		{&pe.FirstName, fp.FirstName}, {&pe.LastName, fp.LastName}, {&pe.Email, fp.Email}, {&pe.Phone, fp.Phone},
 		{&pe.PostalCode, fp.PostalCode}, {&pe.City, fp.City}, {&pe.LinkedIn, fp.LinkedIn}, {&pe.GitHub, fp.GitHub},
 		{&pe.Website, fp.Website}, {&cur.Work.CurrentTitle, found.Work.CurrentTitle},
-		{&cur.Work.CurrentEmployer, found.Work.CurrentEmployer}, {&cur.Summary, found.Summary},
+		{&cur.Work.CurrentEmployer, found.Work.CurrentEmployer}, {&cur.Work.YearsTotal, found.Work.YearsTotal},
+		{&cur.Summary, found.Summary},
 	} {
 		take(f.dst, f.v)
 	}
