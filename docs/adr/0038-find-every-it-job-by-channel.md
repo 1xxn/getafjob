@@ -60,8 +60,11 @@ Chosen option: 2, with company lists as one input among others.
   careers page source).
 - **Politeness.** At most one request per second per site (the registrable domain: job systems give each tenant a
   host of its own and limit requests per address across all of them), back off on 429 and 5xx for the whole site,
-  and a host that shows a bot check is not retried and stays off for an hour (#694). Company websites are read
-  only where their robots.txt allows it (#680).
+  and a host that shows a bot check is not retried and stays off for an hour (#694). A site that answers 429 gets
+  a slower gap of its own (15 seconds, doubled per further 429 up to 2 minutes, shorter again with every answer);
+  requests that would queue longer than 4 minutes wait for the next crawl. Requests state their language where
+  the parser expects one (Workday, Eightfold: English), as browsers do; the User-Agent always names getafjob.
+  Company websites are read only where their robots.txt allows it (#680).
 - **Not done:** following job-board apply redirects (Arbeitnow's `/apply` counts as an apply click there, #621),
   getting past bot checks (Himalayas job pages), buying data.
 

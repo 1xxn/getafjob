@@ -206,7 +206,7 @@ func (s *Eightfold) Fetch(ctx context.Context) (discovery.Batch, error) {
 					Count     int            `json:"count"`
 				} `json:"data"`
 			}
-			if err := s.c.GetJSON(ctx, s.Name(), "https://"+s.host+"/api/pcsx/search", q, nil, &data); err != nil {
+			if err := s.c.GetJSON(ctx, s.Name(), "https://"+s.host+"/api/pcsx/search", q, english, &data); err != nil {
 				return discovery.Batch{}, err
 			}
 			jobs, count = data.Data.Positions, data.Data.Count
@@ -216,7 +216,7 @@ func (s *Eightfold) Fetch(ctx context.Context) (discovery.Batch, error) {
 				Positions []eightfoldJob `json:"positions"`
 				Count     int            `json:"count"`
 			}
-			if err := s.c.GetJSON(ctx, s.Name(), "https://"+s.host+"/api/apply/v2/jobs", q, nil, &data); err != nil {
+			if err := s.c.GetJSON(ctx, s.Name(), "https://"+s.host+"/api/apply/v2/jobs", q, english, &data); err != nil {
 				return discovery.Batch{}, err
 			}
 			jobs, count = data.Positions, data.Count
@@ -259,14 +259,14 @@ func (s *Eightfold) Details(ctx context.Context, p *discovery.Posting) error {
 			Data eightfoldJob `json:"data"`
 		}
 		q := url.Values{"position_id": {p.ExternalID}, "domain": {s.domain}, "hl": {"en"}}
-		if err := s.c.GetJSON(ctx, s.Name(), "https://"+s.host+"/api/pcsx/position_details", q, nil, &data); err != nil {
+		if err := s.c.GetJSON(ctx, s.Name(), "https://"+s.host+"/api/pcsx/position_details", q, english, &data); err != nil {
 			return err
 		}
 		desc = data.Data.JobDesc
 	} else {
 		var data eightfoldJob
 		u := "https://" + s.host + "/api/apply/v2/jobs/" + url.PathEscape(p.ExternalID)
-		if err := s.c.GetJSON(ctx, s.Name(), u, url.Values{"domain": {s.domain}}, nil, &data); err != nil {
+		if err := s.c.GetJSON(ctx, s.Name(), u, url.Values{"domain": {s.domain}}, english, &data); err != nil {
 			return err
 		}
 		desc = data.Description
