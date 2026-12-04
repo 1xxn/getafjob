@@ -72,6 +72,8 @@ type QueueFailure struct {
 // AdminOps reads and changes what the admin console shows about runners, sources and the job queue.
 type AdminOps interface {
 	Runners(ctx context.Context, now time.Time) ([]RunnerStat, error)
+	// ServerRunnerUsers counts the people whose applications the server runners sent since since (#620).
+	ServerRunnerUsers(ctx context.Context, since time.Time) (int, error)
 	Sources(ctx context.Context, q, state string, limit int) ([]SourceStat, int, error)
 	SetSourceEnabled(ctx context.Context, id int64, enabled bool) (bool, error)
 	Queue(ctx context.Context, now time.Time) ([]QueueCount, []QueueFailure, error)
@@ -85,6 +87,9 @@ type AdminOps interface {
 // runnerIdle is how long a runner may go without a run before it counts as quiet.
 const runnerIdle = time.Hour
 
+// sharedIPDays is the window in which applications of several people from the server's one address count (#620).
+const sharedIPDays = 30
+
 func (s *Server) adminRunners(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if s.Ops == nil {
 		s.notFound(w, r, u)
@@ -96,7 +101,10 @@ func (s *Server) adminRunners(w http.ResponseWriter, r *http.Request, u *identit
 		s.failed(w, r, u, err)
 		return
 	}
-	d := views.AdminRunnersData{Name: u.DisplayName}
+	d := views.AdminRunnersData{Name: u.DisplayName, HomeRunner: s.Features.HomeRunner}
+	if n, err := s.Ops.ServerRunnerUsers(r.Context(), now.AddDate(0, 0, -sharedIPDays)); err == nil && n > 1 {
+		d.SharedIP = n
+	}
 	for _, x := range list {
 		d.Runners = append(d.Runners, views.AdminRunnerRow{ID: x.ID, LastLease: views.When(r.Context(), x.LastLease),
 			Active: x.Active, Runs: x.Runs24h, Submitted: x.Submitted24h, Stopped: x.Stopped24h,

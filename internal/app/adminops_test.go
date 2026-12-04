@@ -152,6 +152,54 @@ func TestAdminLag(t *testing.T) {
 	}
 }
 
+// Server runners send the applications of everyone without a home runner or the extension from one address (#620).
+func TestServerRunnerUsers(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := t.Context()
+	ops := adminOps{pool: pool}
+	now := time.Now()
+	if err := db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
+		var job int64
+		if err := tx.QueryRow(ctx, `INSERT INTO jobs (fingerprint, match_key, source, external_id, company, title, url, content_hash,
+			first_seen, last_seen) VALUES ('fp-ip', 'k', 'demo', 'fp-ip', 'Muster GmbH', 'Go Developer', 'https://example.org', 'h', $1, $1)
+			RETURNING id`, now).Scan(&job); err != nil {
+			return err
+		}
+		for i, c := range []struct {
+			choice string // "" = no settings: the server runner
+			ago    time.Duration
+		}{{"", time.Hour}, {"server", 2 * time.Hour}, {"home_runner", time.Hour}, {"", 40 * 24 * time.Hour}} {
+			var user uuid.UUID
+			if err := tx.QueryRow(ctx, "INSERT INTO users (email) VALUES ($1) RETURNING id",
+				"ip"+strconv.Itoa(i)+"@example.org").Scan(&user); err != nil {
+				return err
+			}
+			if c.choice != "" {
+				if _, err := tx.Exec(ctx, `INSERT INTO autonomy_settings (user_id, runner_choice, updated_at) VALUES ($1, $2, $3)`,
+					user, c.choice, now); err != nil {
+					return err
+				}
+			}
+			var app uuid.UUID
+			if err := tx.QueryRow(ctx, `INSERT INTO applications (user_id, job_id, state, created_at, updated_at)
+				VALUES ($1, $2, 'running', $3, $3) RETURNING id`, user, job, now).Scan(&app); err != nil {
+				return err
+			}
+			at := now.Add(-c.ago)
+			if _, err := tx.Exec(ctx, `INSERT INTO runs (application_id, user_id, runner_id, host, token_hash, leased_at, expires_at)
+				VALUES ($1, $2, 'runner-a', 'example.org', $3, $4, $5)`, app, user, token(), at, at.Add(time.Hour)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := ops.ServerRunnerUsers(ctx, now.AddDate(0, 0, -30)); err != nil || n != 2 {
+		t.Errorf("server runner users = %d, %v; want 2 (home runner and old runs left out)", n, err)
+	}
+}
+
 // token is a random 32 byte hash for a run.
 func token() []byte {
 	a, b := uuid.New(), uuid.New()
