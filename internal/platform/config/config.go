@@ -83,6 +83,8 @@ type Config struct {
 	ShutdownTimeout time.Duration
 	// CrawlInterval is the time between two crawls (worker); 0 schedules none.
 	CrawlInterval time.Duration
+	// WatchInterval is the time between two watch passes (worker, ADR 0039); 0 schedules none.
+	WatchInterval time.Duration
 	// PortalSearches are the job portals whose public search the crawl reads (linkedin, xing, stepstone, indeed,
 	// glassdoor).
 	PortalSearches []string
@@ -178,6 +180,7 @@ var specs = []spec{
 	{"VAPID_KEY", "", func(c *Config, v string) error { return setKey(&c.VAPIDKey, v) }},
 	{"VAPID_SUBJECT", "", setVAPIDSubject},
 	{"CRAWL_INTERVAL", "6h", setCrawlInterval},
+	{"WATCH_INTERVAL", "10m", setWatchInterval},
 	{"PORTAL_SEARCHES", "linkedin,xing,stepstone", setPortalSearches},
 	{"EASY_APPLY_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.EasyApplyEnabled, v) }},
 	{"EXTENSION_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.ExtensionEnabled, v) }},
@@ -391,6 +394,19 @@ func setCrawlInterval(c *Config, v string) error {
 		return errors.New("must be 0 or a duration between 30m and 168h")
 	}
 	c.CrawlInterval = d
+	return nil
+}
+
+func setWatchInterval(c *Config, v string) error {
+	if v == "0" {
+		c.WatchInterval = 0
+		return nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 5*time.Minute || d > 6*time.Hour {
+		return errors.New("must be 0 or a duration between 5m and 6h")
+	}
+	c.WatchInterval = d
 	return nil
 }
 

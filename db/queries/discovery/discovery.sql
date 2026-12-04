@@ -1,5 +1,5 @@
 -- name: StartRun :one
-INSERT INTO crawl_runs (started_at, sources) VALUES ($1, $2) RETURNING id;
+INSERT INTO crawl_runs (started_at, sources, watch) VALUES ($1, $2, sqlc.arg(watch)) RETURNING id;
 
 -- name: FinishRun :exec
 UPDATE crawl_runs SET finished_at = $2, stats = $3, errors = $4 WHERE id = $1;
@@ -7,14 +7,14 @@ UPDATE crawl_runs SET finished_at = $2, stats = $3, errors = $4 WHERE id = $1;
 -- name: LatestCrawlRun :one
 SELECT id, started_at, finished_at, sources, stats, errors
 FROM crawl_runs
-WHERE finished_at IS NOT NULL
+WHERE finished_at IS NOT NULL AND NOT watch
 ORDER BY id DESC
 LIMIT 1;
 
 -- name: ActiveCrawlRun :one
 SELECT id, started_at, sources
 FROM crawl_runs
-WHERE finished_at IS NULL AND started_at > sqlc.arg(since)::timestamptz
+WHERE finished_at IS NULL AND NOT watch AND started_at > sqlc.arg(since)::timestamptz
 ORDER BY id DESC
 LIMIT 1;
 
@@ -172,7 +172,28 @@ SET last_crawled_at = sqlc.arg(at),
                            WHEN sqlc.arg(last_error)::text = '' THEN nullif(sqlc.arg(etag)::text, '') ELSE etag END,
     last_modified   = CASE WHEN sqlc.arg(it_state)::text = 'gone' THEN NULL
                            WHEN sqlc.arg(last_error)::text = '' THEN nullif(sqlc.arg(last_modified)::text, '')
-                           ELSE last_modified END
+                           ELSE last_modified END,
+    new_at          = CASE WHEN sqlc.arg(found_new)::boolean THEN sqlc.arg(at) ELSE new_at END
+WHERE id = sqlc.arg(id);
+
+-- name: WatchBoards :many
+-- Enabled boards with IT jobs a watch pass reads: those not read since due_before, and busy ones (a new job since
+-- busy_since); longest unread first, so every board comes up in turn.
+SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified
+FROM boards
+WHERE enabled AND it_state = 'it'
+  AND (watched_at IS NULL OR watched_at <= sqlc.arg(due_before)::timestamptz OR new_at > sqlc.arg(busy_since)::timestamptz)
+ORDER BY watched_at NULLS FIRST, id
+LIMIT sqlc.arg(max_rows);
+
+-- name: SaveWatched :exec
+-- A failed read keeps the validators of the last good one.
+UPDATE boards
+SET watched_at    = sqlc.arg(at),
+    new_at        = CASE WHEN sqlc.arg(found_new)::boolean THEN sqlc.arg(at) ELSE new_at END,
+    etag          = CASE WHEN sqlc.arg(failed)::boolean THEN etag ELSE nullif(sqlc.arg(etag)::text, '') END,
+    last_modified = CASE WHEN sqlc.arg(failed)::boolean THEN last_modified
+                         ELSE nullif(sqlc.arg(last_modified)::text, '') END
 WHERE id = sqlc.arg(id);
 
 -- name: InsertCoverageReport :exec

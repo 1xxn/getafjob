@@ -239,12 +239,15 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	mstore := matchingstore.New(pool)
 	recheck := urlimport.NewService(urlimport.Options{Client: netguard.NewClient(netguard.ClientOptions{
 		Proxy: cfg.EgressProxy, Timeout: 20 * time.Second})})
+	crawled := func(ctx context.Context) (bool, error) {
+		run, err := store.LatestCrawlRun(ctx)
+		return run != nil, err
+	}
 	river.AddWorker(workers, &crawlWorker{svc: discovery.NewService(store).WithImportChecker(recheck), boards: store, states: store, catalog: store, client: client, portals: cfg.PortalSearches,
 		terms: preferenceTerms(pstore, logger), logger: logger, timeout: 90 * time.Minute, metrics: metrics,
-		notify: pageNotifier(pool, logger), crawled: func(ctx context.Context) (bool, error) {
-			run, err := store.LatestCrawlRun(ctx)
-			return run != nil, err
-		}})
+		notify: pageNotifier(pool, logger), crawled: crawled})
+	river.AddWorker(workers, &watchWorker{svc: discovery.NewService(store), boards: store, client: client,
+		terms: preferenceTerms(pstore, logger), portals: cfg.PortalSearches, crawled: crawled, logger: logger})
 	river.AddWorker(workers, &matchWorker{logger: logger, notify: pageNotifier(pool, logger), svc: matching.NewService(
 		profileCriteria{svc: profile.NewService(pstore, env), store: pstore}, mstore, mstore).WithEmbedder(loadEmbedder(cfg, logger)).WithFeedback(mstore)})
 	river.AddWorker(workers, &boardDiscoveryWorker{

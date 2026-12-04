@@ -179,6 +179,19 @@ func TestLinkedInDeep(t *testing.T) {
 	}
 }
 
+// The watch pass asks for the postings of the last day only (ADR 0039).
+func TestLinkedInDays(t *testing.T) {
+	rc := &recorder{page: func(*http.Request) (int, string) { return http.StatusOK, "<ul></ul>" }}
+	s := sources.NewLinkedIn(rc.client(), []string{"Platform Engineer"}, "Germany")
+	s.Days, s.Pause = 1, 0
+	if _, err := s.Fetch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(rc.urls) != 1 || rc.urls[0].Query().Get("f_TPR") != "r86400" {
+		t.Fatalf("requests %v", rc.urls)
+	}
+}
+
 // LinkedIn serves 10 jobs a page: the next page starts after them, and the searches advance in turns until each
 // comes back empty.
 func TestLinkedInPagesInTurns(t *testing.T) {

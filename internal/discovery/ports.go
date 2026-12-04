@@ -71,6 +71,8 @@ type ActiveRun struct {
 // Store persists the global job index.
 type Store interface {
 	StartRun(ctx context.Context, sources []string, at time.Time) (int64, error)
+	// StartWatch starts the run of a watch pass; crawl status and schedule leave it out.
+	StartWatch(ctx context.Context, sources []string, at time.Time) (int64, error)
 	// Upsert records one posting; duplicate reports a job-board copy of a job already in the index. An empty
 	// description keeps the stored one.
 	Upsert(ctx context.Context, runID int64, p Posting, at time.Time) (change Change, duplicate bool, err error)
@@ -108,13 +110,14 @@ type Board struct {
 }
 
 // BoardState is what a crawl leaves on a board: validators of a successful fetch, or an error code (validators
-// then stay as they were, unless the board is gone), and its registry state.
+// then stay as they were, unless the board is gone), its registry state and whether it had a new job.
 type BoardState struct {
 	ID         int64
 	Company    string
 	Validators Validators
 	Error      string
 	Registry   RegistryEntry
+	New        bool
 }
 
 // Boards stores the boards to crawl.
@@ -134,4 +137,14 @@ type Registry interface {
 // BoardStates records the outcome of a crawl per board.
 type BoardStates interface {
 	SaveBoardStates(ctx context.Context, states []BoardState, at time.Time) error
+}
+
+// Watchlist lists the boards a watch pass reads and records what it saw of them (ADR 0039).
+type Watchlist interface {
+	// WatchBoards lists at most MaxWatchBoards enabled boards with IT jobs that a pass at now reads: those no pass
+	// read for WatchEvery and the busy ones (a new job within BusyFor), longest unread first.
+	WatchBoards(ctx context.Context, now time.Time) ([]Board, error)
+	// SaveWatched records when a pass read the boards, their validators (unless the read failed) and new jobs; the
+	// registry state stays with the crawl.
+	SaveWatched(ctx context.Context, states []BoardState, at time.Time) error
 }

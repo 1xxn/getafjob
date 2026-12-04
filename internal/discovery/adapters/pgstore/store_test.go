@@ -394,7 +394,7 @@ func TestCrawlStubs(t *testing.T) {
 			t.Fatalf("%s stored: no details, or not an IT job", id)
 		}
 	}
-	if o := rep.Outcomes["sitemap:example"]; o != (discovery.SourceOutcome{ITJobs: 2, Pending: true}) {
+	if o := rep.Outcomes["sitemap:example"]; o != (discovery.SourceOutcome{ITJobs: 2, New: 2, Pending: true}) {
 		t.Errorf("outcome = %+v", o)
 	}
 
@@ -758,7 +758,7 @@ func TestCrawlITOnly(t *testing.T) {
 	}
 	mustLoad(t, pool, "greenhouse:acme", "1")
 	mustLoad(t, pool, "arbeitnow", "3")
-	if o := rep.Outcomes["greenhouse:acme"]; o != (discovery.SourceOutcome{ITJobs: 1}) {
+	if o := rep.Outcomes["greenhouse:acme"]; o != (discovery.SourceOutcome{ITJobs: 1, New: 1}) {
 		t.Errorf("board outcome = %+v", o)
 	}
 }

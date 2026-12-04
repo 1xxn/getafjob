@@ -76,13 +76,28 @@ const crawlFailed = "crawl failed"
 
 // Crawl fetches all sources, updates the index and closes jobs that disappeared. The run is finished on every exit;
 // a crawl that stops early records why under crawlFailed, so the pages do not keep showing the last good run.
-func (s *Service) Crawl(ctx context.Context, sources []Source) (rep Report, err error) {
+func (s *Service) Crawl(ctx context.Context, sources []Source) (Report, error) {
+	return s.run(ctx, sources, false)
+}
+
+// Watch is a watch pass (ADR 0039): a crawl of the sources where new postings show up first, within WatchBudget and
+// WatchDetailBudget. It closes only the jobs of sources it read in full and leaves jobs added by URL to the crawl.
+func (s *Service) Watch(ctx context.Context, sources []Source) (Report, error) {
+	return s.run(ctx, sources, true)
+}
+
+func (s *Service) run(ctx context.Context, sources []Source, watch bool) (rep Report, err error) {
 	names := make([]string, len(sources))
 	for i, src := range sources {
 		names[i] = src.Name()
 	}
 	start := s.now()
-	runID, err := s.store.StartRun(ctx, names, start)
+	var runID int64
+	if watch {
+		runID, err = s.store.StartWatch(ctx, names, start)
+	} else {
+		runID, err = s.store.StartRun(ctx, names, start)
+	}
 	if err != nil {
 		return Report{}, err
 	}
@@ -95,7 +110,14 @@ func (s *Service) Crawl(ctx context.Context, sources []Source) (rep Report, err 
 		rep.Errors[crawlFailed] = errorCode(err)
 		err = errors.Join(err, s.store.FinishRun(context.WithoutCancel(ctx), runID, rep.Stats, rep.Errors, s.now()))
 	}()
-	results := s.fetchAll(ctx, sources)
+	fetchCtx, budget := ctx, DetailBudget
+	if watch {
+		var cancel context.CancelFunc
+		fetchCtx, cancel = context.WithTimeout(ctx, WatchBudget)
+		defer cancel()
+		budget = WatchDetailBudget
+	}
+	results := s.fetchAll(fetchCtx, sources)
 
 	runs := map[string]SourceRun{}
 	listed := map[string]bool{}
@@ -156,7 +178,7 @@ func (s *Service) Crawl(ctx context.Context, sources []Source) (rep Report, err 
 	sort.SliceStable(items, func(i, j int) bool {
 		return !IsAggregator(items[i].p.Source) && IsAggregator(items[j].p.Source)
 	})
-	if err := s.details(ctx, items, &rep.Stats); err != nil {
+	if err := s.details(ctx, items, &rep.Stats, budget); err != nil {
 		return rep, err
 	}
 	items, err = s.judgeStubs(ctx, items, now, &rep)
@@ -188,6 +210,11 @@ func (s *Service) Crawl(ctx context.Context, sources []Source) (rep Report, err 
 			continue
 		}
 		rep.Stats.Changes[change]++
+		if change == ChangeNew {
+			o := rep.Outcomes[it.src.Name()]
+			o.New++
+			rep.Outcomes[it.src.Name()] = o
+		}
 	}
 
 	open, err := s.store.OpenJobs(ctx, names)
@@ -196,7 +223,10 @@ func (s *Service) Crawl(ctx context.Context, sources []Source) (rep Report, err 
 	}
 	var closing []int64
 	for _, j := range open {
-		if ShouldClose(j, runs, listed, now) {
+		switch {
+		case j.LastSeen.After(start): // listed by a pass that ran beside this one
+		case watch && !runs[j.Source].Complete:
+		case ShouldClose(j, runs, listed, now):
 			closing = append(closing, j.ID)
 		}
 	}
@@ -204,8 +234,10 @@ func (s *Service) Crawl(ctx context.Context, sources []Source) (rep Report, err 
 		return rep, err
 	}
 	rep.Stats.Closed = len(closing)
-	if err := s.recheckImports(ctx, runID, now, &rep.Stats); err != nil {
-		return rep, err
+	if !watch {
+		if err := s.recheckImports(ctx, runID, now, &rep.Stats); err != nil {
+			return rep, err
+		}
 	}
 	return rep, s.store.FinishRun(ctx, runID, rep.Stats, rep.Errors, s.now())
 }
@@ -368,7 +400,7 @@ func detailOrder(items []item, need []int) []int {
 
 // details loads missing descriptions, and whole postings for new stubs, for DetailBudget and at most MaxDetails per
 // crawl. A failed request leaves the posting as it was (a stub is then skipped); the next crawl tries again.
-func (s *Service) details(ctx context.Context, items []item, st *Stats) error {
+func (s *Service) details(ctx context.Context, items []item, st *Stats, budget time.Duration) error {
 	var need []int
 	var fps []string
 	for i, it := range items {
@@ -395,7 +427,7 @@ func (s *Service) details(ctx context.Context, items []item, st *Stats) error {
 		st.DetailsLeft += len(todo) - MaxDetails
 		todo = todo[:MaxDetails]
 	}
-	deadline := s.now().Add(DetailBudget)
+	deadline := s.now().Add(budget)
 	failed, left := make([]bool, len(todo)), make([]bool, len(todo))
 	s.parallel(len(todo), func(k int) {
 		if s.now().After(deadline) {
