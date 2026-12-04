@@ -75,6 +75,8 @@ CMD ["--listen-ip=0.0.0.0", "--listen-port=4750", "--timeout=15s", \
 
 FROM chromedp/headless-shell:160.0.8157.0@sha256:1459842ec97ea88a20645fffae40769c0c8dc70f51cf43e7df812fbaef9909cc AS runner
 USER root
+# CI sets this to the day, so a cached build still takes the latest Debian security updates (#734).
+ARG OS_UPDATES=
 # The upstream image ships locales readable by root only; the runner user needs them. Upgrade any packages with
 # Debian security updates before removing apt, so the runner needs no package manager at run time and has no
 # unpatched OS libraries or apt advisories in the image scan.
