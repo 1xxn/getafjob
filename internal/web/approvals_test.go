@@ -16,6 +16,7 @@ import (
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/portals"
 	"github.com/1xxn/getafjob/internal/profile"
+	"github.com/1xxn/getafjob/internal/web/views"
 )
 
 type fakeAutonomyStore struct {
@@ -214,14 +215,16 @@ func TestPreferencesAutonomySettings(t *testing.T) {
 	}
 
 	srv := &Server{
-		Profile: profSvc,
-		Apps:    application.NewService(st),
-		Logger:  slog.Default(),
+		Profile:  profSvc,
+		Apps:     application.NewService(st),
+		Logger:   slog.Default(),
+		Features: views.Features{HomeRunner: true},
 	}
+	on := views.WithFeatures(t.Context(), srv.Features) // what the page middleware sets
 
 	// 1. GET /preferences includes autonomy values
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/settings/automation", nil)
+	req := httptest.NewRequestWithContext(on, http.MethodGet, "/settings/automation", nil)
 	req.SetPathValue("section", "automation")
 	srv.preferencesPage(rec, req, u)
 	if rec.Code != http.StatusOK {
@@ -237,7 +240,7 @@ func TestPreferencesAutonomySettings(t *testing.T) {
 	}
 	// The own runner's token lives with the integrations.
 	recInt := httptest.NewRecorder()
-	reqInt := httptest.NewRequest(http.MethodGet, "/settings/integrations", nil)
+	reqInt := httptest.NewRequestWithContext(on, http.MethodGet, "/settings/integrations", nil)
 	reqInt.SetPathValue("section", "integrations")
 	srv.preferencesPage(recInt, reqInt, u)
 	if !strings.Contains(recInt.Body.String(), `/preferences/runner/token`) {
@@ -253,7 +256,7 @@ func TestPreferencesAutonomySettings(t *testing.T) {
 		"daily_limit":    {"10"},
 	}
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/preferences", strings.NewReader(form.Encode()))
+	req = httptest.NewRequestWithContext(on, http.MethodPost, "/preferences", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	srv.preferencesSave(rec, req, u)
 	if rec.Code != http.StatusSeeOther {
@@ -265,7 +268,7 @@ func TestPreferencesAutonomySettings(t *testing.T) {
 
 	// 3. POST /preferences/runner/token generates a token
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/preferences/runner/token", nil)
+	req = httptest.NewRequestWithContext(on, http.MethodPost, "/preferences/runner/token", nil)
 	srv.runnerToken(rec, req, u)
 	// The token is shown in the answer itself, never in a URL, and the answer is not cached.
 	if rec.Code != http.StatusOK || rec.Header().Get("Location") != "" || rec.Header().Get("Cache-Control") != "no-store" {
@@ -274,6 +277,28 @@ func TestPreferencesAutonomySettings(t *testing.T) {
 	}
 	if len(st.tokenHash) != 32 {
 		t.Fatalf("expected 32-byte token hash, got %d bytes", len(st.tokenHash))
+	}
+
+	// 4. With the home runner switched off (ADR 0034) there is no key and no choice of it.
+	srv.Features = views.Features{}
+	rec = httptest.NewRecorder()
+	srv.runnerToken(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/preferences/runner/token", nil), u)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("runnerToken switched off = %d, want 404", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/preferences", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	srv.preferencesSave(rec, req, u)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("saving home_runner switched off = %d, want 422", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/settings/automation", nil)
+	req.SetPathValue("section", "automation")
+	srv.preferencesPage(rec, req, u)
+	if !strings.Contains(rec.Body.String(), views.T(t.Context(), "profile.runner.off.home_runner")) {
+		t.Error("a switched-off home runner is not explained")
 	}
 }
 

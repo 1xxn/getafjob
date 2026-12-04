@@ -56,13 +56,16 @@ func setup(t *testing.T) (*pgxpool.Pool, *application.Service, runnerv1connect.R
 	return p, a, c, s
 }
 
-func setupWithServer(t *testing.T) (*pgxpool.Pool, *application.Service, runnerv1connect.RunnerServiceClient, *shots, *gateway.Server) {
+func setupWithServer(t *testing.T, opts ...func(*gateway.Server)) (*pgxpool.Pool, *application.Service, runnerv1connect.RunnerServiceClient, *shots, *gateway.Server) {
 	pool := dbtest.AppPool(t)
 	st := pgstore.New(pool)
 	apps := application.NewService(st)
 	sh := &shots{}
 	srv := &gateway.Server{Runs: application.NewRuns(apps, st), Apps: apps, Data: data{}, Shots: sh, Secret: secret,
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		HomeRunners: true, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	for _, o := range opts {
+		o(srv)
+	}
 	mux := http.NewServeMux()
 	srv.Mount(mux)
 	hs := httptest.NewServer(mux)
@@ -372,6 +375,20 @@ func TestGatewayHomeRunnerCannotUseAnotherRunnerID(t *testing.T) {
 	l, err := c.Lease(with(ctx, token), &runnerv1.LeaseRequest{RunnerId: sreg.GetRunnerId()})
 	if err != nil || l.GetRun() != nil {
 		t.Fatalf("home runner leased with the server runner id: %v, %+v", err, l.GetRun())
+	}
+}
+
+// With the home runner switched off (ADR 0034) a user's key opens nothing.
+func TestGatewayHomeRunnersSwitchedOff(t *testing.T) {
+	pool, apps, c, _, _ := setupWithServer(t, func(s *gateway.Server) { s.HomeRunners = false })
+	ctx := t.Context()
+	u := queue(t, pool, apps)
+	token, err := apps.GenerateHomeRunnerToken(ctx, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Register(with(ctx, token), &runnerv1.RegisterRequest{Version: "test", Kind: runnerv1.RunnerKind_RUNNER_KIND_HOME}); codeOf(err) != connect.CodeUnauthenticated {
+		t.Fatalf("home runner registered while switched off: %v", err)
 	}
 }
 

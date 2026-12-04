@@ -27,6 +27,9 @@ x-app-env: &app-env
   # serve and worker send mail (sign-in links; notifications and summaries); each mounts the smtp_url secret.
   GETAFJOB_MAIL_FROM: ${GETAFJOB_MAIL_FROM:-getafjob@localhost}
   GETAFJOB_TIMEZONE: ${GETAFJOB_TIMEZONE:-Europe/Berlin}
+  # ntfy push messages and mailbox tracking (off by default; see docs/configuration.md).
+  GETAFJOB_NTFY_ENABLED: ${GETAFJOB_NTFY_ENABLED:-false}
+  GETAFJOB_MAILBOX_ENABLED: ${GETAFJOB_MAILBOX_ENABLED:-false}
 
 services:
   postgres:
@@ -86,6 +89,8 @@ services:
       GETAFJOB_EASY_APPLY_ENABLED: ${GETAFJOB_EASY_APPLY_ENABLED:-false}
       # Browser extension and its API (off by default; see docs/configuration.md).
       GETAFJOB_EXTENSION_ENABLED: ${GETAFJOB_EXTENSION_ENABLED:-false}
+      # Home runners: users send from their own computer (off by default; see docs/configuration.md).
+      GETAFJOB_HOME_RUNNER_ENABLED: ${GETAFJOB_HOME_RUNNER_ENABLED:-false}
       GETAFJOB_EGRESS_PROXY: http://egress:4750
     secrets: [db_app_password, master_key, smtp_url, runner_secret]
     volumes:

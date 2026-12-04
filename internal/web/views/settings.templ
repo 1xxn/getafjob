@@ -15,18 +15,20 @@ templ settingsPage(name, section string, passkeys bool) {
 				<p class="set-nav-title">{ T(ctx, "settings.title") }</p>
 				<ul>
 					for _, s := range settingsSections {
-						<li>
-							<a
-								href={ templ.URL("/settings/" + s.Key) }
-								class="shell-link"
-								if s.Key == section {
-									aria-current="page"
-								}
-							>
-								@ui.Icon(s.Icon)
-								<span>{ T(ctx, "settings.section."+s.Key) }</span>
-							</a>
-						</li>
+						if s.Key != "integrations" || Enabled(ctx).Integrations() {
+							<li>
+								<a
+									href={ templ.URL("/settings/" + s.Key) }
+									class="shell-link"
+									if s.Key == section {
+										aria-current="page"
+									}
+								>
+									@ui.Icon(s.Icon)
+									<span>{ T(ctx, "settings.section."+s.Key) }</span>
+								</a>
+							</li>
+						}
 					}
 				</ul>
 			</nav>

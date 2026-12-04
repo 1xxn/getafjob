@@ -64,8 +64,11 @@ type Server struct {
 	Data   Data
 	Shots  Screenshots
 	Secret string // shared by the server's runners; empty: no runner can register
-	Logger *slog.Logger
-	Notify func(ctx context.Context, userID, appID uuid.UUID)
+	// HomeRunners accepts the keys of users' home runners (operator switch, ADR 0034); off, only the server's
+	// runners lease.
+	HomeRunners bool
+	Logger      *slog.Logger
+	Notify      func(ctx context.Context, userID, appID uuid.UUID)
 	// NotifyApproval tells the user that a filled application waits for the approval (nil: no notice).
 	NotifyApproval func(ctx context.Context, userID, appID uuid.UUID)
 	ATSMetrics     *ats.Tracker
@@ -298,7 +301,7 @@ func (s *Server) runner(ctx context.Context) (runnerIdentity, error) {
 			return runnerIdentity{kind: runnerv1.RunnerKind_RUNNER_KIND_SERVER}, nil
 		}
 	}
-	if s.Runs != nil {
+	if s.HomeRunners && s.Runs != nil {
 		hash := sha256.Sum256([]byte(tok))
 		if userID, err := s.Runs.UserByHomeRunnerToken(ctx, hash[:]); err == nil && userID != uuid.Nil {
 			return runnerIdentity{kind: runnerv1.RunnerKind_RUNNER_KIND_HOME, userID: userID}, nil

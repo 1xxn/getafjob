@@ -54,6 +54,7 @@ import (
 	trackingstore "github.com/1xxn/getafjob/internal/tracking/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/web"
 	"github.com/1xxn/getafjob/internal/web/apiv1"
+	"github.com/1xxn/getafjob/internal/web/views"
 )
 
 // maxBody caps request bodies of the web role (uploads get their own, larger limits later).
@@ -129,7 +130,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			fixture: devFixtureHost(cfg, logger)}
 		apps.WithOriginCheck(data.VettedOrigin)
 		gw = &gateway.Server{Runs: application.NewRuns(apps, astore), Apps: apps, Shots: sealedFiles,
-			Secret: cfg.RunnerSecret.Reveal(), Logger: logger, Notify: appNotifier.YourTurn, NotifyApproval: appNotifier.ApprovalAsked, ATSMetrics: atsMetrics,
+			Secret: cfg.RunnerSecret.Reveal(), HomeRunners: cfg.HomeRunnerEnabled, Logger: logger, Notify: appNotifier.YourTurn, NotifyApproval: appNotifier.ApprovalAsked, ATSMetrics: atsMetrics,
 			Portals: portalsSvc, Paused: paused(maint),
 			Data: data}
 		go gw.ReapLost(ctx)
@@ -138,6 +139,12 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	tstore := trackingstore.New(pool)
 	tcipher := trackingcrypto.NewCipher(env)
 	trackingSvc := tracking.NewService(tstore, trackingimap.NewClient(cfg.EgressProxy), tcipher, newAppTransitionAdapter(apps))
+	// Mailbox tracking is off unless the operator switches it on (ADR 0034): no settings, no suggestions. The data
+	// export still lists a stored mailbox.
+	var trackingWeb web.TrackingService
+	if cfg.MailboxEnabled {
+		trackingWeb = trackingSvc
+	}
 	items := profile.NewItems(pstore, env)
 	// The extension is off unless the operator switches it on (ADR 0034): no pairing, its API answers 404.
 	var assistAPI apiv1.AssistService
@@ -171,8 +178,9 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	apiv1.Mount(mux, assistAPI, discoverySvc)
 	(&web.Server{Identity: ids, Logger: logger, Profile: profiles, Documents: docs, Items: items, Stations: stations,
 		Importer: cvimport.NewImporter(docs, profiles, stations, extractor), Jobs: listings, Searches: matching.NewSavedSearches(mstore, listings), Discovery: discoverySvc,
-		PushStore: webpush.NewStore(pool), VAPIDPublicKey: vapidPub, Apps: apps, Tracking: trackingSvc, Notify: notifySvc, Assist: assistWeb, Portals: portalsSvc, Privacy: privacySvc, Shots: sealedFiles, Handoffs: gw, Events: liveEvents, StyleGuide: cfg.DevStyleGuide, TimeZone: cfg.TimeZone,
+		PushStore: webpush.NewStore(pool), VAPIDPublicKey: vapidPub, Apps: apps, Tracking: trackingWeb, Notify: notifySvc, Assist: assistWeb, Portals: portalsSvc, Privacy: privacySvc, Shots: sealedFiles, Handoffs: gw, Events: liveEvents, StyleGuide: cfg.DevStyleGuide, TimeZone: cfg.TimeZone,
 		System: systemFacts{pool: pool, cfg: cfg}, Ops: adminOps{pool: pool, queue: inserter},
+		Features:    views.Features{Extension: cfg.ExtensionEnabled, HomeRunner: cfg.HomeRunnerEnabled, Ntfy: cfg.NtfyEnabled, Mailbox: cfg.MailboxEnabled},
 		Maintenance: newMaintenanceControl(pool, maint, cfg)}).Register(mux)
 
 	h := httpx.Instrument(httpx.RequestLog(httpx.Protect(maintenanceAPI(maint, httpx.Routes(mux)), maxBody, cfg.PublicURL.Scheme == "https",
@@ -262,7 +270,7 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	tstore := trackingstore.New(pool)
 	tcipher := trackingcrypto.NewCipher(env)
 	trackingSvc := tracking.NewService(tstore, trackingimap.NewClient(cfg.EgressProxy), tcipher, newAppTransitionAdapter(apps))
-	river.AddWorker(workers, &inboxWorker{svc: trackingSvc, logger: logger})
+	river.AddWorker(workers, &inboxWorker{svc: trackingSvc, mailboxes: cfg.MailboxEnabled, logger: logger})
 	jobs, err := queue.NewWorker(pool, queue.Options{Workers: workers, Periodic: periodicJobs(cfg), Logger: logger,
 		Paused: paused(maintenance.New(pool))})
 	if err != nil {

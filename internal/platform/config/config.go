@@ -90,6 +90,9 @@ type Config struct {
 	EasyApplyEnabled bool
 	// ExtensionEnabled is the operator switch of the browser extension and its API (ADR 0034, #703). Default: false.
 	ExtensionEnabled bool
+	// HomeRunnerEnabled, NtfyEnabled and MailboxEnabled are the operator switches of the home runner, ntfy
+	// notifications and mailbox tracking (ADR 0034, #633). Default: false.
+	HomeRunnerEnabled, NtfyEnabled, MailboxEnabled bool
 	// DevFixtureHost is the host:port of the development fixture site whose plain http origin may take form values;
 	// honored only when PublicURL is local.
 	DevFixtureHost string
@@ -178,6 +181,9 @@ var specs = []spec{
 	{"PORTAL_SEARCHES", "linkedin,xing,stepstone", setPortalSearches},
 	{"EASY_APPLY_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.EasyApplyEnabled, v) }},
 	{"EXTENSION_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.ExtensionEnabled, v) }},
+	{"HOME_RUNNER_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.HomeRunnerEnabled, v) }},
+	{"NTFY_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.NtfyEnabled, v) }},
+	{"MAILBOX_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.MailboxEnabled, v) }},
 	{"DEV_FIXTURE_HOST", "", func(c *Config, v string) error { c.DevFixtureHost = strings.ToLower(strings.TrimSpace(v)); return nil }},
 	{"DEV_STYLEGUIDE", "false", func(c *Config, v string) error { return setBool(&c.DevStyleGuide, v) }},
 	{"LIMITS", "off", setLimits},

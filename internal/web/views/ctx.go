@@ -12,9 +12,41 @@ import (
 )
 
 type (
-	localeKey struct{}
-	zoneKey   struct{}
+	localeKey   struct{}
+	zoneKey     struct{}
+	featuresKey struct{}
 )
+
+// Features are the optional features the operator switched on (ADR 0034); pages show nothing of the others.
+type Features struct {
+	Extension, HomeRunner, Ntfy, Mailbox bool
+}
+
+// Integrations reports whether Settings > Integrations has anything to offer.
+func (f Features) Integrations() bool { return f.Extension || f.HomeRunner || f.Mailbox }
+
+// Runners are the places applications can be sent from: the server, and the home runner and the extension when on.
+func (f Features) Runners() []string {
+	out := []string{"server"}
+	if f.HomeRunner {
+		out = append(out, "home_runner")
+	}
+	if f.Extension {
+		out = append(out, "extension")
+	}
+	return out
+}
+
+// WithFeatures stores the switched-on features for the pages of a request.
+func WithFeatures(ctx context.Context, f Features) context.Context {
+	return context.WithValue(ctx, featuresKey{}, f)
+}
+
+// Enabled returns the switched-on features of the request (none without WithFeatures).
+func Enabled(ctx context.Context) Features {
+	f, _ := ctx.Value(featuresKey{}).(Features)
+	return f
+}
 
 // WithZone stores the instance time zone for When; nil keeps UTC.
 func WithZone(ctx context.Context, loc *time.Location) context.Context {

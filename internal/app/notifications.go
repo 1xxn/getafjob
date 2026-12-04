@@ -29,8 +29,12 @@ import (
 func newNotifyService(pool *pgxpool.Pool, cfg config.Config, logger *slog.Logger) (*notify.Service, pushNotifier, string) {
 	notifier, vapidPub := newPushNotifier(pool, cfg, logger)
 	nstore := notifystore.New(pool)
-	// The ntfy server is the user's choice: public targets only, through the egress proxy when there is one.
-	ntfyClient := ntfy.NewClientWithHTTP(netguard.NewClient(netguard.ClientOptions{Proxy: cfg.EgressProxy, Timeout: 10 * time.Second}))
+	// The ntfy server is the user's choice: public targets only, through the egress proxy when there is one. ntfy is
+	// off unless the operator switches it on (ADR 0034).
+	var ntfyClient notify.NtfyClient
+	if cfg.NtfyEnabled {
+		ntfyClient = ntfy.NewClientWithHTTP(netguard.NewClient(netguard.ClientOptions{Proxy: cfg.EgressProxy, Timeout: 10 * time.Second}))
+	}
 
 	var emailClient notify.EmailClient
 	if cfg.SMTPURL != "" {

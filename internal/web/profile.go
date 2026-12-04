@@ -509,6 +509,10 @@ func (s *Server) preferencesPage(w http.ResponseWriter, r *http.Request, u *iden
 			auto = st
 		}
 	}
+	if r.PathValue("section") == "integrations" && !s.Features.Integrations() {
+		s.notFound(w, r, u)
+		return
+	}
 	f := s.settingsForm(r.Context(), u, snap.Preferences, auto, s.notifyPreferences(r.Context(), u))
 	if r.URL.Query().Get("saved") == "1" {
 		f.Notice = views.T(r.Context(), "profile.saved")
@@ -556,7 +560,11 @@ func (s *Server) settingsForm(ctx context.Context, u *identity.User, p profile.P
 		}
 	}
 	f.Values["time_zone"] = s.TimeZone.String()
-	f.Values["extension_enabled"] = strconv.FormatBool(s.Assist != nil)
+	// A runner the operator switched off keeps the user's applications waiting; say so and offer the server.
+	if c := application.RunnerChoice(f.Values["runner_choice"]); (c == application.RunnerHomeRunner && !s.Features.HomeRunner) ||
+		(c == application.RunnerExtension && !s.Features.Extension) {
+		f.Values["runner_off"], f.Values["runner_choice"] = string(c), string(application.RunnerServer)
+	}
 	f.Values["mailbox_state"], f.Values["mailbox_checked"] = mailboxState(ctx, mb)
 	if s.VAPIDPublicKey == "" { // no key: the instance cannot send web push
 		f.Values["webpush_off"] = "1"
@@ -635,9 +643,9 @@ func (s *Server) preferencesSave(w http.ResponseWriter, r *http.Request, u *iden
 	case string(application.RunnerServer):
 		runnerChoice = application.RunnerServer
 	case string(application.RunnerHomeRunner):
-		runnerChoice = application.RunnerHomeRunner
+		runnerChoice, errRunnerChoice = application.RunnerHomeRunner, !s.Features.HomeRunner
 	case string(application.RunnerExtension):
-		runnerChoice = application.RunnerExtension
+		runnerChoice, errRunnerChoice = application.RunnerExtension, !s.Features.Extension
 	default:
 		errRunnerChoice = true
 	}
@@ -718,13 +726,15 @@ func (s *Server) preferencesSave(w http.ResponseWriter, r *http.Request, u *iden
 		np.EmailDailySummary = r.PostFormValue("notify_email_daily_summary") == "on"
 		np.EmailEnabled = np.AnyEmailEvent() || r.PostFormValue("notify_email_enabled") == "on"
 		np.WebPushEnabled = r.PostFormValue("notify_webpush_enabled") == "on"
-		np.NtfyEnabled = r.PostFormValue("notify_ntfy_enabled") == "on"
-		if urlStr := strings.TrimSpace(r.PostFormValue("notify_ntfy_url")); urlStr != "" {
-			np.NtfyURL = urlStr
-		}
-		np.NtfyTopic = strings.TrimSpace(r.PostFormValue("notify_ntfy_topic"))
-		if tok := strings.TrimSpace(r.PostFormValue("notify_ntfy_token")); tok != "" {
-			np.NtfyToken = tok
+		if s.Features.Ntfy { // switched off, the stored ntfy settings stay as they are
+			np.NtfyEnabled = r.PostFormValue("notify_ntfy_enabled") == "on"
+			if urlStr := strings.TrimSpace(r.PostFormValue("notify_ntfy_url")); urlStr != "" {
+				np.NtfyURL = urlStr
+			}
+			np.NtfyTopic = strings.TrimSpace(r.PostFormValue("notify_ntfy_topic"))
+			if tok := strings.TrimSpace(r.PostFormValue("notify_ntfy_token")); tok != "" {
+				np.NtfyToken = tok
+			}
 		}
 		np.DailySummaryEnabled = r.PostFormValue("notify_daily_summary_enabled") == "on"
 		if sumTime := strings.TrimSpace(r.PostFormValue("notify_daily_summary_time")); sumTime != "" {
@@ -740,7 +750,7 @@ func (s *Server) preferencesSave(w http.ResponseWriter, r *http.Request, u *iden
 		notifyBad = np.Invalid()
 	}
 	mbPort, mbPortErr := 993, false
-	if v := strings.TrimSpace(r.PostFormValue("mailbox_port")); v != "" && sectionIs(section, "integrations") {
+	if v := strings.TrimSpace(r.PostFormValue("mailbox_port")); v != "" && s.Features.Mailbox && sectionIs(section, "integrations") {
 		n, err := strconv.ParseUint(v, 10, 16)
 		mbPort, mbPortErr = int(n), err != nil || n == 0
 	}
@@ -812,7 +822,7 @@ func (s *Server) preferencesSave(w http.ResponseWriter, r *http.Request, u *iden
 			}
 		}
 	}
-	if s.Tracking != nil && sectionIs(section, "integrations") {
+	if s.Tracking != nil && s.Features.Mailbox && sectionIs(section, "integrations") {
 		mbHost := strings.TrimSpace(r.PostFormValue("mailbox_host"))
 		mbUser := strings.TrimSpace(r.PostFormValue("mailbox_username"))
 		mbPass := r.PostFormValue("mailbox_password")
@@ -880,6 +890,10 @@ func (s *Server) assistPair(w http.ResponseWriter, r *http.Request, u *identity.
 func (s *Server) runnerToken(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	if !s.Features.HomeRunner {
+		s.notFound(w, r, u)
 		return
 	}
 	if s.Apps != nil {
