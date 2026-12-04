@@ -297,8 +297,8 @@ github.com/envoyproxy/protoc-gen-validate v1.3.3 h1:MVQghNeW+LZcmXe7SY1V36Z+WFMD
 github.com/envoyproxy/protoc-gen-validate v1.3.3/go.mod h1:TsndJ/ngyIdQRhMcVVGDDHINPLWB7C82oDArY51KfB0=
 github.com/evanw/esbuild v0.28.2 h1:A2uETn4jrQTcXaT/shwTDTYBxDjl7fV7nXmUrJxfA2w=
 github.com/evanw/esbuild v0.28.2/go.mod h1:D2vIQZqV/vIf/VRHtViaUtViZmG7o+kKmlBfVQuRi48=
-github.com/evilmartians/lefthook/v2 v2.2.3 h1:GsWvjDOxbdaM6SNfhLeFAeyNYc4cHHWr0Us4kXw4Alo=
-github.com/evilmartians/lefthook/v2 v2.2.3/go.mod h1:+c/RRGy7F3c2GYzn4AlaI6nEC5VdNKQjxgoibjtkhfg=
+github.com/evilmartians/lefthook/v2 v2.2.4 h1:ZA3JGXf9P9ADVBmaw7JmqSTJ+vdFRBghTkECJjUUjiU=
+github.com/evilmartians/lefthook/v2 v2.2.4/go.mod h1:+c/RRGy7F3c2GYzn4AlaI6nEC5VdNKQjxgoibjtkhfg=
 github.com/fatih/color v1.19.0 h1:Zp3PiM21/9Ld6FzSKyL5c/BULoe/ONr9KlbYVOfG8+w=
 github.com/fatih/color v1.19.0/go.mod h1:zNk67I0ZUT1bEGsSGyCZYZNrHuTkJJB+r6Q9VuMi0LE=
 github.com/fatih/structtag v1.2.0 h1:/OdNE99OxoI/PqaW/SuSK9uxxT3f/tcSZgon/ssNSx4=
