@@ -551,6 +551,10 @@ type Workday struct {
 // workdayMax caps one site's list unless the board config sets "max".
 const workdayMax = 400
 
+// english asks for English answers: the Workday and Eightfold parsers read English texts, and Workday's Cloudflare
+// challenges most requests that name no language.
+var english = http.Header{"Accept-Language": {"en"}}
+
 // Name implements discovery.Source.
 func (s *Workday) Name() string { return "workday:" + s.tenant + "/" + s.site }
 
@@ -577,7 +581,7 @@ func (s *Workday) Fetch(ctx context.Context) (discovery.Batch, error) {
 			} `json:"jobPostings"`
 		}
 		body := map[string]any{"appliedFacets": map[string]any{}, "limit": 20, "offset": offset, "searchText": s.search}
-		if err := s.c.PostJSON(ctx, s.Name(), s.api()+"/jobs", body, &data); err != nil {
+		if err := s.c.PostJSON(ctx, s.Name(), s.api()+"/jobs", english, body, &data); err != nil {
 			return discovery.Batch{}, err
 		}
 		if total < 0 {
@@ -617,7 +621,7 @@ func (s *Workday) Details(ctx context.Context, p *discovery.Posting) error {
 			RemoteType  string `json:"remoteType"`
 		} `json:"jobPostingInfo"`
 	}
-	if err := s.c.GetJSON(ctx, s.Name(), s.api()+path, nil, nil, &data); err != nil {
+	if err := s.c.GetJSON(ctx, s.Name(), s.api()+path, nil, english, &data); err != nil {
 		return err
 	}
 	// The location stays the one from the list: later crawls only see that one and would report a change.

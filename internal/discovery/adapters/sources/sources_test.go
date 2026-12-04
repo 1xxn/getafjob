@@ -35,6 +35,11 @@ func (r *replay) RoundTrip(req *http.Request) (*http.Response, error) {
 	if ua := req.Header.Get("User-Agent"); !strings.HasPrefix(ua, "getafjob/") {
 		r.t.Errorf("User-Agent = %q", ua)
 	}
+	for _, api := range []string{"/wday/cxs/", "/api/pcsx/", "/api/apply/v2/"} { // Workday and Eightfold
+		if l := req.Header.Get("Accept-Language"); strings.Contains(req.URL.Path, api) && l != "en" {
+			r.t.Errorf("%s: Accept-Language = %q, want en", req.URL, l)
+		}
+	}
 	key := req.Method + " " + req.URL.String()
 	r.mu.Lock()
 	r.seen = append(r.seen, key)

@@ -49,20 +49,37 @@ const HostGap = time.Second
 // BotCheckPause is how long a host that answered with a bot check is not asked again (ADR 0038): about one crawl.
 const BotCheckPause = time.Hour
 
+// A site that answers 429 without a bot check gets a gap of its own: MinSlowGap at first, doubled with every further
+// 429 up to MaxSlowGap, an eighth shorter with every answer, back to HostGap below MinSlowGap. A request that would
+// wait more than MaxSiteWait for its slot is not sent and reports http_429; the next crawl asks again.
+const (
+	MinSlowGap  = 15 * time.Second
+	MaxSlowGap  = 2 * time.Minute
+	MaxSiteWait = 4 * time.Minute
+)
+
 // pacer spaces requests per site: each request takes the next free slot of its site. Hosts that showed a bot check
-// stay off for BotCheckPause.
+// stay off for BotCheckPause; sites that answered 429 are slowed down.
 type pacer struct {
 	mu   sync.Mutex
 	gap  time.Duration
 	next map[string]time.Time
 	off  map[string]time.Time
+	slow map[string]slowed // a site's own gap after 429
+}
+
+// slowed is a site's own gap and when it last grew.
+type slowed struct {
+	gap time.Duration
+	at  time.Time
 }
 
 // maxPacedHosts bounds the slots kept; past slots are dropped when it is reached.
 const maxPacedHosts = 10000
 
-// slot reserves the next request to host and returns how long to wait for it.
-func (p *pacer) slot(host string, now time.Time) time.Duration {
+// slot reserves the next request to site and returns how long to wait for it; false (nothing reserved) when that
+// is more than MaxSiteWait.
+func (p *pacer) slot(site string, now time.Time) (time.Duration, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if len(p.next) >= maxPacedHosts {
@@ -72,12 +89,49 @@ func (p *pacer) slot(host string, now time.Time) time.Duration {
 			}
 		}
 	}
-	t := p.next[host]
+	t := p.next[site]
 	if t.Before(now) {
 		t = now
 	}
-	p.next[host] = t.Add(p.gap)
-	return t.Sub(now)
+	if t.Sub(now) > MaxSiteWait {
+		return 0, false
+	}
+	p.next[site] = t.Add(max(p.gap, p.slow[site].gap))
+	return t.Sub(now), true
+}
+
+// slowDown lengthens the gap of a site that answered 429 and holds the site for it; it returns the gap. The 429s of
+// requests sent within one gap count once.
+func (p *pacer) slowDown(site string, now time.Time) time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.slow == nil || len(p.slow) >= maxPacedHosts {
+		p.slow = map[string]slowed{}
+	}
+	s := p.slow[site]
+	if s.gap == 0 || now.Sub(s.at) >= s.gap {
+		s = slowed{gap: min(max(2*s.gap, MinSlowGap), MaxSlowGap), at: now}
+		p.slow[site] = s
+	}
+	if t := now.Add(s.gap); t.After(p.next[site]) {
+		p.next[site] = t
+	}
+	return s.gap
+}
+
+// answered shortens the gap of a slowed site that answered.
+func (p *pacer) answered(site string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s, ok := p.slow[site]
+	if !ok {
+		return
+	}
+	if s.gap -= s.gap / 8; s.gap < MinSlowGap {
+		delete(p.slow, site)
+		return
+	}
+	p.slow[site] = s
 }
 
 // stop keeps host off until now+BotCheckPause.
@@ -124,12 +178,19 @@ func site(u string) string {
 	return strings.ToLower(p.Host)
 }
 
+// errSiteBusy is a request not sent because its site's queue is longer than MaxSiteWait.
+var errSiteBusy = errors.New("site busy")
+
 // waitSite waits for the next free slot of the site of u.
 func (c *Client) waitSite(ctx context.Context, u string) error {
 	if c.pace == nil {
 		return nil
 	}
-	if d := c.pace.slot(site(u), time.Now()); d > 0 {
+	d, ok := c.pace.slot(site(u), time.Now())
+	if !ok {
+		return errSiteBusy
+	}
+	if d > 0 {
 		return c.sleep(ctx, d)
 	}
 	return nil
@@ -137,7 +198,7 @@ func (c *Client) waitSite(ctx context.Context, u string) error {
 
 // WithHostGap spaces the requests to one site by gap, across every copy of the client (Once).
 func (c *Client) WithHostGap(gap time.Duration) *Client {
-	c.pace = &pacer{gap: gap, next: map[string]time.Time{}, off: map[string]time.Time{}}
+	c.pace = &pacer{gap: gap, next: map[string]time.Time{}, off: map[string]time.Time{}, slow: map[string]slowed{}}
 	return c
 }
 
@@ -198,9 +259,9 @@ func (c *Client) GetJSON(ctx context.Context, src, u string, query url.Values, h
 	return decode(src, b, out)
 }
 
-// PostJSON sends body as JSON and decodes the answer into out.
-func (c *Client) PostJSON(ctx context.Context, src, u string, body, out any) error {
-	b, err := c.do(ctx, src, request{method: http.MethodPost, url: u, body: body, accept: "application/json"})
+// PostJSON sends body as JSON with header and decodes the answer into out.
+func (c *Client) PostJSON(ctx context.Context, src, u string, header http.Header, body, out any) error {
+	b, err := c.do(ctx, src, request{method: http.MethodPost, url: u, header: header, body: body, accept: "application/json"})
 	if err != nil {
 		return err
 	}
@@ -326,6 +387,9 @@ func (c *Client) fetch(ctx context.Context, src string, r request) (answer, erro
 		}
 		a, err := c.once(ctx, r)
 		if err == nil {
+			if c.pace != nil {
+				c.pace.answered(site(r.url))
+			}
 			return a, nil
 		}
 		last = err
@@ -342,7 +406,9 @@ func (c *Client) fetch(ctx context.Context, src string, r request) (answer, erro
 			wait = se.retryAfter
 		}
 		if status && se.code == http.StatusTooManyRequests && c.pace != nil {
-			c.pace.hold(site(r.url), time.Now(), wait) // the other boards of the site wait too
+			// The site asks for fewer requests: slow it down, and the other boards of the site wait too.
+			wait = max(wait, c.pace.slowDown(site(r.url), time.Now()))
+			c.pace.hold(site(r.url), time.Now(), wait)
 		}
 	}
 	return answer{}, &discovery.SourceError{Source: src, Code: code(ctx, last)}
@@ -426,6 +492,8 @@ func retryable(err error) bool {
 func code(ctx context.Context, err error) string {
 	var se *statusError
 	switch {
+	case errors.Is(err, errSiteBusy):
+		return "http_429"
 	case errors.As(err, &se) && se.botCheck:
 		return BotCheck
 	case errors.As(err, &se):
