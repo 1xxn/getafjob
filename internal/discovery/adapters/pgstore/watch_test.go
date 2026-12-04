@@ -38,9 +38,17 @@ func TestWatch(t *testing.T) {
 		posting("greenhouse:acme", "3", "ACME GmbH", "Platform Engineer", "Berlin"),
 	}
 	search.batch.Postings = []discovery.Posting{posting("arbeitnow", "a2", "Initech", "Frontend Engineer", "München")}
+	latest, err := st.LatestJobID(ctx)
+	if err != nil || latest == 0 {
+		t.Fatalf("latest job = %d, %v", latest, err)
+	}
 	rep, err := svc.Watch(ctx, []discovery.Source{search, acme})
 	if err != nil {
 		t.Fatal(err)
+	}
+	var added int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE id > $1", latest).Scan(&added); err != nil || added != 2 {
+		t.Fatalf("jobs after the latest one: %d, %v", added, err)
 	}
 	if rep.Stats.Changes[discovery.ChangeNew] != 2 || rep.Stats.Closed != 1 || rep.Outcomes["greenhouse:acme"].New != 1 {
 		t.Fatalf("pass: stats %+v, outcomes %+v", rep.Stats, rep.Outcomes)
@@ -53,9 +61,9 @@ func TestWatch(t *testing.T) {
 	if mustLoad(t, pool, "arbeitnow", "a1").Status != "open" || mustLoad(t, pool, "arbeitnow", "a2").Status != "open" {
 		t.Error("the pass closed a search job or missed a new one")
 	}
-	latest, err := st.LatestCrawlRun(ctx)
-	if err != nil || latest == nil || latest.ID != crawl.RunID {
-		t.Fatalf("latest crawl = %+v, %v; want run %d, not the pass", latest, err, crawl.RunID)
+	run, err := st.LatestCrawlRun(ctx)
+	if err != nil || run == nil || run.ID != crawl.RunID {
+		t.Fatalf("latest crawl = %+v, %v; want run %d, not the pass", run, err, crawl.RunID)
 	}
 	if _, err := st.StartWatch(ctx, []string{}, now); err != nil {
 		t.Fatal(err)

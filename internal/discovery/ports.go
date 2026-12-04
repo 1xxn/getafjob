@@ -141,6 +141,8 @@ type BoardStates interface {
 
 // Watchlist lists the boards a watch pass reads and records what it saw of them (ADR 0039).
 type Watchlist interface {
+	// LatestJobID returns the newest job of the index (0: none); the jobs a pass adds come after it.
+	LatestJobID(ctx context.Context) (int64, error)
 	// WatchBoards lists at most MaxWatchBoards enabled boards with IT jobs that a pass at now reads: those no pass
 	// read for WatchEvery and the busy ones (a new job within BusyFor), longest unread first.
 	WatchBoards(ctx context.Context, now time.Time) ([]Board, error)

@@ -107,10 +107,13 @@ func (p fakeProfiles) Criteria(_ context.Context, id uuid.UUID) (Criteria, error
 type fakeJobs []Job
 
 func (f fakeJobs) OpenJobs(_ context.Context, after int64, _ int) ([]Job, error) {
-	if after > 0 {
-		return nil, nil
+	var out []Job
+	for _, j := range f {
+		if j.ID > after {
+			out = append(out, j)
+		}
 	}
-	return f, nil
+	return out, nil
 }
 
 type fakeStore map[uuid.UUID][]Result
@@ -153,5 +156,22 @@ func TestRunLearnsFromFeedback(t *testing.T) {
 	}
 	if last := got.Reasons[len(got.Reasons)-1]; last.Code != "weights.learned" || last.Params["n"] != "40" {
 		t.Fatalf("reasons %+v", got.Reasons)
+	}
+}
+
+// A run after a job ID rates only the newer jobs (ADR 0039).
+func TestRunAfter(t *testing.T) {
+	u := uuid.New()
+	c := Criteria{Titles: []string{"Backend Engineer"}, Skills: []string{"Go"}}
+	store := fakeStore{}
+	jobs := fakeJobs{{ID: 1, Title: "Backend Engineer", Posted: now}, {ID: 2, Title: "Backend Engineer", Posted: now},
+		{ID: 3, Title: "Go Engineer", Posted: now}}
+	svc := NewService(fakeProfiles{u: c}, jobs, store).WithClock(func() time.Time { return now })
+	st, err := svc.RunAfter(t.Context(), nil, 1)
+	if err != nil || st.Jobs != 2 || len(store[u]) != 2 || store[u][0].JobID != 2 || store[u][1].JobID != 3 {
+		t.Fatalf("run after 1: %+v, %+v, %v", st, store[u], err)
+	}
+	if st.Fits[u] != st.Decisions[Match]+st.Decisions[Maybe] || st.Fits[u] == 0 {
+		t.Fatalf("fits %v, decisions %v", st.Fits, st.Decisions)
 	}
 }
