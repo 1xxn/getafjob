@@ -8,15 +8,18 @@ package sources
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/net/publicsuffix"
@@ -433,6 +436,31 @@ func code(ctx context.Context, err error) string {
 		return "too_large"
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil:
 		return "timeout"
+	default:
+		return network(err)
+	}
+}
+
+// network names a transport failure without its text (which carries the URL), so a site that drops our
+// connections can be told from a broken resolver or certificate.
+func network(err error) string {
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	var alert tls.AlertError
+	var record tls.RecordHeaderError
+	msg := err.Error()
+	switch {
+	case errors.As(err, &dns):
+		return "network_dns"
+	case errors.As(err, &cert) || errors.As(err, &alert) || errors.As(err, &record):
+		return "network_tls"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "network_refused"
+	// net/http keeps its HTTP/2 errors unexported; their text is stable.
+	case errors.Is(err, syscall.ECONNRESET) || strings.Contains(msg, "stream error") || strings.Contains(msg, "GOAWAY"):
+		return "network_reset"
+	case errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF):
+		return "network_closed"
 	default:
 		return "network"
 	}
