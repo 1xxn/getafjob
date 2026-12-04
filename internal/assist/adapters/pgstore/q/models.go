@@ -123,6 +123,8 @@ type Board struct {
 	ItJobs        int32
 	NextCheckAt   *time.Time
 	Failures      int16
+	WatchedAt     *time.Time
+	NewAt         *time.Time
 }
 
 type BoardCheck struct {
@@ -160,6 +162,7 @@ type CrawlRun struct {
 	Sources    []string
 	Stats      []byte
 	Errors     []byte
+	Watch      bool
 }
 
 type Document struct {

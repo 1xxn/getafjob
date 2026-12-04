@@ -17,6 +17,7 @@ import (
 // Queues.
 const (
 	Crawl = "crawl" // one crawl at a time
+	Watch = "watch" // one watch pass at a time, beside a crawl (ADR 0039)
 	Apply = "apply"
 	Mail  = "mail"
 )
@@ -69,6 +70,7 @@ func NewWorker(pool *pgxpool.Pool, o Options) (*Client, error) {
 		Queues: map[string]river.QueueConfig{
 			river.QueueDefault: {MaxWorkers: 4},
 			Crawl:              {MaxWorkers: 1},
+			Watch:              {MaxWorkers: 1},
 			Apply:              {MaxWorkers: 2},
 			Mail:               {MaxWorkers: 2},
 		},

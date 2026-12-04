@@ -210,6 +210,23 @@ func TestCrawlSettings(t *testing.T) {
 	}
 }
 
+func TestWatchSettings(t *testing.T) {
+	if d, _ := Load(fakeSource(nil, nil)); d.WatchInterval != 10*time.Minute {
+		t.Fatalf("default = %v", d.WatchInterval)
+	}
+	for v, want := range map[string]time.Duration{"0": 0, "5m": 5 * time.Minute, "1h": time.Hour} {
+		if c, err := Load(fakeSource(map[string]string{"GETAFJOB_WATCH_INTERVAL": v}, nil)); err != nil || c.WatchInterval != want {
+			t.Errorf("%s: %v, %v", v, c.WatchInterval, err)
+		}
+	}
+	for _, v := range []string{"1m", "7h", "often"} {
+		if _, err := Load(fakeSource(map[string]string{"GETAFJOB_WATCH_INTERVAL": v}, nil)); err == nil ||
+			!strings.Contains(err.Error(), "GETAFJOB_WATCH_INTERVAL") {
+			t.Errorf("%s: err = %v", v, err)
+		}
+	}
+}
+
 func TestMasterKeys(t *testing.T) {
 	good := "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 	c, err := Load(fakeSource(map[string]string{"GETAFJOB_MASTER_KEY": good + "\n", "GETAFJOB_MASTER_KEY_OLD": good + "="}, nil))
@@ -261,8 +278,8 @@ func TestConfigDocNamesEveryVariable(t *testing.T) {
 		}
 	}
 	for n := range inDoc {
-		// GETAFJOB_DEV_CRAWL_INTERVAL is read by compose.dev.yaml, not by the code.
-		if !known[n] && !strings.HasSuffix(n, "_FILE") && n != "GETAFJOB_DEV_CRAWL_INTERVAL" {
+		// The GETAFJOB_DEV_ intervals are read by compose.dev.yaml, not by the code.
+		if !known[n] && !strings.HasSuffix(n, "_FILE") && n != "GETAFJOB_DEV_CRAWL_INTERVAL" && n != "GETAFJOB_DEV_WATCH_INTERVAL" {
 			t.Errorf("docs/configuration.md names %s, which the code does not read", n)
 		}
 	}

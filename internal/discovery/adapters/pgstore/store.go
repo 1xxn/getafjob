@@ -41,8 +41,17 @@ func (s *Store) system(ctx context.Context, fn func(*q.Queries) error) error {
 
 // StartRun records the start of a crawl.
 func (s *Store) StartRun(ctx context.Context, sources []string, at time.Time) (id int64, err error) {
+	return s.startRun(ctx, sources, at, false)
+}
+
+// StartWatch starts the run of a watch pass.
+func (s *Store) StartWatch(ctx context.Context, sources []string, at time.Time) (id int64, err error) {
+	return s.startRun(ctx, sources, at, true)
+}
+
+func (s *Store) startRun(ctx context.Context, sources []string, at time.Time, watch bool) (id int64, err error) {
 	err = s.system(ctx, func(qs *q.Queries) error {
-		id, err = qs.StartRun(ctx, q.StartRunParams{StartedAt: at, Sources: sources})
+		id, err = qs.StartRun(ctx, q.StartRunParams{StartedAt: at, Sources: sources, Watch: watch})
 		return err
 	})
 	return id, err
@@ -437,6 +446,35 @@ func (s *Store) CrawlBoards(ctx context.Context, now time.Time) ([]discovery.Boa
 	return out, err
 }
 
+// WatchBoards lists the boards a watch pass at now reads (discovery.Watchlist).
+func (s *Store) WatchBoards(ctx context.Context, now time.Time) ([]discovery.Board, error) {
+	var out []discovery.Board
+	err := s.system(ctx, func(qs *q.Queries) error {
+		rows, err := qs.WatchBoards(ctx, q.WatchBoardsParams{DueBefore: now.Add(-discovery.WatchEvery),
+			BusySince: now.Add(-discovery.BusyFor), MaxRows: discovery.MaxWatchBoards})
+		for _, r := range rows {
+			out = append(out, discovery.Board{ID: r.ID, ATS: r.Ats, Slug: r.Slug, Company: r.Company, Config: r.Config,
+				Validators: discovery.Validators{ETag: r.Etag, LastModified: r.LastModified},
+				Registry:   discovery.RegistryEntry{State: discovery.ITListed}})
+		}
+		return err
+	})
+	return out, err
+}
+
+// SaveWatched records what a watch pass at at saw of the boards (discovery.Watchlist).
+func (s *Store) SaveWatched(ctx context.Context, states []discovery.BoardState, at time.Time) error {
+	return s.system(ctx, func(qs *q.Queries) error {
+		for _, st := range states {
+			if err := qs.SaveWatched(ctx, q.SaveWatchedParams{ID: st.ID, At: &at, FoundNew: st.New, Failed: st.Error != "",
+				Etag: st.Validators.ETag, LastModified: st.Validators.LastModified}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // Skipped marks remembered non-IT jobs as seen at and returns the fingerprints it found.
 func (s *Store) Skipped(ctx context.Context, fingerprints []string, at time.Time) (map[string]bool, error) {
 	out := map[string]bool{}
@@ -539,6 +577,7 @@ func (s *Store) SaveBoardStates(ctx context.Context, states []discovery.BoardSta
 				Etag: st.Validators.ETag, LastModified: st.Validators.LastModified,
 				ItState: string(r.State), ItJobs: int32(min(r.ITJobs, math.MaxInt32)), //nolint:gosec // bounded
 				Failures: int16(min(r.Failures, math.MaxInt16)), NextCheckAt: r.NextCheck, //nolint:gosec // bounded
+				FoundNew: st.New,
 			}); err != nil {
 				return err
 			}

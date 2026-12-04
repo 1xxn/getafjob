@@ -120,6 +120,7 @@ services:
       GETAFJOB_BLOB_URL: file:///var/lib/getafjob/blobs
       # Time between scheduled crawls; the schedule starts after the first crawl someone starts by hand. 0: none.
       GETAFJOB_CRAWL_INTERVAL: ${GETAFJOB_CRAWL_INTERVAL:-6h}
+      GETAFJOB_WATCH_INTERVAL: ${GETAFJOB_WATCH_INTERVAL:-10m}
     secrets: [db_app_password, master_key, smtp_url]
     volumes:
       - blobs:/var/lib/getafjob/blobs

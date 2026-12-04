@@ -319,6 +319,14 @@ func crawlSources(ctx context.Context, c *sources.Client, boards discovery.Regis
 	if err != nil {
 		return nil, nil, err
 	}
+	srcs, byName := boardSources(ctx, c, list, logger)
+	return append(out, srcs...), byName, nil
+}
+
+// boardSources turns boards into sources that send the validators of their last answer, by source name.
+func boardSources(ctx context.Context, c *sources.Client, list []discovery.Board, logger *slog.Logger) (
+	out []discovery.Source, byName map[string]discovery.Board,
+) {
 	byName = map[string]discovery.Board{}
 	for _, b := range list {
 		src, err := sources.FromBoard(c, sources.Board{ATS: b.ATS, Slug: b.Slug, Company: b.Company, Config: b.Config})
@@ -332,7 +340,7 @@ func crawlSources(ctx context.Context, c *sources.Client, boards discovery.Regis
 		byName[src.Name()] = b
 		out = append(out, src)
 	}
-	return out, byName, nil
+	return out, byName
 }
 
 // boardStates turns a crawl report into the state of each board: its error code or the validators of its answer, and
@@ -345,7 +353,7 @@ func boardStates(boards map[string]discovery.Board, rep discovery.Report, at tim
 			reg = reg.Next(o, at)
 		}
 		out = append(out, discovery.BoardState{ID: b.ID, Company: rep.Companies[name], Error: rep.Errors[name],
-			Validators: rep.Validators[name], Registry: reg})
+			Validators: rep.Validators[name], Registry: reg, New: rep.Outcomes[name].New > 0})
 	}
 	slices.SortFunc(out, func(a, b discovery.BoardState) int { return cmp.Compare(a.ID, b.ID) })
 	return out
@@ -390,7 +398,7 @@ func (w *cleanupWorker) Work(ctx context.Context, _ *river.Job[CleanupArgs]) err
 	return nil
 }
 
-// periodicJobs schedules the crawl (unless its interval is 0), the cleanup, the recovery of stuck submits and the handoff watch; all also run
+// periodicJobs schedules the crawl and the watch pass (unless their interval is 0), the cleanup, the recovery of stuck submits and the handoff watch; all also run
 // once at start.
 func periodicJobs(cfg config.Config) []*river.PeriodicJob {
 	start := &river.PeriodicJobOpts{RunOnStart: true}
@@ -422,6 +430,11 @@ func periodicJobs(cfg config.Config) []*river.PeriodicJob {
 			// On start too: a run checks only due sites within its budget.
 			river.NewPeriodicJob(river.PeriodicInterval(24*time.Hour),
 				func() (river.JobArgs, *river.InsertOpts) { return CareerSitesArgs{}, nil }, start))
+	}
+	if cfg.WatchInterval > 0 {
+		// A pass does nothing before the first crawl (ADR 0028).
+		jobs = append(jobs, river.NewPeriodicJob(river.PeriodicInterval(cfg.WatchInterval),
+			func() (river.JobArgs, *river.InsertOpts) { return WatchArgs{}, nil }, nil))
 	}
 	return jobs
 }

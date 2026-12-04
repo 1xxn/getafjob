@@ -1,0 +1,170 @@
+package pgstore_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/1xxn/getafjob/internal/discovery"
+	"github.com/1xxn/getafjob/internal/discovery/adapters/pgstore"
+	"github.com/1xxn/getafjob/internal/platform/db/dbtest"
+)
+
+// A watch pass adds new jobs and closes the gone jobs of a board it read in full; a capped search closes nothing,
+// and crawl status and schedule keep following the full crawls (ADR 0039).
+func TestWatch(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	st := pgstore.New(pool)
+	svc := discovery.NewService(st).WithClock(func() time.Time { return now })
+
+	acme := &source{name: "greenhouse:acme", batch: discovery.Batch{Complete: true, Postings: []discovery.Posting{
+		posting("greenhouse:acme", "1", "ACME GmbH", "Backend Engineer", "Berlin"),
+		posting("greenhouse:acme", "2", "ACME GmbH", "Site Reliability Engineer", "Hamburg"),
+	}}}
+	search := &source{name: "arbeitnow", batch: discovery.Batch{Postings: []discovery.Posting{
+		posting("arbeitnow", "a1", "Globex AG", "Data Engineer", "Köln"),
+	}}}
+	crawl, err := svc.Crawl(ctx, []discovery.Source{search, acme})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Long after the crawl: a full crawl would close the stale search job, a pass leaves it.
+	now = now.Add(discovery.StaleAfter + time.Hour)
+	acme.batch.Postings = []discovery.Posting{
+		posting("greenhouse:acme", "2", "ACME GmbH", "Site Reliability Engineer", "Hamburg"),
+		posting("greenhouse:acme", "3", "ACME GmbH", "Platform Engineer", "Berlin"),
+	}
+	search.batch.Postings = []discovery.Posting{posting("arbeitnow", "a2", "Initech", "Frontend Engineer", "München")}
+	rep, err := svc.Watch(ctx, []discovery.Source{search, acme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Stats.Changes[discovery.ChangeNew] != 2 || rep.Stats.Closed != 1 || rep.Outcomes["greenhouse:acme"].New != 1 {
+		t.Fatalf("pass: stats %+v, outcomes %+v", rep.Stats, rep.Outcomes)
+	}
+	for id, want := range map[string]string{"1": "closed", "2": "open", "3": "open"} {
+		if j := mustLoad(t, pool, "greenhouse:acme", id); j.Status != want {
+			t.Errorf("acme %s: %s, want %s", id, j.Status, want)
+		}
+	}
+	if mustLoad(t, pool, "arbeitnow", "a1").Status != "open" || mustLoad(t, pool, "arbeitnow", "a2").Status != "open" {
+		t.Error("the pass closed a search job or missed a new one")
+	}
+	latest, err := st.LatestCrawlRun(ctx)
+	if err != nil || latest == nil || latest.ID != crawl.RunID {
+		t.Fatalf("latest crawl = %+v, %v; want run %d, not the pass", latest, err, crawl.RunID)
+	}
+	if _, err := st.StartWatch(ctx, []string{}, now); err != nil {
+		t.Fatal(err)
+	}
+	if active, err := st.ActiveCrawlRun(ctx, now.Add(-time.Hour)); err != nil || active != nil {
+		t.Fatalf("a running pass shows as a crawl: %+v, %v", active, err)
+	}
+}
+
+// seenDuring marks a job seen while it is being fetched, as a pass running beside the crawl does.
+type seenDuring struct {
+	source
+	st *pgstore.Store
+	fp string
+	at time.Time
+}
+
+func (s *seenDuring) Fetch(ctx context.Context) (discovery.Batch, error) {
+	if _, err := s.st.Seen(ctx, []string{s.fp}, s.at); err != nil {
+		return discovery.Batch{}, err
+	}
+	return s.batch, s.err
+}
+
+// A crawl does not close a job that a pass beside it listed after the crawl began.
+func TestCrawlKeepsJobsSeenBesideIt(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	st := pgstore.New(pool)
+	svc := discovery.NewService(st).WithClock(func() time.Time { return now })
+	acme := &source{name: "greenhouse:acme", batch: discovery.Batch{Complete: true, Postings: []discovery.Posting{
+		posting("greenhouse:acme", "1", "ACME GmbH", "Backend Engineer", "Berlin"),
+	}}}
+	if _, err := svc.Crawl(ctx, []discovery.Source{acme}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour)
+	late := &seenDuring{source: source{name: "greenhouse:acme", batch: discovery.Batch{Complete: true}}, st: st,
+		fp: discovery.Fingerprint("greenhouse:acme", "1"), at: now.Add(time.Minute)}
+	if _, err := svc.Crawl(ctx, []discovery.Source{late}); err != nil {
+		t.Fatal(err)
+	}
+	if j := mustLoad(t, pool, "greenhouse:acme", "1"); j.Status != "open" {
+		t.Fatalf("job seen beside the crawl: %s", j.Status)
+	}
+}
+
+// Every board with IT jobs comes up at least every WatchEvery, busy boards in every pass; a failed read keeps the
+// validators.
+func TestWatchBoards(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := context.Background()
+	st := pgstore.New(pool)
+	if _, _, err := st.ImportBoards(ctx, []discovery.Board{{ATS: "greenhouse", Slug: "busy"},
+		{ATS: "greenhouse", Slug: "calm"}, {ATS: "greenhouse", Slug: "none"}}); err != nil {
+		t.Fatal(err)
+	}
+	all, err := st.EnabledBoards(ctx)
+	if err != nil || len(all) != 3 {
+		t.Fatalf("boards = %+v, %v", all, err)
+	}
+	id := map[string]int64{}
+	for _, b := range all {
+		id[b.Slug] = b.ID
+	}
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	it := discovery.RegistryEntry{State: discovery.ITListed, ITJobs: 3}
+	if err := st.SaveBoardStates(ctx, []discovery.BoardState{{ID: id["busy"], Registry: it, New: true},
+		{ID: id["calm"], Registry: it}, {ID: id["none"], Registry: discovery.RegistryEntry{State: discovery.ITNone}}},
+		now.Add(-48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	slugs := func(at time.Time) []string {
+		t.Helper()
+		list, err := st.WatchBoards(ctx, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]string, len(list))
+		for i, b := range list {
+			out[i] = b.Slug
+		}
+		return out
+	}
+	if got := slugs(now); !equal(got, []string{"busy", "calm"}) {
+		t.Fatalf("never read: %v", got)
+	}
+	v := discovery.Validators{ETag: `W/"7"`}
+	if err := st.SaveWatched(ctx, []discovery.BoardState{{ID: id["busy"], Validators: v}, {ID: id["calm"], Validators: v}},
+		now); err != nil {
+		t.Fatal(err)
+	}
+	if got := slugs(now.Add(10 * time.Minute)); !equal(got, []string{"busy"}) {
+		t.Fatalf("ten minutes later: %v", got)
+	}
+	if got := slugs(now.Add(discovery.WatchEvery)); !equal(got, []string{"busy", "calm"}) {
+		t.Fatalf("an hour later: %v", got)
+	}
+	if err := st.SaveWatched(ctx, []discovery.BoardState{{ID: id["calm"], Error: "http_503"}}, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	list, err := st.WatchBoards(ctx, now.Add(3*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range list {
+		if b.Validators != v {
+			t.Errorf("%s: validators %+v, want %+v", b.Slug, b.Validators, v)
+		}
+	}
+}

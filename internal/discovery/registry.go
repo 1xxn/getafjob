@@ -47,6 +47,7 @@ type SourceOutcome struct {
 	Error       string // error code; empty when the source answered
 	NotModified bool
 	ITJobs      int  // jobs in scope listed (only counted for ITOnly sources)
+	New         int  // jobs new to the index
 	Pending     bool // jobs that could not be judged yet (no details this crawl)
 }
 

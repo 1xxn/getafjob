@@ -76,6 +76,7 @@ type LinkedIn struct {
 	// Remote are locations searched for remote jobs only (LinkedIn's workplace filter), such as "European Union".
 	Remote   []string
 	MaxPages int // pages per search; LinkedIn serves up to 1000 results, 10 a page
+	Days     int // postings of the last days, newest first; 0: 30
 	Pause    time.Duration
 	Budget   time.Duration // reading stops after it with what it has; 0: no limit
 }
@@ -91,6 +92,7 @@ func NewLinkedIn(c *Client, queries []string, location string) *LinkedIn {
 		Queries:  queries,
 		Location: or(location, "Germany"),
 		MaxPages: 100,
+		Days:     30,
 		Pause:    2 * time.Second,
 		Budget:   PortalBudget,
 	}
@@ -135,6 +137,11 @@ func (s *LinkedIn) Fetch(ctx context.Context) (discovery.Batch, error) {
 	endpoint := "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
 	first := true
 	deadline := budgetEnd(s.Budget)
+	days := s.Days
+	if days <= 0 {
+		days = 30
+	}
+	window := "r" + strconv.Itoa(days*24*60*60)
 	for page := 0; page < s.MaxPages; page++ {
 		active := false
 		for _, cur := range cursors {
@@ -150,7 +157,7 @@ func (s *LinkedIn) Fetch(ctx context.Context) (discovery.Batch, error) {
 				}
 			}
 			vals := url.Values{"keywords": {cur.query}, "location": {cur.search.location}, "start": {strconv.Itoa(cur.start)},
-				"sortBy": {"DD"}, "f_TPR": {"r2592000"}}
+				"sortBy": {"DD"}, "f_TPR": {window}}
 			if cur.search.remote {
 				vals.Set("f_WT", "2")
 			}

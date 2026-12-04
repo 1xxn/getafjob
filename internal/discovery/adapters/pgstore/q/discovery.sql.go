@@ -15,7 +15,7 @@ import (
 const activeCrawlRun = `-- name: ActiveCrawlRun :one
 SELECT id, started_at, sources
 FROM crawl_runs
-WHERE finished_at IS NULL AND started_at > $1::timestamptz
+WHERE finished_at IS NULL AND NOT watch AND started_at > $1::timestamptz
 ORDER BY id DESC
 LIMIT 1
 `
@@ -719,14 +719,23 @@ func (q *Queries) JobByFingerprint(ctx context.Context, fingerprint string) (Job
 const latestCrawlRun = `-- name: LatestCrawlRun :one
 SELECT id, started_at, finished_at, sources, stats, errors
 FROM crawl_runs
-WHERE finished_at IS NOT NULL
+WHERE finished_at IS NOT NULL AND NOT watch
 ORDER BY id DESC
 LIMIT 1
 `
 
-func (q *Queries) LatestCrawlRun(ctx context.Context) (CrawlRun, error) {
+type LatestCrawlRunRow struct {
+	ID         int64
+	StartedAt  time.Time
+	FinishedAt *time.Time
+	Sources    []string
+	Stats      []byte
+	Errors     []byte
+}
+
+func (q *Queries) LatestCrawlRun(ctx context.Context) (LatestCrawlRunRow, error) {
 	row := q.db.QueryRow(ctx, latestCrawlRun)
-	var i CrawlRun
+	var i LatestCrawlRunRow
 	err := row.Scan(
 		&i.ID,
 		&i.StartedAt,
@@ -887,8 +896,9 @@ SET last_crawled_at = $1,
                            WHEN $6::text = '' THEN nullif($8::text, '') ELSE etag END,
     last_modified   = CASE WHEN $2::text = 'gone' THEN NULL
                            WHEN $6::text = '' THEN nullif($9::text, '')
-                           ELSE last_modified END
-WHERE id = $10
+                           ELSE last_modified END,
+    new_at          = CASE WHEN $10::boolean THEN $1 ELSE new_at END
+WHERE id = $11
 `
 
 type SaveBoardStateParams struct {
@@ -901,6 +911,7 @@ type SaveBoardStateParams struct {
 	Company      string
 	Etag         string
 	LastModified string
+	FoundNew     bool
 	ID           int64
 }
 
@@ -916,6 +927,7 @@ func (q *Queries) SaveBoardState(ctx context.Context, arg SaveBoardStateParams) 
 		arg.Company,
 		arg.Etag,
 		arg.LastModified,
+		arg.FoundNew,
 		arg.ID,
 	)
 	return err
@@ -934,6 +946,38 @@ type SaveSiteListReleaseParams struct {
 
 func (q *Queries) SaveSiteListRelease(ctx context.Context, arg SaveSiteListReleaseParams) error {
 	_, err := q.db.Exec(ctx, saveSiteListRelease, arg.List, arg.Release, arg.ReadAt)
+	return err
+}
+
+const saveWatched = `-- name: SaveWatched :exec
+UPDATE boards
+SET watched_at    = $1,
+    new_at        = CASE WHEN $2::boolean THEN $1 ELSE new_at END,
+    etag          = CASE WHEN $3::boolean THEN etag ELSE nullif($4::text, '') END,
+    last_modified = CASE WHEN $3::boolean THEN last_modified
+                         ELSE nullif($5::text, '') END
+WHERE id = $6
+`
+
+type SaveWatchedParams struct {
+	At           *time.Time
+	FoundNew     bool
+	Failed       bool
+	Etag         string
+	LastModified string
+	ID           int64
+}
+
+// A failed read keeps the validators of the last good one.
+func (q *Queries) SaveWatched(ctx context.Context, arg SaveWatchedParams) error {
+	_, err := q.db.Exec(ctx, saveWatched,
+		arg.At,
+		arg.FoundNew,
+		arg.Failed,
+		arg.Etag,
+		arg.LastModified,
+		arg.ID,
+	)
 	return err
 }
 
@@ -993,16 +1037,17 @@ func (q *Queries) StaleImportedJobs(ctx context.Context, arg StaleImportedJobsPa
 }
 
 const startRun = `-- name: StartRun :one
-INSERT INTO crawl_runs (started_at, sources) VALUES ($1, $2) RETURNING id
+INSERT INTO crawl_runs (started_at, sources, watch) VALUES ($1, $2, $3) RETURNING id
 `
 
 type StartRunParams struct {
 	StartedAt time.Time
 	Sources   []string
+	Watch     bool
 }
 
 func (q *Queries) StartRun(ctx context.Context, arg StartRunParams) (int64, error) {
-	row := q.db.QueryRow(ctx, startRun, arg.StartedAt, arg.Sources)
+	row := q.db.QueryRow(ctx, startRun, arg.StartedAt, arg.Sources, arg.Watch)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
@@ -1179,4 +1224,59 @@ func (q *Queries) UpsertBoard(ctx context.Context, arg UpsertBoardParams) (bool,
 	var inserted bool
 	err := row.Scan(&inserted)
 	return inserted, err
+}
+
+const watchBoards = `-- name: WatchBoards :many
+SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified
+FROM boards
+WHERE enabled AND it_state = 'it'
+  AND (watched_at IS NULL OR watched_at <= $1::timestamptz OR new_at > $2::timestamptz)
+ORDER BY watched_at NULLS FIRST, id
+LIMIT $3
+`
+
+type WatchBoardsParams struct {
+	DueBefore time.Time
+	BusySince time.Time
+	MaxRows   int32
+}
+
+type WatchBoardsRow struct {
+	ID           int64
+	Ats          string
+	Slug         string
+	Company      string
+	Config       []byte
+	Etag         string
+	LastModified string
+}
+
+// Enabled boards with IT jobs a watch pass reads: those not read since due_before, and busy ones (a new job since
+// busy_since); longest unread first, so every board comes up in turn.
+func (q *Queries) WatchBoards(ctx context.Context, arg WatchBoardsParams) ([]WatchBoardsRow, error) {
+	rows, err := q.db.Query(ctx, watchBoards, arg.DueBefore, arg.BusySince, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WatchBoardsRow{}
+	for rows.Next() {
+		var i WatchBoardsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Ats,
+			&i.Slug,
+			&i.Company,
+			&i.Config,
+			&i.Etag,
+			&i.LastModified,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
