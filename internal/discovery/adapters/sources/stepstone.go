@@ -153,7 +153,7 @@ func parseStepStone(page []byte, src, country string) ([]discovery.Posting, int)
 		}
 		out = append(out, discovery.Posting{
 			Source: src, ExternalID: strconv.FormatInt(it.ID, 10), Company: name, Title: title,
-			Location: join(", ", strings.TrimSpace(it.Location), country), URL: jobURL, Posted: day(it.DatePosted),
+			Location: join(", ", strings.TrimSpace(it.Location), country), URL: jobURL, Posted: day(it.DatePosted), PostedAt: stamp(it.DatePosted),
 			Description: strings.TrimSpace(it.TextSnippet), Workplace: wp,
 		})
 	}

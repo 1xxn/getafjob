@@ -106,7 +106,7 @@ func (s *Arbeitnow) Fetch(ctx context.Context) (discovery.Batch, error) {
 			p := discovery.Posting{
 				Source: s.Name(), ExternalID: or(j.Slug, j.URL), Company: strings.TrimSpace(j.Company),
 				Title: strings.TrimSpace(j.Title), Location: arbeitnowLocation(strings.TrimSpace(j.Location), j.URL),
-				URL: j.URL, Description: htmltext.Text(j.Description), Posted: epochDay(j.Created), Workplace: wp,
+				URL: j.URL, Description: htmltext.Text(j.Description), Posted: epochDay(j.Created), PostedAt: epochStamp(j.Created), Workplace: wp,
 			}
 			if i, dup := seen[p.ExternalID]; dup {
 				out[i] = p
@@ -177,7 +177,7 @@ func (s *Himalayas) Fetch(ctx context.Context) (discovery.Batch, error) {
 				p := discovery.Posting{
 					Source: s.Name(), ExternalID: ext, Company: strings.TrimSpace(j.Company),
 					Title: strings.TrimSpace(j.Title), Location: "Remote (" + region + ")", URL: or(j.Link, j.GUID),
-					Description: htmltext.Text(j.Description), Posted: epochDay(j.PubDate), Workplace: discovery.WorkplaceRemote,
+					Description: htmltext.Text(j.Description), Posted: epochDay(j.PubDate), PostedAt: epochStamp(j.PubDate), Workplace: discovery.WorkplaceRemote,
 				}
 				if sal, ok := yearly(amount(j.MinSalary), amount(j.MaxSalary), j.Period, j.Currency); ok {
 					sal.apply(&p)
@@ -407,7 +407,7 @@ func (s *ServiceBund) Fetch(ctx context.Context) (discovery.Batch, error) {
 		}
 		seen[m[1]] = true
 		p := discovery.Posting{Source: s.Name(), ExternalID: m[1], Title: strings.TrimSpace(html.UnescapeString(it.Title)),
-			URL: link, Posted: rfcDay(it.PubDate), Location: "Deutschland"}
+			URL: link, Posted: rfcDay(it.PubDate), PostedAt: stamp(it.PubDate), Location: "Deutschland"}
 		if e := serviceBundEmployer.FindStringSubmatch(it.Description); e != nil {
 			p.Company = strings.TrimSpace(html.UnescapeString(e[1]))
 		}
@@ -500,7 +500,7 @@ func (s *BerlinStartupJobs) Fetch(ctx context.Context) (discovery.Batch, error) 
 		out = append(out, discovery.Posting{
 			Source: s.Name(), ExternalID: ext, Company: company, Title: title,
 			Location: "Berlin, Germany", URL: strings.TrimSpace(it.Link),
-			Description: htmltext.Text(or(it.Encoded, it.Description)), Posted: rfcDay(it.PubDate),
+			Description: htmltext.Text(or(it.Encoded, it.Description)), Posted: rfcDay(it.PubDate), PostedAt: stamp(it.PubDate),
 		})
 	}
 	return discovery.Batch{Postings: out, Validators: v}, nil

@@ -104,6 +104,49 @@ func (o adminOps) Tenants(ctx context.Context) (c web.TenantCensus, err error) {
 	return c, err
 }
 
+// lagMinJobs is how many new jobs a board needs before it counts among the slowest.
+const lagMinJobs = 3
+
+// Lag is how long after publication the sources first found the jobs published since since (#718): per job system
+// (slowest first), and the ten slowest boards. A job counts for the source that found it, and only when that source
+// gave a time; jobs published before since stay out, so a board read for the first time does not report its old
+// jobs as late.
+func (o adminOps) Lag(ctx context.Context, since time.Time) (systems, slowest []web.SourceLag, err error) {
+	scan := func(rows pgx.Rows) ([]web.SourceLag, error) {
+		return pgx.CollectRows(rows, func(r pgx.CollectableRow) (web.SourceLag, error) {
+			var s web.SourceLag
+			var median, p90 float64
+			err := r.Scan(&s.Source, &s.Jobs, &median, &p90)
+			s.Median, s.P90 = time.Duration(median*float64(time.Second)), time.Duration(p90*float64(time.Second))
+			return s, err
+		})
+	}
+	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT split_part(found_by, ':', 1), count(*),
+			       percentile_cont(0.5) WITHIN GROUP (ORDER BY greatest(extract(epoch FROM first_seen - posted_at), 0)),
+			       percentile_cont(0.9) WITHIN GROUP (ORDER BY greatest(extract(epoch FROM first_seen - posted_at), 0))
+			FROM jobs WHERE first_seen >= $1 AND posted_at >= $1 AND found_by IS NOT NULL
+			GROUP BY 1 ORDER BY 3 DESC, 1`, since)
+		if err != nil {
+			return err
+		}
+		if systems, err = scan(rows); err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `SELECT found_by, count(*),
+			       percentile_cont(0.5) WITHIN GROUP (ORDER BY greatest(extract(epoch FROM first_seen - posted_at), 0)),
+			       percentile_cont(0.9) WITHIN GROUP (ORDER BY greatest(extract(epoch FROM first_seen - posted_at), 0))
+			FROM jobs WHERE first_seen >= $1 AND posted_at >= $1 AND found_by LIKE '%:%'
+			GROUP BY 1 HAVING count(*) >= $2 ORDER BY 3 DESC, 1 LIMIT 10`, since, lagMinJobs)
+		if err != nil {
+			return err
+		}
+		slowest, err = scan(rows)
+		return err
+	})
+	return systems, slowest, err
+}
+
 // SetSourceEnabled switches a board on or off; false when there is none with the ID.
 func (o adminOps) SetSourceEnabled(ctx context.Context, id int64, enabled bool) (bool, error) {
 	var n int64

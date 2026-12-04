@@ -30,11 +30,12 @@ SELECT id, source, location, url, alt_urls FROM jobs WHERE match_key = $1 AND st
 
 -- name: InsertJob :one
 INSERT INTO jobs (fingerprint, match_key, source, external_id, company, title, location, workplace, url, apply_url,
-                  description, posted, salary_min, salary_max, salary_currency, content_hash, first_seen, last_seen)
+                  description, posted, salary_min, salary_max, salary_currency, content_hash, first_seen, last_seen,
+                  posted_at, found_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
         sqlc.narg(salary_min)::integer, sqlc.narg(salary_max)::integer,
         coalesce(nullif(sqlc.narg(salary_currency)::text, ''), 'EUR'),
-        $13, $14, $14)
+        $13, $14, $14, sqlc.narg(posted_at)::timestamptz, $3)
 RETURNING id;
 
 -- name: UpdateJob :exec

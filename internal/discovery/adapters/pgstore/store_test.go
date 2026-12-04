@@ -569,11 +569,21 @@ func TestSaveBoardStates(t *testing.T) {
 
 // A posting added by URL that the index has already gets that job's ID, never 0.
 func TestUpsertPostingDuplicate(t *testing.T) {
-	st := pgstore.New(dbtest.AppPool(t))
+	pool := dbtest.AppPool(t)
+	st := pgstore.New(pool)
 	ctx, now := context.Background(), time.Now()
-	id, _, err := st.UpsertPosting(ctx, posting("greenhouse:acme", "1", "ACME GmbH", "Backend Engineer", "Berlin"), now)
+	first := posting("greenhouse:acme", "1", "ACME GmbH", "Backend Engineer", "Berlin")
+	first.PostedAt = now.Add(-20 * time.Minute).UTC().Truncate(time.Second)
+	id, _, err := st.UpsertPosting(ctx, first, now)
 	if err != nil || id == 0 {
 		t.Fatalf("first = %d, %v", id, err)
+	}
+	// The detection lag keeps the source's time and the source that found the job (#718).
+	var postedAt time.Time
+	var foundBy string
+	if err := pool.QueryRow(ctx, "SELECT posted_at, found_by FROM jobs WHERE id = $1", id).Scan(&postedAt, &foundBy); err != nil ||
+		!postedAt.Equal(first.PostedAt) || foundBy != "greenhouse:acme" {
+		t.Errorf("posted_at %v, found_by %q, %v", postedAt, foundBy, err)
 	}
 	dup, change, err := st.UpsertPosting(ctx, posting("arbeitnow", "77", "ACME", "Backend Engineer (m/w/d)", "Berlin"), now)
 	if err != nil || dup != id || change != discovery.ChangeUnchanged {

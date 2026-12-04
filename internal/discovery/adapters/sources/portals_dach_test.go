@@ -134,6 +134,7 @@ func TestStepStone(t *testing.T) {
 	}
 	p := b.Postings[0]
 	if p.ExternalID != "100" || p.Company != "Muster GmbH" || p.Location != "Leipzig, Germany" || p.Posted != "2026-12-01" ||
+		!p.PostedAt.Equal(time.Date(2026, 12, 1, 20, 48, 15, 570_000_000, time.UTC)) ||
 		p.URL != "https://www.stepstone.de/stellenangebote--Platform-Engineer-Muster-GmbH--100-inline.html" ||
 		p.Workplace != discovery.WorkplaceHybrid || p.Description != "Kubernetes betreiben." || !discovery.ValidPosting(p) {
 		t.Errorf("posting = %+v", p)

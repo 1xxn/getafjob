@@ -11,6 +11,7 @@
       "ApplyURL": "https://jobs.ashbyhq.com/beispiel/1b6c4a0e-0000-4000-8000-000000000001/application",
       "Description": "Design tools for Max Mustermann and friends.",
       "Posted": "2026-10-28",
+      "PostedAt": "2026-10-28T12:00:00Z",
       "Workplace": "hybrid",
       "SalaryMin": 70000,
       "SalaryMax": 85000,
@@ -27,6 +28,7 @@
       "ApplyURL": "",
       "Description": "Write Go.",
       "Posted": "2026-11-03",
+      "PostedAt": "2026-11-03T07:30:00Z",
       "Workplace": "remote",
       "Extra": null
     }

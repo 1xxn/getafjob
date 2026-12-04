@@ -30,15 +30,17 @@ const (
 
 // Posting is one job as a source delivers it.
 type Posting struct {
-	Source         string // e.g. greenhouse:acme, arbeitsagentur
-	ExternalID     string
-	Company        string
-	Title          string
-	Location       string
-	URL            string
-	ApplyURL       string
-	Description    string
-	Posted         string // YYYY-MM-DD or empty
+	Source      string // e.g. greenhouse:acme, arbeitsagentur
+	ExternalID  string
+	Company     string
+	Title       string
+	Location    string
+	URL         string
+	ApplyURL    string
+	Description string
+	Posted      string // YYYY-MM-DD or empty
+	// PostedAt is when the source says the job went online, where it gives a time and not only a day (#718).
+	PostedAt       time.Time `json:",omitzero"`
 	Workplace      Workplace
 	SalaryMin      int    `json:",omitempty"`
 	SalaryMax      int    `json:",omitempty"`

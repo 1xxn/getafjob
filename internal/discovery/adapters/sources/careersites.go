@@ -68,7 +68,7 @@ func (s *Google) Fetch(ctx context.Context) (discovery.Batch, error) {
 		out = append(out, discovery.Posting{
 			Source: s.Name(), ExternalID: strings.TrimSpace(j.ID), Company: or(j.Employer, "Google"),
 			Title: strings.TrimSpace(j.Title), Location: join("; ", locs...), URL: strings.TrimSpace(j.URL),
-			Description: htmltext.Text(j.Description), Posted: day(j.Published), Workplace: wp,
+			Description: htmltext.Text(j.Description), Posted: day(j.Published), PostedAt: stamp(j.Published), Workplace: wp,
 		})
 	}
 	return discovery.Batch{Postings: out, Complete: true}, nil
@@ -142,7 +142,7 @@ func (s *Apple) Fetch(ctx context.Context) (discovery.Batch, error) {
 			pid := strings.TrimSpace(j.PositionID)
 			out = append(out, discovery.Posting{
 				Source: s.Name(), ExternalID: pid, Company: "Apple", Title: strings.TrimSpace(j.Title),
-				Location: join("; ", locs...), Description: strings.TrimSpace(j.Summary), Posted: day(j.Posted), Workplace: wp,
+				Location: join("; ", locs...), Description: strings.TrimSpace(j.Summary), Posted: day(j.Posted), PostedAt: stamp(j.Posted), Workplace: wp,
 				URL: "https://jobs.apple.com/en-us/details/" + url.PathEscape(pid) + "/" + url.PathEscape(j.Slug),
 			})
 		}

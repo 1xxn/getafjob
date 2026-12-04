@@ -230,6 +230,8 @@ type Job struct {
 	SalaryMin      *int32
 	SalaryMax      *int32
 	SalaryCurrency string
+	PostedAt       *time.Time
+	FoundBy        *string
 }
 
 type JobSnapshot struct {

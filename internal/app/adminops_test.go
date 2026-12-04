@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"strconv"
 	"testing"
 	"time"
 
@@ -102,6 +103,52 @@ func TestAdminOps(t *testing.T) {
 	}
 	if row, err := ins.JobGet(context.WithoutCancel(ctx), failed); err != nil || row.State == "discarded" {
 		t.Errorf("after retry: %v %v", row, err)
+	}
+}
+
+// The detection lag counts jobs published and first seen in the window, per system and for the slowest boards (#718).
+func TestAdminLag(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := t.Context()
+	ops := adminOps{pool: pool}
+	now := time.Now()
+	jobs := []struct {
+		source string
+		lag    time.Duration
+		posted time.Duration // before now
+	}{
+		{"greenhouse:muster", 10 * time.Minute, time.Hour},
+		{"greenhouse:muster", 20 * time.Minute, time.Hour},
+		{"greenhouse:muster", 30 * time.Minute, time.Hour},
+		{"greenhouse:beispiel", 2 * time.Hour, 3 * time.Hour},
+		{"lever:acme", 5 * time.Hour, 6 * time.Hour},
+		{"lever:acme", 0, 30 * 24 * time.Hour}, // published before the window: a board read for the first time
+	}
+	if err := db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
+		for i, j := range jobs {
+			posted := now.Add(-j.posted)
+			fp := "lag-" + strconv.Itoa(i)
+			if _, err := tx.Exec(ctx, `INSERT INTO jobs (fingerprint, match_key, source, external_id, company, title, url,
+				content_hash, first_seen, last_seen, posted_at, found_by)
+				VALUES ($1, $1, $2, $1, 'Muster GmbH', 'Go Developer', 'https://example.org', 'h', $3, $3, $4, $2)`,
+				fp, j.source, posted.Add(j.lag), posted); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	systems, slowest, err := ops.Lag(ctx, now.AddDate(0, 0, -7))
+	if err != nil || len(systems) != 2 || systems[0].Source != "lever" || systems[0].Jobs != 1 ||
+		systems[0].Median != 5*time.Hour || systems[1].Source != "greenhouse" || systems[1].Jobs != 4 {
+		t.Fatalf("systems = %+v, %v", systems, err)
+	}
+	if m := systems[1].Median; m != 25*time.Minute {
+		t.Errorf("greenhouse median = %v, want 25m", m)
+	}
+	if len(slowest) != 1 || slowest[0].Source != "greenhouse:muster" || slowest[0].Median != 20*time.Minute {
+		t.Errorf("slowest = %+v, want greenhouse:muster alone (3 jobs)", slowest)
 	}
 }
 
