@@ -39,6 +39,7 @@ type Filter struct {
 	SeenAfter     time.Time  // only jobs first seen after it (saved search alerts); zero: all
 	SeenBefore    time.Time  // only jobs first seen at or before it (saved search alerts); zero: all
 	AfterJob      int64      // only jobs after it (new since a list was shown, List.Latest); 0: all
+	MinScore      int        // only jobs with at least this score; 0: all
 	Page          int        // from 1
 }
 
@@ -199,6 +200,25 @@ func (l *Listings) NewSince(ctx context.Context, userID uuid.UUID, f Filter, lat
 	f.AfterJob = latest
 	_, total, err := l.r.ListMatches(ctx, userID, f, 0, 1)
 	return total, err
+}
+
+// Fresh is what an alert announces (#717): the user's best open jobs after a job.
+type Fresh struct {
+	Best    []Item // best first
+	Total   int    // all of them
+	Through int64  // the newest job rated for the user: the fits after it are not known yet
+}
+
+// NewFits returns at most n of the user's open fitting jobs after job after with at least minScore, leaving out what
+// the list leaves out (blocked companies and keywords).
+func (l *Listings) NewFits(ctx context.Context, userID uuid.UUID, after int64, minScore, n int) (Fresh, error) {
+	through, err := l.r.LatestMatchedJob(ctx, userID)
+	if err != nil || after <= 0 || through <= after {
+		return Fresh{Through: through}, err
+	}
+	f := Filter{Decisions: []Decision{Match, Maybe}, Sort: "match", AfterJob: after, MinScore: minScore}
+	items, total, err := l.r.ListMatches(ctx, userID, f, 0, n)
+	return Fresh{Best: items, Total: total, Through: through}, err
 }
 
 // Detail returns one job with its reasons.

@@ -28,6 +28,7 @@ import (
 	"github.com/1xxn/getafjob/internal/identity/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/matching"
 	matchingstore "github.com/1xxn/getafjob/internal/matching/adapters/pgstore"
+	notifystore "github.com/1xxn/getafjob/internal/notify/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/platform/blob"
 	"github.com/1xxn/getafjob/internal/platform/config"
 	"github.com/1xxn/getafjob/internal/platform/crypto"
@@ -245,11 +246,9 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 	river.AddWorker(workers, &crawlWorker{svc: discovery.NewService(store).WithImportChecker(recheck), boards: store, states: store, catalog: store, client: client, portals: cfg.PortalSearches,
 		terms: preferenceTerms(pstore, logger), logger: logger, timeout: 90 * time.Minute, metrics: metrics,
-		notify: pageNotifier(pool, logger), crawled: crawled})
+		notify: pageNotifier(pool, logger), crawled: crawled, latest: store.LatestJobID})
 	river.AddWorker(workers, &watchWorker{svc: discovery.NewService(store), boards: store, client: client,
 		terms: preferenceTerms(pstore, logger), portals: cfg.PortalSearches, crawled: crawled, logger: logger})
-	river.AddWorker(workers, &matchWorker{logger: logger, notify: pageNotifier(pool, logger), svc: matching.NewService(
-		profileCriteria{svc: profile.NewService(pstore, env), store: pstore}, mstore, mstore).WithEmbedder(loadEmbedder(cfg, logger)).WithFeedback(mstore)})
 	river.AddWorker(workers, &boardDiscoveryWorker{
 		discovery: discovery.NewBoardDiscovery(store, store, sources.NewFinder(client)), logger: logger, metrics: metrics})
 	river.AddWorker(workers, &tenantsWorker{index: sources.NewCommonCrawl(client), store: store, logger: logger})
@@ -264,6 +263,11 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	river.AddWorker(workers, &recoverWorker{svc: apps, logger: logger})
 	notifySvc, _, _ := newNotifyService(pool, cfg, logger)
 	appNotifier := newNotifyAppNotifier(notifySvc, cfg.TimeZone)
+	alerts := newJobAlert{settings: apps, jobs: matching.NewListings(mstore), progress: notifystore.New(pool),
+		notify: notifySvc, logger: logger}
+	river.AddWorker(workers, &matchWorker{logger: logger, notify: pageNotifier(pool, logger), alert: alerts.alert,
+		svc: matching.NewService(profileCriteria{svc: profile.NewService(pstore, env), store: pstore}, mstore, mstore).
+			WithEmbedder(loadEmbedder(cfg, logger)).WithFeedback(mstore)})
 	river.AddWorker(workers, &handoffWorker{svc: apps, notifier: appNotifier, logger: logger})
 	river.AddWorker(workers, &dailySummaryWorker{svc: notifySvc, logger: logger})
 	river.AddWorker(workers, &searchAlertWorker{searches: matching.NewSavedSearches(mstore, matching.NewListings(mstore)),

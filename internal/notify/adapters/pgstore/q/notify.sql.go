@@ -241,7 +241,7 @@ func (q *Queries) EnqueuePendingEmail(ctx context.Context, arg EnqueuePendingEma
 }
 
 const getPreferences = `-- name: GetPreferences :one
-SELECT user_id, email_enabled, email_address, webpush_enabled, ntfy_enabled, ntfy_url, ntfy_topic, ntfy_token, daily_summary_enabled, daily_summary_time, last_summary_at, quiet_hours_enabled, quiet_hours_start, quiet_hours_end, created_at, updated_at, email_needs_input, email_approvals, email_search_alerts, email_daily_summary FROM notify_preferences
+SELECT user_id, email_enabled, email_address, webpush_enabled, ntfy_enabled, ntfy_url, ntfy_topic, ntfy_token, daily_summary_enabled, daily_summary_time, last_summary_at, quiet_hours_enabled, quiet_hours_start, quiet_hours_end, created_at, updated_at, email_needs_input, email_approvals, email_search_alerts, email_daily_summary, new_jobs, email_new_jobs FROM notify_preferences
 WHERE user_id = $1
 `
 
@@ -269,6 +269,8 @@ func (q *Queries) GetPreferences(ctx context.Context, userID uuid.UUID) (NotifyP
 		&i.EmailApprovals,
 		&i.EmailSearchAlerts,
 		&i.EmailDailySummary,
+		&i.NewJobs,
+		&i.EmailNewJobs,
 	)
 	return i, err
 }
@@ -350,7 +352,7 @@ func (q *Queries) ListDueEmailPending(ctx context.Context, readyBefore time.Time
 }
 
 const listEnabledDailySummaryUsers = `-- name: ListEnabledDailySummaryUsers :many
-SELECT np.user_id, np.email_enabled, np.email_address, np.webpush_enabled, np.ntfy_enabled, np.ntfy_url, np.ntfy_topic, np.ntfy_token, np.daily_summary_enabled, np.daily_summary_time, np.last_summary_at, np.quiet_hours_enabled, np.quiet_hours_start, np.quiet_hours_end, np.created_at, np.updated_at, np.email_needs_input, np.email_approvals, np.email_search_alerts, np.email_daily_summary, u.email AS user_email
+SELECT np.user_id, np.email_enabled, np.email_address, np.webpush_enabled, np.ntfy_enabled, np.ntfy_url, np.ntfy_topic, np.ntfy_token, np.daily_summary_enabled, np.daily_summary_time, np.last_summary_at, np.quiet_hours_enabled, np.quiet_hours_start, np.quiet_hours_end, np.created_at, np.updated_at, np.email_needs_input, np.email_approvals, np.email_search_alerts, np.email_daily_summary, np.new_jobs, np.email_new_jobs, u.email AS user_email
 FROM notify_preferences np
 JOIN users u ON u.id = np.user_id
 WHERE np.daily_summary_enabled = true OR np.email_daily_summary = true
@@ -377,6 +379,8 @@ type ListEnabledDailySummaryUsersRow struct {
 	EmailApprovals      bool
 	EmailSearchAlerts   bool
 	EmailDailySummary   bool
+	NewJobs             bool
+	EmailNewJobs        bool
 	UserEmail           string
 }
 
@@ -410,6 +414,8 @@ func (q *Queries) ListEnabledDailySummaryUsers(ctx context.Context) ([]ListEnabl
 			&i.EmailApprovals,
 			&i.EmailSearchAlerts,
 			&i.EmailDailySummary,
+			&i.NewJobs,
+			&i.EmailNewJobs,
 			&i.UserEmail,
 		); err != nil {
 			return nil, err
@@ -420,6 +426,33 @@ func (q *Queries) ListEnabledDailySummaryUsers(ctx context.Context) ([]ListEnabl
 		return nil, err
 	}
 	return items, nil
+}
+
+const newJobsThrough = `-- name: NewJobsThrough :one
+SELECT coalesce((SELECT through FROM notify_new_jobs WHERE user_id = $1), 0)::bigint
+`
+
+// The newest job the user's alerts on new jobs covered (#717); 0: none yet.
+func (q *Queries) NewJobsThrough(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, newJobsThrough, userID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const saveNewJobsThrough = `-- name: SaveNewJobsThrough :exec
+INSERT INTO notify_new_jobs (user_id, through) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET through = greatest(notify_new_jobs.through, EXCLUDED.through)
+`
+
+type SaveNewJobsThroughParams struct {
+	UserID  uuid.UUID
+	Through int64
+}
+
+func (q *Queries) SaveNewJobsThrough(ctx context.Context, arg SaveNewJobsThroughParams) error {
+	_, err := q.db.Exec(ctx, saveNewJobsThrough, arg.UserID, arg.Through)
+	return err
 }
 
 const setSeenAt = `-- name: SetSeenAt :exec
@@ -478,6 +511,7 @@ INSERT INTO notify_preferences (
     ntfy_enabled, ntfy_url, ntfy_topic, ntfy_token,
     daily_summary_enabled, daily_summary_time,
     quiet_hours_enabled, quiet_hours_start, quiet_hours_end,
+    new_jobs, email_new_jobs,
     created_at, updated_at
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
@@ -485,6 +519,7 @@ INSERT INTO notify_preferences (
     $9, $10, $11, $12,
     $13, $14,
     $15, $16, $17,
+    $19, $20,
     $18, $18
 )
 ON CONFLICT (user_id) DO UPDATE SET
@@ -504,6 +539,8 @@ ON CONFLICT (user_id) DO UPDATE SET
     quiet_hours_enabled = EXCLUDED.quiet_hours_enabled,
     quiet_hours_start = EXCLUDED.quiet_hours_start,
     quiet_hours_end = EXCLUDED.quiet_hours_end,
+    new_jobs = EXCLUDED.new_jobs,
+    email_new_jobs = EXCLUDED.email_new_jobs,
     updated_at = EXCLUDED.updated_at
 `
 
@@ -526,6 +563,8 @@ type UpsertPreferencesParams struct {
 	QuietHoursStart     string
 	QuietHoursEnd       string
 	CreatedAt           time.Time
+	NewJobs             bool
+	EmailNewJobs        bool
 }
 
 func (q *Queries) UpsertPreferences(ctx context.Context, arg UpsertPreferencesParams) error {
@@ -548,6 +587,8 @@ func (q *Queries) UpsertPreferences(ctx context.Context, arg UpsertPreferencesPa
 		arg.QuietHoursStart,
 		arg.QuietHoursEnd,
 		arg.CreatedAt,
+		arg.NewJobs,
+		arg.EmailNewJobs,
 	)
 	return err
 }

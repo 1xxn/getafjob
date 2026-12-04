@@ -228,12 +228,13 @@ WHERE m.user_id = $1 AND j.status = 'open'
   -- (matching.Item.Appeared).
   AND ($8::integer = 0 OR CASE WHEN j.posted < (j.first_seen AT TIME ZONE 'UTC')::date THEN j.posted::timestamp AT TIME ZONE 'UTC' ELSE j.first_seen END >= (now() - ($8::text || ' days')::interval))
   AND ($9::bigint = 0 OR j.id > $9::bigint)
-  AND ($10::timestamptz IS NULL OR j.first_seen > $10::timestamptz)
-  AND ($11::timestamptz IS NULL OR j.first_seen <= $11::timestamptz)
-  AND ($12::text = '' OR j.search @@ (websearch_to_tsquery('simple', $12::text)
-    || websearch_to_tsquery('english', $12::text) || websearch_to_tsquery('german', $12::text)))
+  AND m.score >= $10::integer
+  AND ($11::timestamptz IS NULL OR j.first_seen > $11::timestamptz)
+  AND ($12::timestamptz IS NULL OR j.first_seen <= $12::timestamptz)
+  AND ($13::text = '' OR j.search @@ (websearch_to_tsquery('simple', $13::text)
+    || websearch_to_tsquery('english', $13::text) || websearch_to_tsquery('german', $13::text)))
   AND (
-    CASE WHEN $13::boolean THEN
+    CASE WHEN $14::boolean THEN
       EXISTS (
         SELECT 1 FROM user_blocklist b
         WHERE b.user_id = m.user_id
@@ -254,19 +255,19 @@ WHERE m.user_id = $1 AND j.status = 'open'
     END
   )
   -- portal_hosts set: only jobs with an application form (no mailto, apply page not on one of these job boards).
-  AND (cardinality($14::text[]) = 0 OR (
+  AND (cardinality($15::text[]) = 0 OR (
     j.apply_url NOT ILIKE 'mailto:%' AND NOT EXISTS (
-      SELECT 1 FROM unnest($14::text[]) p,
+      SELECT 1 FROM unnest($15::text[]) p,
         LATERAL (SELECT rtrim(lower(substring(coalesce(nullif(trim(j.apply_url), ''), j.url)
           FROM '^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/?#]*@)?([^/:?#]+)')), '.') AS host) x
       WHERE x.host = p OR x.host LIKE '%.' || p)))
 ORDER BY
-  CASE WHEN $15::text = 'newest' THEN CASE WHEN j.posted < (j.first_seen AT TIME ZONE 'UTC')::date THEN j.posted::timestamp AT TIME ZONE 'UTC' ELSE j.first_seen END END DESC NULLS LAST,
-  CASE WHEN $15::text = 'salary' THEN coalesce(j.salary_max, j.salary_min, 0) END DESC NULLS LAST,
-  CASE WHEN $15::text = 'company' THEN lower(j.company) END ASC,
-  CASE WHEN $15::text = 'match' OR $15::text = '' THEN m.score END DESC,
+  CASE WHEN $16::text = 'newest' THEN CASE WHEN j.posted < (j.first_seen AT TIME ZONE 'UTC')::date THEN j.posted::timestamp AT TIME ZONE 'UTC' ELSE j.first_seen END END DESC NULLS LAST,
+  CASE WHEN $16::text = 'salary' THEN coalesce(j.salary_max, j.salary_min, 0) END DESC NULLS LAST,
+  CASE WHEN $16::text = 'company' THEN lower(j.company) END ASC,
+  CASE WHEN $16::text = 'match' OR $16::text = '' THEN m.score END DESC,
   j.id DESC
-LIMIT $17::integer OFFSET $16::integer
+LIMIT $18::integer OFFSET $17::integer
 `
 
 type ListMatchesParams struct {
@@ -279,6 +280,7 @@ type ListMatchesParams struct {
 	MinSalary     int32
 	FreshnessDays int32
 	AfterJob      int64
+	MinScore      int32
 	SeenAfter     *time.Time
 	SeenBefore    *time.Time
 	Query         string
@@ -321,6 +323,7 @@ func (q *Queries) ListMatches(ctx context.Context, arg ListMatchesParams) ([]Lis
 		arg.MinSalary,
 		arg.FreshnessDays,
 		arg.AfterJob,
+		arg.MinScore,
 		arg.SeenAfter,
 		arg.SeenBefore,
 		arg.Query,

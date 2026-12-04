@@ -22,10 +22,12 @@ import (
 )
 
 // MatchArgs matches open jobs for one user, or for all users when UserID is nil (after a crawl); with AfterJob only
-// the jobs after it (the new ones of a watch pass, ADR 0039).
+// the jobs after it (the new ones of a watch pass, ADR 0039). The fitting jobs after AfterJob, or after NewAfter (the
+// newest job before a crawl), are announced (#717).
 type MatchArgs struct {
 	UserID   uuid.UUID `json:"user_id,omitzero"`
 	AfterJob int64     `json:"after_job,omitempty"`
+	NewAfter int64     `json:"new_after,omitempty"`
 }
 
 // Kind implements river.JobArgs.
@@ -47,6 +49,7 @@ type matchWorker struct {
 	svc    *matching.Service
 	logger *slog.Logger
 	notify notifier
+	alert  func(ctx context.Context, user uuid.UUID, after int64) // nil: no alerts on new jobs
 }
 
 // Timeout bounds one run over the whole index.
@@ -57,7 +60,11 @@ func (w *matchWorker) Work(ctx context.Context, job *river.Job[MatchArgs]) error
 	if job.Args.UserID != uuid.Nil {
 		users = []uuid.UUID{job.Args.UserID}
 	}
-	st, err := w.svc.RunAfter(ctx, users, job.Args.AfterJob)
+	newAfter := job.Args.NewAfter
+	if job.Args.AfterJob > 0 {
+		newAfter = job.Args.AfterJob
+	}
+	st, err := w.svc.RunAfter(ctx, users, job.Args.AfterJob, newAfter)
 	if err != nil {
 		return err
 	}
@@ -71,6 +78,13 @@ func (w *matchWorker) Work(ctx context.Context, job *river.Job[MatchArgs]) error
 		}
 	default: // one user's ratings, or (after a crawl) everyone's
 		w.notify(ctx, events.TopicMatches, "rated", job.Args.UserID)
+	}
+	if w.alert != nil { // after the live event, so the list has the jobs the alert names
+		for u, n := range st.New {
+			if n > 0 {
+				w.alert(ctx, u, newAfter)
+			}
+		}
 	}
 	w.logger.InfoContext(ctx, "matching finished", "users", st.Users, "jobs", st.Jobs,
 		"match", st.Decisions[matching.Match], "maybe", st.Decisions[matching.Maybe], "skip", st.Decisions[matching.Skip])

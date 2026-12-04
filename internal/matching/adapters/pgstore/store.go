@@ -135,6 +135,7 @@ func (s *Store) ListMatches(ctx context.Context, userID uuid.UUID, f matching.Fi
 			SeenAfter:     optTime(f.SeenAfter),
 			SeenBefore:    optTime(f.SeenBefore),
 			AfterJob:      max(f.AfterJob, 0),
+			MinScore:      int32(min(max(f.MinScore, 0), 100)),
 			Sort:          f.Sort,
 			PageOffset:    int32(min(max(offset, 0), 1_000_000)),
 			PageSize:      int32(min(max(limit, 0), 1000)),

@@ -70,6 +70,8 @@ func (s *Store) GetPreferences(ctx context.Context, userID uuid.UUID) (notify.Pr
 			QuietHoursEnabled:   r.QuietHoursEnabled,
 			QuietHoursStart:     r.QuietHoursStart,
 			QuietHoursEnd:       r.QuietHoursEnd,
+			NewJobs:             r.NewJobs,
+			EmailNewJobs:        r.EmailNewJobs,
 			CreatedAt:           r.CreatedAt,
 			UpdatedAt:           r.UpdatedAt,
 		}
@@ -105,6 +107,8 @@ func (s *Store) SavePreferences(ctx context.Context, p notify.Preferences) error
 			QuietHoursEnabled:   p.QuietHoursEnabled,
 			QuietHoursStart:     p.QuietHoursStart,
 			QuietHoursEnd:       p.QuietHoursEnd,
+			NewJobs:             p.NewJobs,
+			EmailNewJobs:        p.EmailNewJobs,
 			CreatedAt:           p.CreatedAt,
 		})
 	})
@@ -139,6 +143,8 @@ func (s *Store) ListDailySummaryCandidates(ctx context.Context) ([]notify.Prefer
 				QuietHoursEnabled:   r.QuietHoursEnabled,
 				QuietHoursStart:     r.QuietHoursStart,
 				QuietHoursEnd:       r.QuietHoursEnd,
+				NewJobs:             r.NewJobs,
+				EmailNewJobs:        r.EmailNewJobs,
 				CreatedAt:           r.CreatedAt,
 				UpdatedAt:           r.UpdatedAt,
 			}
@@ -345,5 +351,21 @@ func (s *Store) MarkEmailBundleSent(ctx context.Context, userID uuid.UUID, kind 
 		return qs.UpsertEmailSent(ctx, q.UpsertEmailSentParams{
 			UserID: userID, Kind: kind, SentAt: sentAt,
 		})
+	})
+}
+
+// NewJobsThrough returns the newest job the user's alerts on new jobs covered (#717); 0: none yet.
+func (s *Store) NewJobsThrough(ctx context.Context, userID uuid.UUID) (through int64, err error) {
+	err = s.user(ctx, userID, func(qs *q.Queries) error {
+		through, err = qs.NewJobsThrough(ctx, userID)
+		return err
+	})
+	return through, err
+}
+
+// SaveNewJobsThrough records that the user's alerts covered the jobs through job through; it never goes back.
+func (s *Store) SaveNewJobsThrough(ctx context.Context, userID uuid.UUID, through int64) error {
+	return s.user(ctx, userID, func(qs *q.Queries) error {
+		return qs.SaveNewJobsThrough(ctx, q.SaveNewJobsThroughParams{UserID: userID, Through: through})
 	})
 }

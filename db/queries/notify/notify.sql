@@ -9,6 +9,7 @@ INSERT INTO notify_preferences (
     ntfy_enabled, ntfy_url, ntfy_topic, ntfy_token,
     daily_summary_enabled, daily_summary_time,
     quiet_hours_enabled, quiet_hours_start, quiet_hours_end,
+    new_jobs, email_new_jobs,
     created_at, updated_at
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
@@ -16,6 +17,7 @@ INSERT INTO notify_preferences (
     $9, $10, $11, $12,
     $13, $14,
     $15, $16, $17,
+    $19, $20,
     $18, $18
 )
 ON CONFLICT (user_id) DO UPDATE SET
@@ -35,6 +37,8 @@ ON CONFLICT (user_id) DO UPDATE SET
     quiet_hours_enabled = EXCLUDED.quiet_hours_enabled,
     quiet_hours_start = EXCLUDED.quiet_hours_start,
     quiet_hours_end = EXCLUDED.quiet_hours_end,
+    new_jobs = EXCLUDED.new_jobs,
+    email_new_jobs = EXCLUDED.email_new_jobs,
     updated_at = EXCLUDED.updated_at;
 
 -- name: ListEnabledDailySummaryUsers :many
@@ -141,3 +145,11 @@ INSERT INTO notify_email_sent (user_id, kind, sent_at)
 VALUES ($1, $2, $3)
 ON CONFLICT (user_id, kind) DO UPDATE SET
     sent_at = GREATEST(notify_email_sent.sent_at, EXCLUDED.sent_at);
+
+-- name: NewJobsThrough :one
+-- The newest job the user's alerts on new jobs covered (#717); 0: none yet.
+SELECT coalesce((SELECT through FROM notify_new_jobs WHERE user_id = $1), 0)::bigint;
+
+-- name: SaveNewJobsThrough :exec
+INSERT INTO notify_new_jobs (user_id, through) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET through = greatest(notify_new_jobs.through, EXCLUDED.through);

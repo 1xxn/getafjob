@@ -619,6 +619,10 @@ func TestProfilePages(t *testing.T) {
 		t.Fatalf("stale save %d", rec.Code)
 	}
 
+	// New fitting jobs are announced by push unless turned off (#717).
+	if b := a.do(http.MethodGet, "/settings/notifications", nil, session, nil).Body.String(); !regexp.MustCompile(`<input[^>]*name="notify_new_jobs"[^>]*checked`).MatchString(b) {
+		t.Error("alerts on new jobs are off by default")
+	}
 	prefs := url.Values{"titles": {"Platform Engineer\nSRE"}, "locations": {"Berlin"}, "remote": {"on"}, "min_salary": {"70000"},
 		"cover_letter_lang": {"de"}, "diversity": {"decline"}}
 	if rec := a.do(http.MethodPost, "/preferences", prefs, session, nil); rec.Code != http.StatusSeeOther {
@@ -651,7 +655,8 @@ func TestProfilePages(t *testing.T) {
 		t.Error("web push switch is offered without a VAPID key")
 	}
 	// All per-event email switches start unchecked and persist selectively.
-	for _, field := range []string{"notify_email_needs_input", "notify_email_approvals", "notify_email_search_alerts", "notify_email_daily_summary"} {
+	for _, field := range []string{"notify_email_needs_input", "notify_email_approvals", "notify_email_search_alerts", "notify_email_daily_summary",
+		"notify_email_new_jobs"} {
 		if !strings.Contains(body, `name="`+field+`"`) || regexp.MustCompile(`<input[^>]*name="`+field+`"[^>]*checked`).MatchString(body) {
 			t.Errorf("%s initial state wrong on /settings/notifications", field)
 		}
@@ -661,7 +666,8 @@ func TestProfilePages(t *testing.T) {
 	}
 	body = a.do(http.MethodGet, "/settings/notifications", nil, session, nil).Body.String()
 	if !regexp.MustCompile(`<input[^>]*name="notify_email_approvals"[^>]*checked`).MatchString(body) ||
-		regexp.MustCompile(`<input[^>]*name="notify_email_needs_input"[^>]*checked`).MatchString(body) {
+		regexp.MustCompile(`<input[^>]*name="notify_email_needs_input"[^>]*checked`).MatchString(body) ||
+		regexp.MustCompile(`<input[^>]*name="notify_new_jobs"[^>]*checked`).MatchString(body) {
 		t.Error("per-event email preference did not persist selectively")
 	}
 	port := url.Values{"section": {"integrations"}, "mailbox_host": {"imap.example.org"}, "mailbox_username": {"max"}, "mailbox_port": {"99999"}}

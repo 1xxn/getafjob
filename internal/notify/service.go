@@ -99,7 +99,7 @@ func (s *Service) Notify(ctx context.Context, n Notification) error {
 	}
 
 	var errs []error
-	sendPushNtfy := n.Event != EventDailySummary || prefs.DailySummaryEnabled
+	sendPushNtfy := (n.Event != EventDailySummary || prefs.DailySummaryEnabled) && (n.Event != EventNewJobs || prefs.NewJobs)
 
 	// 1. Web Push
 	if sendPushNtfy && prefs.WebPushEnabled && s.webpush != nil {
