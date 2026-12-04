@@ -73,7 +73,9 @@ CMD ["--listen-ip=0.0.0.0", "--listen-port=4750", "--timeout=15s", \
      "--deny-range=fc00::/7", "--deny-range=fe80::/10", "--deny-range=ff00::/8", \
      "--additional-error-message-on-deny=blocked by the getafjob egress policy"]
 
-FROM chromedp/headless-shell:160.0.8157.0@sha256:1459842ec97ea88a20645fffae40769c0c8dc70f51cf43e7df812fbaef9909cc AS runner
+# Chrome stable (159.0.8154.59 on 2026-12-04): dev and beta builds get no security backports. Renovate takes new
+# digests at once, without the cooldown (#735).
+FROM chromedp/headless-shell:stable@sha256:61b560cea3966a0a935563cc1c4a17b92541bde7b75901301aef75576644d496 AS runner
 USER root
 # CI sets this to the day, so a cached build still takes the latest Debian security updates (#734).
 ARG OS_UPDATES=

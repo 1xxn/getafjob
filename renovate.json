@@ -50,6 +50,13 @@
       "groupName": "container images"
     },
     {
+      "description": "Runner browser follows the Chrome stable tag by digest and updates at once: browser security fixes must not wait for the cooldown",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["chromedp/headless-shell"],
+      "groupName": "runner browser",
+      "minimumReleaseAge": "0 days"
+    },
+    {
       "description": "Tool versions outside go.mod (golangci-lint, goreleaser)",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["github-releases", "go"],
