@@ -107,7 +107,45 @@ function enhance(area) {
   box.addEventListener("click", (e) => {
     if (e.target === box || e.target === list) input.focus();
   });
+  const source = area.dataset.tagsSuggest;
+  if (source) suggest(input, source, add);
   render();
+}
+function suggest(input, source, add) {
+  const options = document.createElement("datalist");
+  options.id = input.id + "-suggest";
+  input.after(options);
+  input.setAttribute("list", options.id);
+  let timer = 0;
+  let asked = "";
+  input.addEventListener("input", (e) => {
+    const text = input.value.trim();
+    const picked = !(e instanceof InputEvent) || e.inputType === "insertReplacementText";
+    if (picked && [...options.options].some((o) => o.value === text) && add(text)) {
+      input.value = "";
+      options.replaceChildren();
+      return;
+    }
+    window.clearTimeout(timer);
+    if (text.length < 2 || text === asked) return;
+    timer = window.setTimeout(async () => {
+      asked = text;
+      try {
+        const res = await fetch(source + "?q=" + encodeURIComponent(text), { headers: { Accept: "application/json" } });
+        if (!res.ok || input.value.trim() !== text) return;
+        const list = await res.json();
+        options.replaceChildren(
+          ...list.map((x) => {
+            const o = document.createElement("option");
+            o.value = x.value;
+            o.label = x.label;
+            return o;
+          })
+        );
+      } catch {
+      }
+    }, 150);
+  });
 }
 function bind() {
   for (const area of document.querySelectorAll("textarea[data-tags]:not([data-tags-ready])")) {

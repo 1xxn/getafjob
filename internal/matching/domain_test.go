@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/1xxn/getafjob/internal/platform/places"
 )
 
 var now = time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
@@ -142,9 +144,17 @@ func TestLocation(t *testing.T) {
 		{Criteria{Remote: true, RemoteRegions: []string{"Österreich"}}, "Remote (Austria)", "", "location.remote", false},
 		{Criteria{}, "Berlin", "onsite", "location.any", false},
 		{Criteria{Locations: []string{"Berlin"}}, "Remote - Germany", "remote", "location.none", true},
+		// Places in other spellings and nearby (#598).
+		{Criteria{Locations: []string{"München"}}, "Munich, Bavaria, Germany", "onsite", "location.city", false},
+		{Criteria{Locations: []string{"Köln"}}, "Cologne", "hybrid", "location.city", false},
+		{Criteria{Locations: []string{"Düsseldorf"}}, "Dusseldorf, DE", "", "location.city", false},
+		{Criteria{Locations: []string{"Berlin"}}, "Potsdam, Brandenburg", "", "location.near", false},
+		{Criteria{Locations: []string{"Berlin +10 km"}}, "Potsdam, Brandenburg", "", "location.none", true},
+		{Criteria{Locations: []string{"Frankfurt am Main"}}, "Frankfurt (Oder)", "", "location.none", true},
+		{Criteria{Locations: []string{"Frankfurt"}}, "Frankfurt am Main", "", "location.city", false},
 	}
 	for _, tt := range tests {
-		r := NewMatcher(tt.c, nil).location(Job{Location: tt.loc, Workplace: tt.wp})
+		r := NewMatcher(tt.c, nil).location(Job{Location: tt.loc, Workplace: tt.wp}, places.In(tt.loc))
 		if r.Code != tt.code || r.Hard != tt.hard {
 			t.Errorf("%q/%s: %+v, want %s", tt.loc, tt.wp, r, tt.code)
 		}

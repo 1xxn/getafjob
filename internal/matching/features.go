@@ -3,6 +3,8 @@ package matching
 import (
 	"strconv"
 	"strings"
+
+	"github.com/1xxn/getafjob/internal/platform/places"
 )
 
 // Embedder turns a text into a unit vector (embed.Model, ADR 0029); nil leaves the similarity out.
@@ -23,11 +25,12 @@ type Prepared struct {
 	level     level
 	years     int // years of experience asked, 0 when not named
 	vec       []float32
+	places    [][]places.Place // the places the location names (places.In)
 }
 
 // Prepare works out the parts of j that do not depend on the user. emb may be nil.
 func Prepare(j Job, emb Embedder) *Prepared {
-	p := &Prepared{Job: j, title: normalize(j.Title)}
+	p := &Prepared{Job: j, title: normalize(j.Title), places: places.In(j.Location)}
 	p.text = p.title + normalize(j.Description)
 	p.preferred = preferredText(j.Description)
 	p.skills = findSkills(p.text, p.preferred)

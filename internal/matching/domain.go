@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/1xxn/getafjob/internal/platform/places"
 )
 
 // RulesVersion changes whenever the rules do, so stored results can be recomputed.
@@ -129,6 +131,7 @@ type Matcher struct {
 	tokens   []string
 	exclude  []term
 	cities   []term
+	places   []wantedPlace // the user's places that the place index knows
 	remote   bool
 	regions  []term
 	skills   []userSkill
@@ -143,11 +146,20 @@ type Matcher struct {
 
 // NewMatcher prepares c. emb may be nil: the score then comes from the rules alone.
 func NewMatcher(c Criteria, emb Embedder) *Matcher {
-	m := &Matcher{titles: terms(c.Titles), exclude: terms(c.ExcludeTitles), cities: terms(c.Locations),
+	cities := make([]string, 0, len(c.Locations))
+	var wanted []wantedPlace
+	for _, l := range c.Locations {
+		name, km := places.Wanted(l)
+		cities = append(cities, name)
+		if p, ok := places.Resolve(name); ok {
+			wanted = append(wanted, wantedPlace{place: p, km: float64(km), label: strings.Join(strings.Fields(name), " ")})
+		}
+	}
+	m := &Matcher{titles: terms(c.Titles), exclude: terms(c.ExcludeTitles), cities: terms(cities), places: wanted,
 		remote: c.Remote, level: levelForYears(c.YearsTotal), langs: spoken(c.Languages), minPay: c.MinSalary,
 		skills: userSkills(c.Skills), emb: emb, learned: c.Weights}
 	m.names = map[term]string{}
-	for _, l := range [][]string{c.Titles, c.ExcludeTitles, c.Locations} {
+	for _, l := range [][]string{c.Titles, c.ExcludeTitles, cities} {
 		for _, s := range l {
 			if t := newTerm(s); t != "" && m.names[t] == "" {
 				m.names[t] = strings.Join(strings.Fields(s), " ")
@@ -238,7 +250,7 @@ func (m *Matcher) evaluate(p *Prepared, now time.Time) (Result, scored) {
 	var skillCode string
 	sc.hits, sc.missing, skillPoints, skillCode = m.skillFit(p)
 	sc.title, sc.skills, sc.level = m.title(p.title), skillReason(sc.hits, sc.missing, skillPoints, skillCode), m.seniority(p.level)
-	sc.location, sc.language, sc.salary, sc.recency = m.location(j), m.language(p.lang), m.salary(p.salaryTop), recency(j, now)
+	sc.location, sc.language, sc.salary, sc.recency = m.location(j, p.places), m.language(p.lang), m.salary(p.salaryTop), recency(j, now)
 
 	// Core: weighted factors from 0 to 1; each reason carries its share of the score in points.
 	w := weightsRulesOnly
@@ -338,7 +350,7 @@ func (m *Matcher) similarity(job []float32) (Reason, float64, bool) {
 
 func locationFactor(r Reason) float64 {
 	switch r.Code {
-	case "location.city", "location.remote":
+	case "location.city", "location.near", "location.remote":
 		return 1
 	case "location.none":
 		return 0.8

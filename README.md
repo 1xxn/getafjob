@@ -144,3 +144,6 @@ go tool task lint           # run pinned golangci-lint in Docker (--build-tags b
 ## License
 
 [MIT](LICENSE)
+
+The place index (`internal/platform/places`) holds data from [GeoNames](https://www.geonames.org), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

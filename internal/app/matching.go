@@ -16,6 +16,7 @@ import (
 	"github.com/1xxn/getafjob/internal/matching/embed"
 	"github.com/1xxn/getafjob/internal/platform/config"
 	"github.com/1xxn/getafjob/internal/platform/events"
+	"github.com/1xxn/getafjob/internal/platform/places"
 	"github.com/1xxn/getafjob/internal/profile"
 	profilestore "github.com/1xxn/getafjob/internal/profile/adapters/pgstore"
 )
@@ -128,7 +129,11 @@ func preferenceTerms(store *profilestore.Store, logger *slog.Logger) func(contex
 				logger.WarnContext(ctx, "preferences skipped", "err", err)
 				continue
 			}
-			titles, cities = append(titles, p.Titles), append(cities, p.Locations)
+			names := make([]string, len(p.Locations))
+			for i, l := range p.Locations {
+				names[i], _ = places.Wanted(l) // "Berlin +50 km" searches for Berlin
+			}
+			titles, cities = append(titles, p.Titles), append(cities, names)
 		}
 		return searchTerms{Queries: union(titles, maxQueries), Cities: union(cities, maxCities)}, nil
 	}
