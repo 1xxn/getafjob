@@ -3,6 +3,7 @@ package views
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
@@ -19,7 +20,7 @@ type JobsData struct {
 	MinSalary    int
 	Freshness    string // "all", "24h", "3d", "7d", "14d", "30d"
 	Mode         string // "", "form"
-	Sort         string // "match", "newest", "salary", "company"
+	Sort         string // "newest" (default), "match", "salary", "company"
 	Rows         []JobRow
 	Total        int
 	Page         int
@@ -36,6 +37,7 @@ type JobsData struct {
 	Blocklist    []BlocklistItemData
 	Crawl        CrawlStatusData
 	Panel        *JobPanelData
+	SinceURL     string // asks for the jobs that came after the list was shown (live notice); empty: none
 }
 
 // FilterChip is an active filter with the URL that removes it.
@@ -176,7 +178,9 @@ templ jobFacts(r JobRow, full bool) {
 		if r.Salary != "" {
 			<span>{ r.Salary }</span>
 		}
-		if r.Age == 0 {
+		if !r.Appeared.IsZero() && time.Since(r.Appeared) < 24*time.Hour {
+			<time datetime={ r.Appeared.UTC().Format(time.RFC3339) } title={ When(ctx, r.Appeared) }>{ Ago(ctx, r.Appeared) }</time>
+		} else if r.Age == 0 {
 			<span>{ T(ctx, "jobs.age_today") }</span>
 		} else if r.Age == 1 {
 			<span>{ T(ctx, "jobs.age_yesterday") }</span>
@@ -342,7 +346,7 @@ templ jobsFilters(d JobsData) {
 		</details>
 		<div class="jobs-sort">
 			@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "sort", Label: T(ctx, "jobs.sort"), HideLabel: true}, Options: opts(d.Sort,
-				"match", T(ctx, "jobs.sort.match"), "newest", T(ctx, "jobs.sort.newest"), "salary", T(ctx, "jobs.sort.salary"),
+				"newest", T(ctx, "jobs.sort.newest"), "match", T(ctx, "jobs.sort.match"), "salary", T(ctx, "jobs.sort.salary"),
 				"company", T(ctx, "jobs.sort.company"))})
 		</div>
 		<noscript>
@@ -390,6 +394,9 @@ templ JobResults(d JobsData) {
 					@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.pending_action"), Href: "/settings/search"})
 				}
 			} else {
+				if d.SinceURL != "" {
+					@JobsSince(d.SinceURL, d.Back, 0)
+				}
 				<p class="jobs-count" role="status">
 					{ T(ctx, "jobs.count", "total", d.Total) }
 					<span class="dash-quiet">{ T(ctx, "jobs.counts", "good", d.Counts["match"], "maybe", d.Counts["maybe"], "skip", d.Counts["skip"]) }</span>
@@ -448,6 +455,18 @@ templ JobResults(d JobsData) {
 			<input type="hidden" name="ids" value=""/>
 			<input type="hidden" name="action" value=""/>
 		</form>
+	</div>
+}
+
+// JobsSince is the live notice above the list: asked again when ratings change (a watch pass found jobs), it says
+// how many new jobs the filters have and loads them on a click, so the list never moves by itself (ADR 0039).
+templ JobsSince(self, list string, n int) {
+	<div id="jobs-since" class="jobs-since" role="status" { HX(ctx, "hx-get", self, "hx-trigger", "getafjob:jobs from:body delay:900ms", "hx-swap", "outerMorph transition:false")... }>
+		if n > 0 {
+			@ui.Alert(ui.AlertProps{Tone: ui.Info}) {
+				<a href={ templ.SafeURL(list) }>{ T(ctx, "jobs.since", "n", n) }</a>
+			}
+		}
 	</div>
 }
 

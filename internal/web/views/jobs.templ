@@ -1,6 +1,10 @@
 package views
 
-import "github.com/1xxn/getafjob/internal/web/views/ui"
+import (
+	"time"
+
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
 
 // JobRow is one job in the list.
 type JobRow struct {
@@ -14,6 +18,7 @@ type JobRow struct {
 	ApplyMode string // form, portal or email
 	Blocked   bool
 	Age       int // days since posted or first seen, -1: unknown
+	Appeared  time.Time // when the job came out (matching.Item.Appeared); zero: unknown
 	Score     int
 	Decision  string
 	State     string // new, saved, applying, applied, skipped, stopped, closed or empty (jobs.state.*)

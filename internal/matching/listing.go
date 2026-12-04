@@ -38,6 +38,7 @@ type Filter struct {
 	SavedOnly     bool       // only jobs the user saved
 	SeenAfter     time.Time  // only jobs first seen after it (saved search alerts); zero: all
 	SeenBefore    time.Time  // only jobs first seen at or before it (saved search alerts); zero: all
+	AfterJob      int64      // only jobs after it (new since a list was shown, List.Latest); 0: all
 	Page          int        // from 1
 }
 
@@ -61,12 +62,24 @@ type Item struct {
 	Blocked        bool
 }
 
+// Appeared is when the job came out: its posting date when that is older than the day getafjob found it, else when
+// getafjob found it (the posting date has no time of day). The list's "newest" order uses the same rule.
+func (it Item) Appeared() time.Time {
+	fs := it.FirstSeen.UTC()
+	if !it.Posted.IsZero() && it.Posted.Before(time.Date(fs.Year(), fs.Month(), fs.Day(), 0, 0, 0, 0, time.UTC)) {
+		return it.Posted
+	}
+	return it.FirstSeen
+}
+
 // List is one page of results.
 type List struct {
 	Items        []Item
 	Total        int // hits of the filter
 	Counts       map[Decision]int
 	BlockedCount int
+	// Latest is the newest job the user has a result for; jobs after it are new to the list (Listings.NewSince).
+	Latest int64
 }
 
 // Detail is one job with its reasons.
@@ -104,6 +117,8 @@ type BlocklistItem struct {
 type Reader interface {
 	ListMatches(ctx context.Context, userID uuid.UUID, f Filter, offset, limit int) ([]Item, int, error)
 	MatchCounts(ctx context.Context, userID uuid.UUID) (map[Decision]int, int, error)
+	// LatestMatchedJob returns the newest job the user has a result for (0: none).
+	LatestMatchedJob(ctx context.Context, userID uuid.UUID) (int64, error)
 	Match(ctx context.Context, userID uuid.UUID, jobID int64) (Detail, error) // ErrNotFound
 	UserMatches(ctx context.Context, userID uuid.UUID) ([]MatchSummary, error)
 	ListBlocklist(ctx context.Context, userID uuid.UUID) ([]BlocklistItem, error)
@@ -167,7 +182,23 @@ func (l *Listings) List(ctx context.Context, userID uuid.UUID, f Filter) (List, 
 	if err != nil {
 		return List{}, err
 	}
-	return List{Items: items, Total: total, Counts: counts, BlockedCount: blocked}, nil
+	latest, err := l.r.LatestMatchedJob(ctx, userID)
+	if err != nil {
+		return List{}, err
+	}
+	return List{Items: items, Total: total, Counts: counts, BlockedCount: blocked, Latest: latest}, nil
+}
+
+// NewSince counts the jobs of the filter that came after job latest (List.Latest of the list the user sees): what
+// a watch pass added since (ADR 0039).
+func (l *Listings) NewSince(ctx context.Context, userID uuid.UUID, f Filter, latest int64) (int, error) {
+	if latest <= 0 {
+		return 0, nil
+	}
+	f = f.Clean()
+	f.AfterJob = latest
+	_, total, err := l.r.ListMatches(ctx, userID, f, 0, 1)
+	return total, err
 }
 
 // Detail returns one job with its reasons.

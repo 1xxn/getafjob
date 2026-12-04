@@ -162,6 +162,7 @@
   "jobs.reason_of": "{n} of {max}",
   "jobs.reasons": "How well it fits",
   "jobs.search_label": "Search jobs",
+  "jobs.since": "Show {n} new {n|job|jobs}",
   "jobs.sort": "Sort by",
   "jobs.sort.company": "Company (A–Z)",
   "jobs.sort.match": "Best fit",

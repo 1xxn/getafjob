@@ -154,6 +154,18 @@ func (q *Queries) InsertBlocklist(ctx context.Context, arg InsertBlocklistParams
 	return err
 }
 
+const latestMatchedJob = `-- name: LatestMatchedJob :one
+SELECT coalesce(max(job_id), 0)::bigint FROM matches WHERE user_id = $1
+`
+
+// The newest job the user has a result for; jobs after it are new to their lists.
+func (q *Queries) LatestMatchedJob(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, latestMatchedJob, userID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listBlocklist = `-- name: ListBlocklist :many
 SELECT id, user_id, kind, pattern, created_at
 FROM user_blocklist
@@ -212,13 +224,16 @@ WHERE m.user_id = $1 AND j.status = 'open'
   -- The minimum salary is in EUR: only jobs that state a salary in EUR pass it.
   AND ($7::integer = 0 OR (coalesce(j.salary_currency, 'EUR') = 'EUR'
     AND coalesce(j.salary_max, j.salary_min, 0) >= $7::integer))
-  AND ($8::integer = 0 OR coalesce(j.posted::timestamptz, j.first_seen) >= (now() - ($8::text || ' days')::interval))
-  AND ($9::timestamptz IS NULL OR j.first_seen > $9::timestamptz)
-  AND ($10::timestamptz IS NULL OR j.first_seen <= $10::timestamptz)
-  AND ($11::text = '' OR j.search @@ (websearch_to_tsquery('simple', $11::text)
-    || websearch_to_tsquery('english', $11::text) || websearch_to_tsquery('german', $11::text)))
+  -- A job appeared on its posting date when that is older than the day it was found, else when it was found
+  -- (matching.Item.Appeared).
+  AND ($8::integer = 0 OR CASE WHEN j.posted < (j.first_seen AT TIME ZONE 'UTC')::date THEN j.posted::timestamp AT TIME ZONE 'UTC' ELSE j.first_seen END >= (now() - ($8::text || ' days')::interval))
+  AND ($9::bigint = 0 OR j.id > $9::bigint)
+  AND ($10::timestamptz IS NULL OR j.first_seen > $10::timestamptz)
+  AND ($11::timestamptz IS NULL OR j.first_seen <= $11::timestamptz)
+  AND ($12::text = '' OR j.search @@ (websearch_to_tsquery('simple', $12::text)
+    || websearch_to_tsquery('english', $12::text) || websearch_to_tsquery('german', $12::text)))
   AND (
-    CASE WHEN $12::boolean THEN
+    CASE WHEN $13::boolean THEN
       EXISTS (
         SELECT 1 FROM user_blocklist b
         WHERE b.user_id = m.user_id
@@ -239,19 +254,19 @@ WHERE m.user_id = $1 AND j.status = 'open'
     END
   )
   -- portal_hosts set: only jobs with an application form (no mailto, apply page not on one of these job boards).
-  AND (cardinality($13::text[]) = 0 OR (
+  AND (cardinality($14::text[]) = 0 OR (
     j.apply_url NOT ILIKE 'mailto:%' AND NOT EXISTS (
-      SELECT 1 FROM unnest($13::text[]) p,
+      SELECT 1 FROM unnest($14::text[]) p,
         LATERAL (SELECT rtrim(lower(substring(coalesce(nullif(trim(j.apply_url), ''), j.url)
           FROM '^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/?#]*@)?([^/:?#]+)')), '.') AS host) x
       WHERE x.host = p OR x.host LIKE '%.' || p)))
 ORDER BY
-  CASE WHEN $14::text = 'newest' THEN coalesce(j.posted::timestamptz, j.first_seen) END DESC NULLS LAST,
-  CASE WHEN $14::text = 'salary' THEN coalesce(j.salary_max, j.salary_min, 0) END DESC NULLS LAST,
-  CASE WHEN $14::text = 'company' THEN lower(j.company) END ASC,
-  CASE WHEN $14::text = 'match' OR $14::text = '' THEN m.score END DESC,
+  CASE WHEN $15::text = 'newest' THEN CASE WHEN j.posted < (j.first_seen AT TIME ZONE 'UTC')::date THEN j.posted::timestamp AT TIME ZONE 'UTC' ELSE j.first_seen END END DESC NULLS LAST,
+  CASE WHEN $15::text = 'salary' THEN coalesce(j.salary_max, j.salary_min, 0) END DESC NULLS LAST,
+  CASE WHEN $15::text = 'company' THEN lower(j.company) END ASC,
+  CASE WHEN $15::text = 'match' OR $15::text = '' THEN m.score END DESC,
   j.id DESC
-LIMIT $16::integer OFFSET $15::integer
+LIMIT $17::integer OFFSET $16::integer
 `
 
 type ListMatchesParams struct {
@@ -263,6 +278,7 @@ type ListMatchesParams struct {
 	SavedOnly     bool
 	MinSalary     int32
 	FreshnessDays int32
+	AfterJob      int64
 	SeenAfter     *time.Time
 	SeenBefore    *time.Time
 	Query         string
@@ -304,6 +320,7 @@ func (q *Queries) ListMatches(ctx context.Context, arg ListMatchesParams) ([]Lis
 		arg.SavedOnly,
 		arg.MinSalary,
 		arg.FreshnessDays,
+		arg.AfterJob,
 		arg.SeenAfter,
 		arg.SeenBefore,
 		arg.Query,

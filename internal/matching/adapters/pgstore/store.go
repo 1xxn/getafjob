@@ -134,6 +134,7 @@ func (s *Store) ListMatches(ctx context.Context, userID uuid.UUID, f matching.Fi
 			SavedOnly:     f.SavedOnly,
 			SeenAfter:     optTime(f.SeenAfter),
 			SeenBefore:    optTime(f.SeenBefore),
+			AfterJob:      max(f.AfterJob, 0),
 			Sort:          f.Sort,
 			PageOffset:    int32(min(max(offset, 0), 1_000_000)),
 			PageSize:      int32(min(max(limit, 0), 1000)),
@@ -166,6 +167,15 @@ func (s *Store) ListMatches(ctx context.Context, userID uuid.UUID, f matching.Fi
 		return nil
 	})
 	return items, total, err
+}
+
+// LatestMatchedJob returns the newest job the user has a result for (0: none).
+func (s *Store) LatestMatchedJob(ctx context.Context, userID uuid.UUID) (id int64, err error) {
+	err = db.InUserTx(ctx, s.pool, userID, func(tx pgx.Tx) error {
+		id, err = q.New(tx).LatestMatchedJob(ctx, userID)
+		return err
+	})
+	return id, err
 }
 
 // MatchCounts counts the user's open jobs per decision and the number of blocked jobs.

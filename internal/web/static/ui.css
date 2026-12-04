@@ -3117,6 +3117,11 @@
     height: 1em;
   }
 
+  /* The live notice of new jobs (ADR 0039): empty until a watch pass finds some. */
+  .jobs-since .ui-alert {
+    margin: 0 0 var(--space-3);
+  }
+
   .jobs-count {
     display: flex;
     flex-wrap: wrap;
