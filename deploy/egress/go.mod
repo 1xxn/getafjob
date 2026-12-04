@@ -23,7 +23,7 @@ require (
 	github.com/rs/xid v1.6.1-0.20260724084550-40a728ce78a4 // indirect
 	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/stripe/goproxy v0.0.0-20260922184237-948457f542a3 // indirect
-	github.com/stripe/smokescreen v0.2.0 // indirect
+	github.com/stripe/smokescreen v1.0.1 // indirect
 	github.com/urfave/cli/v3 v3.11.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/mod v0.41.0 // indirect
