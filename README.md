@@ -34,7 +34,7 @@ Generated from demo fixtures via `go tool task docs:screenshots`.
   - A unique `submit_register` prevents duplicate submissions across retries and crashes.
   - Three autonomy levels (`suggest` by default, `approve`, `autonomous`), daily limits, and an approval queue (`/approvals`).
   - CAPTCHAs, sign-ins, 2FA prompts, and unknown questions pause the run for interactive completion over a WebSocket browser screencast (`/needs-input`).
-- **Inbox Tracking & Notifications (`internal/tracking`, `internal/notify`)**: Read-only IMAP scanning matches confirmations, rejections, and interview requests (explicitly ignoring verification/security codes). Supports Web Push (VAPID), SMTP email, and ntfy.
+- **Inbox Tracking & Notifications (`internal/tracking`, `internal/notify`)**: Read-only IMAP scanning matches confirmations, rejections, and interview requests (explicitly ignoring verification/security codes). Supports Web Push (VAPID), SMTP email, and ntfy. Mailbox tracking, ntfy, the home runner and the browser extension are off until the operator switches them on ([configuration](docs/configuration.md)).
 - **Tenant Isolation & Encryption**: Invite-only Passkey (WebAuthn) sign-in with delayed magic-link recovery; PostgreSQL Row-Level Security (`getafjob_app`); per-user AES-256-GCM envelope encryption for documents and secrets (`admin export-user`, `admin delete-user` crypto-shredding); SSRF filtering via `internal/platform/netguard` and a `smokescreen` egress proxy.
 
 ## Quickstart (Local Stack)

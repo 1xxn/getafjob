@@ -87,8 +87,9 @@ func (a InboxArgs) InsertOpts() river.InsertOpts {
 
 type inboxWorker struct {
 	river.WorkerDefaults[InboxArgs]
-	svc    *tracking.Service
-	logger *slog.Logger
+	svc       *tracking.Service
+	mailboxes bool // mailbox tracking is switched on (ADR 0034); off, the job only seals
+	logger    *slog.Logger
 }
 
 // Timeout bounds an inbox checking run.
@@ -96,6 +97,9 @@ func (w *inboxWorker) Timeout(*river.Job[InboxArgs]) time.Duration { return 15 *
 
 func (w *inboxWorker) Work(ctx context.Context, job *river.Job[InboxArgs]) error {
 	if job.Args.UserID != uuid.Nil {
+		if !w.mailboxes {
+			return nil
+		}
 		sugs, err := w.svc.CheckMailbox(ctx, job.Args.UserID)
 		if err != nil {
 			return err
@@ -109,6 +113,9 @@ func (w *inboxWorker) Work(ctx context.Context, job *river.Job[InboxArgs]) error
 		w.logger.ErrorContext(ctx, "sealing tracking suggestions failed", "err", err)
 	} else if sealed > 0 {
 		w.logger.InfoContext(ctx, "sealed tracking suggestions", "count", sealed)
+	}
+	if !w.mailboxes {
+		return nil
 	}
 	n, err := w.svc.CheckAllMailboxes(ctx)
 	if err != nil {

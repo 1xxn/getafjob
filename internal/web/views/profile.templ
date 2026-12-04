@@ -411,10 +411,15 @@ templ PreferencesPage(name string, f Form, section string) {
 					} else {
 						<p class="ui-hint">{ T(ctx, "profile.hint.no_limits") }</p>
 					}
-					<details class="set-advanced" open?={ f.Values["runner_choice"] != "" && f.Values["runner_choice"] != "server" }>
-						<summary>{ T(ctx, "settings.advanced") }</summary>
-						@ui.Select(withHint(choice(ctx, f, "runner_choice", "profile.runner.", "server", "home_runner", "extension"), T(ctx, "profile.hint.runner_choice")))
-					</details>
+					if off := f.Values["runner_off"]; off != "" {
+						@ui.Alert(ui.AlertProps{Tone: ui.Warning, Text: T(ctx, "profile.runner.off."+off)})
+					}
+					if runners := Enabled(ctx).Runners(); len(runners) > 1 {
+						<details class="set-advanced" open?={ f.Values["runner_choice"] != "" && f.Values["runner_choice"] != "server" }>
+							<summary>{ T(ctx, "settings.advanced") }</summary>
+							@ui.Select(withHint(choice(ctx, f, "runner_choice", "profile.runner.", runners...), T(ctx, "profile.hint.runner_choice")))
+						</details>
+					}
 					<h2>{ T(ctx, "profile.easy_apply.title") }</h2>
 					<p class="muted">{ T(ctx, "profile.easy_apply.hint") }</p>
 					if f.Values["easy_apply_admin_enabled"] != "true" {
@@ -455,14 +460,16 @@ templ PreferencesPage(name string, f Form, section string) {
 					@ui.Checkbox(check(ctx, f, "notify_email_search_alerts"))
 					@ui.Checkbox(check(ctx, f, "notify_email_daily_summary"))
 					@ui.Checkbox(webPush(ctx, f))
-					<div class="set-toggle">
-						@ui.Checkbox(check(ctx, f, "notify_ntfy_enabled"))
-						<div class="set-toggle-body form-grid">
-							@ui.Input(input(ctx, f, "notify_ntfy_url", "url", "", 254))
-							@ui.Input(input(ctx, f, "notify_ntfy_topic", "text", "", 254))
-							@ui.Input(ntfyToken(ctx, f))
+					if Enabled(ctx).Ntfy {
+						<div class="set-toggle">
+							@ui.Checkbox(check(ctx, f, "notify_ntfy_enabled"))
+							<div class="set-toggle-body form-grid">
+								@ui.Input(input(ctx, f, "notify_ntfy_url", "url", "", 254))
+								@ui.Input(input(ctx, f, "notify_ntfy_topic", "text", "", 254))
+								@ui.Input(ntfyToken(ctx, f))
+							</div>
 						</div>
-					</div>
+					}
 					<h3>{ T(ctx, "profile.notify.when_title") }</h3>
 					if f.Values["time_zone"] != "" {
 						<p class="ui-hint">{ T(ctx, "profile.notify.time_zone", "zone", f.Values["time_zone"]) }</p>
@@ -488,43 +495,40 @@ templ PreferencesPage(name string, f Form, section string) {
 			case "integrations":
 				<form { HX(ctx, "hx-replace-url", "/settings/integrations")... } method="post" action="/preferences" class="stack set-form" novalidate data-dirty-guard>
 					<input type="hidden" name="section" value="integrations"/>
-					<h2>{ T(ctx, "profile.mailbox.title") }</h2>
-					<p class="muted">{ T(ctx, "profile.mailbox.hint") }</p>
-					<div class="set-toggle">
-						@ui.Checkbox(check(ctx, f, "mailbox_enabled"))
-						<div class="set-toggle-body form-grid">
-							@ui.Input(input(ctx, f, "mailbox_host", "text", "", 254))
-							@ui.Input(input(ctx, f, "mailbox_port", "number", "", 5))
-							@ui.Input(input(ctx, f, "mailbox_username", "text", "", 254))
-							@ui.Input(secret(ctx, f, "mailbox_password", "new-password", true))
-						</div>
-					</div>
-					switch f.Values["mailbox_state"] {
-						case "waiting":
-							<p class="ui-hint" data-mailbox-state="waiting">{ T(ctx, "profile.mailbox.waiting") }</p>
-						case "ok":
-							<p class="ui-hint" data-mailbox-state="ok">{ T(ctx, "profile.mailbox.ok", "when", f.Values["mailbox_checked"]) }</p>
-						case "failed":
-							<div data-mailbox-state="failed">
-								@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: T(ctx, "profile.mailbox.failed", "when", f.Values["mailbox_checked"])})
+					if Enabled(ctx).Mailbox {
+						<h2>{ T(ctx, "profile.mailbox.title") }</h2>
+						<p class="muted">{ T(ctx, "profile.mailbox.hint") }</p>
+						<div class="set-toggle">
+							@ui.Checkbox(check(ctx, f, "mailbox_enabled"))
+							<div class="set-toggle-body form-grid">
+								@ui.Input(input(ctx, f, "mailbox_host", "text", "", 254))
+								@ui.Input(input(ctx, f, "mailbox_port", "number", "", 5))
+								@ui.Input(input(ctx, f, "mailbox_username", "text", "", 254))
+								@ui.Input(secret(ctx, f, "mailbox_password", "new-password", true))
 							</div>
-					}
-					<details class="set-advanced">
-						<summary>{ T(ctx, "settings.advanced") }</summary>
-						<div class="stack">
-							if f.Values["extension_enabled"] == "true" {
-								<h3>{ T(ctx, "profile.assist.title") }</h3>
-								<p class="muted">{ T(ctx, "profile.assist.hint") }</p>
-								<button { HX(ctx)... } type="submit" formaction="/preferences/assist/pair" class="ui-btn ui-btn-secondary">{ T(ctx, "profile.assist.generate_code") }</button>
-							}
-							<h3>{ T(ctx, "profile.home_runner.title") }</h3>
-							<p class="muted">{ T(ctx, "profile.home_runner.hint") }</p>
-							<button { HX(ctx)... } type="submit" formaction="/preferences/runner/token" class="ui-btn ui-btn-secondary">{ T(ctx, "profile.home_runner.generate_token") }</button>
 						</div>
-					</details>
-					<div class="app-actions">
-						@saveButton()
-					</div>
+						switch f.Values["mailbox_state"] {
+							case "waiting":
+								<p class="ui-hint" data-mailbox-state="waiting">{ T(ctx, "profile.mailbox.waiting") }</p>
+							case "ok":
+								<p class="ui-hint" data-mailbox-state="ok">{ T(ctx, "profile.mailbox.ok", "when", f.Values["mailbox_checked"]) }</p>
+							case "failed":
+								<div data-mailbox-state="failed">
+									@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: T(ctx, "profile.mailbox.failed", "when", f.Values["mailbox_checked"])})
+								</div>
+						}
+						if Enabled(ctx).Extension || Enabled(ctx).HomeRunner {
+							<details class="set-advanced">
+								<summary>{ T(ctx, "settings.advanced") }</summary>
+								@connections()
+							</details>
+						}
+						<div class="app-actions">
+							@saveButton()
+						</div>
+					} else {
+						@connections()
+					}
 				</form>
 			default:
 				<form method="post" action="/preferences" class="stack set-form" novalidate data-dirty-guard>
@@ -544,4 +548,20 @@ templ PreferencesPage(name string, f Form, section string) {
 				</form>
 		}
 	}
+}
+
+// connections pairs the browser extension and creates the home runner's key, as far as the operator switched them on.
+templ connections() {
+	<div class="stack">
+		if Enabled(ctx).Extension {
+			<h3>{ T(ctx, "profile.assist.title") }</h3>
+			<p class="muted">{ T(ctx, "profile.assist.hint") }</p>
+			<button { HX(ctx)... } type="submit" formaction="/preferences/assist/pair" class="ui-btn ui-btn-secondary">{ T(ctx, "profile.assist.generate_code") }</button>
+		}
+		if Enabled(ctx).HomeRunner {
+			<h3>{ T(ctx, "profile.home_runner.title") }</h3>
+			<p class="muted">{ T(ctx, "profile.home_runner.hint") }</p>
+			<button { HX(ctx)... } type="submit" formaction="/preferences/runner/token" class="ui-btn ui-btn-secondary">{ T(ctx, "profile.home_runner.generate_token") }</button>
+		}
+	</div>
 }

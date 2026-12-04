@@ -44,6 +44,7 @@ import (
 	profilestore "github.com/1xxn/getafjob/internal/profile/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/profile/cvimport"
 	"github.com/1xxn/getafjob/internal/web"
+	"github.com/1xxn/getafjob/internal/web/views"
 )
 
 type mailbox struct {
@@ -136,7 +137,9 @@ func newApp(t *testing.T, opts ...func(*web.Server)) *app {
 	srv := &web.Server{Identity: ids, Profile: profiles, Documents: docs, Items: items, Stations: stations, Importer: importer,
 		Jobs: listings, Discovery: discoverySvc, Apps: apps, Privacy: privacySvc, StyleGuide: true,
 		Notify: notify.NewService(notifystore.New(pool), nil, nil, nil, "", nil),
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		// as the dev stack
+		Features: views.Features{Extension: true, HomeRunner: true, Ntfy: true, Mailbox: true}}
 	for _, o := range opts {
 		o(srv)
 	}

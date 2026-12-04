@@ -111,6 +111,7 @@ type Server struct {
 	Handoffs       HandoffHub
 	Events         *events.Hub        // live application changes; nil turns /events off
 	StyleGuide     bool               // serve /dev/styleguide (development builds only)
+	Features       views.Features     // optional features the operator switched on (ADR 0034)
 	TimeZone       *time.Location     // instance time zone of UI times, summaries and quiet hours
 	System         SystemService      // nil: the system page shows the build only
 	Ops            AdminOps           // nil: no runner, source and queue pages
@@ -297,6 +298,7 @@ func (s *Server) page(h func(http.ResponseWriter, *http.Request, *identity.User)
 			l = u.Locale
 		}
 		ctx := context.WithValue(views.WithZone(views.WithLocale(r.Context(), l), s.TimeZone), tokenKey{}, token)
+		ctx = views.WithFeatures(ctx, s.Features)
 		ctx = templ.WithNonce(ctx, httpx.Nonce(ctx))
 		r = r.WithContext(ctx)
 		maint := s.maintenanceState(ctx)
