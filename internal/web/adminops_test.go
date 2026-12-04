@@ -20,6 +20,8 @@ func (f *fakeOps) Runners(context.Context, time.Time) ([]web.RunnerStat, error) 
 	return []web.RunnerStat{{ID: "runner-a", LastLease: time.Now(), Active: 1, Runs24h: 3, Submitted24h: 1}}, nil
 }
 
+func (f *fakeOps) ServerRunnerUsers(context.Context, time.Time) (int, error) { return 3, nil }
+
 func (f *fakeOps) Sources(context.Context, string, string, int) ([]web.SourceStat, int, error) {
 	return []web.SourceStat{{ID: 7, ATS: "lever", Slug: "beispiel", Company: "Beispiel AG", Enabled: f.enabled[7], LastError: "http 404"}}, 1, nil
 }
@@ -61,7 +63,9 @@ func TestAdminOpsPages(t *testing.T) {
 
 	for path, want := range map[string]string{
 		"/admin/runners": `data-runner="runner-a"`,
-		"/admin/sources": `data-source="7"`,
+		// three people apply through the server runners: the shared address is flagged (#620)
+		"/admin/runners?": `data-shared-ip`,
+		"/admin/sources":  `data-source="7"`,
 		// the coverage of jobs found elsewhere stands above the boards (#674), here still without reports
 		"/admin/sources?q=": `id="adm-coverage"`,
 		// the job systems of the URL index, those without an adapter included (#677)

@@ -154,6 +154,20 @@ admin export-user -email user@example.com -out /tmp/export.zip
 admin delete-user -email user@example.com   # crypto-shreds DEK
 ```
 
+### Several People on One Instance
+
+The server runners send every application from the server's one public address. Greenhouse and Ashby treat
+applications of different people from one address as possible fraud, so on an instance with several people the
+applications of each can be held back or rejected. getafjob does not hide this with rotating proxies or other
+disguise ([ADR 0015](adr/0015-humans-handle-checks-no-disguise.md)); each person applies from their own connection instead:
+
+- Switch on home runners (`GETAFJOB_HOME_RUNNER_ENABLED=true`) and, where wanted, the browser extension
+  (`GETAFJOB_EXTENSION_ENABLED=true`).
+- Each person connects a home runner under Settings > Integrations and picks it under Settings > Automation.
+
+From two people in 30 days on the server runners, Admin > Runners shows a warning with the count. A single person
+on their own instance needs nothing of this.
+
 ## 6. Observability (Optional)
 
 Enable the `observability` Compose profile (`otel-collector`, `prometheus`, `tempo`, `loki`, `grafana`) and set `GETAFJOB_OTEL_ENDPOINT=http://otel-collector:4318`:

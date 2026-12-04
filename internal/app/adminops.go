@@ -46,6 +46,17 @@ func (o adminOps) Runners(ctx context.Context, now time.Time) ([]web.RunnerStat,
 	return out, err
 }
 
+// ServerRunnerUsers counts the people with runs since since whose applications go through the server runners (no
+// home runner or extension chosen): all of them leave from the server's one address (#620).
+func (o adminOps) ServerRunnerUsers(ctx context.Context, since time.Time) (n int, err error) {
+	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(DISTINCT r.user_id) FROM runs r
+			LEFT JOIN autonomy_settings s ON s.user_id = r.user_id
+			WHERE r.leased_at >= $1 AND coalesce(s.runner_choice, 'server') = 'server'`, since).Scan(&n)
+	})
+	return n, err
+}
+
 // Sources lists boards matching q (company or slug); state "failing" keeps boards with an error, "disabled" the
 // switched off ones, "it", "none", "gone" and "unknown" the enabled boards in that registry state. total counts all matches, the list holds at most limit.
 func (o adminOps) Sources(ctx context.Context, q, state string, limit int) (list []web.SourceStat, total int, err error) {

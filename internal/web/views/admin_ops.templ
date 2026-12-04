@@ -17,6 +17,10 @@ type AdminRunnerRow struct {
 type AdminRunnersData struct {
 	Name    string
 	Runners []AdminRunnerRow
+	// SharedIP is how many people the server runners applied for in the last 30 days from one address; shown from
+	// two on, since ATS fraud checks flag that pattern (#620).
+	SharedIP   int
+	HomeRunner bool // the operator switched home runners on
 }
 
 // AdminSourceRow is one board.
@@ -135,6 +139,17 @@ templ adminDone(notice string) {
 templ AdminRunnersPage(d AdminRunnersData) {
 	@adminPage(d.Name, "admin.runners", "/admin/runners") {
 		<p class="app-hint">{ T(ctx, "admin.runners.intro") }</p>
+		if d.SharedIP > 1 {
+			<div data-shared-ip>
+				if d.HomeRunner {
+					@ui.Alert(ui.AlertProps{Tone: ui.Warning, Title: T(ctx, "admin.runners.shared_ip.title"),
+						Text: T(ctx, "admin.runners.shared_ip.text", "n", d.SharedIP) + " " + T(ctx, "admin.runners.shared_ip.home")})
+				} else {
+					@ui.Alert(ui.AlertProps{Tone: ui.Warning, Title: T(ctx, "admin.runners.shared_ip.title"),
+						Text: T(ctx, "admin.runners.shared_ip.text", "n", d.SharedIP) + " " + T(ctx, "admin.runners.shared_ip.switch")})
+				}
+			</div>
+		}
 		if len(d.Runners) == 0 {
 			@ui.EmptyState(ui.EmptyProps{Icon: "monitor", Title: T(ctx, "admin.runners.none"), Text: T(ctx, "admin.runners.none_text")})
 		} else {
