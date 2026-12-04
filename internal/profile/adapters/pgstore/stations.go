@@ -16,38 +16,23 @@ var _ profile.StationStore = (*Store)(nil)
 
 func toStoredWorkExperience(r q.WorkExperience) profile.StoredWorkExperience {
 	return profile.StoredWorkExperience{
-		ID:            r.ID,
-		UserID:        r.UserID,
-		Company:       r.Company,
-		Title:         r.Title,
-		Location:      r.Location,
-		WorkplaceType: r.WorkplaceType,
-		StartDate:     r.StartDate,
-		EndDate:       r.EndDate,
-		IsCurrent:     r.IsCurrent,
-		SealedBullets: r.SealedBullets,
-		Sealed:        r.Sealed,
-		SortOrder:     int(r.SortOrder),
-		CreatedAt:     r.CreatedAt,
-		UpdatedAt:     r.UpdatedAt,
+		ID:        r.ID,
+		UserID:    r.UserID,
+		Sealed:    r.Sealed,
+		SortOrder: int(r.SortOrder),
+		CreatedAt: r.CreatedAt,
+		UpdatedAt: r.UpdatedAt,
 	}
 }
 
 func toStoredEducation(r q.Education) profile.StoredEducation {
 	return profile.StoredEducation{
-		ID:           r.ID,
-		UserID:       r.UserID,
-		Institution:  r.Institution,
-		Degree:       r.Degree,
-		FieldOfStudy: r.FieldOfStudy,
-		StartDate:    r.StartDate,
-		EndDate:      r.EndDate,
-		IsCurrent:    r.IsCurrent,
-		Grade:        r.Grade,
-		Sealed:       r.Sealed,
-		SortOrder:    int(r.SortOrder),
-		CreatedAt:    r.CreatedAt,
-		UpdatedAt:    r.UpdatedAt,
+		ID:        r.ID,
+		UserID:    r.UserID,
+		Sealed:    r.Sealed,
+		SortOrder: int(r.SortOrder),
+		CreatedAt: r.CreatedAt,
+		UpdatedAt: r.UpdatedAt,
 	}
 }
 
@@ -201,13 +186,4 @@ func (s *Store) CountEducations(ctx context.Context, userID uuid.UUID) (n int, e
 		return err
 	})
 	return n, err
-}
-
-// UnsealedStationUsers lists the users with positions or degrees from before sealing.
-func (s *Store) UnsealedStationUsers(ctx context.Context) (ids []uuid.UUID, err error) {
-	err = s.system(ctx, func(qs *q.Queries) error {
-		ids, err = qs.UnsealedStationUsers(ctx)
-		return err
-	})
-	return ids, err
 }

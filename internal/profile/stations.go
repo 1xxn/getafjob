@@ -211,9 +211,6 @@ func NewStations(store StationStore, sealer Sealer) *Stations {
 func workPurpose(id uuid.UUID) string      { return "station:work-entry:" + id.String() }
 func educationPurpose(id uuid.UUID) string { return "station:education:" + id.String() }
 
-// workBulletPurpose sealed the bullets of a row from before sealing (#559).
-func workBulletPurpose(id uuid.UUID) string { return "station:work:" + id.String() }
-
 func (s *Stations) seal(ctx context.Context, userID uuid.UUID, purpose string, v any) ([]byte, error) {
 	plain, err := json.Marshal(v)
 	if err != nil {
@@ -230,36 +227,21 @@ func (s *Stations) open(ctx context.Context, userID uuid.UUID, purpose string, s
 	return json.Unmarshal(plain, v)
 }
 
-// work turns a row into an entry; a row from before sealing is read from its plain columns.
+// work opens a row's sealed record.
 func (s *Stations) work(ctx context.Context, userID uuid.UUID, r StoredWorkExperience) (WorkExperience, error) {
 	var w WorkExperience
-	if r.Sealed != nil {
-		if err := s.open(ctx, userID, workPurpose(r.ID), r.Sealed, &w); err != nil {
-			return WorkExperience{}, err
-		}
-	} else {
-		w = WorkExperience{Company: r.Company, Title: r.Title, Location: r.Location, WorkplaceType: r.WorkplaceType,
-			StartDate: r.StartDate, EndDate: r.EndDate, IsCurrent: r.IsCurrent}
-		if len(r.SealedBullets) > 0 {
-			if err := s.open(ctx, userID, workBulletPurpose(r.ID), r.SealedBullets, &w.DescriptionBullets); err != nil {
-				return WorkExperience{}, err
-			}
-		}
+	if err := s.open(ctx, userID, workPurpose(r.ID), r.Sealed, &w); err != nil {
+		return WorkExperience{}, err
 	}
 	w.ID, w.SortOrder = r.ID, r.SortOrder
 	return w, nil
 }
 
-// education turns a row into an entry; a row from before sealing is read from its plain columns.
+// education opens a row's sealed record.
 func (s *Stations) education(ctx context.Context, userID uuid.UUID, r StoredEducation) (EducationStation, error) {
 	var e EducationStation
-	if r.Sealed != nil {
-		if err := s.open(ctx, userID, educationPurpose(r.ID), r.Sealed, &e); err != nil {
-			return EducationStation{}, err
-		}
-	} else {
-		e = EducationStation{Institution: r.Institution, Degree: r.Degree, FieldOfStudy: r.FieldOfStudy,
-			StartDate: r.StartDate, EndDate: r.EndDate, IsCurrent: r.IsCurrent, Grade: r.Grade}
+	if err := s.open(ctx, userID, educationPurpose(r.ID), r.Sealed, &e); err != nil {
+		return EducationStation{}, err
 	}
 	e.ID, e.SortOrder = r.ID, r.SortOrder
 	return e, nil
@@ -457,54 +439,6 @@ func (s *Stations) educationIDs(ctx context.Context, userID uuid.UUID) ([]uuid.U
 		ids[i] = r.ID
 	}
 	return ids, err
-}
-
-// SealUnsealed seals the rows stored before sealing (#559) and blanks their plain columns; it returns how many it
-// sealed. The worker runs it until none are left. Rows are written as they are, without validation, so an old row
-// that the rules would refuse today still gets sealed.
-func (s *Stations) SealUnsealed(ctx context.Context) (int, error) {
-	users, err := s.store.UnsealedStationUsers(ctx)
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, userID := range users {
-		works, err := s.store.ListWorkExperiences(ctx, userID)
-		if err != nil {
-			return n, err
-		}
-		for _, r := range works {
-			if r.Sealed != nil {
-				continue
-			}
-			w, err := s.work(ctx, userID, r)
-			if err == nil {
-				err = s.writeWork(ctx, userID, w, false)
-			}
-			if err != nil {
-				return n, fmt.Errorf("seal position %s: %w", r.ID, err)
-			}
-			n++
-		}
-		edus, err := s.store.ListEducations(ctx, userID)
-		if err != nil {
-			return n, err
-		}
-		for _, r := range edus {
-			if r.Sealed != nil {
-				continue
-			}
-			e, err := s.education(ctx, userID, r)
-			if err == nil {
-				err = s.writeEducation(ctx, userID, e, false)
-			}
-			if err != nil {
-				return n, fmt.Errorf("seal degree %s: %w", r.ID, err)
-			}
-			n++
-		}
-	}
-	return n, nil
 }
 
 // newEntry returns the ID and list place of a new entry, or ErrTooManyStations.

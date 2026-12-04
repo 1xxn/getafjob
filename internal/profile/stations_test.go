@@ -150,10 +150,6 @@ func (m *memoryStationStore) CountEducations(ctx context.Context, userID uuid.UU
 	return cnt, nil
 }
 
-func (m *memoryStationStore) UnsealedStationUsers(context.Context) ([]uuid.UUID, error) {
-	return nil, nil
-}
-
 // plainSealer "seals" by prefixing the purpose, so a wrong purpose fails to open like the real one.
 type plainSealer struct{}
 
