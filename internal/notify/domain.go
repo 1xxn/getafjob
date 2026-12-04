@@ -30,6 +30,7 @@ const (
 	EventApprovalQueued   Event = "approval_queued"
 	EventDailySummary     Event = "daily_summary"
 	EventSearchAlert      Event = "search_alert"
+	EventNewJobs          Event = "new_jobs" // new jobs at or above the user's minimum fit (#717)
 	EventTest             Event = "test"
 )
 
@@ -78,6 +79,8 @@ type Preferences struct {
 	QuietHoursEnabled   bool
 	QuietHoursStart     string // "HH:MM", defaults to "22:00"
 	QuietHoursEnd       string // "HH:MM", defaults to "08:00"
+	NewJobs             bool   // new fitting jobs by Web Push and ntfy (on by default)
+	EmailNewJobs        bool   // new fitting jobs in the mail bundle
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
 }
@@ -91,6 +94,7 @@ const (
 	EmailKindApprovals    = "approvals"
 	EmailKindSearchAlerts = "search_alerts"
 	EmailKindDailySummary = "daily_summary"
+	EmailKindNewJobs      = "new_jobs"
 )
 
 // EmailBundleKind classifies an event into its email digest kind and whether it bypasses bundling.
@@ -100,6 +104,8 @@ func EmailBundleKind(ev Event) (kind string, immediate bool) {
 		return EmailKindApprovals, false
 	case EventSearchAlert:
 		return EmailKindSearchAlerts, false
+	case EventNewJobs:
+		return EmailKindNewJobs, false
 	case EventNeedsInput, EventStatusSuggestion:
 		return EmailKindNeedsInput, false
 	case EventDailySummary:
@@ -113,7 +119,7 @@ func EmailBundleKind(ev Event) (kind string, immediate bool) {
 
 // AnyEmailEvent reports whether at least one per-event email opt-in flag is enabled.
 func (p Preferences) AnyEmailEvent() bool {
-	return p.EmailNeedsInput || p.EmailApprovals || p.EmailSearchAlerts || p.EmailDailySummary
+	return p.EmailNeedsInput || p.EmailApprovals || p.EmailSearchAlerts || p.EmailDailySummary || p.EmailNewJobs
 }
 
 // EmailForKind reports whether the user opted in to emails for the given bundle kind.
@@ -130,6 +136,8 @@ func (p Preferences) EmailForKind(kind string) bool {
 		return p.EmailSearchAlerts
 	case EmailKindDailySummary:
 		return p.EmailDailySummary
+	case EmailKindNewJobs:
+		return p.EmailNewJobs
 	default:
 		return false
 	}
@@ -172,6 +180,7 @@ func DefaultPreferences(userID uuid.UUID, fallbackEmail string) Preferences {
 		EmailEnabled:        false,
 		EmailAddress:        fallbackEmail,
 		WebPushEnabled:      true,
+		NewJobs:             true,
 		NtfyEnabled:         false,
 		NtfyURL:             "https://ntfy.sh",
 		NtfyTopic:           "",

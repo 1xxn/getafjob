@@ -167,11 +167,22 @@ func TestRunAfter(t *testing.T) {
 	jobs := fakeJobs{{ID: 1, Title: "Backend Engineer", Posted: now}, {ID: 2, Title: "Backend Engineer", Posted: now},
 		{ID: 3, Title: "Go Engineer", Posted: now}}
 	svc := NewService(fakeProfiles{u: c}, jobs, store).WithClock(func() time.Time { return now })
-	st, err := svc.RunAfter(t.Context(), nil, 1)
+	st, err := svc.RunAfter(t.Context(), nil, 1, 1)
 	if err != nil || st.Jobs != 2 || len(store[u]) != 2 || store[u][0].JobID != 2 || store[u][1].JobID != 3 {
 		t.Fatalf("run after 1: %+v, %+v, %v", st, store[u], err)
 	}
 	if st.Fits[u] != st.Decisions[Match]+st.Decisions[Maybe] || st.Fits[u] == 0 {
 		t.Fatalf("fits %v, decisions %v", st.Fits, st.Decisions)
+	}
+	if st.New[u] != st.Fits[u] {
+		t.Fatalf("new fits %v, fits %v", st.New, st.Fits)
+	}
+	// A full run counts as new only the jobs after newAfter (those a crawl added): job 1 fits but is not new.
+	want := st.New[u]
+	if st, err = svc.RunAfter(t.Context(), nil, 0, 1); err != nil || st.Fits[u] <= want || st.New[u] != want {
+		t.Fatalf("new after 1: %v of %v, %v", st.New, st.Fits, err)
+	}
+	if st, err = svc.Run(t.Context(), nil); err != nil || len(st.New) != 0 {
+		t.Fatalf("plain run: %+v, %v", st.New, err)
 	}
 }

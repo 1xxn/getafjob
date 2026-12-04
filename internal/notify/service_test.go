@@ -587,3 +587,36 @@ func TestNotifyPerEventEmailOptIn(t *testing.T) {
 		t.Fatalf("summary email=%d webpush=%d, want 1/0", len(em.sentTo), len(wp.sentUsers))
 	}
 }
+
+// New fitting jobs go by push and ntfy unless the user turned them off, and by mail only when chosen, bundled like
+// the other kinds (#717).
+func TestNotifyNewJobs(t *testing.T) {
+	ctx := context.Background()
+	u := uuid.New()
+	st := newFakeStore()
+	st.emails[u] = "user@example.org"
+	prefs := notify.DefaultPreferences(u, "")
+	prefs.NtfyEnabled, prefs.NtfyTopic = true, "jobs"
+	if !prefs.NewJobs || prefs.EmailNewJobs {
+		t.Fatalf("defaults: %+v", prefs)
+	}
+	_ = st.SavePreferences(ctx, prefs)
+	em, wp, nt := &fakeEmailClient{}, &fakeWebPushClient{}, &fakeNtfyClient{}
+	svc := notify.NewService(st, nt, em, wp, "https://app.example.org", nil)
+	svc.SetNow(func() time.Time { return time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC) })
+	n := notify.Notification{UserID: u, Event: notify.EventNewJobs, Title: "New job", Body: "b", URL: "/jobs/7"}
+	if err := svc.Notify(ctx, n); err != nil {
+		t.Fatal(err)
+	}
+	if len(wp.sentUsers) != 1 || len(nt.sent) != 1 || len(st.pending) != 0 {
+		t.Fatalf("default: push=%d ntfy=%d mail=%d, want 1/1/0", len(wp.sentUsers), len(nt.sent), len(st.pending))
+	}
+	prefs.NewJobs, prefs.EmailNewJobs = false, true
+	_ = st.SavePreferences(ctx, prefs)
+	if err := svc.Notify(ctx, n); err != nil {
+		t.Fatal(err)
+	}
+	if len(wp.sentUsers) != 1 || len(nt.sent) != 1 || len(st.pending) != 1 || st.pending[0].Kind != notify.EmailKindNewJobs {
+		t.Fatalf("mail only: push=%d ntfy=%d pending=%+v", len(wp.sentUsers), len(nt.sent), st.pending)
+	}
+}

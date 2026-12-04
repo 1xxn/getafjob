@@ -59,7 +59,9 @@ type crawlWorker struct {
 	// crawled reports whether a crawl has finished before; until then a scheduled crawl does nothing (#507).
 	crawled func(context.Context) (bool, error)
 	// catalog receives the built-in board catalog before the first crawl of the process (#694).
-	catalog  discovery.Boards
+	catalog discovery.Boards
+	// latest returns the newest job of the index: the jobs after it are new to the users (#717); nil: none.
+	latest   func(context.Context) (int64, error)
 	imported atomic.Bool
 }
 
@@ -112,6 +114,12 @@ func (w *crawlWorker) Work(ctx context.Context, job *river.Job[CrawlArgs]) error
 	if err != nil {
 		return err
 	}
+	var before int64
+	if w.latest != nil {
+		if before, err = w.latest(ctx); err != nil {
+			return err
+		}
+	}
 	rep, err := w.svc.Crawl(ctx, srcs)
 	if err != nil {
 		return err // validators stay as they were, so the next crawl fetches everything again
@@ -129,7 +137,7 @@ func (w *crawlWorker) Work(ctx context.Context, job *river.Job[CrawlArgs]) error
 		if _, err := c.Insert(ctx, BoardDiscoveryArgs{}, nil); err != nil {
 			w.logger.WarnContext(ctx, "board discovery not queued", "err", err)
 		}
-		if _, err := c.Insert(ctx, MatchArgs{}, nil); err != nil {
+		if _, err := c.Insert(ctx, MatchArgs{NewAfter: before}, nil); err != nil {
 			w.logger.WarnContext(ctx, "matching not queued", "err", err)
 		}
 	}

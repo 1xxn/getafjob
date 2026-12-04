@@ -45,8 +45,9 @@ source; option 3 exists only for a few systems and needs the employer's consent.
   and the job list and the bell hear of it through the live events.
 - **Newest first:** the job list shows fitting jobs newest first, with the time since getafjob found them; "best
   fit" stays a sort option.
-- **Alert at once:** a new job at or above the user's minimum fit is pushed (Web Push, mail bundle, ntfy when on)
-  within the watch pass, quiet hours respected.
+- **Alert at once:** new jobs at or above the user's minimum fit are announced right after they are matched, one
+  alert per pass naming the best one (Web Push and ntfy unless turned off, the mail bundle when chosen), quiet
+  hours respected. A crawl and a pass never announce the same job twice.
 - **Measured:** each source reports how long after its posting date getafjob saw a job (where the source gives a
   time), shown under Admin > Sources.
 

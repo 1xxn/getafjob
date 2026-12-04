@@ -45,6 +45,7 @@ WHERE m.user_id = sqlc.arg(user_id) AND j.status = 'open'
   -- (matching.Item.Appeared).
   AND (sqlc.arg(freshness_days)::integer = 0 OR CASE WHEN j.posted < (j.first_seen AT TIME ZONE 'UTC')::date THEN j.posted::timestamp AT TIME ZONE 'UTC' ELSE j.first_seen END >= (now() - (sqlc.arg(freshness_days)::text || ' days')::interval))
   AND (sqlc.arg(after_job)::bigint = 0 OR j.id > sqlc.arg(after_job)::bigint)
+  AND m.score >= sqlc.arg(min_score)::integer
   AND (sqlc.narg(seen_after)::timestamptz IS NULL OR j.first_seen > sqlc.narg(seen_after)::timestamptz)
   AND (sqlc.narg(seen_before)::timestamptz IS NULL OR j.first_seen <= sqlc.narg(seen_before)::timestamptz)
   AND (sqlc.arg(query)::text = '' OR j.search @@ (websearch_to_tsquery('simple', sqlc.arg(query)::text)

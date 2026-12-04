@@ -307,3 +307,30 @@ func TestPgstoreEmailBundles(t *testing.T) {
 		t.Fatalf("after cooldown: due=%+v, err=%v", due, err)
 	}
 }
+
+// The alert switches are stored, and how far a user's alerts on new jobs got only moves forward (#717).
+func TestPgstoreNewJobs(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.AppPool(t)
+	st := pgstore.New(pool)
+	u := user(t, pool, "newjobs@example.org")
+	p := notify.DefaultPreferences(u, "")
+	p.NewJobs, p.EmailNewJobs = false, true
+	if err := st.SavePreferences(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.GetPreferences(ctx, u); err != nil || got.NewJobs || !got.EmailNewJobs {
+		t.Fatalf("preferences = %+v, %v", got, err)
+	}
+	if n, err := st.NewJobsThrough(ctx, u); err != nil || n != 0 {
+		t.Fatalf("before any alert: %d, %v", n, err)
+	}
+	for _, n := range []int64{40, 25} {
+		if err := st.SaveNewJobsThrough(ctx, u, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := st.NewJobsThrough(ctx, u); err != nil || n != 40 {
+		t.Fatalf("through = %d, %v, want 40", n, err)
+	}
+}

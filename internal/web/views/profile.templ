@@ -458,11 +458,13 @@ templ PreferencesPage(name string, f Form, section string) {
 					<p class="muted">{ T(ctx, "profile.notify.hint") }</p>
 					<h3>{ T(ctx, "profile.notify.email_title") }</h3>
 					<p class="ui-hint">{ T(ctx, "profile.notify.email_hint") }</p>
+					@ui.Checkbox(check(ctx, f, "notify_email_new_jobs"))
 					@ui.Checkbox(check(ctx, f, "notify_email_needs_input"))
 					@ui.Checkbox(check(ctx, f, "notify_email_approvals"))
 					@ui.Checkbox(check(ctx, f, "notify_email_search_alerts"))
 					@ui.Checkbox(check(ctx, f, "notify_email_daily_summary"))
 					@ui.Checkbox(webPush(ctx, f))
+					@ui.Checkbox(check(ctx, f, "notify_new_jobs"))
 					if Enabled(ctx).Ntfy {
 						<div class="set-toggle">
 							@ui.Checkbox(check(ctx, f, "notify_ntfy_enabled"))

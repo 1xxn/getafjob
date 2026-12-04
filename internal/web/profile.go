@@ -485,6 +485,8 @@ func preferencesForm(p profile.Preferences, a application.Settings, mb tracking.
 			"notify_email_approvals":       np.EmailApprovals,
 			"notify_email_search_alerts":   np.EmailSearchAlerts,
 			"notify_email_daily_summary":   np.EmailDailySummary,
+			"notify_email_new_jobs":        np.EmailNewJobs,
+			"notify_new_jobs":              np.NewJobs,
 			"notify_webpush_enabled":       np.WebPushEnabled,
 			"notify_ntfy_enabled":          np.NtfyEnabled,
 			"notify_daily_summary_enabled": np.DailySummaryEnabled,
@@ -724,6 +726,8 @@ func (s *Server) preferencesSave(w http.ResponseWriter, r *http.Request, u *iden
 		np.EmailApprovals = r.PostFormValue("notify_email_approvals") == "on"
 		np.EmailSearchAlerts = r.PostFormValue("notify_email_search_alerts") == "on"
 		np.EmailDailySummary = r.PostFormValue("notify_email_daily_summary") == "on"
+		np.EmailNewJobs = r.PostFormValue("notify_email_new_jobs") == "on"
+		np.NewJobs = r.PostFormValue("notify_new_jobs") == "on"
 		np.EmailEnabled = np.AnyEmailEvent() || r.PostFormValue("notify_email_enabled") == "on"
 		np.WebPushEnabled = r.PostFormValue("notify_webpush_enabled") == "on"
 		if s.Features.Ntfy { // switched off, the stored ntfy settings stay as they are

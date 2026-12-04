@@ -284,6 +284,11 @@ type NotifyEmailSent struct {
 	SentAt time.Time
 }
 
+type NotifyNewJob struct {
+	UserID  uuid.UUID
+	Through int64
+}
+
 type NotifyPreference struct {
 	UserID              uuid.UUID
 	EmailEnabled        bool
@@ -305,6 +310,8 @@ type NotifyPreference struct {
 	EmailApprovals      bool
 	EmailSearchAlerts   bool
 	EmailDailySummary   bool
+	NewJobs             bool
+	EmailNewJobs        bool
 }
 
 type NotifyRead struct {

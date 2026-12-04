@@ -74,3 +74,47 @@ func TestNewestFirstAndNewSince(t *testing.T) {
 		t.Fatalf("other filter: %d, %v", n, err)
 	}
 }
+
+// An alert finds the new jobs at or above the minimum fit, best first, without blocked companies (#717).
+func TestNewFits(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Minute)
+	uID := user(t, pool, "fits@example.org")
+	st := pgstore.New(pool)
+	ls := matching.NewListings(st)
+	insert := func(fp, company string) int64 {
+		t.Helper()
+		var id int64
+		if err := db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `
+				INSERT INTO jobs (fingerprint, match_key, source, external_id, company, title, location, url, description,
+				                  content_hash, first_seen, last_seen)
+				VALUES ($1, $1, 'greenhouse:acme', $1, $2, 'Go Developer', 'Berlin', 'https://example.org/' || $1, 'Go.',
+				        'h', $3, $3)
+				RETURNING id`, fp, company, now).Scan(&id)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	seen := insert("seen", "ACME GmbH")
+	good, fair, low, blocked := insert("good", "ACME GmbH"), insert("fair", "Globex AG"), insert("low", "Initech"),
+		insert("blocked", "Umbrella Corp")
+	rs := []matching.Result{{JobID: seen, Score: 95, Decision: matching.Match}, {JobID: good, Score: 85, Decision: matching.Match},
+		{JobID: fair, Score: 64, Decision: matching.Maybe}, {JobID: low, Score: 40, Decision: matching.Maybe},
+		{JobID: blocked, Score: 99, Decision: matching.Match}}
+	if err := st.SaveMatches(ctx, uID, rs, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := ls.AddBlocklist(ctx, uID, "company", "Umbrella"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ls.NewFits(ctx, uID, seen, 60, 1)
+	if err != nil || got.Total != 2 || len(got.Best) != 1 || got.Best[0].JobID != good || got.Through != blocked {
+		t.Fatalf("new fits = %+v, %v", got, err)
+	}
+	if got, err = ls.NewFits(ctx, uID, blocked, 60, 1); err != nil || got.Total != 0 || got.Through != blocked {
+		t.Fatalf("nothing new = %+v, %v", got, err)
+	}
+}

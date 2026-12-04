@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -102,15 +103,25 @@ func TestMatchNewJobs(t *testing.T) {
 		svc: matching.NewService(oneUser{u, matching.Criteria{Titles: []string{"Go Developer"}}}, jobs, noResults{}),
 		notify: func(_ context.Context, topic, event string, user uuid.UUID) {
 			heard = append(heard, topic+" "+event+" "+user.String())
+		},
+		alert: func(_ context.Context, user uuid.UUID, after int64) {
+			heard = append(heard, fmt.Sprintf("alert %s after %d", user, after))
 		}}
 	if err := w.Work(t.Context(), &river.Job[MatchArgs]{Args: MatchArgs{AfterJob: 2}}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(heard, []string{"matches new " + u.String()}) {
+	if !slices.Equal(heard, []string{"matches new " + u.String(), "alert " + u.String() + " after 2"}) {
 		t.Fatalf("heard %v", heard)
 	}
 	heard = nil
 	if err := w.Work(t.Context(), &river.Job[MatchArgs]{Args: MatchArgs{AfterJob: 3}}); err != nil || len(heard) != 0 {
 		t.Fatalf("no new job: heard %v, %v", heard, err)
+	}
+	// After a crawl everything is rated again, and the jobs it added are announced.
+	if err := w.Work(t.Context(), &river.Job[MatchArgs]{Args: MatchArgs{NewAfter: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(heard, []string{"matches rated " + uuid.Nil.String(), "alert " + u.String() + " after 1"}) {
+		t.Fatalf("after a crawl: heard %v", heard)
 	}
 }

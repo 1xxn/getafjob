@@ -44,18 +44,20 @@ type Stats struct {
 	Decisions map[Decision]int `json:"decisions"`
 	// Fits counts the jobs per user that fit (match or maybe).
 	Fits map[uuid.UUID]int `json:"-"`
+	// New counts per user the fitting jobs after the run's newAfter, the ones to announce (#717).
+	New map[uuid.UUID]int `json:"-"`
 }
 
 // Run matches all open jobs for users, or for every user with a profile when users is empty. Jobs are read once
 // for all users.
 func (s *Service) Run(ctx context.Context, users []uuid.UUID) (Stats, error) {
-	return s.RunAfter(ctx, users, 0)
+	return s.RunAfter(ctx, users, 0, 0)
 }
 
 // RunAfter matches the open jobs after job ID after (the new ones of a watch pass, ADR 0039) like Run; the results
-// of older jobs stay as they are.
-func (s *Service) RunAfter(ctx context.Context, users []uuid.UUID, after int64) (Stats, error) {
-	st := Stats{Decisions: map[Decision]int{}, Fits: map[uuid.UUID]int{}}
+// of older jobs stay as they are. With newAfter > 0 the fitting jobs after it come back in Stats.New.
+func (s *Service) RunAfter(ctx context.Context, users []uuid.UUID, after, newAfter int64) (Stats, error) {
+	st := Stats{Decisions: map[Decision]int{}, Fits: map[uuid.UUID]int{}, New: map[uuid.UUID]int{}}
 	if len(users) == 0 {
 		var err error
 		if users, err = s.profiles.Users(ctx); err != nil {
@@ -100,6 +102,9 @@ func (s *Service) RunAfter(ctx context.Context, users []uuid.UUID, after int64) 
 				st.Decisions[rs[k].Decision]++
 				if rs[k].Decision != Skip {
 					st.Fits[u]++
+					if newAfter > 0 && jobs[k].ID > newAfter {
+						st.New[u]++
+					}
 				}
 			}
 			if err := s.store.SaveMatches(ctx, u, rs, now); err != nil {
