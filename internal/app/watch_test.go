@@ -1,12 +1,20 @@
 package app
 
 import (
+	"context"
+	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/riverqueue/river"
 
 	"github.com/1xxn/getafjob/internal/discovery"
 	"github.com/1xxn/getafjob/internal/discovery/adapters/sources"
+	"github.com/1xxn/getafjob/internal/matching"
 )
 
 // Consecutive passes ask LinkedIn for every search in turn.
@@ -53,5 +61,54 @@ func TestWatchStates(t *testing.T) {
 	want := []discovery.BoardState{{ID: 1, Validators: v, New: true}, {ID: 3, Error: "http_503"}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("states = %+v", got)
+	}
+}
+
+type oneUser struct {
+	id uuid.UUID
+	c  matching.Criteria
+}
+
+func (o oneUser) Users(context.Context) ([]uuid.UUID, error) { return []uuid.UUID{o.id}, nil }
+
+func (o oneUser) Criteria(context.Context, uuid.UUID) (matching.Criteria, error) { return o.c, nil }
+
+type jobsAfter []matching.Job
+
+func (js jobsAfter) OpenJobs(_ context.Context, after int64, _ int) ([]matching.Job, error) {
+	var out []matching.Job
+	for _, j := range js {
+		if j.ID > after {
+			out = append(out, j)
+		}
+	}
+	return out, nil
+}
+
+type noResults struct{}
+
+func (noResults) SaveMatches(context.Context, uuid.UUID, []matching.Result, time.Time) error { return nil }
+
+// After a watch pass only the new jobs are rated, and only a user with a new fitting job hears of it (ADR 0039).
+func TestMatchNewJobs(t *testing.T) {
+	u := uuid.New()
+	now := time.Now()
+	jobs := jobsAfter{{ID: 1, Title: "Go Developer", Posted: now}, {ID: 2, Title: "Sales Manager", Posted: now},
+		{ID: 3, Title: "Go Developer", Location: "Berlin", Posted: now}}
+	var heard []string
+	w := &matchWorker{logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		svc: matching.NewService(oneUser{u, matching.Criteria{Titles: []string{"Go Developer"}}}, jobs, noResults{}),
+		notify: func(_ context.Context, topic, event string, user uuid.UUID) {
+			heard = append(heard, topic+" "+event+" "+user.String())
+		}}
+	if err := w.Work(t.Context(), &river.Job[MatchArgs]{Args: MatchArgs{AfterJob: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(heard, []string{"matches new " + u.String()}) {
+		t.Fatalf("heard %v", heard)
+	}
+	heard = nil
+	if err := w.Work(t.Context(), &river.Job[MatchArgs]{Args: MatchArgs{AfterJob: 3}}); err != nil || len(heard) != 0 {
+		t.Fatalf("no new job: heard %v, %v", heard, err)
 	}
 }

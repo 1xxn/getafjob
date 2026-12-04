@@ -20,16 +20,18 @@ import (
 	profilestore "github.com/1xxn/getafjob/internal/profile/adapters/pgstore"
 )
 
-// MatchArgs matches open jobs for one user, or for all users when UserID is nil (after a crawl).
+// MatchArgs matches open jobs for one user, or for all users when UserID is nil (after a crawl); with AfterJob only
+// the jobs after it (the new ones of a watch pass, ADR 0039).
 type MatchArgs struct {
-	UserID uuid.UUID `json:"user_id,omitzero"`
+	UserID   uuid.UUID `json:"user_id,omitzero"`
+	AfterJob int64     `json:"after_job,omitempty"`
 }
 
 // Kind implements river.JobArgs.
 func (MatchArgs) Kind() string { return "match" }
 
-// InsertOpts: at most one run over all users waits or runs. Runs for one user are never merged, so a profile
-// change during a run is not lost.
+// InsertOpts: at most one run over all users and the same jobs waits or runs. Runs for one user are never merged,
+// so a profile change during a run is not lost.
 func (a MatchArgs) InsertOpts() river.InsertOpts {
 	if a.UserID != uuid.Nil {
 		return river.InsertOpts{MaxAttempts: 3}
@@ -54,11 +56,19 @@ func (w *matchWorker) Work(ctx context.Context, job *river.Job[MatchArgs]) error
 	if job.Args.UserID != uuid.Nil {
 		users = []uuid.UUID{job.Args.UserID}
 	}
-	st, err := w.svc.Run(ctx, users)
+	st, err := w.svc.RunAfter(ctx, users, job.Args.AfterJob)
 	if err != nil {
 		return err
 	}
-	if w.notify != nil { // one user's ratings, or (after a crawl) everyone's
+	switch {
+	case w.notify == nil:
+	case job.Args.AfterJob > 0: // a watch pass: only the users with new fitting jobs hear of them
+		for u, n := range st.Fits {
+			if n > 0 {
+				w.notify(ctx, events.TopicMatches, "new", u)
+			}
+		}
+	default: // one user's ratings, or (after a crawl) everyone's
 		w.notify(ctx, events.TopicMatches, "rated", job.Args.UserID)
 	}
 	w.logger.InfoContext(ctx, "matching finished", "users", st.Users, "jobs", st.Jobs,

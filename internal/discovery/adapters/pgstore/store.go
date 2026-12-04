@@ -586,6 +586,15 @@ func (s *Store) SaveBoardStates(ctx context.Context, states []discovery.BoardSta
 	})
 }
 
+// LatestJobID returns the newest job of the index (0: none).
+func (s *Store) LatestJobID(ctx context.Context) (id int64, err error) {
+	err = s.system(ctx, func(qs *q.Queries) error {
+		id, err = qs.LatestJobID(ctx)
+		return err
+	})
+	return id, err
+}
+
 // LatestCrawlRun returns the most recent completed crawl run.
 func (s *Store) LatestCrawlRun(ctx context.Context) (*discovery.CrawlRun, error) {
 	var out *discovery.CrawlRun
