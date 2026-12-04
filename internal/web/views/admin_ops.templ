@@ -35,6 +35,20 @@ type AdminSourcesData struct {
 	Crawl                            CrawlStatusData
 	Coverage                         *AdminCoverage   // nil: no coverage data
 	JobSystems                       *AdminJobSystems // nil: no URL index read yet
+	Lag                              *AdminLag        // nil: could not be read
+}
+
+// AdminLag is how long after publication getafjob found new jobs, per job system and for the slowest boards (#718).
+type AdminLag struct {
+	Days             int
+	Systems, Slowest []AdminLagRow
+}
+
+// AdminLagRow is one job system or board: its new jobs with a publication time, the median lag and the lag that 9 in
+// 10 stay within.
+type AdminLagRow struct {
+	Source, Median, P90 string
+	Jobs                int
 }
 
 // AdminJobSystems is the job systems of the URL index read last, most tenants first (#677).
@@ -154,6 +168,9 @@ templ AdminSourcesPage(d AdminSourcesData) {
 		@adminDone(d.Notice)
 		if d.Coverage != nil {
 			@adminCoverage(*d.Coverage)
+		}
+		if d.Lag != nil {
+			@adminLag(*d.Lag)
 		}
 		if d.JobSystems != nil {
 			@adminJobSystems(*d.JobSystems)
@@ -289,6 +306,47 @@ templ AdminQueuePage(d AdminQueueData) {
 
 // adminJobSystems lists the job systems on the web by tenants: those without an adapter are the ones to build next
 // (ADR 0038, #678).
+templ adminLag(l AdminLag) {
+	<section class="stack adm-lag" aria-labelledby="adm-lag">
+		<h2 id="adm-lag">{ T(ctx, "admin.lag.title") }</h2>
+		<p class="app-hint">{ T(ctx, "admin.lag.intro", "days", l.Days) }</p>
+		if len(l.Systems) == 0 {
+			<p class="app-hint">{ T(ctx, "admin.lag.none") }</p>
+		} else {
+			@adminLagTable(T(ctx, "admin.lag.title"), l.Systems)
+			if len(l.Slowest) > 0 {
+				<h3>{ T(ctx, "admin.lag.slowest") }</h3>
+				@adminLagTable(T(ctx, "admin.lag.slowest"), l.Slowest)
+			}
+		}
+	</section>
+}
+
+templ adminLagTable(label string, rows []AdminLagRow) {
+	<div class="adm-table" role="region" tabindex="0" aria-label={ label }>
+		<table class="ui-table">
+			<thead>
+				<tr>
+					<th scope="col">{ T(ctx, "admin.lag.source") }</th>
+					<th scope="col" class="num">{ T(ctx, "admin.lag.jobs") }</th>
+					<th scope="col" class="num">{ T(ctx, "admin.lag.median") }</th>
+					<th scope="col" class="num">{ T(ctx, "admin.lag.p90") }</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, r := range rows {
+					<tr data-lag={ r.Source }>
+						<th scope="row">{ r.Source }</th>
+						<td class="num">{ itoa(r.Jobs) }</td>
+						<td class="num">{ r.Median }</td>
+						<td class="num">{ r.P90 }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
 templ adminJobSystems(s AdminJobSystems) {
 	<section class="stack adm-systems" aria-labelledby="adm-systems">
 		<h2 id="adm-systems">{ T(ctx, "admin.systems.title") }</h2>

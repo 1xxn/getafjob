@@ -177,6 +177,18 @@ func DateTime(ctx context.Context, t time.Time) string {
 	return Date(ctx, t) + ", " + t.In(Zone(ctx)).Format("15:04")
 }
 
+// Span is a duration in its largest whole unit: minutes, hours, then days.
+func Span(ctx context.Context, d time.Duration) string {
+	switch {
+	case d < time.Hour:
+		return T(ctx, "time.span.min", "n", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return T(ctx, "time.span.hours", "n", int(d.Hours()))
+	default:
+		return T(ctx, "time.span.days", "n", int(d.Hours()/24))
+	}
+}
+
 // Ago says how long ago t was: just now, minutes, hours, then days.
 func Ago(ctx context.Context, t time.Time) string {
 	d := time.Since(t)

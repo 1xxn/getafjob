@@ -42,6 +42,11 @@ func (f *fakeOps) Tenants(context.Context) (web.TenantCensus, error) {
 		{System: "greenhouse", Supported: true, Tenants: 6517}, {System: "bamboohr", Tenants: 3539}}}, nil
 }
 
+func (f *fakeOps) Lag(context.Context, time.Time) ([]web.SourceLag, []web.SourceLag, error) {
+	return []web.SourceLag{{Source: "lever", Jobs: 4, Median: 25 * time.Minute, P90: 3 * time.Hour}},
+		[]web.SourceLag{{Source: "lever:beispiel", Jobs: 3, Median: 50 * time.Hour, P90: 70 * time.Hour}}, nil
+}
+
 func (f *fakeOps) Retry(_ context.Context, id int64) error {
 	f.retried = append(f.retried, id)
 	return nil
@@ -61,7 +66,9 @@ func TestAdminOpsPages(t *testing.T) {
 		"/admin/sources?q=": `id="adm-coverage"`,
 		// the job systems of the URL index, those without an adapter included (#677)
 		"/admin/sources?state=": `data-system="bamboohr"`,
-		"/admin/queue":          `data-job="42"`,
+		// the detection lag per system and the slowest boards (#718)
+		"/admin/sources?state=it": `data-lag="lever:beispiel"`,
+		"/admin/queue":            `data-job="42"`,
 	} {
 		if rec := a.do(http.MethodGet, path, nil, user, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("user sees %s: %d", path, rec.Code)

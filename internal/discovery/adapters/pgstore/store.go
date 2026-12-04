@@ -166,7 +166,7 @@ func upsert(ctx context.Context, qs *q.Queries, runID int64, p discovery.Posting
 			Fingerprint: fp, MatchKey: mk, Source: p.Source, ExternalID: p.ExternalID, Company: p.Company,
 			Title: p.Title, Location: p.Location, Workplace: string(p.Workplace), Url: p.URL, ApplyUrl: p.ApplyURL,
 			Description: p.Description, Posted: date(p.Posted), ContentHash: hash, FirstSeen: at,
-			SalaryMin: salMin, SalaryMax: salMax, SalaryCurrency: &salCurr,
+			SalaryMin: salMin, SalaryMax: salMax, SalaryCurrency: &salCurr, PostedAt: stamp(p.PostedAt),
 		})
 		if err != nil {
 			return 0, "", false, err
@@ -292,6 +292,14 @@ func date(s string) pgtype.Date {
 		return pgtype.Date{}
 	}
 	return pgtype.Date{Time: t, Valid: true}
+}
+
+// stamp is a source's publication time; nil when it gave none or one more than a day ahead (a wrong clock).
+func stamp(t time.Time) *time.Time {
+	if t.IsZero() || time.Until(t) > 24*time.Hour {
+		return nil
+	}
+	return &t
 }
 
 // OpenJobs lists the open jobs of the given sources.

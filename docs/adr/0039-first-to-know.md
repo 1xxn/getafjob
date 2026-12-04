@@ -48,8 +48,11 @@ source; option 3 exists only for a few systems and needs the employer's consent.
 - **Alert at once:** new jobs at or above the user's minimum fit are announced right after they are matched, one
   alert per pass naming the best one (Web Push and ntfy unless turned off, the mail bundle when chosen), quiet
   hours respected. A crawl and a pass never announce the same job twice.
-- **Measured:** each source reports how long after its posting date getafjob saw a job (where the source gives a
-  time), shown under Admin > Sources.
+- **Measured:** a job keeps the time its source says it went online (where the source gives a time, not only a
+  day; exactly midnight counts as a day) and the source that found it. Admin > Sources shows the median lag and the
+  lag 9 in 10 jobs stay within per job system over 7 days, and the slowest boards. Jobs published before the window
+  stay out, so a board read for the first time does not count its old jobs. LinkedIn and the Bundesagentur give
+  only a day and are not measured.
 
 ### Consequences
 

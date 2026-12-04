@@ -238,14 +238,49 @@ func day(s string) string {
 
 // epochDay returns the UTC date of a Unix timestamp in seconds (or milliseconds).
 func epochDay(v json.Number) string {
+	t := epochTime(v)
+	if t.IsZero() {
+		return ""
+	}
+	return t.Format(time.DateOnly)
+}
+
+// epochTime is the time of a Unix timestamp in seconds (or milliseconds); zero without one.
+func epochTime(v json.Number) time.Time {
 	n, err := strconv.ParseInt(string(v), 10, 64)
 	if err != nil || n <= 0 {
-		return ""
+		return time.Time{}
 	}
 	if n > 1e11 {
 		n /= 1000
 	}
-	return time.Unix(n, 0).UTC().Format(time.DateOnly)
+	return time.Unix(n, 0).UTC()
+}
+
+// epochStamp is the publication time of a Unix timestamp for the detection lag (#718); zero as in stamp.
+func epochStamp(v json.Number) time.Time { return timed(epochTime(v)) }
+
+// stampLayouts are the timestamps with a zone that sources use; a bare day or a time without a zone is no time.
+var stampLayouts = []string{time.RFC3339, "2006-01-02 15:04:05 UTC", "2006-01-02 15:04:05 -0700", time.RFC1123Z,
+	"Mon, 02 Jan 2006 15:04:05 GMT", "Mon, 2 Jan 2006 15:04:05 -0700"}
+
+// stamp is the publication time in s for the detection lag (#718); zero when s names no time with a zone.
+func stamp(s string) time.Time {
+	s = strings.TrimSpace(s)
+	for _, layout := range stampLayouts {
+		if t, err := time.Parse(layout, s); err == nil {
+			return timed(t)
+		}
+	}
+	return time.Time{}
+}
+
+// timed is t in UTC, or zero when t is exactly midnight in its zone: a day written as a time.
+func timed(t time.Time) time.Time {
+	if h, m, s := t.Clock(); h == 0 && m == 0 && s == 0 && t.Nanosecond() == 0 {
+		return time.Time{}
+	}
+	return t.UTC()
 }
 
 // id renders a JSON id (number or string).

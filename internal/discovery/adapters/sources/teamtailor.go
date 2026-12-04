@@ -45,7 +45,7 @@ func (s *Teamtailor) Fetch(ctx context.Context) (discovery.Batch, error) {
 		company := boardCompany(s.company, strings.TrimSpace(feed.Title), s.slug, pretty(s.slug))
 		for _, it := range feed.Items {
 			p := discovery.Posting{Source: s.Name(), ExternalID: it.ID, Company: company, Title: strings.TrimSpace(it.Title),
-				URL: it.URL, Posted: day(it.Published)}
+				URL: it.URL, Posted: day(it.Published), PostedAt: stamp(it.Published)}
 			var m map[string]any
 			dec := json.NewDecoder(bytes.NewReader(it.Posting))
 			dec.UseNumber()

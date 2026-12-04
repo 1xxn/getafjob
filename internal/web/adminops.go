@@ -33,6 +33,13 @@ type SourceStat struct {
 	ITJobs             int
 }
 
+// SourceLag is how long after publication getafjob found the new jobs of a job system or a board (#718).
+type SourceLag struct {
+	Source      string // a job system, or a board as system:slug
+	Jobs        int
+	Median, P90 time.Duration
+}
+
 // TenantCensus is how many tenants each job system has in the URL index read last (#677); no Crawl before the first.
 type TenantCensus struct {
 	Crawl   string
@@ -70,6 +77,9 @@ type AdminOps interface {
 	Queue(ctx context.Context, now time.Time) ([]QueueCount, []QueueFailure, error)
 	Retry(ctx context.Context, id int64) error
 	Tenants(ctx context.Context) (TenantCensus, error)
+	// Lag is the detection lag of the jobs published and first seen since since: per job system, and the slowest
+	// boards.
+	Lag(ctx context.Context, since time.Time) (systems, slowest []SourceLag, err error)
 }
 
 // runnerIdle is how long a runner may go without a run before it counts as quiet.
@@ -126,6 +136,9 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, u *identit
 		if c, err := s.Discovery.Coverage(r.Context(), coverageDays); err == nil {
 			d.Coverage = adminCoverage(c)
 		}
+	}
+	if systems, slowest, err := s.Ops.Lag(r.Context(), time.Now().AddDate(0, 0, -lagDays)); err == nil {
+		d.Lag = adminLag(r.Context(), systems, slowest)
 	}
 	if c, err := s.Ops.Tenants(r.Context()); err == nil && c.Crawl != "" {
 		d.JobSystems = &views.AdminJobSystems{Crawl: c.Crawl, At: views.When(r.Context(), c.At)}
@@ -233,6 +246,21 @@ func (s *Server) adminRetry(w http.ResponseWriter, r *http.Request, u *identity.
 
 // coverageDays is the window of the coverage on the sources page.
 const coverageDays = 90
+
+// lagDays is the window of the detection lag on the sources page.
+const lagDays = 7
+
+func adminLag(ctx context.Context, systems, slowest []SourceLag) *views.AdminLag {
+	rows := func(in []SourceLag) []views.AdminLagRow {
+		out := make([]views.AdminLagRow, 0, len(in))
+		for _, x := range in {
+			out = append(out, views.AdminLagRow{Source: x.Source, Jobs: x.Jobs, Median: views.Span(ctx, x.Median),
+				P90: views.Span(ctx, x.P90)})
+		}
+		return out
+	}
+	return &views.AdminLag{Days: lagDays, Systems: rows(systems), Slowest: rows(slowest)}
+}
 
 func adminCoverage(c discovery.Coverage) *views.AdminCoverage {
 	out := &views.AdminCoverage{Days: coverageDays, Reports: c.Reports, Unreadable: c.Unreadable, Indexed: c.Indexed(),

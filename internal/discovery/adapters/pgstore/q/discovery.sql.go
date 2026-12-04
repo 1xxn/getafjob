@@ -561,11 +561,12 @@ func (q *Queries) InsertEnumeratedBoards(ctx context.Context, arg InsertEnumerat
 
 const insertJob = `-- name: InsertJob :one
 INSERT INTO jobs (fingerprint, match_key, source, external_id, company, title, location, workplace, url, apply_url,
-                  description, posted, salary_min, salary_max, salary_currency, content_hash, first_seen, last_seen)
+                  description, posted, salary_min, salary_max, salary_currency, content_hash, first_seen, last_seen,
+                  posted_at, found_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
         $15::integer, $16::integer,
         coalesce(nullif($17::text, ''), 'EUR'),
-        $13, $14, $14)
+        $13, $14, $14, $18::timestamptz, $3)
 RETURNING id
 `
 
@@ -587,6 +588,7 @@ type InsertJobParams struct {
 	SalaryMin      *int32
 	SalaryMax      *int32
 	SalaryCurrency *string
+	PostedAt       *time.Time
 }
 
 func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) (int64, error) {
@@ -608,6 +610,7 @@ func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) (int64, er
 		arg.SalaryMin,
 		arg.SalaryMax,
 		arg.SalaryCurrency,
+		arg.PostedAt,
 	)
 	var id int64
 	err := row.Scan(&id)

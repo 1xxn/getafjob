@@ -91,7 +91,7 @@ func (s *Greenhouse) Fetch(ctx context.Context) (discovery.Batch, error) {
 		}
 		p := discovery.Posting{
 			Source: s.Name(), ExternalID: id(j.ID), Company: boardCompany(s.company, j.Company, s.board, company), Title: strings.TrimSpace(j.Title),
-			Location: location, URL: j.URL, Description: htmltext.Text(j.Content), Posted: day(or(j.Published, j.Updated)),
+			Location: location, URL: j.URL, Description: htmltext.Text(j.Content), Posted: day(or(j.Published, j.Updated)), PostedAt: stamp(j.Published),
 		}
 		if sal, ok := greenhouseSalary(j.Pay); ok {
 			sal.apply(&p)
@@ -207,7 +207,7 @@ func (s *Ashby) Fetch(ctx context.Context) (discovery.Batch, error) {
 		p := discovery.Posting{
 			Source: s.Name(), ExternalID: j.ID, Company: s.company, Title: strings.TrimSpace(j.Title),
 			Location: join("; ", locs...), URL: j.URL, ApplyURL: j.ApplyURL, Description: desc,
-			Posted: day(j.PublishedAt), Workplace: wp,
+			Posted: day(j.PublishedAt), PostedAt: stamp(j.PublishedAt), Workplace: wp,
 		}
 		for _, c := range j.Pay.Components {
 			if sal, ok := c.salary(); ok {
@@ -276,7 +276,7 @@ func (s *Lever) Fetch(ctx context.Context) (discovery.Batch, error) {
 		out = append(out, discovery.Posting{
 			Source: s.Name(), ExternalID: j.ID, Company: s.company, Title: strings.TrimSpace(j.Text),
 			Location: join("; ", locs...), URL: j.HostedURL, ApplyURL: j.ApplyURL, Description: join("\n\n", parts...),
-			Posted: epochDay(j.CreatedAt), Workplace: workplace(j.Workplace),
+			Posted: epochDay(j.CreatedAt), PostedAt: epochStamp(j.CreatedAt), Workplace: workplace(j.Workplace),
 		})
 	}
 	return discovery.Batch{Postings: out, Complete: true, Validators: v}, nil
@@ -340,7 +340,7 @@ func (s *SmartRecruiters) Fetch(ctx context.Context) (discovery.Batch, error) {
 				Source: s.Name(), ExternalID: j.ID, Company: boardCompany(s.company, j.Company.Name, s.id, s.id),
 				Title: strings.TrimSpace(j.Name), Location: or(j.Location.Full, join(", ", j.Location.City, j.Location.Country)),
 				URL:    "https://jobs.smartrecruiters.com/" + url.PathEscape(s.id) + "/" + url.PathEscape(j.ID),
-				Posted: day(j.Released), Workplace: wp,
+				Posted: day(j.Released), PostedAt: stamp(j.Released), Workplace: wp,
 			})
 		}
 		offset += len(data.Content)
@@ -435,7 +435,7 @@ func (s *Personio) Fetch(ctx context.Context) (discovery.Batch, error) {
 		out = append(out, discovery.Posting{
 			Source: s.Name(), ExternalID: pid, Company: boardCompany(s.company, p.Subcompany, s.slug, pretty(s.slug)),
 			Title: strings.TrimSpace(p.Name), Location: join("; ", append([]string{p.Office}, p.Offices...)...),
-			URL: host + "/job/" + url.PathEscape(pid), Description: join("\n\n", texts...), Posted: day(p.CreatedAt),
+			URL: host + "/job/" + url.PathEscape(pid), Description: join("\n\n", texts...), Posted: day(p.CreatedAt), PostedAt: stamp(p.CreatedAt),
 			Extra: extra,
 		})
 	}
@@ -490,7 +490,7 @@ func (s *Recruitee) Fetch(ctx context.Context) (discovery.Batch, error) {
 			Source: s.Name(), ExternalID: id(j.ID), Company: boardCompany(s.company, j.Company, s.slug, pretty(s.slug)),
 			Title: strings.TrimSpace(j.Title), Location: or(join(", ", j.City, j.Country), j.Location),
 			URL: j.URL, ApplyURL: j.ApplyURL, Description: htmltext.Text(j.Description + "\n" + j.Requirements),
-			Posted: day(j.Published), Workplace: wp,
+			Posted: day(j.Published), PostedAt: stamp(j.Published), Workplace: wp,
 		})
 	}
 	return discovery.Batch{Postings: out, Complete: true}, nil
@@ -535,7 +535,7 @@ func (s *Workable) Fetch(ctx context.Context) (discovery.Batch, error) {
 		out = append(out, discovery.Posting{
 			Source: s.Name(), ExternalID: or(j.Shortcode, or(j.Code, j.URL)), Company: boardCompany(s.company, data.Name, s.slug, pretty(s.slug)),
 			Title: strings.TrimSpace(j.Title), Location: join(", ", j.City, j.Country), URL: j.URL, ApplyURL: j.ApplyURL,
-			Description: htmltext.Text(j.Description), Posted: day(j.Published), Workplace: wp,
+			Description: htmltext.Text(j.Description), Posted: day(j.Published), PostedAt: stamp(j.Published), Workplace: wp,
 		})
 	}
 	return discovery.Batch{Postings: out, Complete: true}, nil
@@ -932,7 +932,7 @@ func (s *Join) Fetch(ctx context.Context) (discovery.Batch, error) {
 			out = append(out, discovery.Posting{
 				Source: s.Name(), ExternalID: ext, Company: comp, Title: strings.TrimSpace(j.Title),
 				Location: join(", ", j.City.CityName, j.City.CountryName), URL: base + "/" + url.PathEscape(ext),
-				Posted: day(j.CreatedAt), Workplace: wp,
+				Posted: day(j.CreatedAt), PostedAt: stamp(j.CreatedAt), Workplace: wp,
 			})
 			added++
 		}
