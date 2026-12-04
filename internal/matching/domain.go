@@ -308,9 +308,15 @@ func (m *Matcher) evaluate(p *Prepared, now time.Time) (Result, scored) {
 	return r, sc
 }
 
-// similarity compares the profile's vector with the job's: cosine 0.25 or less counts as no likeness, 0.70 or
-// more as full (the range the model gives for unrelated and for the same kind of job). The reason names it in
-// words; a percentage of a scaled cosine reads like a share and misleads.
+// A cosine of simNone or less counts as no likeness, simFull or more as full. Measured on 872 real postings
+// (#671): fitting ones reach about 0.40 to 0.55, so the best real matches land at 85 to 95.
+const (
+	simNone = 0.20
+	simFull = 0.60
+)
+
+// similarity compares the profile's vector with the job's (simNone to simFull). The reason names it in words; a
+// percentage of a scaled cosine reads like a share and misleads.
 func (m *Matcher) similarity(job []float32) (Reason, float64, bool) {
 	if m.vec == nil || len(job) != len(m.vec) {
 		return Reason{}, 0, false
@@ -319,7 +325,7 @@ func (m *Matcher) similarity(job []float32) (Reason, float64, bool) {
 	for i := range job {
 		cos += float64(job[i]) * float64(m.vec[i])
 	}
-	f := min(max((cos-0.25)/(0.70-0.25), 0), 1)
+	f := min(max((cos-simNone)/(simFull-simNone), 0), 1)
 	code := "similarity.low"
 	switch {
 	case f >= 0.6:

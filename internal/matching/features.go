@@ -45,13 +45,34 @@ func Prepare(j Job, emb Embedder) *Prepared {
 		p.level = levelForYears(strconv.Itoa(p.years))
 	}
 	if emb != nil {
-		p.vec, _ = emb.Embed(embedText(j))
+		p.vec, _ = emb.Embed(embedText(j, p.skills))
 	}
 	return p
 }
 
-// embedText is what a job's vector is made of: its title and description.
-func embedText(j Job) string { return j.Title + ". " + j.Description }
+// embedHead is how much of the description goes into a job's vector.
+const embedHead = 800
+
+// embedText is what a job's vector is made of, shaped like the profile's (titles, then skills): the title, the
+// skills it asks for and the start of the description. Real postings run long and end in company and benefits text;
+// in a vector of the whole text that drowns the job, and fitting postings read no closer than others (#671).
+func embedText(j Job, js jobSkills) string {
+	var asked []string
+	for i, named := range js.named {
+		if named && !js.preferred[i] {
+			asked = append(asked, skills[i].Name)
+		}
+	}
+	d := j.Description
+	if len(d) > embedHead {
+		cut := strings.LastIndexByte(d[:embedHead], ' ')
+		if cut < 0 {
+			cut = embedHead
+		}
+		d = strings.ToValidUTF8(d[:cut], "")
+	}
+	return j.Title + ". " + strings.Join(asked, ", ") + ". " + d
+}
 
 // preferredMarks introduce skills a job would like but does not require.
 var preferredMarks = terms([]string{"nice to have", "is a plus", "are a plus", "a plus", "bonus", "preferred",
