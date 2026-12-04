@@ -76,6 +76,9 @@ func tags(ctx context.Context, f Form, name string, maxLen int) ui.TextareaProps
 	p.Rows = 2
 	p.Attrs = templ.Attributes{"data-tags": "", "data-tags-remove": T(ctx, "profile.tags.remove"),
 		"data-tags-added": T(ctx, "profile.tags.added"), "data-tags-removed": T(ctx, "profile.tags.removed")}
+	if name == "locations" {
+		p.Attrs["data-tags-suggest"] = "/places" // place names from the place index (#598)
+	}
 	return p
 }
 

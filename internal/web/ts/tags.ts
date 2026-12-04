@@ -1,7 +1,8 @@
 // Tag input for list fields (#597): a textarea[data-tags] with one entry per line becomes a one-line input with
 // removable chips. The textarea stays in the form, hidden, and always holds the entries one per line, so the server,
 // validation and autosave see the same value as without JavaScript. Enter or a comma adds an entry, pasted text is
-// split at line breaks and commas, Backspace in the empty input removes the last chip.
+// split at line breaks and commas, Backspace in the empty input removes the last chip. With data-tags-suggest the
+// input offers what that URL suggests for the typed text (places, #598); picking a suggestion adds it.
 
 const split = (s: string): string[] =>
   s.split(/[\n,;]/).map((x) => x.replace(/\s+/g, ' ').trim()).filter((x) => x !== '');
@@ -120,7 +121,48 @@ function enhance(area: HTMLTextAreaElement): void {
   box.addEventListener('click', (e) => {
     if (e.target === box || e.target === list) input.focus();
   });
+  const source = area.dataset.tagsSuggest;
+  if (source) suggest(input, source, add);
   render();
+}
+
+// suggest fills a datalist for the input from source?q=, a JSON list of {value, label}; a picked value is added.
+function suggest(input: HTMLInputElement, source: string, add: (text: string) => boolean): void {
+  const options = document.createElement('datalist');
+  options.id = input.id + '-suggest';
+  input.after(options);
+  input.setAttribute('list', options.id);
+  let timer = 0;
+  let asked = '';
+  input.addEventListener('input', (e) => {
+    const text = input.value.trim();
+    const picked = !(e instanceof InputEvent) || e.inputType === 'insertReplacementText';
+    if (picked && [...options.options].some((o) => o.value === text) && add(text)) {
+      input.value = '';
+      options.replaceChildren();
+      return;
+    }
+    window.clearTimeout(timer);
+    if (text.length < 2 || text === asked) return;
+    timer = window.setTimeout(async () => {
+      asked = text;
+      try {
+        const res = await fetch(source + '?q=' + encodeURIComponent(text), { headers: { Accept: 'application/json' } });
+        if (!res.ok || input.value.trim() !== text) return;
+        const list = (await res.json()) as { value: string; label: string }[];
+        options.replaceChildren(
+          ...list.map((x) => {
+            const o = document.createElement('option');
+            o.value = x.value;
+            o.label = x.label;
+            return o;
+          }),
+        );
+      } catch {
+        // no suggestions: typing still works
+      }
+    }, 150);
+  });
 }
 
 function bind(): void {

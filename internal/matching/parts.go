@@ -1,10 +1,13 @@
 package matching
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/1xxn/getafjob/internal/platform/places"
 )
 
 func (m *Matcher) title(title string) Reason {
@@ -200,7 +203,7 @@ func (m *Matcher) seniority(job level) Reason {
 	}
 }
 
-func (m *Matcher) location(j Job) Reason {
+func (m *Matcher) location(j Job, found [][]places.Place) Reason {
 	loc := normalize(j.Location)
 	remoteJob := j.Workplace == "remote"
 	empty := strings.TrimSpace(loc) == ""
@@ -215,10 +218,49 @@ func (m *Matcher) location(j Job) Reason {
 	if c, ok := anyIn(m.cities, loc); ok {
 		return Reason{Code: "location.city", Points: maxLocation, Params: map[string]string{"city": m.name(c)}}
 	}
+	if r, ok := m.near(found); ok {
+		return r
+	}
 	if len(m.cities) == 0 && !m.remote {
 		return Reason{Code: "location.any", Points: maxLocation / 2}
 	}
 	return Reason{Code: "location.none", Hard: true, Params: map[string]string{"location": j.Location}}
+}
+
+// wantedPlace is a place the user wants to work in, with how far from it a job may be.
+type wantedPlace struct {
+	place places.Place
+	km    float64
+	label string // as the user wrote it
+}
+
+// near finds the job's place closest to one of the user's places within that place's radius (#598): the same place
+// in another spelling ("Munich" for "München") is the city, another one nearby says how far it is.
+func (m *Matcher) near(found [][]places.Place) (Reason, bool) {
+	best, bestKm := -1, math.MaxFloat64
+	var at places.Place
+	for _, group := range found {
+		for _, jp := range group {
+			for i, w := range m.places {
+				d := places.Distance(w.place, jp)
+				if jp.ID == w.place.ID {
+					d = 0
+				}
+				if d <= w.km && d < bestKm {
+					best, bestKm, at = i, d, jp
+				}
+			}
+		}
+	}
+	if best < 0 {
+		return Reason{}, false
+	}
+	w := m.places[best]
+	if at.ID == w.place.ID || bestKm < 1 {
+		return Reason{Code: "location.city", Points: maxLocation, Params: map[string]string{"city": w.label}}, true
+	}
+	return Reason{Code: "location.near", Points: maxLocation, Params: map[string]string{"city": w.label,
+		"place": at.Name, "km": strconv.Itoa(int(math.Round(bestKm)))}}, true
 }
 
 // remoteInRegion reports whether a job is remote in one of the user's regions. The remote mark and the region
