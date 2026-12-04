@@ -446,12 +446,14 @@ func (s *Store) CrawlBoards(ctx context.Context, now time.Time) ([]discovery.Boa
 	return out, err
 }
 
-// WatchBoards lists the boards a watch pass at now reads (discovery.Watchlist).
-func (s *Store) WatchBoards(ctx context.Context, now time.Time) ([]discovery.Board, error) {
+// WatchBoards lists the n boards a watch pass at now reads (discovery.Watchlist).
+func (s *Store) WatchBoards(ctx context.Context, now time.Time, n int) ([]discovery.Board, error) {
 	var out []discovery.Board
 	err := s.system(ctx, func(qs *q.Queries) error {
+		n = min(max(n, 0), math.MaxInt32)
 		rows, err := qs.WatchBoards(ctx, q.WatchBoardsParams{DueBefore: now.Add(-discovery.WatchEvery),
-			BusySince: now.Add(-discovery.BusyFor), MaxRows: discovery.MaxWatchBoards})
+			BusySince: now.Add(-discovery.BusyFor), BusyRows: int32(discovery.BusyRows(n)), //nolint:gosec // bounded
+			MaxRows: int32(n)}) //nolint:gosec // bounded
 		for _, r := range rows {
 			out = append(out, discovery.Board{ID: r.ID, ATS: r.Ats, Slug: r.Slug, Company: r.Company, Config: r.Config,
 				Validators: discovery.Validators{ETag: r.Etag, LastModified: r.LastModified},

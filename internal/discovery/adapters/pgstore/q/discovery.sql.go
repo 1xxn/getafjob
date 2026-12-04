@@ -1239,18 +1239,35 @@ func (q *Queries) UpsertBoard(ctx context.Context, arg UpsertBoardParams) (bool,
 }
 
 const watchBoards = `-- name: WatchBoards :many
+WITH listed AS (
+  SELECT id, ats, slug, company, config, etag, last_modified, watched_at,
+         coalesce(new_at > $2::timestamptz, false) AS busy
+  FROM boards
+  WHERE enabled AND it_state = 'it'
+), busy AS (
+  SELECT 0 AS turn, id, ats, slug, company, config, etag, last_modified, watched_at
+  FROM listed
+  WHERE busy
+  ORDER BY watched_at NULLS FIRST, id
+  LIMIT $3
+), due AS (
+  SELECT 1 AS turn, id, ats, slug, company, config, etag, last_modified, watched_at
+  FROM listed
+  WHERE NOT busy AND (watched_at IS NULL OR watched_at <= $4::timestamptz)
+  ORDER BY watched_at NULLS FIRST, id
+  LIMIT $1
+)
 SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified
-FROM boards
-WHERE enabled AND it_state = 'it'
-  AND (watched_at IS NULL OR watched_at <= $1::timestamptz OR new_at > $2::timestamptz)
-ORDER BY watched_at NULLS FIRST, id
-LIMIT $3
+FROM (SELECT turn, id, ats, slug, company, config, etag, last_modified, watched_at FROM busy UNION ALL SELECT turn, id, ats, slug, company, config, etag, last_modified, watched_at FROM due) AS pass
+ORDER BY turn, watched_at NULLS FIRST, id
+LIMIT $1
 `
 
 type WatchBoardsParams struct {
-	DueBefore time.Time
-	BusySince time.Time
 	MaxRows   int32
+	BusySince time.Time
+	BusyRows  int32
+	DueBefore time.Time
 }
 
 type WatchBoardsRow struct {
@@ -1263,10 +1280,15 @@ type WatchBoardsRow struct {
 	LastModified string
 }
 
-// Enabled boards with IT jobs a watch pass reads: those not read since due_before, and busy ones (a new job since
-// busy_since); longest unread first, so every board comes up in turn.
+// Enabled boards with IT jobs a watch pass reads: busy ones (a new job since busy_since) first, at most busy_rows of
+// them, then those not read since due_before; longest unread first in each, so every board comes up in turn.
 func (q *Queries) WatchBoards(ctx context.Context, arg WatchBoardsParams) ([]WatchBoardsRow, error) {
-	rows, err := q.db.Query(ctx, watchBoards, arg.DueBefore, arg.BusySince, arg.MaxRows)
+	rows, err := q.db.Query(ctx, watchBoards,
+		arg.MaxRows,
+		arg.BusySince,
+		arg.BusyRows,
+		arg.DueBefore,
+	)
 	if err != nil {
 		return nil, err
 	}

@@ -181,13 +181,29 @@ SET last_crawled_at = sqlc.arg(at),
 WHERE id = sqlc.arg(id);
 
 -- name: WatchBoards :many
--- Enabled boards with IT jobs a watch pass reads: those not read since due_before, and busy ones (a new job since
--- busy_since); longest unread first, so every board comes up in turn.
+-- Enabled boards with IT jobs a watch pass reads: busy ones (a new job since busy_since) first, at most busy_rows of
+-- them, then those not read since due_before; longest unread first in each, so every board comes up in turn.
+WITH listed AS (
+  SELECT id, ats, slug, company, config, etag, last_modified, watched_at,
+         coalesce(new_at > sqlc.arg(busy_since)::timestamptz, false) AS busy
+  FROM boards
+  WHERE enabled AND it_state = 'it'
+), busy AS (
+  SELECT 0 AS turn, id, ats, slug, company, config, etag, last_modified, watched_at
+  FROM listed
+  WHERE busy
+  ORDER BY watched_at NULLS FIRST, id
+  LIMIT sqlc.arg(busy_rows)
+), due AS (
+  SELECT 1 AS turn, id, ats, slug, company, config, etag, last_modified, watched_at
+  FROM listed
+  WHERE NOT busy AND (watched_at IS NULL OR watched_at <= sqlc.arg(due_before)::timestamptz)
+  ORDER BY watched_at NULLS FIRST, id
+  LIMIT sqlc.arg(max_rows)
+)
 SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified
-FROM boards
-WHERE enabled AND it_state = 'it'
-  AND (watched_at IS NULL OR watched_at <= sqlc.arg(due_before)::timestamptz OR new_at > sqlc.arg(busy_since)::timestamptz)
-ORDER BY watched_at NULLS FIRST, id
+FROM (SELECT * FROM busy UNION ALL SELECT * FROM due) AS pass
+ORDER BY turn, watched_at NULLS FIRST, id
 LIMIT sqlc.arg(max_rows);
 
 -- name: SaveWatched :exec

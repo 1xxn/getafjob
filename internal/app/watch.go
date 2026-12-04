@@ -64,7 +64,7 @@ func (w *watchWorker) Work(ctx context.Context, _ *river.Job[WatchArgs]) error {
 	if err != nil {
 		return err
 	}
-	list, err := w.boards.WatchBoards(ctx, time.Now())
+	list, err := w.boards.WatchBoards(ctx, time.Now(), discovery.MaxWatchBoards)
 	if err != nil {
 		return err
 	}

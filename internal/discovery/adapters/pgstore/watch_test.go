@@ -2,6 +2,7 @@ package pgstore_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -139,7 +140,7 @@ func TestWatchBoards(t *testing.T) {
 	}
 	slugs := func(at time.Time) []string {
 		t.Helper()
-		list, err := st.WatchBoards(ctx, at)
+		list, err := st.WatchBoards(ctx, at, discovery.MaxWatchBoards)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,7 +167,7 @@ func TestWatchBoards(t *testing.T) {
 	if err := st.SaveWatched(ctx, []discovery.BoardState{{ID: id["calm"], Error: "http_503"}}, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	list, err := st.WatchBoards(ctx, now.Add(3*time.Hour))
+	list, err := st.WatchBoards(ctx, now.Add(3*time.Hour), discovery.MaxWatchBoards)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,5 +175,68 @@ func TestWatchBoards(t *testing.T) {
 		if b.Validators != v {
 			t.Errorf("%s: validators %+v, want %+v", b.Slug, b.Validators, v)
 		}
+	}
+}
+
+// Busy boards come first, also when more boards are due than a pass reads, and take two thirds of it at most; they
+// take turns among themselves.
+func TestWatchBoardsBusyFirst(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := context.Background()
+	st := pgstore.New(pool)
+	names := []string{"busy1", "busy2", "busy3", "calm1", "calm2"}
+	var boards []discovery.Board
+	for _, n := range names {
+		boards = append(boards, discovery.Board{ATS: "greenhouse", Slug: n})
+	}
+	if _, _, err := st.ImportBoards(ctx, boards); err != nil {
+		t.Fatal(err)
+	}
+	all, err := st.EnabledBoards(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	it := discovery.RegistryEntry{State: discovery.ITListed, ITJobs: 3}
+	id := map[string]int64{}
+	var states, read []discovery.BoardState
+	for _, b := range all {
+		id[b.Slug] = b.ID
+		busy := strings.HasPrefix(b.Slug, "busy")
+		states = append(states, discovery.BoardState{ID: b.ID, Registry: it, New: busy})
+		if busy {
+			read = append(read, discovery.BoardState{ID: b.ID})
+		}
+	}
+	if err := st.SaveBoardStates(ctx, states, now.Add(-48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveWatched(ctx, read, now); err != nil { // the calm boards are due, never read
+		t.Fatal(err)
+	}
+	slugs := func(at time.Time, n int) []string {
+		t.Helper()
+		list, err := st.WatchBoards(ctx, at, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]string, len(list))
+		for i, b := range list {
+			out[i] = b.Slug
+		}
+		return out
+	}
+	if got := slugs(now.Add(10*time.Minute), 3); !equal(got, []string{"busy1", "busy2", "calm1"}) {
+		t.Fatalf("pass of three: %v", got)
+	}
+	if got := slugs(now.Add(10*time.Minute), 1); !equal(got, []string{"busy1"}) {
+		t.Fatalf("pass of one: %v", got)
+	}
+	if err := st.SaveWatched(ctx, []discovery.BoardState{{ID: id["busy1"]}, {ID: id["busy2"]}, {ID: id["calm1"]}},
+		now.Add(10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := slugs(now.Add(20*time.Minute), 3); !equal(got, []string{"busy3", "busy1", "calm2"}) {
+		t.Fatalf("next pass: %v", got)
 	}
 }
