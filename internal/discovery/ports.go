@@ -143,9 +143,9 @@ type BoardStates interface {
 type Watchlist interface {
 	// LatestJobID returns the newest job of the index (0: none); the jobs a pass adds come after it.
 	LatestJobID(ctx context.Context) (int64, error)
-	// WatchBoards lists at most MaxWatchBoards enabled boards with IT jobs that a pass at now reads: those no pass
-	// read for WatchEvery and the busy ones (a new job within BusyFor), longest unread first.
-	WatchBoards(ctx context.Context, now time.Time) ([]Board, error)
+	// WatchBoards lists at most n enabled boards with IT jobs that a pass at now reads: the busy ones (a new job
+	// within BusyFor) first, BusyRows(n) at most, then those no pass read for WatchEvery; longest unread first.
+	WatchBoards(ctx context.Context, now time.Time, n int) ([]Board, error)
 	// SaveWatched records when a pass read the boards, their validators (unless the read failed) and new jobs; the
 	// registry state stays with the crawl.
 	SaveWatched(ctx context.Context, states []BoardState, at time.Time) error
