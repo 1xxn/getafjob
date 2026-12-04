@@ -579,10 +579,7 @@ func (s *Server) deleteBlocklist(w http.ResponseWriter, r *http.Request, u *iden
 }
 
 func jobRow(ctx context.Context, it matching.Item, now time.Time) views.JobRow {
-	at := it.Posted
-	if at.IsZero() || it.FirstSeen.Before(at) {
-		at = it.FirstSeen
-	}
+	at := it.Appeared()
 	age := -1
 	if !at.IsZero() {
 		age = max(int(now.Sub(at).Hours()/24), 0)
@@ -598,6 +595,7 @@ func jobRow(ctx context.Context, it matching.Item, now time.Time) views.JobRow {
 		ApplyMode: string(applymode.Of(it.URL, it.ApplyURL)),
 		Blocked:   it.Blocked,
 		Age:       age,
+		Appeared:  at,
 		Score:     it.Score,
 		Decision:  string(it.Decision),
 	}

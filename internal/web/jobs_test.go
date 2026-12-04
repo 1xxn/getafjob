@@ -202,6 +202,31 @@ func TestJobPages(t *testing.T) {
 		t.Fatal("filter by freshness and sort failed")
 	}
 
+	// Newest first by default; a row says how long ago the job came out, and the list asks for jobs rated after it
+	// was shown (ADR 0039).
+	latest := strconv.FormatInt(salesID, 10)
+	if goID > salesID {
+		latest = strconv.FormatInt(goID, 10)
+	}
+	if body := a.do(http.MethodGet, "/jobs", nil, session, nil).Body.String(); !strings.Contains(body, `<option value="newest" selected`) ||
+		!strings.Contains(body, `<time datetime=`) || !strings.Contains(body, `hx-get="/jobs/since?latest=`+latest+`"`) {
+		t.Fatal("newest first, row time or live notice missing")
+	}
+	if body := a.do(http.MethodGet, "/jobs/since?latest="+latest, nil, session, nil).Body.String(); strings.Contains(body, "ui-alert") {
+		t.Fatalf("notice without new jobs: %s", body)
+	}
+	if _, _, err := ds.Upsert(ctx, run, discovery.Posting{Source: "arbeitnow", ExternalID: "3", Company: "Acme GmbH",
+		Title: "Senior Go Developer", Location: "Berlin", URL: "https://example.org/3", Description: "Go and PostgreSQL."}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := matching.NewService(c, ms, ms).Run(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if body := a.do(http.MethodGet, "/jobs/since?latest="+latest, nil, session, nil).Body.String(); !strings.Contains(body, "Show 1 new job") ||
+		!strings.Contains(body, `href="/jobs"`) {
+		t.Fatalf("notice of a new job: %s", body)
+	}
+
 	// Employer & keyword blocklist: add Acme GmbH to blocklist
 	blkRec := a.do(http.MethodPost, "/jobs/blocklist", url.Values{"kind": {"company"}, "pattern": {"Acme GmbH"}}, session, nil)
 	if blkRec.Code != http.StatusSeeOther {

@@ -47,7 +47,7 @@ func parseListQuery(v url.Values) listQuery {
 		q.Mode = "form"
 	}
 	if !slices.Contains([]string{"match", "newest", "salary", "company"}, q.Sort) {
-		q.Sort = "match"
+		q.Sort = "newest" // the first applicants get read (ADR 0039)
 	}
 	if n, err := strconv.Atoi(v.Get("page")); err == nil && n >= 1 && n <= 1000 {
 		q.Page = n
@@ -94,7 +94,7 @@ func (q listQuery) url() string {
 	set("source", q.Source, "")
 	set("freshness", q.Freshness, "all")
 	set("mode", q.Mode, "")
-	set("sort", q.Sort, "match")
+	set("sort", q.Sort, "newest")
 	if q.MinSalary > 0 {
 		v.Set("min_salary", strconv.Itoa(q.MinSalary))
 	}
@@ -126,6 +126,35 @@ func SearchFilter(query string) matching.Filter {
 	return parseListQuery(v).filter()
 }
 
+// sinceURL asks how many jobs of the list's filters came after job latest; empty without results.
+func sinceURL(q listQuery, latest int64) string {
+	if latest <= 0 {
+		return ""
+	}
+	q.Page, q.Job = 0, 0
+	v, _ := url.ParseQuery(strings.TrimPrefix(strings.TrimPrefix(q.url(), "/jobs"), "?"))
+	v.Set("latest", strconv.FormatInt(latest, 10))
+	return "/jobs/since?" + v.Encode()
+}
+
+// jobsSince is the job list's live notice: the jobs of its filters that came after the job it was shown with
+// (?latest=), asked again whenever ratings change, so a watch pass's new jobs show without moving the list.
+func (s *Server) jobsSince(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	if u == nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	lq := parseListQuery(r.URL.Query())
+	latest, _ := strconv.ParseInt(r.URL.Query().Get("latest"), 10, 64)
+	n, err := s.Jobs.NewSince(r.Context(), u.ID, lq.filter(), latest)
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	lq.Page, lq.Job = 0, 0
+	s.render(w, r, http.StatusOK, views.JobsSince(sinceURL(lq, latest), lq.url(), n))
+}
+
 func (q listQuery) with(change func(*listQuery)) string {
 	change(&q)
 	return q.url()
@@ -149,6 +178,7 @@ func (s *Server) jobsPage(w http.ResponseWriter, r *http.Request, u *identity.Us
 		Source: f.Source, MinSalary: f.MinSalary, Freshness: lq.Freshness, Mode: lq.Mode, Sort: f.Sort,
 		Total: l.Total, Page: f.Page, Pages: (l.Total + matching.PageSize - 1) / matching.PageSize,
 		Counts: map[string]int{}, BlockedCount: l.BlockedCount, Back: lq.url(), SaveQuery: lq.saveQuery(),
+		SinceURL: sinceURL(lq, l.Latest),
 	}
 	for k, n := range l.Counts {
 		d.Counts[string(k)] = n

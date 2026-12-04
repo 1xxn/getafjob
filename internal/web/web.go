@@ -149,6 +149,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /jobs/import", s.limited(s.page(s.importJob)))
 	mux.Handle("POST /jobs/crawl", s.limited(s.page(s.triggerCrawl)))
 	mux.Handle("GET /jobs/crawl/status", s.page(s.crawlStatus))
+	mux.Handle("GET /jobs/since", s.page(s.jobsSince))
 	mux.Handle("POST /jobs/boards", s.limited(s.page(s.addBoard)))
 	mux.Handle("POST /jobs/blocklist", s.page(s.addBlocklist))
 	mux.Handle("POST /jobs/blocklist/delete", s.page(s.deleteBlocklist))

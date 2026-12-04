@@ -41,7 +41,10 @@ WHERE m.user_id = sqlc.arg(user_id) AND j.status = 'open'
   -- The minimum salary is in EUR: only jobs that state a salary in EUR pass it.
   AND (sqlc.arg(min_salary)::integer = 0 OR (coalesce(j.salary_currency, 'EUR') = 'EUR'
     AND coalesce(j.salary_max, j.salary_min, 0) >= sqlc.arg(min_salary)::integer))
-  AND (sqlc.arg(freshness_days)::integer = 0 OR coalesce(j.posted::timestamptz, j.first_seen) >= (now() - (sqlc.arg(freshness_days)::text || ' days')::interval))
+  -- A job appeared on its posting date when that is older than the day it was found, else when it was found
+  -- (matching.Item.Appeared).
+  AND (sqlc.arg(freshness_days)::integer = 0 OR CASE WHEN j.posted < (j.first_seen AT TIME ZONE 'UTC')::date THEN j.posted::timestamp AT TIME ZONE 'UTC' ELSE j.first_seen END >= (now() - (sqlc.arg(freshness_days)::text || ' days')::interval))
+  AND (sqlc.arg(after_job)::bigint = 0 OR j.id > sqlc.arg(after_job)::bigint)
   AND (sqlc.narg(seen_after)::timestamptz IS NULL OR j.first_seen > sqlc.narg(seen_after)::timestamptz)
   AND (sqlc.narg(seen_before)::timestamptz IS NULL OR j.first_seen <= sqlc.narg(seen_before)::timestamptz)
   AND (sqlc.arg(query)::text = '' OR j.search @@ (websearch_to_tsquery('simple', sqlc.arg(query)::text)
@@ -75,12 +78,16 @@ WHERE m.user_id = sqlc.arg(user_id) AND j.status = 'open'
           FROM '^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/?#]*@)?([^/:?#]+)')), '.') AS host) x
       WHERE x.host = p OR x.host LIKE '%.' || p)))
 ORDER BY
-  CASE WHEN sqlc.arg(sort)::text = 'newest' THEN coalesce(j.posted::timestamptz, j.first_seen) END DESC NULLS LAST,
+  CASE WHEN sqlc.arg(sort)::text = 'newest' THEN CASE WHEN j.posted < (j.first_seen AT TIME ZONE 'UTC')::date THEN j.posted::timestamp AT TIME ZONE 'UTC' ELSE j.first_seen END END DESC NULLS LAST,
   CASE WHEN sqlc.arg(sort)::text = 'salary' THEN coalesce(j.salary_max, j.salary_min, 0) END DESC NULLS LAST,
   CASE WHEN sqlc.arg(sort)::text = 'company' THEN lower(j.company) END ASC,
   CASE WHEN sqlc.arg(sort)::text = 'match' OR sqlc.arg(sort)::text = '' THEN m.score END DESC,
   j.id DESC
 LIMIT sqlc.arg(page_size)::integer OFFSET sqlc.arg(page_offset)::integer;
+
+-- name: LatestMatchedJob :one
+-- The newest job the user has a result for; jobs after it are new to their lists.
+SELECT coalesce(max(job_id), 0)::bigint FROM matches WHERE user_id = $1;
 
 -- name: MatchCounts :many
 SELECT m.decision, count(*)::bigint AS n FROM matches m JOIN jobs j ON j.id = m.job_id
