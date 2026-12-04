@@ -4,6 +4,10 @@ INSERT INTO crawl_runs (started_at, sources, watch) VALUES ($1, $2, sqlc.arg(wat
 -- name: FinishRun :exec
 UPDATE crawl_runs SET finished_at = $2, stats = $3, errors = $4 WHERE id = $1;
 
+-- name: LatestJobID :one
+-- The newest job of the index; the jobs a watch pass adds come after it.
+SELECT coalesce(max(id), 0)::bigint FROM jobs;
+
 -- name: LatestCrawlRun :one
 SELECT id, started_at, finished_at, sources, stats, errors
 FROM crawl_runs

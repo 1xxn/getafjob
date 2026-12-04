@@ -747,6 +747,18 @@ func (q *Queries) LatestCrawlRun(ctx context.Context) (LatestCrawlRunRow, error)
 	return i, err
 }
 
+const latestJobID = `-- name: LatestJobID :one
+SELECT coalesce(max(id), 0)::bigint FROM jobs
+`
+
+// The newest job of the index; the jobs a watch pass adds come after it.
+func (q *Queries) LatestJobID(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, latestJobID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const lockMatchKey = `-- name: LockMatchKey :exec
 SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
 `

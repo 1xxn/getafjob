@@ -42,12 +42,20 @@ type Stats struct {
 	Users     int              `json:"users"`
 	Jobs      int              `json:"jobs"`
 	Decisions map[Decision]int `json:"decisions"`
+	// Fits counts the jobs per user that fit (match or maybe).
+	Fits map[uuid.UUID]int `json:"-"`
 }
 
 // Run matches all open jobs for users, or for every user with a profile when users is empty. Jobs are read once
 // for all users.
 func (s *Service) Run(ctx context.Context, users []uuid.UUID) (Stats, error) {
-	st := Stats{Decisions: map[Decision]int{}}
+	return s.RunAfter(ctx, users, 0)
+}
+
+// RunAfter matches the open jobs after job ID after (the new ones of a watch pass, ADR 0039) like Run; the results
+// of older jobs stay as they are.
+func (s *Service) RunAfter(ctx context.Context, users []uuid.UUID, after int64) (Stats, error) {
+	st := Stats{Decisions: map[Decision]int{}, Fits: map[uuid.UUID]int{}}
 	if len(users) == 0 {
 		var err error
 		if users, err = s.profiles.Users(ctx); err != nil {
@@ -70,7 +78,7 @@ func (s *Service) Run(ctx context.Context, users []uuid.UUID) (Stats, error) {
 	if len(users) == 0 {
 		return st, nil
 	}
-	for after := int64(0); ; {
+	for after := max(after, 0); ; {
 		jobs, err := s.jobs.OpenJobs(ctx, after, page)
 		if err != nil {
 			return st, err
@@ -90,6 +98,9 @@ func (s *Service) Run(ctx context.Context, users []uuid.UUID) (Stats, error) {
 			for k := range prepared {
 				rs[k] = matchers[i].EvaluatePrepared(prepared[k], now)
 				st.Decisions[rs[k].Decision]++
+				if rs[k].Decision != Skip {
+					st.Fits[u]++
+				}
 			}
 			if err := s.store.SaveMatches(ctx, u, rs, now); err != nil {
 				return st, err

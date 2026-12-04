@@ -60,6 +60,10 @@ func (w *watchWorker) Work(ctx context.Context, _ *river.Job[WatchArgs]) error {
 	if err != nil {
 		return err
 	}
+	latest, err := w.boards.LatestJobID(ctx)
+	if err != nil {
+		return err
+	}
 	list, err := w.boards.WatchBoards(ctx, time.Now())
 	if err != nil {
 		return err
@@ -80,8 +84,9 @@ func (w *watchWorker) Work(ctx context.Context, _ *river.Job[WatchArgs]) error {
 	if added == 0 {
 		return nil
 	}
+	// Only the new jobs are rated, so they reach the lists within seconds (ADR 0039).
 	if c, err := river.ClientFromContextSafely[pgx.Tx](ctx); err == nil {
-		if _, err := c.Insert(ctx, MatchArgs{}, nil); err != nil {
+		if _, err := c.Insert(ctx, MatchArgs{AfterJob: latest}, nil); err != nil {
 			w.logger.WarnContext(ctx, "matching not queued", "err", err)
 		}
 	}
