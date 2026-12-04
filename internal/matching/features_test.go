@@ -65,9 +65,9 @@ func TestSimilarityInWords(t *testing.T) {
 	for _, tt := range []struct {
 		job  []float32
 		code string
-	}{{[]float32{1, 0}, "similarity.high"}, {[]float32{0.5, 0.866}, "similarity.some"}, {[]float32{0, 1}, "similarity.low"}} {
+	}{{[]float32{1, 0}, "similarity.high"}, {[]float32{0.4, 0.9165}, "similarity.some"}, {[]float32{0, 1}, "similarity.low"}} {
 		j := Job{Title: "Go Developer", Description: "Go"}
-		emb := fixedEmbedder{ProfileText(c): {1, 0}, embedText(j): tt.job}
+		emb := fixedEmbedder{ProfileText(c): {1, 0}, jobText(j.Title, j.Description): tt.job}
 		r := NewMatcher(c, emb).Evaluate(j, now)
 		if !slices.ContainsFunc(r.Reasons, func(rs Reason) bool { return rs.Code == tt.code && len(rs.Params) == 0 }) {
 			t.Errorf("%v: %+v, want %s", tt.job, r.Reasons, tt.code)

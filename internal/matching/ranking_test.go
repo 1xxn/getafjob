@@ -34,8 +34,8 @@ type rankingSet struct {
 // when the ranking gets better. Lower one only for a change that is right on its own, named in the PR (the larger
 // skill dictionary finds that d2 asks for MLOps the data profile lacks, which moves it from 2nd to 4th).
 const (
-	minNDCGModel     = 0.94
-	minPairsModel    = 0.87
+	minNDCGModel     = 0.96
+	minPairsModel    = 0.93
 	minNDCGRules     = 0.915
 	minPairsRules    = 0.765
 	rankingModelDims = 256
@@ -127,7 +127,7 @@ func TestWriteRankingModel(t *testing.T) {
 	set := loadRankingSet(t)
 	var texts []string
 	for _, j := range set.Jobs {
-		texts = append(texts, embedText(Job{Title: j.Title, Description: j.Description}))
+		texts = append(texts, jobText(j.Title, j.Description))
 	}
 	for _, p := range set.Profiles {
 		texts = append(texts, ProfileText(p.Criteria))
@@ -135,6 +135,12 @@ func TestWriteRankingModel(t *testing.T) {
 	if err := embed.Subset(full, "testdata/embed", texts, rankingModelDims); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// jobText is the text a job's vector is made of.
+func jobText(title, desc string) string {
+	j := Job{Title: title, Description: desc}
+	return embedText(j, Prepare(j, nil).skills)
 }
 
 // graded is one job of a profile: its relevance and the key the rules sort it by.

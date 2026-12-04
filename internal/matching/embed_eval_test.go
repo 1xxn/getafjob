@@ -25,7 +25,7 @@ func TestRankingFullModel(t *testing.T) {
 	set := loadRankingSet(t)
 	var texts []string
 	for _, j := range set.Jobs {
-		texts = append(texts, embedText(Job{Title: j.Title, Description: j.Description}))
+		texts = append(texts, jobText(j.Title, j.Description))
 	}
 	for _, p := range set.Profiles {
 		texts = append(texts, ProfileText(p.Criteria))
