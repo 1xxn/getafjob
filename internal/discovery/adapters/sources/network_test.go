@@ -129,7 +129,11 @@ func TestNetwork(t *testing.T) {
 			t.Logf("%d postings (%d valid), complete %v", len(b.Postings), valid, b.Complete)
 			if d, ok := src.(discovery.Detailer); ok {
 				p := b.Postings[0]
-				if err := d.Details(ctx, &p); err != nil || p.Description == "" || p.Title == "" {
+				err := d.Details(ctx, &p)
+				if limited(err) {
+					t.Skipf("rate limited upstream: %v", err)
+				}
+				if err != nil || p.Description == "" || p.Title == "" {
 					t.Fatalf("details: %v (title %q, description %d bytes)", err, p.Title, len(p.Description))
 				}
 				t.Logf("first: %s | %s | %s", p.Title, p.Company, p.Location)
@@ -231,8 +235,9 @@ func TestCatalog(t *testing.T) {
 	}
 }
 
-// limited reports a rate limit or a bot check upstream.
+// limited reports a rate limit, a bot check or a dropped connection upstream (StepStone resets CI addresses).
 func limited(err error) bool {
 	var se *discovery.SourceError
-	return sources.Status(err) == http.StatusTooManyRequests || (errors.As(err, &se) && se.Code == sources.BotCheck)
+	return sources.Status(err) == http.StatusTooManyRequests ||
+		(errors.As(err, &se) && (se.Code == sources.BotCheck || se.Code == "network_reset"))
 }
