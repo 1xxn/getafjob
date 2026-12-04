@@ -58,13 +58,13 @@ SELECT p.preferences FROM profiles p JOIN users u ON u.id = p.user_id
 WHERE u.disabled_at IS NULL AND p.preferences IS NOT NULL ORDER BY p.user_id;
 
 -- name: ListWorkExperiences :many
-SELECT id, user_id, company, title, location, workplace_type, start_date, end_date, is_current, sealed_bullets, sort_order, created_at, updated_at, sealed
+SELECT id, user_id, sort_order, created_at, updated_at, sealed
 FROM work_experiences
 WHERE user_id = $1
 ORDER BY sort_order ASC, created_at ASC;
 
 -- name: GetWorkExperience :one
-SELECT id, user_id, company, title, location, workplace_type, start_date, end_date, is_current, sealed_bullets, sort_order, created_at, updated_at, sealed
+SELECT id, user_id, sort_order, created_at, updated_at, sealed
 FROM work_experiences
 WHERE id = $1 AND user_id = $2;
 
@@ -73,11 +73,9 @@ INSERT INTO work_experiences (id, user_id, sealed, sort_order, created_at, updat
 VALUES ($1, $2, $3, $4, $5, $6);
 
 -- name: UpdateWorkExperience :execrows
--- Writes the sealed record and blanks the plain columns of a row from before sealing; keeps sort_order (only
--- UpdateWorkExperienceOrder moves an entry).
+-- Writes the sealed record; keeps sort_order (only UpdateWorkExperienceOrder moves an entry).
 UPDATE work_experiences
-SET sealed = $3, updated_at = $4, company = '', title = '', location = '', workplace_type = '', start_date = '',
-  end_date = '', is_current = false, sealed_bullets = NULL
+SET sealed = $3, updated_at = $4
 WHERE id = $1 AND user_id = $2;
 
 -- name: UpdateWorkExperienceOrder :execrows
@@ -93,13 +91,13 @@ WHERE id = $1 AND user_id = $2;
 SELECT count(*) FROM work_experiences WHERE user_id = $1;
 
 -- name: ListEducations :many
-SELECT id, user_id, institution, degree, field_of_study, start_date, end_date, is_current, grade, sort_order, created_at, updated_at, sealed
+SELECT id, user_id, sort_order, created_at, updated_at, sealed
 FROM educations
 WHERE user_id = $1
 ORDER BY sort_order ASC, created_at ASC;
 
 -- name: GetEducation :one
-SELECT id, user_id, institution, degree, field_of_study, start_date, end_date, is_current, grade, sort_order, created_at, updated_at, sealed
+SELECT id, user_id, sort_order, created_at, updated_at, sealed
 FROM educations
 WHERE id = $1 AND user_id = $2;
 
@@ -108,11 +106,9 @@ INSERT INTO educations (id, user_id, sealed, sort_order, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6);
 
 -- name: UpdateEducation :execrows
--- Writes the sealed record and blanks the plain columns of a row from before sealing; keeps sort_order (only
--- UpdateEducationOrder moves an entry).
+-- Writes the sealed record; keeps sort_order (only UpdateEducationOrder moves an entry).
 UPDATE educations
-SET sealed = $3, updated_at = $4, institution = '', degree = '', field_of_study = '', start_date = '', end_date = '',
-  is_current = false, grade = ''
+SET sealed = $3, updated_at = $4
 WHERE id = $1 AND user_id = $2;
 
 -- name: UpdateEducationOrder :execrows
@@ -123,12 +119,6 @@ WHERE id = $1 AND user_id = $2;
 -- name: DeleteEducation :execrows
 DELETE FROM educations
 WHERE id = $1 AND user_id = $2;
-
--- name: UnsealedStationUsers :many
--- Users with positions or degrees from before sealing (system context, for the worker).
-SELECT user_id FROM work_experiences WHERE sealed IS NULL
-UNION
-SELECT user_id FROM educations WHERE sealed IS NULL;
 
 -- name: CountEducations :one
 SELECT count(*) FROM educations WHERE user_id = $1;

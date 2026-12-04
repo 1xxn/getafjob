@@ -179,19 +179,12 @@ type Document struct {
 }
 
 type Education struct {
-	ID           uuid.UUID
-	UserID       uuid.UUID
-	Institution  string
-	Degree       string
-	FieldOfStudy string
-	StartDate    string
-	EndDate      string
-	IsCurrent    bool
-	Grade        string
-	SortOrder    int32
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	Sealed       []byte
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	SortOrder int32
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Sealed    []byte
 }
 
 type Invitation struct {
@@ -512,18 +505,10 @@ type WebauthnChallenge struct {
 }
 
 type WorkExperience struct {
-	ID            uuid.UUID
-	UserID        uuid.UUID
-	Company       string
-	Title         string
-	Location      string
-	WorkplaceType string
-	StartDate     string
-	EndDate       string
-	IsCurrent     bool
-	SealedBullets []byte
-	SortOrder     int32
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	Sealed        []byte
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	SortOrder int32
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Sealed    []byte
 }
