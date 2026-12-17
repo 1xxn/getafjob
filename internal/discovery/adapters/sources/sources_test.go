@@ -246,6 +246,14 @@ func TestSources(t *testing.T) {
 			// the job list embedded in the page; a job without an id is left out, a non-https link dropped (#768)
 			"GET https://www.atlassian.com/company/careers/all-jobs": {"all-jobs.html"},
 		}, func(_ *testing.T, c *sources.Client) discovery.Source { return sources.NewAtlassian(c) }},
+		{"rippling", map[string][]string{
+			// one entry per work location; a job is listed once with every place (#768)
+			"GET https://api.rippling.com/platform/api/ats/v1/board/example/jobs":                                      {"jobs.json"},
+			"GET https://api.rippling.com/platform/api/ats/v1/board/example/jobs/11111111-1111-4111-8111-111111111111": {"detail1.json"},
+			"GET https://api.rippling.com/platform/api/ats/v1/board/example/jobs/22222222-2222-4222-8222-222222222222": {"detail2.json"},
+		}, func(t *testing.T, c *sources.Client) discovery.Source {
+			return board(t, c, "rippling", "example", "Example", "")
+		}},
 		{"google", map[string][]string{
 			"GET https://www.google.com/about/careers/applications/jobs/feed.xml": {"feed.xml"},
 		}, func(_ *testing.T, c *sources.Client) discovery.Source { return sources.NewGoogle(c) }},

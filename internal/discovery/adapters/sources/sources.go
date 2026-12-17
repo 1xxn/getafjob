@@ -92,6 +92,8 @@ func FromBoard(c *Client, b Board) (discovery.Source, error) {
 		}
 		return &Sitemap{c: c, name: slug, company: company, rawURL: cfg.URL, pattern: rx, complete: cfg.Complete,
 			employers: cfg.Employers}, nil
+	case "rippling":
+		return &Rippling{c: c, slug: slug, company: or(company, pretty(slug))}, nil
 	case "greenhouse":
 		return &Greenhouse{c: c, board: slug, company: company}, nil
 	case "ashby":

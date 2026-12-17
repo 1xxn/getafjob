@@ -217,6 +217,7 @@
     {"ats": "oracle", "slug": "oracle", "company": "Oracle", "config": {"host": "eeho.fa.us2.oraclecloud.com", "site": "CX_45001"}},
     {"ats": "sitemap", "slug": "shopify", "company": "Shopify", "config": {"url": "https://www.shopify.com/careers/sitemap.xml", "pattern": "/careers/[a-z0-9-]+_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"}},
     {"ats": "sitemap", "slug": "etsy", "company": "Etsy", "config": {"url": "https://careers.etsy.com/sitemap.xml", "pattern": "/jobs/[a-z0-9-]+-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"}},
-    {"ats": "sitemap", "slug": "intuit", "company": "Intuit", "config": {"url": "https://jobs.intuit.com/sitemap.xml", "pattern": "/job/[^/]+/[^/]+/27595/([0-9]+)"}}
+    {"ats": "sitemap", "slug": "intuit", "company": "Intuit", "config": {"url": "https://jobs.intuit.com/sitemap.xml", "pattern": "/job/[^/]+/[^/]+/27595/([0-9]+)"}},
+    {"ats": "rippling", "slug": "rippling", "company": "Rippling"}
   ]
 }
