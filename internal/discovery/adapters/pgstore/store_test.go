@@ -97,7 +97,8 @@ func TestCrawl(t *testing.T) {
 	pool := dbtest.AppPool(t)
 	ctx := context.Background()
 	now := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
-	svc := discovery.NewService(pgstore.New(pool)).WithClock(func() time.Time { return now })
+	// One source at a time: sources are stored as they answer (#757), and this test wants the company board first.
+	svc := discovery.NewService(pgstore.New(pool)).WithClock(func() time.Time { return now }).WithParallelism(1)
 
 	acme := &source{name: "greenhouse:acme", batch: discovery.Batch{Complete: true, Postings: []discovery.Posting{
 		posting("greenhouse:acme", "1", "ACME GmbH", "Backend Engineer (m/w/d)", "Berlin"),
@@ -112,7 +113,7 @@ func TestCrawl(t *testing.T) {
 	}}}
 
 	// Crawl 1: new jobs; job-board copies of company jobs are duplicates.
-	rep, err := svc.Crawl(ctx, []discovery.Source{board, acme})
+	rep, err := svc.Crawl(ctx, []discovery.Source{acme, board})
 	if err != nil {
 		t.Fatal(err)
 	}
