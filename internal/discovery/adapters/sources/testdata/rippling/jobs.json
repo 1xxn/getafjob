@@ -1,0 +1,3 @@
+[{"uuid":"11111111-1111-4111-8111-111111111111","name":"Platform Engineer","department":{"id":"Engineering","label":"Engineering"},"url":"https://ats.rippling.com/example/jobs/11111111-1111-4111-8111-111111111111","workLocation":{"label":"Berlin, Germany","id":"Berlin"}},
+ {"uuid":"11111111-1111-4111-8111-111111111111","name":"Platform Engineer","department":{"id":"Engineering","label":"Engineering"},"url":"https://ats.rippling.com/example/jobs/11111111-1111-4111-8111-111111111111","workLocation":{"label":"Remote (Germany)","id":"RemoteDE"}},
+ {"uuid":"22222222-2222-4222-8222-222222222222","name":"Account Executive DACH","department":{"id":"Sales","label":"Sales"},"url":"javascript:void(0)","workLocation":{"label":"Munich, Germany","id":"Munich"}}]
