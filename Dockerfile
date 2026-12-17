@@ -4,7 +4,7 @@
 #   runner: browser runner on headless-shell (Chromium with sandbox, non-root)
 #   egress: smokescreen egress proxy (blocks private networks and cloud metadata)
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie@sha256:b54b2639de8c1bfe538ec5ffc45f29b1932235ac5f6d63c059853646677112d9 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
@@ -24,7 +24,7 @@ RUN mkdir -p /out/blobs
 
 # Static embedding model for matching (ADR 0029): a pinned revision checked against its SHA-256, cut to 256
 # columns as float16 (about 54 MB). Nothing is downloaded at run time.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie@sha256:b54b2639de8c1bfe538ec5ffc45f29b1932235ac5f6d63c059853646677112d9 AS embed
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS embed
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath
 ARG EMBED_MODEL=https://huggingface.co/sentence-transformers/static-similarity-mrl-multilingual-v1/resolve/b68f4122911bcffcd6e1f695f2d99cd6788972d8/0_StaticEmbedding
 ADD --checksum=sha256:8245ab78ee71dded845a82d2270fcb9e785b29dad0e1619f69d5390c47d9ba00 ${EMBED_MODEL}/model.safetensors /upstream/model.safetensors
@@ -39,7 +39,7 @@ COPY deploy/embed/LICENSE deploy/embed/NOTICE /out/embed/
 
 # smokescreen comes from the build module in deploy/egress: a pinned release with dependencies raised to
 # versions without known vulnerabilities (go.sum verified, Renovate-managed).
-FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie@sha256:b54b2639de8c1bfe538ec5ffc45f29b1932235ac5f6d63c059853646677112d9 AS smokescreen
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS smokescreen
 ARG TARGETOS
 ARG TARGETARCH
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath
