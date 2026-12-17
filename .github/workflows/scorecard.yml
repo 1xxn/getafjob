@@ -35,6 +35,14 @@ jobs:
           results_file: results.sarif
           results_format: sarif
           publish_results: true
+      # Scorecard writes several SARIF runs of one tool; code scanning wants one run per tool and category and
+      # reports a configuration error otherwise. Results refer to rules by id, so the merged run drops rule indexes.
+      - name: Merge SARIF runs
+        run: |
+          jq '.runs |= [.[0] + {
+                tool: {driver: (.[0].tool.driver + {rules: ([.[].tool.driver.rules[]?] | unique_by(.id))})},
+                results: [.[].results[]? | del(.ruleIndex, .rule.index)]}]' results.sarif > merged.sarif
+          mv merged.sarif results.sarif
       - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: results.sarif
