@@ -147,3 +147,19 @@ func FuzzJobPostings(f *testing.F) {
 		}
 	})
 }
+
+// Microdata whose values sit in content attributes on any element, as Shopify marks up its jobs, reads like meta
+// (#768).
+func TestMicrodataContentOnAnyElement(t *testing.T) {
+	page := []byte(`<article itemscope itemtype="https://schema.org/JobPosting">
+		<span itemprop="title" content="Platform Engineer, Example"></span>
+		<span itemprop="datePosted" content="2026-12-01"></span>
+		<span itemprop="jobLocation" itemtype="https://schema.org/Place" itemscope><span itemprop="address" content="Remote - Germany"></span></span>
+		<div itemprop="description"><p>Run the platform.</p></div>
+	</article>`)
+	jobs := sources.JobPostings(page)
+	if len(jobs) != 1 || jobs[0].Title != "Platform Engineer, Example" || jobs[0].Posted != "2026-12-01" ||
+		len(jobs[0].Locations) != 1 || jobs[0].Locations[0] != "Remote - Germany" {
+		t.Fatalf("jobs %+v", jobs)
+	}
+}
