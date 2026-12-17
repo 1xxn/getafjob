@@ -607,3 +607,21 @@ func TestEightfoldKeepsReadPages(t *testing.T) {
 		t.Fatal("first page failed without an error")
 	}
 }
+
+// A search by employer name keeps only that employer's jobs, a page or a few per location (#768).
+func TestLinkedInEmployers(t *testing.T) {
+	c, _ := client(t, "linkedin", map[string][]string{
+		"GET https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?f_TPR=r2592000&keywords=Musterwerke&location=Germany&sortBy=DD&start=0": {"search.html"},
+	})
+	s := sources.NewLinkedIn(c, nil, "Germany")
+	s.Employers, s.EmployerPages = []string{"Musterwerke"}, 1
+	b, err := s.Fetch(context.Background())
+	if err != nil || len(b.Postings) == 0 {
+		t.Fatalf("%d postings, %v", len(b.Postings), err)
+	}
+	for _, p := range b.Postings {
+		if p.Company != "Musterwerke GmbH" {
+			t.Errorf("kept %q of %q", p.Title, p.Company)
+		}
+	}
+}
