@@ -1,0 +1,31 @@
+{
+  "complete": true,
+  "postings": [
+    {
+      "Source": "oracle:example",
+      "ExternalID": "100001",
+      "Company": "Example Cloud",
+      "Title": "Senior Site Reliability Engineer",
+      "Location": "BERLIN, Germany; MUNICH, Germany",
+      "URL": "https://careers.example.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/100001",
+      "ApplyURL": "",
+      "Description": "Run Kubernetes for Example Cloud.\n\n• On call\n\nGo, Terraform",
+      "Posted": "2026-12-16",
+      "Workplace": "hybrid",
+      "Extra": null
+    },
+    {
+      "Source": "oracle:example",
+      "ExternalID": "100002",
+      "Company": "Example Cloud",
+      "Title": "Cloud Platform Engineer",
+      "Location": "Germany",
+      "URL": "https://careers.example.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/100002",
+      "ApplyURL": "",
+      "Description": "Build the platform.",
+      "Posted": "2026-12-10",
+      "Workplace": "remote",
+      "Extra": null
+    }
+  ]
+}

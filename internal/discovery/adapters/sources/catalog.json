@@ -211,6 +211,7 @@
     {"ats": "sitemap", "slug": "bite-jobs", "company": "BITE", "config": {"url": "https://jobs.b-ite.com/sitemap.xml.gz", "pattern": "^https://jobs\\.b-ite\\.com/jobposting/([0-9a-f]{40})$", "employers": true}},
     {"ats": "sitemap", "slug": "meta", "company": "Meta", "config": {"url": "https://www.metacareers.com/jobs/sitemap.xml", "pattern": "/profile/job_details/([0-9]+)/"}},
     {"ats": "sitemap", "slug": "teamviewer", "company": "TeamViewer", "config": {"url": "https://careers.teamviewer.com/sitemap.xml", "pattern": "/jobs/([0-9]+)-"}},
-    {"ats": "workable", "slug": "huggingface", "company": "Hugging Face"}
+    {"ats": "workable", "slug": "huggingface", "company": "Hugging Face"},
+    {"ats": "oracle", "slug": "oracle", "company": "Oracle", "config": {"host": "eeho.fa.us2.oraclecloud.com", "site": "CX_45001"}}
   ]
 }
