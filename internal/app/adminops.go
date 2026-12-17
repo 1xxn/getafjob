@@ -1,8 +1,11 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -73,6 +76,8 @@ func (o adminOps) Sources(ctx context.Context, q, state string, limit int) (list
 		where = append(where, "enabled AND last_error IS NOT NULL AND last_error <> ''")
 	case "disabled":
 		where = append(where, "NOT enabled")
+	case "catalog": // the curated employers of the catalog and those an admin added (#768)
+		where = append(where, "origin = 'admin'")
 	case "it", "none", "gone", "unknown":
 		args = append(args, state)
 		where = append(where, "enabled AND it_state = $"+strconv.Itoa(len(args)))
@@ -244,4 +249,52 @@ func (o adminOps) CrawlActivity(ctx context.Context, now time.Time) (a web.Crawl
 		return err
 	})
 	return a, err
+}
+
+// FixedSources reports the sources of the last full crawl that are not registry boards (no "system:" prefix, and
+// Apple by country): open jobs, the last time one was seen, the crawl's error. Without an open job or with an
+// error first (#768).
+func (o adminOps) FixedSources(ctx context.Context) (out []web.FixedSource, err error) {
+	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
+		var names []string
+		var errs []byte
+		err := tx.QueryRow(ctx, `SELECT sources, coalesce(errors, '{}'::jsonb) FROM crawl_runs
+			WHERE finished_at IS NOT NULL AND NOT watch ORDER BY id DESC LIMIT 1`).Scan(&names, &errs)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var codes map[string]string
+		_ = json.Unmarshal(errs, &codes) // a malformed record only hides the codes
+		var fixed []string
+		for _, n := range names {
+			if !strings.Contains(n, ":") || strings.HasPrefix(n, "apple:") {
+				fixed = append(fixed, n)
+			}
+		}
+		rows, err := tx.Query(ctx, `SELECT s, count(j.id) FILTER (WHERE j.status = 'open'), max(j.last_seen)
+			FROM unnest($1::text[]) s LEFT JOIN jobs j ON j.source = s GROUP BY s`, fixed)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (web.FixedSource, error) {
+			var f web.FixedSource
+			err := r.Scan(&f.Name, &f.Open, &f.LastSeen)
+			f.Error = codes[f.Name]
+			return f, err
+		})
+		return err
+	})
+	slices.SortFunc(out, func(a, b web.FixedSource) int {
+		bad := func(f web.FixedSource) int {
+			if f.Error != "" || f.Open == 0 {
+				return 0
+			}
+			return 1
+		}
+		return cmp.Or(cmp.Compare(bad(a), bad(b)), cmp.Compare(a.Name, b.Name))
+	})
+	return out, err
 }

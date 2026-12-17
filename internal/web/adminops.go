@@ -86,6 +86,17 @@ type AdminOps interface {
 	// CrawlActivity is what the crawl and watch queues run or hold at now and the progress of the runs under way
 	// (#755).
 	CrawlActivity(ctx context.Context, now time.Time) (CrawlActivity, error)
+	// FixedSources reports the sources every crawl reads besides the boards: their open jobs, when a job of theirs
+	// was seen last and the error of the last full crawl (#768).
+	FixedSources(ctx context.Context) ([]FixedSource, error)
+}
+
+// FixedSource is a source every crawl reads besides the registry boards (Google, Amazon, portals, ...).
+type FixedSource struct {
+	Name     string
+	Open     int
+	LastSeen *time.Time
+	Error    string
 }
 
 // CrawlActivity is what the crawl queues do now (#755).
@@ -160,6 +171,15 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, u *identit
 		}
 		live := s.crawlLive(r.Context())
 		d.Live = &live
+		if fixed, err := s.Ops.FixedSources(r.Context()); err == nil {
+			for _, f := range fixed {
+				row := views.AdminFixedRow{Name: f.Name, Open: f.Open, Error: f.Error}
+				if f.LastSeen != nil {
+					row.LastSeen = views.When(r.Context(), *f.LastSeen)
+				}
+				d.Fixed = append(d.Fixed, row)
+			}
+		}
 		if c, err := s.Discovery.Coverage(r.Context(), coverageDays); err == nil {
 			d.Coverage = adminCoverage(c)
 		}

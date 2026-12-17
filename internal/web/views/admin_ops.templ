@@ -2,6 +2,7 @@ package views
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/1xxn/getafjob/internal/web/views/ui"
@@ -42,6 +43,13 @@ type AdminSourcesData struct {
 	JobSystems                       *AdminJobSystems // nil: no URL index read yet
 	Lag                              *AdminLag        // nil: could not be read
 	Live                             *AdminCrawlLiveData
+	Fixed                            []AdminFixedRow // sources every crawl reads besides the boards
+}
+
+// AdminFixedRow is a fixed source: open jobs, when one was seen last, the error of the last crawl (#768).
+type AdminFixedRow struct {
+	Name, LastSeen, Error string
+	Open                  int
 }
 
 // AdminCrawlLiveData is the live crawl panel (#755): what the crawl queues run or hold and how far each run is.
@@ -219,6 +227,9 @@ templ AdminSourcesPage(d AdminSourcesData) {
 		if d.Live != nil {
 			@AdminCrawlLive(*d.Live)
 		}
+		if len(d.Fixed) > 0 {
+			@adminFixedSources(d.Fixed)
+		}
 		<div class="adm-toolbar">
 			<form method="get" action="/admin/sources" class="adm-filter" role="search">
 				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "q", Label: T(ctx, "admin.sources.search"), HideLabel: true},
@@ -227,6 +238,7 @@ templ AdminSourcesPage(d AdminSourcesData) {
 					Options: []ui.Option{{Value: "", Label: T(ctx, "admin.sources.state.all"), Selected: d.State == ""},
 						{Value: "failing", Label: T(ctx, "admin.sources.state.failing"), Selected: d.State == "failing"},
 						{Value: "disabled", Label: T(ctx, "admin.sources.state.disabled"), Selected: d.State == "disabled"},
+						{Value: "catalog", Label: T(ctx, "admin.sources.state.catalog"), Selected: d.State == "catalog"},
 						{Value: "it", Label: T(ctx, "admin.sources.state.it"), Selected: d.State == "it"},
 						{Value: "none", Label: T(ctx, "admin.sources.state.none"), Selected: d.State == "none"},
 						{Value: "gone", Label: T(ctx, "admin.sources.state.gone"), Selected: d.State == "gone"},
@@ -514,5 +526,45 @@ templ AdminCrawlLive(d AdminCrawlLiveData) {
 				<p class="adm-meta">{ T(ctx, "admin.live.elapsed", "time", r.Elapsed, "updated", r.Updated) }</p>
 			</div>
 		}
+	</section>
+}
+
+// adminFixedSources lists the sources every crawl reads besides the boards, those without an open job or with an
+// error first, so a source that stops answering shows (#768).
+templ adminFixedSources(rows []AdminFixedRow) {
+	<section class="stack adm-fixed" aria-labelledby="adm-fixed">
+		<h2 id="adm-fixed">{ T(ctx, "admin.fixed.title") }</h2>
+		<p class="app-hint">{ T(ctx, "admin.fixed.intro") }</p>
+		<div class="adm-table" role="region" tabindex="0" aria-label={ T(ctx, "admin.fixed.title") }>
+			<table class="ui-table">
+				<thead>
+					<tr>
+						<th scope="col">{ T(ctx, "admin.fixed.source") }</th>
+						<th scope="col" class="num">{ T(ctx, "admin.fixed.open") }</th>
+						<th scope="col">{ T(ctx, "admin.fixed.seen") }</th>
+						<th scope="col">{ T(ctx, "admin.fixed.state") }</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, r := range rows {
+						<tr data-fixed={ r.Name }>
+							<td>{ r.Name }</td>
+							<td class="num">{ strconv.Itoa(r.Open) }</td>
+							<td>{ r.LastSeen }</td>
+							<td>
+								switch {
+									case r.Error != "":
+										@ui.Badge(r.Error, ui.Danger)
+									case r.Open == 0:
+										@ui.Badge(T(ctx, "admin.fixed.empty"), ui.Warning)
+									default:
+										@ui.Badge(T(ctx, "admin.fixed.ok"), ui.Success)
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
 	</section>
 }
