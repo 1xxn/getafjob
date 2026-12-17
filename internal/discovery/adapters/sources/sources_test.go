@@ -694,3 +694,24 @@ func TestSuccessFactorsJSONSearch(t *testing.T) {
 		t.Errorf("second URL %s", u)
 	}
 }
+
+// The federal job export since December 2026 names no employer: IT titles become stubs that the job page's
+// JobPosting fills; other jobs are left out (#768).
+func TestServiceBundExport(t *testing.T) {
+	c, _ := client(t, "servicebund-export", map[string][]string{
+		"GET https://www.service.bund.de/Content/Globals/Functions/RSSFeed/RSSGenerator_Stellen.xml":            {"feed.xml"},
+		"GET https://service.bund.de/stellenangebote/stellenangebote-detail/it-systemadministratorin-musteramt": {"job.html"},
+	})
+	s := sources.NewServiceBund(c)
+	b, err := s.Fetch(context.Background())
+	if err != nil || len(b.Postings) != 1 || !b.Postings[0].Stub {
+		t.Fatalf("postings %+v, %v", b.Postings, err)
+	}
+	p := b.Postings[0]
+	if err := s.Details(context.Background(), &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Company != "Musteramt des Bundes" || p.Location != "Musterstadt, Brandenburg" || p.ExternalID != "it-systemadministratorin-musteramt" {
+		t.Errorf("details %+v", p)
+	}
+}

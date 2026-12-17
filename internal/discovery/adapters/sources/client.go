@@ -318,7 +318,20 @@ const maxValidator = 256
 func (c *Client) GetConditional(ctx context.Context, src, u string, query url.Values, accept string, v discovery.Validators) (
 	b []byte, next discovery.Validators, notModified bool, err error,
 ) {
-	a, err := c.fetch(ctx, src, request{method: http.MethodGet, url: u, query: query, accept: accept, since: &v})
+	return c.getConditional(ctx, src, u, query, accept, v, 0)
+}
+
+// GetConditionalUpTo is GetConditional for an answer of up to maxBody bytes (a feed larger than MaxBody).
+func (c *Client) GetConditionalUpTo(ctx context.Context, src, u string, accept string, v discovery.Validators, maxBody int64) (
+	b []byte, next discovery.Validators, notModified bool, err error,
+) {
+	return c.getConditional(ctx, src, u, nil, accept, v, maxBody)
+}
+
+func (c *Client) getConditional(ctx context.Context, src, u string, query url.Values, accept string, v discovery.Validators,
+	maxBody int64,
+) (b []byte, next discovery.Validators, notModified bool, err error) {
+	a, err := c.fetch(ctx, src, request{method: http.MethodGet, url: u, query: query, accept: accept, since: &v, maxBody: maxBody})
 	if err != nil {
 		return nil, discovery.Validators{}, false, err
 	}

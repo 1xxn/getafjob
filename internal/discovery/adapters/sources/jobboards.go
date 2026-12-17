@@ -367,17 +367,26 @@ func (s *ServiceBund) Name() string { return "servicebund" }
 
 const serviceBundFeed = "https://www.service.bund.de/Content/Globals/Functions/RSSFeed/RSSGenerator_Stellen.xml"
 
+// serviceBundItems bounds the items read: the export lists every federal job (7,762 in December 2026), the IT
+// titles among them are kept.
+const serviceBundItems = 20000
+
+// serviceBundMax bounds the feed: every federal job, about 50 MB in December 2026, more than MaxBody.
+const serviceBundMax = 128 << 20
+
 var (
 	serviceBundEmployer = regexp.MustCompile(`Arbeitgeber:\s*<strong>([^<]{1,300})</strong>`)
 	serviceBundPlace    = regexp.MustCompile(`Ort:\s*<strong>([^<]{1,300})</strong>`)
 	serviceBundID       = regexp.MustCompile(`^https?://www\.service\.bund\.de/IMPORTE/Stellenangebote/([A-Za-z0-9._/-]{1,300})\.html$`)
-	postalCode          = regexp.MustCompile(`^\d{5}\s+`)
+	// serviceBundSlug is the job link of the export since December 2026; its items name no employer (#768).
+	serviceBundSlug = regexp.MustCompile(`^https://service\.bund\.de/stellenangebote/stellenangebote-detail/([a-z0-9-]{1,300})$`)
+	postalCode      = regexp.MustCompile(`^\d{5}\s+`)
 )
 
 // Fetch implements discovery.Source.
 func (s *ServiceBund) Fetch(ctx context.Context) (discovery.Batch, error) {
-	b, v, unchanged, err := s.c.GetConditional(ctx, s.Name(), serviceBundFeed, nil,
-		"application/rss+xml, application/xml, text/xml", s.since)
+	b, v, unchanged, err := s.c.GetConditionalUpTo(ctx, s.Name(), serviceBundFeed,
+		"application/rss+xml, application/xml, text/xml", s.since, serviceBundMax)
 	if err != nil || unchanged {
 		return discovery.Batch{NotModified: unchanged, Validators: v}, err
 	}
@@ -397,11 +406,14 @@ func (s *ServiceBund) Fetch(ctx context.Context) (discovery.Batch, error) {
 	var out []discovery.Posting
 	seen := map[string]bool{}
 	for i, it := range rss.Channel.Items {
-		if i >= 1000 {
+		if i >= serviceBundItems {
 			break
 		}
 		link := strings.TrimSpace(it.GUID)
 		m := serviceBundID.FindStringSubmatch(link)
+		if m == nil {
+			m = serviceBundSlug.FindStringSubmatch(link)
+		}
 		if m == nil || seen[m[1]] {
 			continue
 		}
@@ -416,11 +428,30 @@ func (s *ServiceBund) Fetch(ctx context.Context) (discovery.Batch, error) {
 				p.Location = city + ", Deutschland"
 			}
 		}
-		if discovery.IsITJob(p) {
-			out = append(out, p)
+		if !discovery.IsITJob(p) {
+			continue
 		}
+		if p.Company == "" { // the export names no employer: the job page's JobPosting does
+			p.Stub = true
+		}
+		out = append(out, p)
 	}
-	return discovery.Batch{Postings: out, Validators: v}, nil // the newest 500 only
+	return discovery.Batch{Postings: out, Validators: v}, nil // a feed, not a full listing: closes nothing
+}
+
+// Details implements discovery.Detailer: the job page's JobPosting names the employer and the place.
+func (s *ServiceBund) Details(ctx context.Context, p *discovery.Posting) error {
+	if !p.Stub {
+		return nil // the old feed's items carry employer and place
+	}
+	if !serviceBundSlug.MatchString(p.URL) && !serviceBundID.MatchString(p.URL) {
+		return &discovery.SourceError{Source: s.Name(), Code: "path"}
+	}
+	b, err := s.c.GetBytes(ctx, s.Name(), p.URL, nil, "text/html")
+	if err != nil {
+		return err
+	}
+	return pageDetails(b, s.Name(), false, "", p)
 }
 
 // BerlinStartupJobs reads the official engineering RSS feed of berlinstartupjobs.com.
