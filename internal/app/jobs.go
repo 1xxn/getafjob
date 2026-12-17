@@ -512,6 +512,13 @@ func (w *backlogWorker) batch(ctx context.Context) error {
 	return river.JobSnooze(0)
 }
 
+// linkedInEmployers are large employers no board, careers site or sitemap reaches yet (#768): LinkedIn's public
+// search by their name brings their DACH and remote jobs until a direct source exists; a company board copy found
+// later replaces the portal entry.
+var linkedInEmployers = []string{"Uber", "Tesla", "Dell Technologies", "AMD", "Intuit", "IBM", "JPMorganChase",
+	"Atlassian", "Confluent", "Rippling", "Cursor", "GitHub", "HashiCorp", "Klarna", "Revolut", "Commerzbank", "DKB",
+	"Scalable Capital", "Accenture", "Dynatrace"}
+
 // crawlSources lists what a crawl reads: career sites and job boards, search-based sources when users gave search
 // terms (job portals only as configured in portals, read to the last page, #675), and the company boards of the
 // registry that are due (ADR 0038). A board that cannot be built is skipped and logged. byName maps the source name
@@ -546,6 +553,7 @@ func crawlSources(ctx context.Context, c *sources.Client, boards discovery.Regis
 				li := sources.NewLinkedIn(c, terms.Queries, "Germany")
 				li.Locations = []string{"Germany", "Austria", "Switzerland"}
 				li.Remote = []string{"European Union"}
+				li.Employers, li.EmployerPages = linkedInEmployers, 3
 				out = append(out, li)
 			case "xing":
 				out = append(out, sources.NewXING(c, terms.Queries, []string{"Deutschland", "Österreich", "Schweiz"}))
