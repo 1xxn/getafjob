@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	xhtml "golang.org/x/net/html"
 
@@ -79,6 +80,10 @@ type LinkedIn struct {
 	Days     int // postings of the last days, newest first; 0: 30
 	Pause    time.Duration
 	Budget   time.Duration // reading stops after it with what it has; 0: no limit
+	// Employers are employer names searched besides Queries, for employers no board or site reaches (#768); their
+	// results keep only that employer's jobs, EmployerPages pages per location.
+	Employers     []string
+	EmployerPages int
 }
 
 // PortalBudget is how long one crawl reads one portal at most: the crawl has 90 minutes, and the newest jobs come
@@ -109,27 +114,37 @@ func (s *LinkedIn) Name() string { return "linkedin" }
 
 // Fetch implements discovery.Source.
 func (s *LinkedIn) Fetch(ctx context.Context) (discovery.Batch, error) {
-	if len(s.Queries) == 0 {
+	if len(s.Queries) == 0 && len(s.Employers) == 0 {
 		return discovery.Batch{}, nil
 	}
 	// One cursor per location and query; they advance in turns, a page each, so a throttled crawl has read every
 	// search equally deep instead of leaving the last ones out.
 	type cursor struct {
-		search linkedInSearch
-		query  string
-		start  int
-		done   bool
+		search   linkedInSearch
+		query    string
+		employer string // an employer search: only this employer's jobs count
+		start    int
+		pages    int
+		done     bool
 	}
 	var cursors []*cursor
-	for _, l := range portalLocations(s.Location, s.Locations) {
+	add := func(search linkedInSearch) {
 		for _, q := range s.Queries {
-			cursors = append(cursors, &cursor{search: linkedInSearch{location: l}, query: q})
+			cursors = append(cursors, &cursor{search: search, query: q})
+		}
+		for _, e := range s.Employers {
+			cursors = append(cursors, &cursor{search: search, query: e, employer: employerKey(e)})
 		}
 	}
+	for _, l := range portalLocations(s.Location, s.Locations) {
+		add(linkedInSearch{location: l})
+	}
 	for _, l := range s.Remote {
-		for _, q := range s.Queries {
-			cursors = append(cursors, &cursor{search: linkedInSearch{location: l, remote: true}, query: q})
-		}
+		add(linkedInSearch{location: l, remote: true})
+	}
+	employerPages := s.EmployerPages
+	if employerPages <= 0 {
+		employerPages = 5
 	}
 	seen := map[string]int{}
 	var out []discovery.Posting
@@ -145,7 +160,7 @@ func (s *LinkedIn) Fetch(ctx context.Context) (discovery.Batch, error) {
 	for page := 0; page < s.MaxPages; page++ {
 		active := false
 		for _, cur := range cursors {
-			if cur.done {
+			if cur.done || (cur.employer != "" && cur.pages >= employerPages) {
 				continue
 			}
 			if overBudget(deadline) {
@@ -190,8 +205,12 @@ func (s *LinkedIn) Fetch(ctx context.Context) (discovery.Batch, error) {
 			}
 			// LinkedIn serves 10 or 25 jobs a page; the next page starts after the jobs this one had.
 			cur.start += len(postings)
+			cur.pages++
 			active = true
 			for _, p := range postings {
+				if cur.employer != "" && !strings.HasPrefix(employerKey(p.Company), cur.employer) {
+					continue // a search by name also lists other employers' jobs that mention it
+				}
 				if i, dup := seen[p.ExternalID]; dup {
 					out[i] = p
 					continue
@@ -205,6 +224,18 @@ func (s *LinkedIn) Fetch(ctx context.Context) (discovery.Batch, error) {
 		}
 	}
 	return discovery.Batch{Postings: out, Validators: lastValidators}, nil
+}
+
+// employerKey compares employer names: lower case letters and digits only, so "JPMorgan Chase & Co." starts with
+// "JPMorganChase" and "Dell Technologies" with "Dell".
+func employerKey(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // Details implements discovery.Detailer.
