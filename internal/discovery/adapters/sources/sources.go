@@ -35,6 +35,8 @@ var (
 	oracleHost = regexp.MustCompile(`^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63}){1,4}\.oraclecloud\.com$`)
 	// oracleLocation is a country or place name as the candidate API filters by it.
 	oracleLocation = regexp.MustCompile(`^[\p{L} .'-]{2,60}$`)
+	// sfLocale is a SuccessFactors locale such as de_DE.
+	sfLocale = regexp.MustCompile(`^[a-z]{2}_[A-Z]{2}$`)
 	// workdayHost limits Workday sites to Workday's own domains.
 	// The shared host wdN.myworkdaysite.com serves several tenants under /recruiting/<tenant>/<site> (Snap, #768).
 	workdayHost = regexp.MustCompile(`^([a-z0-9-]{1,63}\.)?wd[0-9]{1,3}\.(myworkdayjobs|myworkdaysite)\.com$`)
@@ -144,13 +146,15 @@ func FromBoard(c *Client, b Board) (discovery.Source, error) {
 			Host     string `json:"host"`
 			Location string `json:"location"`
 			Search   string `json:"search"`
+			Locale   string `json:"locale"`
 			Max      int    `json:"max"`
 		}
-		if err := config(b.Config, &cfg); err != nil || !hostName.MatchString(cfg.Host) || !netguard.PublicURL("https://"+cfg.Host) {
+		if err := config(b.Config, &cfg); err != nil || !hostName.MatchString(cfg.Host) || !netguard.PublicURL("https://"+cfg.Host) ||
+			(cfg.Locale != "" && !sfLocale.MatchString(cfg.Locale)) {
 			return nil, bad("config")
 		}
 		return &SuccessFactors{c: c, host: cfg.Host, slug: slug, company: or(company, pretty(slug)),
-			location: cfg.Location, search: cfg.Search, max: cfg.Max}, nil
+			location: cfg.Location, search: cfg.Search, locale: cfg.Locale, max: cfg.Max}, nil
 	case "workable":
 		return &Workable{c: c, slug: slug, company: company}, nil
 	case "workday":

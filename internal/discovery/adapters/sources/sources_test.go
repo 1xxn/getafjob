@@ -667,3 +667,24 @@ func TestWorkdaySharedHost(t *testing.T) {
 		}
 	}
 }
+
+// A Career Site Builder site that renders its results in the browser is read through its JSON job search; URL titles
+// come percent-encoded and with entities and are escaped again (#768).
+func TestSuccessFactorsJSONSearch(t *testing.T) {
+	c, _ := client(t, "successfactors-json", map[string][]string{
+		"GET https://jobs.example.com/search/?locationsearch=&q=&startrow=0": {"empty.html"},
+		"POST https://jobs.example.com/services/recruiting/v1/jobs":          {"page0.json", "page1.json"},
+	})
+	b, err := board(t, c, "successfactors", "example", "Example Bank", `{"host":"jobs.example.com"}`).Fetch(context.Background())
+	if err != nil || len(b.Postings) != 3 || !b.Complete {
+		t.Fatalf("%d postings, complete %v, %v", len(b.Postings), b.Complete, err)
+	}
+	p := b.Postings[0]
+	if p.URL != "https://jobs.example.com/job/Platform-Engineer-F%C3%B6rderbank/501-de_DE" || p.Location != "Berlin" ||
+		p.Posted != "2026-11-23" || p.Extra["path"] != "/job/Platform-Engineer-F%C3%B6rderbank/501-de_DE" {
+		t.Errorf("first %+v", p)
+	}
+	if u := b.Postings[1].URL; u != "https://jobs.example.com/job/Data-&-Cloud-Engineer/502-de_DE" {
+		t.Errorf("second URL %s", u)
+	}
+}
