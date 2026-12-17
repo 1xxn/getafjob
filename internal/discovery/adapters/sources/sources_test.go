@@ -242,6 +242,10 @@ func TestSources(t *testing.T) {
 			s.Categories = []string{"software-development"}
 			return s
 		}},
+		{"atlassian", map[string][]string{
+			// the job list embedded in the page; a job without an id is left out, a non-https link dropped (#768)
+			"GET https://www.atlassian.com/company/careers/all-jobs": {"all-jobs.html"},
+		}, func(_ *testing.T, c *sources.Client) discovery.Source { return sources.NewAtlassian(c) }},
 		{"google", map[string][]string{
 			"GET https://www.google.com/about/careers/applications/jobs/feed.xml": {"feed.xml"},
 		}, func(_ *testing.T, c *sources.Client) discovery.Source { return sources.NewGoogle(c) }},
