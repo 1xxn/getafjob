@@ -948,6 +948,20 @@ func (q *Queries) SaveBoardState(ctx context.Context, arg SaveBoardStateParams) 
 	return err
 }
 
+const saveRunProgress = `-- name: SaveRunProgress :exec
+UPDATE crawl_runs SET progress = $1 WHERE id = $2
+`
+
+type SaveRunProgressParams struct {
+	Progress []byte
+	ID       int64
+}
+
+func (q *Queries) SaveRunProgress(ctx context.Context, arg SaveRunProgressParams) error {
+	_, err := q.db.Exec(ctx, saveRunProgress, arg.Progress, arg.ID)
+	return err
+}
+
 const saveSiteListRelease = `-- name: SaveSiteListRelease :exec
 INSERT INTO site_lists (list, release, read_at) VALUES ($1, $2, $3)
 ON CONFLICT (list) DO UPDATE SET release = EXCLUDED.release, read_at = EXCLUDED.read_at

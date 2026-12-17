@@ -2,7 +2,9 @@ package pgstore_test
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -321,5 +323,41 @@ func TestCrawlStoresEachSourceAtOnce(t *testing.T) {
 	}
 	if mustLoad(t, pool, "arbeitnow", "a1").Status != "open" {
 		t.Error("slow source not stored")
+	}
+}
+
+// A crawl reports how far it is after every step and ends with every source read and stored (#755); the progress
+// is saved with its run.
+func TestCrawlProgress(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := context.Background()
+	st := pgstore.New(pool)
+	var mu sync.Mutex
+	var seen []discovery.Progress
+	svc := discovery.NewService(st).WithProgress(func(p discovery.Progress) {
+		mu.Lock()
+		seen = append(seen, p)
+		mu.Unlock()
+	})
+	acme := &source{name: "greenhouse:acme", batch: discovery.Batch{Complete: true, Postings: []discovery.Posting{
+		posting("greenhouse:acme", "1", "ACME GmbH", "Backend Engineer", "Berlin"),
+		posting("greenhouse:acme", "2", "ACME GmbH", "Platform Engineer", "Berlin"),
+	}}}
+	broken := &source{name: "lever:gone", err: errors.New("down")}
+	rep, err := svc.Crawl(ctx, []discovery.Source{acme, broken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := seen[len(seen)-1]
+	if last.Run != rep.RunID || last.Kind != "crawl" || last.Phase != discovery.PhaseDone || last.Sources != 2 ||
+		last.Read != 2 || last.Failed != 1 || last.Listed != 2 || last.Stored != 2 || last.New != 2 || len(last.Active) != 0 {
+		t.Fatalf("last progress %+v", last)
+	}
+	if err := st.SaveRunProgress(ctx, last); err != nil {
+		t.Fatal(err)
+	}
+	var phase string
+	if err := pool.QueryRow(ctx, "SELECT progress->>'phase' FROM crawl_runs WHERE id = $1", rep.RunID).Scan(&phase); err != nil || phase != "done" {
+		t.Fatalf("saved phase %q, %v", phase, err)
 	}
 }

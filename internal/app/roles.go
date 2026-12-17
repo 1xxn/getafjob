@@ -244,10 +244,12 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		run, err := store.LatestCrawlRun(ctx)
 		return run != nil, err
 	}
-	river.AddWorker(workers, &crawlWorker{svc: discovery.NewService(store).WithImportChecker(recheck), boards: store, states: store, catalog: store, client: client, portals: cfg.PortalSearches,
+	progress := newProgressSink(store.SaveRunProgress, logger)
+	go progress.run(ctx, progressEvery)
+	river.AddWorker(workers, &crawlWorker{svc: discovery.NewService(store).WithImportChecker(recheck).WithProgress(progress.report), boards: store, states: store, catalog: store, client: client, portals: cfg.PortalSearches,
 		terms: preferenceTerms(pstore, logger), logger: logger, timeout: 90 * time.Minute, metrics: metrics,
 		notify: pageNotifier(pool, logger), crawled: crawled, latest: store.LatestJobID})
-	river.AddWorker(workers, &watchWorker{svc: discovery.NewService(store), boards: store, client: client,
+	river.AddWorker(workers, &watchWorker{svc: discovery.NewService(store).WithProgress(progress.report), boards: store, client: client,
 		terms: preferenceTerms(pstore, logger), portals: cfg.PortalSearches, crawled: crawled, logger: logger})
 	waiting := crawlWaiting(pool)
 	river.AddWorker(workers, &boardDiscoveryWorker{
@@ -255,7 +257,7 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		waiting: waiting})
 	river.AddWorker(workers, &tenantsWorker{index: sources.NewCommonCrawl(client), store: store, logger: logger,
 		crawled: crawled, waiting: waiting})
-	river.AddWorker(workers, &backlogWorker{svc: discovery.NewService(store), boards: store, states: store,
+	river.AddWorker(workers, &backlogWorker{svc: discovery.NewService(store).WithProgress(progress.report), boards: store, states: store,
 		client: client, latest: store.LatestJobID, crawled: crawled, waiting: waiting, logger: logger})
 	river.AddWorker(workers, &careerSitesWorker{logger: logger, sites: discovery.NewSiteDiscovery(store,
 		sources.NewSiteFinder(client), sources.NewWebDataCommons(client), sources.NewWikidata(client)),

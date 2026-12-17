@@ -677,3 +677,14 @@ func (s *Store) ActiveCrawlRun(ctx context.Context, since time.Time) (*discovery
 	})
 	return out, err
 }
+
+// SaveRunProgress records how far a run is (#755).
+func (s *Store) SaveRunProgress(ctx context.Context, p discovery.Progress) error {
+	b, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	return s.system(ctx, func(qs *q.Queries) error {
+		return qs.SaveRunProgress(ctx, q.SaveRunProgressParams{ID: p.Run, Progress: b})
+	})
+}

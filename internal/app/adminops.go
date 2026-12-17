@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/1xxn/getafjob/internal/discovery"
 	"github.com/1xxn/getafjob/internal/platform/db"
 	"github.com/1xxn/getafjob/internal/platform/queue"
 	"github.com/1xxn/getafjob/internal/web"
@@ -205,4 +207,41 @@ func (o adminOps) Queue(ctx context.Context, now time.Time) (counts []web.QueueC
 func (o adminOps) Retry(ctx context.Context, id int64) error {
 	_, err := o.queue.JobRetry(ctx, id)
 	return err
+}
+
+// CrawlActivity lists what the crawl and watch queues run or hold and the progress of the runs under way (#755).
+// A run without an update for hours is left out: its worker stopped.
+func (o adminOps) CrawlActivity(ctx context.Context, now time.Time) (a web.CrawlActivity, err error) {
+	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT kind, state = 'running', coalesce(attempted_at, scheduled_at) FROM river_job
+			WHERE queue = ANY($1) AND (state IN ('running', 'available') OR (state = 'scheduled' AND scheduled_at <= $2))
+			ORDER BY state = 'running' DESC, priority, scheduled_at, id LIMIT 10`,
+			[]string{queue.Crawl, queue.Watch}, now.Add(time.Minute))
+		if err != nil {
+			return err
+		}
+		if a.Jobs, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (web.CrawlJob, error) {
+			var j web.CrawlJob
+			err := r.Scan(&j.Kind, &j.Running, &j.Since)
+			return j, err
+		}); err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `SELECT progress FROM crawl_runs
+			WHERE finished_at IS NULL AND progress IS NOT NULL AND started_at > $1 ORDER BY id DESC LIMIT 3`,
+			now.Add(-3*time.Hour))
+		if err != nil {
+			return err
+		}
+		a.Runs, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (discovery.Progress, error) {
+			var b []byte
+			var p discovery.Progress
+			if err := r.Scan(&b); err != nil {
+				return p, err
+			}
+			return p, json.Unmarshal(b, &p)
+		})
+		return err
+	})
+	return a, err
 }

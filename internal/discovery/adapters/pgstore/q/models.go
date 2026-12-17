@@ -163,6 +163,7 @@ type CrawlRun struct {
 	Stats      []byte
 	Errors     []byte
 	Watch      bool
+	Progress   []byte
 }
 
 type Document struct {

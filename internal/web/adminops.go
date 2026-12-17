@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -82,6 +83,22 @@ type AdminOps interface {
 	// Lag is the detection lag of the jobs published and first seen since since: per job system, and the slowest
 	// boards.
 	Lag(ctx context.Context, since time.Time) (systems, slowest []SourceLag, err error)
+	// CrawlActivity is what the crawl and watch queues run or hold at now and the progress of the runs under way
+	// (#755).
+	CrawlActivity(ctx context.Context, now time.Time) (CrawlActivity, error)
+}
+
+// CrawlActivity is what the crawl queues do now (#755).
+type CrawlActivity struct {
+	Jobs []CrawlJob
+	Runs []discovery.Progress
+}
+
+// CrawlJob is a job of the crawl or watch queue that runs or waits.
+type CrawlJob struct {
+	Kind    string
+	Running bool
+	Since   time.Time
 }
 
 // runnerIdle is how long a runner may go without a run before it counts as quiet.
@@ -141,6 +158,8 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, u *identit
 		if st, err := s.Discovery.CrawlStatus(r.Context()); err == nil {
 			d.Crawl = toCrawlStatusData(r.Context(), st)
 		}
+		live := s.crawlLive(r.Context())
+		d.Live = &live
 		if c, err := s.Discovery.Coverage(r.Context(), coverageDays); err == nil {
 			d.Coverage = adminCoverage(c)
 		}
@@ -201,6 +220,38 @@ func (s *Server) adminCrawl(w http.ResponseWriter, r *http.Request, u *identity.
 		return
 	}
 	http.Redirect(w, r, "/admin/sources?done=crawl", http.StatusSeeOther)
+}
+
+// adminCrawlLive renders the live crawl panel of the sources page; it reloads itself (#755).
+func (s *Server) adminCrawlLive(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	if s.Ops == nil {
+		s.notFound(w, r, u)
+		return
+	}
+	s.render(w, r, http.StatusOK, views.AdminCrawlLive(s.crawlLive(r.Context())))
+}
+
+// crawlLive reads the crawl activity for the live panel; a failed read shows an idle panel that tries again.
+func (s *Server) crawlLive(ctx context.Context) views.AdminCrawlLiveData {
+	now := time.Now()
+	a, err := s.Ops.CrawlActivity(ctx, now)
+	if err != nil {
+		s.Logger.WarnContext(ctx, "crawl activity not read", "err", err)
+		return views.AdminCrawlLiveData{}
+	}
+	d := views.AdminCrawlLiveData{Active: len(a.Jobs) > 0 || len(a.Runs) > 0}
+	for _, j := range a.Jobs {
+		d.Jobs = append(d.Jobs, views.AdminCrawlJob{Kind: j.Kind, Running: j.Running, Since: views.Since(ctx, j.Since)})
+	}
+	for _, p := range a.Runs {
+		el := now.Sub(p.Started).Round(time.Second)
+		d.Runs = append(d.Runs, views.AdminCrawlRun{ID: strconv.FormatInt(p.Run, 10), Kind: p.Kind, Phase: p.Phase,
+			Sources: p.Sources, Read: p.Read, Failed: p.Failed, Active: p.Active, Listed: p.Listed, Stored: p.Stored,
+			New: p.New, Details: p.Details, DetailsTodo: p.DetailsTodo,
+			Elapsed: fmt.Sprintf("%d:%02d", int(el.Minutes()), int(el.Seconds())%60), Updated: views.Since(ctx, p.At),
+			Stalled: now.Sub(p.At) > 2*time.Minute})
+	}
+	return d
 }
 
 func (s *Server) adminQueue(w http.ResponseWriter, r *http.Request, u *identity.User) {
