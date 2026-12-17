@@ -183,3 +183,33 @@ func TestBotCheckStopsHost(t *testing.T) {
 		t.Errorf("%d requests sent, want 2 (one per host)", rt.calls)
 	}
 }
+
+// A streamed feed is read element by element up to a count; a broken one is a decode error and not asked again,
+// an endless one stops at the stream limit (#768).
+func TestStreamFeed(t *testing.T) {
+	type item struct {
+		Title string `xml:"title"`
+	}
+	var got []string
+	if err := eachXML(strings.NewReader(`<rss><item><title>a</title></item><x/><item><title>b</title></item><item><title>c</title></item></rss>`),
+		"item", 2, func(it item) bool { got = append(got, it.Title); return false }); err != nil || strings.Join(got, ",") != "a,b" {
+		t.Fatalf("items %v, %v", got, err)
+	}
+	calls := 0
+	c := NewClient(&http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("<rss><item><title>")), Request: nil}, nil
+	})}).WithoutWaiting()
+	_, _, err := c.StreamConditional(context.Background(), "feed", "https://example.org/feed.xml", "application/xml",
+		discovery.Validators{}, func(r io.Reader) error {
+			return eachXML(r, "item", 10, func(item) bool { return false })
+		})
+	var se *discovery.SourceError
+	if !errors.As(err, &se) || se.Code != "decode" || calls != 1 {
+		t.Errorf("broken feed: %v after %d calls", err, calls)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

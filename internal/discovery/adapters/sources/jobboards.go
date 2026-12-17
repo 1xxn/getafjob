@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"html"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -371,9 +372,6 @@ const serviceBundFeed = "https://www.service.bund.de/Content/Globals/Functions/R
 // titles among them are kept.
 const serviceBundItems = 20000
 
-// serviceBundMax bounds the feed: every federal job, about 50 MB in December 2026, more than MaxBody.
-const serviceBundMax = 128 << 20
-
 var (
 	serviceBundEmployer = regexp.MustCompile(`Arbeitgeber:\s*<strong>([^<]{1,300})</strong>`)
 	serviceBundPlace    = regexp.MustCompile(`Ort:\s*<strong>([^<]{1,300})</strong>`)
@@ -385,58 +383,59 @@ var (
 
 // Fetch implements discovery.Source.
 func (s *ServiceBund) Fetch(ctx context.Context) (discovery.Batch, error) {
-	b, v, unchanged, err := s.c.GetConditionalUpTo(ctx, s.Name(), serviceBundFeed,
-		"application/rss+xml, application/xml, text/xml", s.since, serviceBundMax)
-	if err != nil || unchanged {
-		return discovery.Batch{NotModified: unchanged, Validators: v}, err
-	}
-	var rss struct {
-		Channel struct {
-			Items []struct {
-				Title       string `xml:"title"`
-				GUID        string `xml:"guid"`
-				PubDate     string `xml:"pubDate"`
-				Description string `xml:"description"`
-			} `xml:"item"`
-		} `xml:"channel"`
-	}
-	if err := xml.Unmarshal(b, &rss); err != nil {
-		return discovery.Batch{}, &discovery.SourceError{Source: s.Name(), Code: "decode"}
+	type item struct {
+		Title       string `xml:"title"`
+		GUID        string `xml:"guid"`
+		PubDate     string `xml:"pubDate"`
+		Description string `xml:"description"`
 	}
 	var out []discovery.Posting
 	seen := map[string]bool{}
-	for i, it := range rss.Channel.Items {
-		if i >= serviceBundItems {
-			break
-		}
-		link := strings.TrimSpace(it.GUID)
-		m := serviceBundID.FindStringSubmatch(link)
-		if m == nil {
-			m = serviceBundSlug.FindStringSubmatch(link)
-		}
-		if m == nil || seen[m[1]] {
-			continue
-		}
-		seen[m[1]] = true
-		p := discovery.Posting{Source: s.Name(), ExternalID: m[1], Title: strings.TrimSpace(html.UnescapeString(it.Title)),
-			URL: link, Posted: rfcDay(it.PubDate), PostedAt: stamp(it.PubDate), Location: "Deutschland"}
-		if e := serviceBundEmployer.FindStringSubmatch(it.Description); e != nil {
-			p.Company = strings.TrimSpace(html.UnescapeString(e[1]))
-		}
-		if o := serviceBundPlace.FindStringSubmatch(it.Description); o != nil {
-			if city := postalCode.ReplaceAllString(strings.TrimSpace(html.UnescapeString(o[1])), ""); city != "" {
-				p.Location = city + ", Deutschland"
-			}
-		}
-		if !discovery.IsITJob(p) {
-			continue
-		}
-		if p.Company == "" { // the export names no employer: the job page's JobPosting does
-			p.Stub = true
-		}
-		out = append(out, p)
+	// The export lists every federal job (51 MB in December 2026): read as it comes, keep the IT titles.
+	v, unchanged, err := s.c.StreamConditional(ctx, s.Name(), serviceBundFeed,
+		"application/rss+xml, application/xml, text/xml", s.since, func(r io.Reader) error {
+			out, seen = out[:0], map[string]bool{} // a retry reads the feed again
+			return eachXML(r, "item", serviceBundItems, func(it item) bool {
+				if p, ok := s.posting(it.Title, it.GUID, it.PubDate, it.Description, seen); ok {
+					out = append(out, p)
+				}
+				return false
+			})
+		})
+	if err != nil || unchanged {
+		return discovery.Batch{NotModified: unchanged, Validators: v}, err
 	}
 	return discovery.Batch{Postings: out, Validators: v}, nil // a feed, not a full listing: closes nothing
+}
+
+// posting reads one feed item: an IT job, as a stub when the item names no employer.
+func (s *ServiceBund) posting(title, guid, pubDate, desc string, seen map[string]bool) (discovery.Posting, bool) {
+	link := strings.TrimSpace(guid)
+	m := serviceBundID.FindStringSubmatch(link)
+	if m == nil {
+		m = serviceBundSlug.FindStringSubmatch(link)
+	}
+	if m == nil || seen[m[1]] {
+		return discovery.Posting{}, false
+	}
+	seen[m[1]] = true
+	p := discovery.Posting{Source: s.Name(), ExternalID: m[1], Title: strings.TrimSpace(html.UnescapeString(title)),
+		URL: link, Posted: rfcDay(pubDate), PostedAt: stamp(pubDate), Location: "Deutschland"}
+	if e := serviceBundEmployer.FindStringSubmatch(desc); e != nil {
+		p.Company = strings.TrimSpace(html.UnescapeString(e[1]))
+	}
+	if o := serviceBundPlace.FindStringSubmatch(desc); o != nil {
+		if city := postalCode.ReplaceAllString(strings.TrimSpace(html.UnescapeString(o[1])), ""); city != "" {
+			p.Location = city + ", Deutschland"
+		}
+	}
+	if !discovery.IsITJob(p) {
+		return discovery.Posting{}, false
+	}
+	if p.Company == "" { // the export names no employer: the job page's JobPosting does
+		p.Stub = true
+	}
+	return p, true
 }
 
 // Details implements discovery.Detailer: the job page's JobPosting names the employer and the place.
