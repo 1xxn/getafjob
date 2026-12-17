@@ -45,6 +45,11 @@ func (f *fakeOps) Tenants(context.Context) (web.TenantCensus, error) {
 		{System: "greenhouse", Supported: true, Tenants: 6517}, {System: "bamboohr", Tenants: 3539}}}, nil
 }
 
+func (f *fakeOps) FixedSources(context.Context) ([]web.FixedSource, error) {
+	seen := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	return []web.FixedSource{{Name: "eightfold-example", Error: "http_429"}, {Name: "amazon", Open: 230, LastSeen: &seen}}, nil
+}
+
 func (f *fakeOps) CrawlActivity(_ context.Context, now time.Time) (web.CrawlActivity, error) {
 	return web.CrawlActivity{
 		Jobs: []web.CrawlJob{{Kind: "crawl", Running: true, Since: now.Add(-time.Minute)}, {Kind: "board_backlog", Since: now}},
@@ -85,7 +90,10 @@ func TestAdminOpsPages(t *testing.T) {
 		// what the crawl queues run and how far a run is, live (#755)
 		"/admin/sources?q=x":  `data-crawl-job="board_backlog"`,
 		"/admin/sources/live": `Reading now: greenhouse:acme`,
-		"/admin/queue":        `data-job="42"`,
+		// fixed sources with their open jobs, a failing one marked (#768)
+		"/admin/sources?q=y": `data-fixed="amazon"`,
+		"/admin/sources?q=z": `http_429`,
+		"/admin/queue":       `data-job="42"`,
 	} {
 		if rec := a.do(http.MethodGet, path, nil, user, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("user sees %s: %d", path, rec.Code)

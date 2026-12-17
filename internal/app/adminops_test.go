@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -213,4 +215,43 @@ func list0ID(t *testing.T, ops adminOps, slug string) int64 {
 		t.Fatalf("source %s: %v %v", slug, list, err)
 	}
 	return list[0].ID
+}
+
+// Fixed sources are the last full crawl's sources without a board prefix (and Apple by country): a failing or empty
+// one first, then by name; a watch pass does not count (#768).
+func TestFixedSources(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := t.Context()
+	ops := adminOps{pool: pool}
+	now := time.Now()
+	if err := db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO crawl_runs (started_at, finished_at, sources, errors, watch) VALUES
+			($1, $1, ARRAY['amazon', 'apple:germany-DEU', 'greenhouse:acme', 'google'], '{"google": "http_500"}', false),
+			($1, NULL, ARRAY['ibm'], '{}', false),
+			($1, $1, ARRAY['linkedin'], '{}', true)`, now); err != nil {
+			return err
+		}
+		for i, src := range []string{"amazon", "amazon", "greenhouse:acme"} {
+			fp := "fixed-" + strconv.Itoa(i)
+			if _, err := tx.Exec(ctx, `INSERT INTO jobs (fingerprint, match_key, source, external_id, company, title, url,
+				content_hash, first_seen, last_seen) VALUES ($1, $1, $2, $1, 'Muster GmbH', 'Go Developer',
+				'https://example.org', 'h', $3, $3)`, fp, src, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ops.FixedSources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, f := range got {
+		names = append(names, fmt.Sprintf("%s:%d:%s", f.Name, f.Open, f.Error))
+	}
+	if want := "apple:germany-DEU:0: google:0:http_500 amazon:2:"; strings.Join(names, " ") != want {
+		t.Errorf("fixed sources %v, want %s", names, want)
+	}
 }
