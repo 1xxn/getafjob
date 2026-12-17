@@ -77,23 +77,38 @@ const crawlFailed = "crawl failed"
 // Crawl fetches all sources, updates the index and closes jobs that disappeared. The run is finished on every exit;
 // a crawl that stops early records why under crawlFailed, so the pages do not keep showing the last good run.
 func (s *Service) Crawl(ctx context.Context, sources []Source) (Report, error) {
-	return s.run(ctx, sources, false)
+	return s.run(ctx, sources, runCrawl)
 }
 
 // Watch is a watch pass (ADR 0039): a crawl of the sources where new postings show up first, within WatchBudget and
 // WatchDetailBudget. It closes only the jobs of sources it read in full and leaves jobs added by URL to the crawl.
 func (s *Service) Watch(ctx context.Context, sources []Source) (Report, error) {
-	return s.run(ctx, sources, true)
+	return s.run(ctx, sources, runWatch)
 }
 
-func (s *Service) run(ctx context.Context, sources []Source, watch bool) (rep Report, err error) {
+// ReadBacklog reads due boards between crawls (#754): with the budgets of a crawl, recorded like a watch pass so crawl
+// status and schedule leave it out. It closes only the jobs of sources it read in full.
+func (s *Service) ReadBacklog(ctx context.Context, sources []Source) (Report, error) {
+	return s.run(ctx, sources, runBacklog)
+}
+
+// runKind is what a run is: a crawl, a watch pass or a backlog read.
+type runKind int
+
+const (
+	runCrawl runKind = iota
+	runWatch
+	runBacklog
+)
+
+func (s *Service) run(ctx context.Context, sources []Source, kind runKind) (rep Report, err error) {
 	names := make([]string, len(sources))
 	for i, src := range sources {
 		names[i] = src.Name()
 	}
 	start := s.now()
 	var runID int64
-	if watch {
+	if kind != runCrawl {
 		runID, err = s.store.StartWatch(ctx, names, start)
 	} else {
 		runID, err = s.store.StartRun(ctx, names, start)
@@ -111,7 +126,7 @@ func (s *Service) run(ctx context.Context, sources []Source, watch bool) (rep Re
 		err = errors.Join(err, s.store.FinishRun(context.WithoutCancel(ctx), runID, rep.Stats, rep.Errors, s.now()))
 	}()
 	fetchCtx, budget := ctx, DetailBudget
-	if watch {
+	if kind == runWatch {
 		var cancel context.CancelFunc
 		fetchCtx, cancel = context.WithTimeout(ctx, WatchBudget)
 		defer cancel()
@@ -225,7 +240,7 @@ func (s *Service) run(ctx context.Context, sources []Source, watch bool) (rep Re
 	for _, j := range open {
 		switch {
 		case j.LastSeen.After(start): // listed by a pass that ran beside this one
-		case watch && !runs[j.Source].Complete:
+		case kind != runCrawl && !runs[j.Source].Complete:
 		case ShouldClose(j, runs, listed, now):
 			closing = append(closing, j.ID)
 		}
@@ -234,7 +249,7 @@ func (s *Service) run(ctx context.Context, sources []Source, watch bool) (rep Re
 		return rep, err
 	}
 	rep.Stats.Closed = len(closing)
-	if !watch {
+	if kind == runCrawl {
 		if err := s.recheckImports(ctx, runID, now, &rep.Stats); err != nil {
 			return rep, err
 		}

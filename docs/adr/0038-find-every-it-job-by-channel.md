@@ -81,3 +81,7 @@ Chosen option: 2, with company lists as one input among others.
 
 Epic: #673 (coverage check #674, portals #675, registry #676, ATS tenants #677, DACH adapters #678, public job
 boards #679, careers pages #680, browser extension #686). Replaces the follow-up of #621. Relates to #620 (shared egress IP).
+
+Due boards beyond a crawl's budget are read between crawls, a batch at a time with the same limits per system and
+host, so a new index read is covered within hours (#754). Every background job on the crawl queue steps aside for a
+waiting crawl (#752).

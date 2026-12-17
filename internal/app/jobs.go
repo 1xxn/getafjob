@@ -133,6 +133,7 @@ func (w *crawlWorker) Work(ctx context.Context, job *river.Job[CrawlArgs]) error
 		"new", rep.Stats.Changes[discovery.ChangeNew], "updated", rep.Stats.Changes[discovery.ChangeUpdated],
 		"closed", rep.Stats.Closed, "not_modified", rep.Stats.NotModified, "details", rep.Stats.Details,
 		"details_left", rep.Stats.DetailsLeft, "failed_sources", len(rep.Errors))
+	queueBacklog(ctx, w.logger)
 	if c, err := river.ClientFromContextSafely[pgx.Tx](ctx); err == nil {
 		if _, err := c.Insert(ctx, BoardDiscoveryArgs{}, nil); err != nil {
 			w.logger.WarnContext(ctx, "board discovery not queued", "err", err)
@@ -158,10 +159,14 @@ func (BoardDiscoveryArgs) InsertOpts() river.InsertOpts {
 			rivertype.JobStateRetryable, rivertype.JobStateScheduled}}}
 }
 
-// Background jobs on the crawl queue (board discovery, index read, career sites) never hold up a crawl (#752).
+// Background jobs on the crawl queue (backlog reads, index read, board discovery, career sites) never hold up a crawl
+// (#752).
 const (
-	// backgroundPriority ranks them after crawls: River runs priority 1, the default, first.
-	backgroundPriority = 2
+	// backlogPriority ranks backlog reads and the index read after crawls (River runs priority 1, the default, first)
+	// and before the searches for new boards: reading known boards finds more jobs (#754).
+	backlogPriority = 2
+	// backgroundPriority ranks board discovery and career sites last.
+	backgroundPriority = 3
 	// yieldPoll is how often a running one looks for a waiting crawl.
 	yieldPoll = 5 * time.Second
 	// firstCrawlWait is how long one waits before it looks again whether the first crawl has finished.
@@ -244,6 +249,9 @@ func (w *boardDiscoveryWorker) run(ctx context.Context) error {
 	w.metrics.boards(ctx, st)
 	w.logger.InfoContext(ctx, "board discovery finished", "checked", st.Checked, "found", st.Found, "added", st.Added,
 		"errors", st.Errors)
+	if st.Added > 0 {
+		queueBacklog(ctx, w.logger)
+	}
 	return nil
 }
 
@@ -257,7 +265,7 @@ func (TenantsArgs) Kind() string { return "ats_tenants" }
 
 // InsertOpts runs on the crawl queue (never alongside a crawl, after a waiting one); at most one waits or runs.
 func (TenantsArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: queue.Crawl, Priority: backgroundPriority, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{
+	return river.InsertOpts{Queue: queue.Crawl, Priority: backlogPriority, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{
 		ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
 			rivertype.JobStateRetryable, rivertype.JobStateScheduled}}}
 }
@@ -314,6 +322,9 @@ func (w *tenantsWorker) read(ctx context.Context) error {
 		return err
 	}
 	w.logger.InfoContext(ctx, "tenants read", "crawl", crawl, "boards", len(boards), "added", added)
+	if added > 0 {
+		queueBacklog(ctx, w.logger)
+	}
 	return nil
 }
 
@@ -358,7 +369,106 @@ func (w *careerSitesWorker) run(ctx context.Context) error {
 	}
 	w.logger.InfoContext(ctx, "career sites checked", "listed", st.Listed, "list_errors", st.ListErrors,
 		"checked", st.Checked, "found", st.Found, "added", st.Added, "errors", st.Errors)
+	if st.Added > 0 {
+		queueBacklog(ctx, w.logger)
+	}
 	return nil
+}
+
+// BacklogArgs reads the due boards outside the IT state between crawls (#754), a batch at a time until none is
+// due: a crawl reads only MaxBoardChecks of them, so a fresh index read would take dozens of crawls. Queued after
+// each crawl and whenever boards join the registry.
+type BacklogArgs struct{}
+
+// Kind implements river.JobArgs.
+func (BacklogArgs) Kind() string { return "board_backlog" }
+
+// InsertOpts runs backlog reads on the crawl queue, after a waiting crawl; at most one waits or runs.
+func (BacklogArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Crawl, Priority: backlogPriority, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{
+		ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
+			rivertype.JobStateRetryable, rivertype.JobStateScheduled}}}
+}
+
+// queueBacklog queues a backlog read from a running job; a failure only leaves the boards to the next crawl.
+func queueBacklog(ctx context.Context, logger *slog.Logger) {
+	if c, err := river.ClientFromContextSafely[pgx.Tx](ctx); err == nil {
+		if _, err := c.Insert(ctx, BacklogArgs{}, nil); err != nil {
+			logger.WarnContext(ctx, "backlog read not queued", "err", err)
+		}
+	}
+}
+
+type backlogWorker struct {
+	river.WorkerDefaults[BacklogArgs]
+	svc     *discovery.Service
+	boards  discovery.Backlog
+	states  discovery.BoardStates
+	client  *sources.Client
+	latest  func(context.Context) (int64, error)
+	crawled func(context.Context) (bool, error)
+	waiting func(context.Context) (bool, error)
+	logger  *slog.Logger
+}
+
+// Timeout bounds one batch: at most MaxChecksPerSystem boards of a system one HostGap apart, and the details.
+func (w *backlogWorker) Timeout(*river.Job[BacklogArgs]) time.Duration {
+	return 45 * time.Minute
+}
+
+func (w *backlogWorker) Work(ctx context.Context, _ *river.Job[BacklogArgs]) error {
+	if err := afterFirstCrawl(ctx, w.crawled); err != nil {
+		return err
+	}
+	return stepAside(ctx, w.waiting, yieldPoll, w.batch)
+}
+
+// batch reads one batch of due boards and comes back for the next (a snooze uses no attempt) while the batch moved
+// boards out of the due ones; boards that stay due (details left) wait for the next crawl.
+func (w *backlogWorker) batch(ctx context.Context) error {
+	list, err := w.boards.DueBoards(ctx, time.Now())
+	if err != nil {
+		return err
+	}
+	srcs, boards := boardSources(ctx, w.client, list, w.logger)
+	if len(srcs) == 0 {
+		return nil
+	}
+	var before int64
+	if w.latest != nil {
+		if before, err = w.latest(ctx); err != nil {
+			return err
+		}
+	}
+	rep, err := w.svc.ReadBacklog(ctx, srcs)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	states := boardStates(boards, rep, now)
+	if err := w.states.SaveBoardStates(ctx, states, now); err != nil {
+		return err
+	}
+	read := 0
+	for _, st := range states {
+		if st.Registry.State == discovery.ITListed || st.Registry.NextCheck != nil {
+			read++
+		}
+	}
+	added := rep.Stats.Changes[discovery.ChangeNew]
+	w.logger.InfoContext(ctx, "backlog read", "run", rep.RunID, "boards", len(srcs), "read", read,
+		"new", added, "details_left", rep.Stats.DetailsLeft, "failed_sources", len(rep.Errors))
+	if added > 0 {
+		if c, err := river.ClientFromContextSafely[pgx.Tx](ctx); err == nil {
+			if _, err := c.Insert(ctx, MatchArgs{AfterJob: before}, nil); err != nil {
+				w.logger.WarnContext(ctx, "matching not queued", "err", err)
+			}
+		}
+	}
+	if read == 0 {
+		return nil
+	}
+	return river.JobSnooze(0)
 }
 
 // crawlSources lists what a crawl reads: career sites and job boards, search-based sources when users gave search
