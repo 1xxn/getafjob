@@ -1285,6 +1285,7 @@
   "admin.live.run.watch": "Watch-Pass",
   "admin.live.run.backlog": "Board-Rückstand",
   "admin.live.phase.read": "liest Quellen",
+  "admin.live.phase.details": "lädt Details",
   "admin.live.phase.close": "schließt verschwundene Jobs",
   "admin.live.phase.done": "fertig",
   "admin.sources.search": "Firma oder Board",

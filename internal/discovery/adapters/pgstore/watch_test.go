@@ -361,3 +361,53 @@ func TestCrawlProgress(t *testing.T) {
 		t.Fatalf("saved phase %q, %v", phase, err)
 	}
 }
+
+// A job without its description is stored as soon as its source is read; the description follows after every
+// source is read, and the job counts once as new (#757).
+func TestDescriptionsAfterReading(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := context.Background()
+	svc := discovery.NewService(pgstore.New(pool))
+	p := posting("arbeitsagentur", "30001", "Musterfirma GmbH", "Platform Engineer", "Berlin, Deutschland")
+	p.Description = ""
+	board := &detailed{source: source{name: "arbeitsagentur", batch: discovery.Batch{Postings: []discovery.Posting{p}}}}
+	late := &slow{source: source{name: "arbeitnow", batch: discovery.Batch{Postings: []discovery.Posting{
+		posting("arbeitnow", "a1", "Globex AG", "Data Engineer", "Köln"),
+	}}}, release: make(chan struct{})}
+	done := make(chan struct{})
+	var rep discovery.Report
+	var err error
+	go func() {
+		rep, err = svc.Crawl(ctx, []discovery.Source{late, board})
+		close(done)
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var desc string
+		if qerr := pool.QueryRow(ctx, "SELECT description FROM jobs WHERE external_id = '30001'").Scan(&desc); qerr == nil {
+			if desc != "" || board.calls.Load() != 0 {
+				close(late.release)
+				t.Fatalf("details before every source was read: %q, %d calls", desc, board.calls.Load())
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			close(late.release)
+			t.Fatal("job not stored while another source loads")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	close(late.release)
+	<-done
+	if err != nil {
+		t.Fatal(err)
+	}
+	var desc string
+	if err := pool.QueryRow(ctx, "SELECT description FROM jobs WHERE external_id = '30001'").Scan(&desc); err != nil ||
+		desc != "Details for Platform Engineer" {
+		t.Errorf("description %q, %v", desc, err)
+	}
+	if rep.Stats.Changes[discovery.ChangeNew] != 2 || rep.Stats.Changes[discovery.ChangeUpdated] != 0 || rep.Stats.Details != 1 {
+		t.Errorf("stats %+v", rep.Stats)
+	}
+}

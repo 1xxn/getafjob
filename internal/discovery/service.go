@@ -174,6 +174,10 @@ func (s *Service) run(ctx context.Context, sources []Source, kind runKind) (rep 
 	if failed != nil {
 		return rep, failed
 	}
+	t.phase(PhaseDetails)
+	if err := s.detailsLater(ctx, st); err != nil {
+		return rep, err
+	}
 	runs, listed, now := st.runs, st.listed, s.now()
 	t.phase(PhaseClose)
 
@@ -218,7 +222,8 @@ type runState struct {
 	listed   map[string]bool
 	budget   time.Duration // for detail requests, from the first one on
 	deadline time.Time
-	details  int // detail requests left (MaxDetails per run)
+	details  int    // detail requests left (MaxDetails per run)
+	later    []item // jobs whose details wait until every source is read
 	t        *tracker
 }
 
@@ -269,48 +274,78 @@ func (s *Service) ingest(ctx context.Context, r fetched, st *runState) error {
 	if err != nil {
 		return err
 	}
-	items = append(items, newStubs...)
-	if err := s.details(ctx, items, &rep.Stats, st); err != nil {
+	// Jobs are stored at once, with or without their description; descriptions and stubs wait for the details after
+	// every source is read, so a source with many detail pages holds up no other (#757).
+	for _, it := range items {
+		if err := s.storeItem(ctx, it, st, now, true); err != nil {
+			return err
+		}
+		if detailer && it.p.Description == "" {
+			st.later = append(st.later, it)
+		}
+	}
+	st.later = append(st.later, newStubs...)
+	return nil
+}
+
+// detailsLater loads the details the sources left for after reading, newest first and sources in turns within the
+// run's budget, and stores what they filled: stubs as new jobs, descriptions into the jobs stored before.
+func (s *Service) detailsLater(ctx context.Context, st *runState) error {
+	if len(st.later) == 0 {
+		return nil
+	}
+	rep, now := st.rep, s.now()
+	if err := s.details(ctx, st.later, &rep.Stats, st); err != nil {
 		return err
 	}
-	if items, err = s.judgeStubs(ctx, items, now, rep); err != nil {
+	items, err := s.judgeStubs(ctx, st.later, now, rep)
+	if err != nil {
 		return err
 	}
 	for _, it := range items {
-		if it.p.Stub {
+		if it.p.Stub || (!it.stub && it.p.Description == "") {
 			continue // no details this time (cap or failure); the next crawl tries again
 		}
-		if c := strings.TrimSpace(it.p.Company); c != "" && rep.Companies[name] == "" {
-			rep.Companies[name] = c
-		}
-		if err := ctx.Err(); err != nil {
+		if err := s.storeItem(ctx, it, st, now, it.stub); err != nil {
 			return err
 		}
-		change, dup, err := s.store.Upsert(ctx, st.runID, it.p, now)
-		if err != nil {
-			return err
+	}
+	return nil
+}
+
+// storeItem stores a job; first counts it for the run (a job stored again with its description counts once).
+func (s *Service) storeItem(ctx context.Context, it item, st *runState, now time.Time, first bool) error {
+	rep, name := st.rep, it.src.Name()
+	if c := strings.TrimSpace(it.p.Company); c != "" && rep.Companies[name] == "" {
+		rep.Companies[name] = c
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	change, dup, err := s.store.Upsert(ctx, st.runID, it.p, now)
+	if err != nil || !first {
+		return err
+	}
+	st.t.update(func(p *Progress) {
+		p.Stored++
+		if change == ChangeNew && !dup {
+			p.New++
 		}
-		st.t.update(func(p *Progress) {
-			p.Stored++
-			if change == ChangeNew && !dup {
-				p.New++
-			}
-		})
-		if ITOnly(it.p.Source) {
-			o := rep.Outcomes[name]
-			o.ITJobs++
-			rep.Outcomes[name] = o
-		}
-		if dup {
-			rep.Stats.Duplicates++
-			continue
-		}
-		rep.Stats.Changes[change]++
-		if change == ChangeNew {
-			o := rep.Outcomes[name]
-			o.New++
-			rep.Outcomes[name] = o
-		}
+	})
+	if ITOnly(it.p.Source) {
+		o := rep.Outcomes[name]
+		o.ITJobs++
+		rep.Outcomes[name] = o
+	}
+	if dup {
+		rep.Stats.Duplicates++
+		return nil
+	}
+	rep.Stats.Changes[change]++
+	if change == ChangeNew {
+		o := rep.Outcomes[name]
+		o.New++
+		rep.Outcomes[name] = o
 	}
 	return nil
 }

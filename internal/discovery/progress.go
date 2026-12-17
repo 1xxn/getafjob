@@ -10,7 +10,7 @@ import (
 type Progress struct {
 	Run         int64     `json:"run"`
 	Kind        string    `json:"kind"`  // crawl, watch or backlog
-	Phase       string    `json:"phase"` // read, close or done
+	Phase       string    `json:"phase"` // read, details, close or done
 	Sources     int       `json:"sources"`
 	Read        int       `json:"read"`   // sources answered or failed
 	Failed      int       `json:"failed"` // of them failed
@@ -24,11 +24,13 @@ type Progress struct {
 	At          time.Time `json:"at"`
 }
 
-// Progress phases: sources are read and stored one by one, then gone jobs are closed.
+// Progress phases: sources are read and stored one by one, then the details they left are loaded, then gone jobs
+// are closed.
 const (
-	PhaseRead  = "read"
-	PhaseClose = "close"
-	PhaseDone  = "done"
+	PhaseRead    = "read"
+	PhaseDetails = "details"
+	PhaseClose   = "close"
+	PhaseDone    = "done"
 )
 
 // ProgressFunc receives a copy of a run's progress after every step, one call at a time and often: it must return

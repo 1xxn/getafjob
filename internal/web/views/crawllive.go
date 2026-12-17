@@ -43,6 +43,8 @@ func crawlRunKey(kind string) string {
 // crawlPhaseKey names the phase of a run.
 func crawlPhaseKey(phase string) string {
 	switch phase {
+	case "details":
+		return "admin.live.phase.details"
 	case "close":
 		return "admin.live.phase.close"
 	case "done":
