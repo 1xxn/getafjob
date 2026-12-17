@@ -252,6 +252,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /admin/maintenance", s.adminOnly(s.adminMaintenance))
 	mux.Handle("GET /admin/runners", s.adminOnly(s.adminRunners))
 	mux.Handle("GET /admin/sources", s.adminOnly(s.adminSources))
+	mux.Handle("GET /admin/sources/live", s.adminOnly(s.adminCrawlLive))
 	mux.Handle("POST /admin/sources/crawl", s.limited(s.adminOnly(s.adminCrawl)))
 	mux.Handle("POST /admin/sources/{id}/enable", s.adminOnly(s.adminSourceSwitch(true)))
 	mux.Handle("POST /admin/sources/{id}/disable", s.adminOnly(s.adminSourceSwitch(false)))

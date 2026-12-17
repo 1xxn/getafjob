@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1xxn/getafjob/internal/discovery"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/web"
 )
@@ -44,6 +45,15 @@ func (f *fakeOps) Tenants(context.Context) (web.TenantCensus, error) {
 		{System: "greenhouse", Supported: true, Tenants: 6517}, {System: "bamboohr", Tenants: 3539}}}, nil
 }
 
+func (f *fakeOps) CrawlActivity(_ context.Context, now time.Time) (web.CrawlActivity, error) {
+	return web.CrawlActivity{
+		Jobs: []web.CrawlJob{{Kind: "crawl", Running: true, Since: now.Add(-time.Minute)}, {Kind: "board_backlog", Since: now}},
+		Runs: []discovery.Progress{{Run: 7, Kind: "crawl", Phase: discovery.PhaseRead, Sources: 640, Read: 120, Failed: 2,
+			Active: []string{"greenhouse:acme"}, Listed: 3100, Stored: 2900, New: 41, Started: now.Add(-90 * time.Second),
+			At: now}},
+	}, nil
+}
+
 func (f *fakeOps) Lag(context.Context, time.Time) ([]web.SourceLag, []web.SourceLag, error) {
 	return []web.SourceLag{{Source: "lever", Jobs: 4, Median: 25 * time.Minute, P90: 3 * time.Hour}},
 		[]web.SourceLag{{Source: "lever:beispiel", Jobs: 3, Median: 50 * time.Hour, P90: 70 * time.Hour}}, nil
@@ -72,7 +82,10 @@ func TestAdminOpsPages(t *testing.T) {
 		"/admin/sources?state=": `data-system="bamboohr"`,
 		// the detection lag per system and the slowest boards (#718)
 		"/admin/sources?state=it": `data-lag="lever:beispiel"`,
-		"/admin/queue":            `data-job="42"`,
+		// what the crawl queues run and how far a run is, live (#755)
+		"/admin/sources?q=x":  `data-crawl-job="board_backlog"`,
+		"/admin/sources/live": `Reading now: greenhouse:acme`,
+		"/admin/queue":        `data-job="42"`,
 	} {
 		if rec := a.do(http.MethodGet, path, nil, user, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("user sees %s: %d", path, rec.Code)

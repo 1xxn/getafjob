@@ -23,6 +23,7 @@ type Service struct {
 	imports     ImportChecker // nil: jobs added by URL are not rechecked
 	now         func() time.Time
 	parallelism int
+	progress    ProgressFunc // nil: no progress reports
 }
 
 // NewService returns a crawl service.
@@ -98,6 +99,17 @@ func (s *Service) ReadBacklog(ctx context.Context, sources []Source) (Report, er
 // runKind is what a run is: a crawl, a watch pass or a backlog read.
 type runKind int
 
+func (k runKind) String() string {
+	switch k {
+	case runWatch:
+		return "watch"
+	case runBacklog:
+		return "backlog"
+	default:
+		return "crawl"
+	}
+}
+
 const (
 	runCrawl runKind = iota
 	runWatch
@@ -138,15 +150,18 @@ func (s *Service) run(ctx context.Context, sources []Source, kind runKind) (rep 
 	// Sources are fetched in parallel and each is stored as soon as it is read, by this goroutine alone (#757): the
 	// first jobs are in the index within seconds, not after the slowest source. Order does not matter for
 	// duplicates, a company board copy replaces a job board entry either way.
+	t := newTracker(s.progress, s.now, Progress{Run: runID, Kind: kind.String(), Phase: PhaseRead,
+		Sources: len(sources), Started: start})
+	defer t.phase(PhaseDone)
 	fetchCtx, stop := context.WithCancel(fetchCtx)
 	defer stop()
 	results := make(chan fetched)
 	go func() {
-		s.fetchAll(fetchCtx, sources, func(f fetched) { results <- f })
+		s.fetchAll(fetchCtx, sources, t, func(f fetched) { results <- f })
 		close(results)
 	}()
 	st := &runState{runID: runID, rep: &rep, runs: map[string]SourceRun{}, listed: map[string]bool{},
-		budget: budget, details: MaxDetails}
+		budget: budget, details: MaxDetails, t: t}
 	var failed error
 	for r := range results {
 		if failed != nil {
@@ -160,6 +175,7 @@ func (s *Service) run(ctx context.Context, sources []Source, kind runKind) (rep 
 		return rep, failed
 	}
 	runs, listed, now := st.runs, st.listed, s.now()
+	t.phase(PhaseClose)
 
 	open, err := s.store.OpenJobs(ctx, names)
 	if err != nil {
@@ -203,6 +219,7 @@ type runState struct {
 	budget   time.Duration // for detail requests, from the first one on
 	deadline time.Time
 	details  int // detail requests left (MaxDetails per run)
+	t        *tracker
 }
 
 // ingest stores what one source listed: known jobs are marked seen, new and changed ones loaded in detail (newest
@@ -273,6 +290,12 @@ func (s *Service) ingest(ctx context.Context, r fetched, st *runState) error {
 		if err != nil {
 			return err
 		}
+		st.t.update(func(p *Progress) {
+			p.Stored++
+			if change == ChangeNew && !dup {
+				p.New++
+			}
+		})
 		if ITOnly(it.p.Source) {
 			o := rep.Outcomes[name]
 			o.ITJobs++
@@ -413,9 +436,11 @@ func (s *Service) judgeStubs(ctx context.Context, items []item, now time.Time, r
 	return out, s.store.Skip(ctx, skip, now)
 }
 
-func (s *Service) fetchAll(ctx context.Context, sources []Source, done func(fetched)) {
+func (s *Service) fetchAll(ctx context.Context, sources []Source, t *tracker, done func(fetched)) {
 	s.parallel(len(sources), func(i int) {
+		t.start(sources[i].Name())
 		b, err := sources[i].Fetch(ctx)
+		t.read(sources[i].Name(), len(b.Postings), err)
 		done(fetched{src: sources[i], batch: b, err: err})
 	})
 }
@@ -480,6 +505,7 @@ func (s *Service) details(ctx context.Context, items []item, st *Stats, rs *runS
 		rs.deadline = s.now().Add(rs.budget)
 	}
 	deadline := rs.deadline
+	rs.t.update(func(p *Progress) { p.DetailsTodo += len(todo) })
 	failed, left := make([]bool, len(todo)), make([]bool, len(todo))
 	s.parallel(len(todo), func(k int) {
 		if s.now().After(deadline) {
@@ -489,6 +515,7 @@ func (s *Service) details(ctx context.Context, items []item, st *Stats, rs *runS
 		it := &items[todo[k]]
 		p := it.p
 		err := it.src.(Detailer).Details(ctx, &p)
+		rs.t.update(func(pr *Progress) { pr.Details++ })
 		p.Stub = false // filled now, or dropped below
 		if err != nil || !ValidPosting(p) || p.Source != it.p.Source || p.ExternalID != it.p.ExternalID {
 			failed[k] = true

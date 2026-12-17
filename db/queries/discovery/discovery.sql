@@ -281,3 +281,7 @@ UPDATE career_sites
 SET result = sqlc.arg(result)::text, checked_at = sqlc.arg(checked_at)::timestamptz,
     next_check_at = sqlc.arg(next_check_at)::timestamptz
 WHERE domain = sqlc.arg(domain)::text;
+
+-- name: SaveRunProgress :exec
+UPDATE crawl_runs SET progress = sqlc.arg(progress) WHERE id = sqlc.arg(id);
+
