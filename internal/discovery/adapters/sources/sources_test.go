@@ -634,6 +634,10 @@ func TestWorkdaySharedHost(t *testing.T) {
 		if _, err := sources.FromBoard(c, sources.Board{ATS: "workday", Slug: "muster", Company: "M",
 			Config: json.RawMessage(`{"host":"` + host + `","site":"External"}`)}); err == nil {
 			t.Errorf("host %s accepted", host)
+		}
+	}
+}
+
 // A search by employer name keeps only that employer's jobs, a page or a few per location (#768).
 func TestLinkedInEmployers(t *testing.T) {
 	c, _ := client(t, "linkedin", map[string][]string{
