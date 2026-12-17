@@ -206,3 +206,28 @@ func KnownSkills(text string) []string {
 	}
 	return out
 }
+
+// titleAbbrevs are abbreviations in job titles and what they stand for, as normalized whole words (#769).
+var titleAbbrevs = map[string]string{
+	"k8s": "kubernetes", "infra": "infrastructure", "eng": "engineer", "engr": "engineer", "sre": "site reliability engineer",
+	"ops": "operations", "swe": "software engineer", "sde": "software development engineer", "ml": "machine learning",
+	"mgr": "manager", "dev": "developer", "sysadmin": "system administrator",
+}
+
+// ExpandTitle adds the long form after every abbreviation of a normalized title, word by word, never inside a word:
+// " search infra " becomes " search infra infrastructure " (#769). The abbreviation stays, so both forms match.
+func ExpandTitle(normalized string) string {
+	words := strings.Fields(normalized)
+	var b strings.Builder
+	b.Grow(len(normalized) + 32)
+	b.WriteByte(' ')
+	for _, w := range words {
+		b.WriteString(w)
+		b.WriteByte(' ')
+		if long, ok := titleAbbrevs[w]; ok {
+			b.WriteString(long)
+			b.WriteByte(' ')
+		}
+	}
+	return b.String()
+}

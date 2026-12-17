@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/1xxn/getafjob/internal/platform/places"
+	"github.com/1xxn/getafjob/internal/platform/vocab"
 )
 
 // Embedder turns a text into a unit vector (embed.Model, ADR 0029); nil leaves the similarity out.
@@ -30,7 +31,7 @@ type Prepared struct {
 
 // Prepare works out the parts of j that do not depend on the user. emb may be nil.
 func Prepare(j Job, emb Embedder) *Prepared {
-	p := &Prepared{Job: j, title: normalize(j.Title), places: places.In(j.Location)}
+	p := &Prepared{Job: j, title: vocab.ExpandTitle(normalize(j.Title)), places: places.In(j.Location)}
 	p.text = p.title + normalize(j.Description)
 	p.preferred = preferredText(j.Description)
 	p.skills = findSkills(p.text, p.preferred)

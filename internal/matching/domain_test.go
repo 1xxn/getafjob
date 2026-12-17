@@ -63,6 +63,24 @@ func TestTitle(t *testing.T) {
 	}
 }
 
+// Abbreviated titles match like the long form, through the prepared job (#769).
+func TestAbbreviatedTitle(t *testing.T) {
+	m := NewMatcher(Criteria{Titles: []string{"Kubernetes Engineer", "Infrastructure Engineer", "Site Reliability Engineer"}}, nil)
+	for title, want := range map[string]string{
+		"K8s Engineer (m/w/d)": "title.exact",
+		"Infra Engineer":       "title.exact",
+		"SRE":                  "title.exact",
+		"Principal Software Engineer - Search Infra": "title.partial",
+		"Software Engineer - Python and K8s":         "title.partial",
+		"Infrastructure Engineer":                    "title.exact",
+		"Sales Manager":                              "title.none",
+	} {
+		if r := m.Evaluate(Job{Title: title}, now); !slices.ContainsFunc(r.Reasons, func(x Reason) bool { return x.Code == want }) {
+			t.Errorf("%q: %+v, want %s", title, r.Reasons, want)
+		}
+	}
+}
+
 func TestExcludedTitle(t *testing.T) {
 	m := NewMatcher(Criteria{Titles: []string{"engineer"}, ExcludeTitles: []string{"sales", "werkstudent"}}, nil)
 	r := m.Evaluate(Job{Title: "Sales Engineer"}, now)

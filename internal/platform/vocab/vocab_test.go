@@ -32,3 +32,18 @@ func TestKnownSkills(t *testing.T) {
 		t.Errorf("KnownSkills matched substring inside Google: %v", got)
 	}
 }
+
+// Abbreviations expand as whole words only, and stay (#769).
+func TestExpandTitle(t *testing.T) {
+	for in, want := range map[string]string{
+		"Search Infra":            " search infra infrastructure ",
+		"Infrastructure Engineer": " infrastructure engineer ",
+		"K8s / SRE":               " k8s kubernetes sre site reliability engineer ",
+		"DevOps Eng":              " devops eng engineer ",
+		"":                        " ",
+	} {
+		if got := ExpandTitle(Normalize(in)); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
