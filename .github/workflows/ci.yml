@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  GOLANGCI_LINT_VERSION: v2.15.0
-  GORELEASER_VERSION: v2.20.3
+  GOLANGCI_LINT_VERSION: v2.16.0
+  GORELEASER_VERSION: v2.20.6
 
 jobs:
   verify:
