@@ -590,3 +590,20 @@ func FuzzSources(f *testing.F) {
 		}
 	})
 }
+
+// A page that fails after others were read keeps the jobs read so far, as an incomplete list that closes nothing;
+// a failed first page stays an error (#768).
+func TestEightfoldKeepsReadPages(t *testing.T) {
+	const cfg = `{"host":"apply.careers.example.com","api":"pcsx","location":"Germany"}`
+	first := "GET https://apply.careers.example.com/api/pcsx/search?domain=example.com&location=Germany&start=0"
+	second := "GET https://apply.careers.example.com/api/pcsx/search?domain=example.com&location=Germany&start=2"
+	c, _ := client(t, "eightfold-pcsx", map[string][]string{first: {"page1.json"}, second: {"status:404"}})
+	b, err := board(t, c, "eightfold", "example.com", "Example Software", cfg).Fetch(context.Background())
+	if err != nil || len(b.Postings) != 2 || b.Complete {
+		t.Fatalf("second page failed: %d postings, complete %v, %v", len(b.Postings), b.Complete, err)
+	}
+	c, _ = client(t, "eightfold-pcsx", map[string][]string{first: {"status:404"}})
+	if _, err := board(t, c, "eightfold", "example.com", "Example Software", cfg).Fetch(context.Background()); err == nil {
+		t.Fatal("first page failed without an error")
+	}
+}
