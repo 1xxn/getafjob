@@ -3,8 +3,7 @@ package sources
 import (
 	"context"
 	"encoding/json"
-	"encoding/xml"
-	"net/http"
+	"io"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -22,54 +21,53 @@ type Google struct{ c *Client }
 // NewGoogle returns the Google careers source.
 func NewGoogle(c *Client) *Google { return &Google{c: c} }
 
-// googleFeedMax bounds the feed (about 20 MB in 2026).
-const googleFeedMax = 96 << 20
+// googleFeedJobs bounds the jobs read from the feed (about 4,000 worldwide in 2026).
+const googleFeedJobs = 50000
 
 // Name implements discovery.Source.
 func (s *Google) Name() string { return "google" }
 
 // Fetch implements discovery.Source.
 func (s *Google) Fetch(ctx context.Context) (discovery.Batch, error) {
-	b, err := s.c.do(ctx, s.Name(), request{method: http.MethodGet, accept: "application/xml",
-		url: "https://www.google.com/about/careers/applications/jobs/feed.xml", maxBody: googleFeedMax})
+	type job struct {
+		ID          string `xml:"jobid"`
+		Published   string `xml:"published"`
+		Title       string `xml:"title"`
+		Description string `xml:"description"`
+		URL         string `xml:"url"`
+		Employer    string `xml:"employer"`
+		Remote      string `xml:"remote"`
+		Hybrid      string `xml:"isHybrid"`
+		Locations   []struct {
+			City    string `xml:"city"`
+			State   string `xml:"state"`
+			Country string `xml:"country"`
+		} `xml:"locations>location"`
+	}
+	var out []discovery.Posting
+	// The feed lists every Google job worldwide: read as it comes, never held whole.
+	_, _, err := s.c.StreamConditional(ctx, s.Name(), "https://www.google.com/about/careers/applications/jobs/feed.xml",
+		"application/xml", discovery.Validators{}, func(r io.Reader) error {
+			out = out[:0] // a retry reads the feed again
+			return eachXML(r, "job", googleFeedJobs, func(j job) bool {
+				var locs []string
+				for _, l := range j.Locations {
+					locs = append(locs, join(", ", l.City, l.State, l.Country))
+				}
+				wp := workplace(j.Remote)
+				if strings.EqualFold(j.Hybrid, "yes") {
+					wp = discovery.WorkplaceHybrid
+				}
+				out = append(out, discovery.Posting{
+					Source: s.Name(), ExternalID: strings.TrimSpace(j.ID), Company: or(j.Employer, "Google"),
+					Title: strings.TrimSpace(j.Title), Location: join("; ", locs...), URL: strings.TrimSpace(j.URL),
+					Description: htmltext.Text(j.Description), Posted: day(j.Published), PostedAt: stamp(j.Published), Workplace: wp,
+				})
+				return false
+			})
+		})
 	if err != nil {
 		return discovery.Batch{}, err
-	}
-	var feed struct {
-		Jobs []struct {
-			ID          string `xml:"jobid"`
-			Published   string `xml:"published"`
-			Title       string `xml:"title"`
-			Description string `xml:"description"`
-			URL         string `xml:"url"`
-			Employer    string `xml:"employer"`
-			Remote      string `xml:"remote"`
-			Hybrid      string `xml:"isHybrid"`
-			Locations   []struct {
-				City    string `xml:"city"`
-				State   string `xml:"state"`
-				Country string `xml:"country"`
-			} `xml:"locations>location"`
-		} `xml:"job"`
-	}
-	if err := xml.Unmarshal(b, &feed); err != nil {
-		return discovery.Batch{}, &discovery.SourceError{Source: s.Name(), Code: "decode"}
-	}
-	out := make([]discovery.Posting, 0, len(feed.Jobs))
-	for _, j := range feed.Jobs {
-		var locs []string
-		for _, l := range j.Locations {
-			locs = append(locs, join(", ", l.City, l.State, l.Country))
-		}
-		wp := workplace(j.Remote)
-		if strings.EqualFold(j.Hybrid, "yes") {
-			wp = discovery.WorkplaceHybrid
-		}
-		out = append(out, discovery.Posting{
-			Source: s.Name(), ExternalID: strings.TrimSpace(j.ID), Company: or(j.Employer, "Google"),
-			Title: strings.TrimSpace(j.Title), Location: join("; ", locs...), URL: strings.TrimSpace(j.URL),
-			Description: htmltext.Text(j.Description), Posted: day(j.Published), PostedAt: stamp(j.Published), Workplace: wp,
-		})
 	}
 	return discovery.Batch{Postings: out, Complete: true}, nil
 }

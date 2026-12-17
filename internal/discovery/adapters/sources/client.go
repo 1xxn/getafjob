@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -255,6 +256,7 @@ type request struct {
 	maxBody int64
 	since   *discovery.Validators // conditional request; 304 is then an answer
 	span    *[2]int64             // byte range, both ends included; only 206 is then an answer
+	read    func(io.Reader) error // reads the body as it comes instead of keeping it (large feeds)
 }
 
 // GetJSON fetches u with query and decodes the JSON answer into out.
@@ -326,13 +328,6 @@ func (c *Client) GetConditional(ctx context.Context, src, u string, query url.Va
 	b []byte, next discovery.Validators, notModified bool, err error,
 ) {
 	return c.getConditional(ctx, src, u, query, accept, v, 0)
-}
-
-// GetConditionalUpTo is GetConditional for an answer of up to maxBody bytes (a feed larger than MaxBody).
-func (c *Client) GetConditionalUpTo(ctx context.Context, src, u string, accept string, v discovery.Validators, maxBody int64) (
-	b []byte, next discovery.Validators, notModified bool, err error,
-) {
-	return c.getConditional(ctx, src, u, nil, accept, v, maxBody)
 }
 
 func (c *Client) getConditional(ctx context.Context, src, u string, query url.Values, accept string, v discovery.Validators,
@@ -484,11 +479,22 @@ func (c *Client) once(ctx context.Context, r request) (answer, error) {
 		return answer{}, &statusError{code: resp.StatusCode, retryAfter: retryAfter(resp.Header.Get("Retry-After")),
 			botCheck: resp.Header.Get("Cf-Mitigated") == "challenge"}
 	}
-	b, err := netguard.ReadLimited(resp.Body, r.maxBody)
 	final := r.url
 	if resp.Request != nil && resp.Request.URL != nil {
 		final = resp.Request.URL.String()
 	}
+	if r.read != nil {
+		lr := &io.LimitedReader{R: resp.Body, N: r.maxBody + 1}
+		err := r.read(lr)
+		if lr.N <= 0 {
+			return answer{}, netguard.ErrTooLarge
+		}
+		if err != nil {
+			return answer{}, fmt.Errorf("%w: %w", errDecode, err)
+		}
+		return answer{header: resp.Header, final: final}, nil
+	}
+	b, err := netguard.ReadLimited(resp.Body, r.maxBody)
 	return answer{body: b, header: resp.Header, final: final}, err
 }
 
@@ -506,7 +512,59 @@ func retryable(err error) bool {
 	if errors.As(err, &se) {
 		return !se.botCheck && (se.code == http.StatusTooManyRequests || se.code >= 500)
 	}
-	return !errors.Is(err, netguard.ErrBlocked) && !errors.Is(err, netguard.ErrTooLarge)
+	return !errors.Is(err, netguard.ErrBlocked) && !errors.Is(err, netguard.ErrTooLarge) && !errors.Is(err, errDecode)
+}
+
+// errDecode is a streamed body that could not be read as expected; asking again does not help.
+var errDecode = errors.New("decode")
+
+// StreamLimit bounds a streamed body: far above any feed, it only stops an endless answer.
+const StreamLimit = 1 << 30
+
+// StreamConditional fetches u unless it is unchanged since v and hands the body to read as it arrives, so a large
+// feed is never held whole in memory (StreamLimit bounds it). It returns the validators like GetConditional.
+func (c *Client) StreamConditional(ctx context.Context, src, u, accept string, v discovery.Validators,
+	read func(io.Reader) error,
+) (next discovery.Validators, notModified bool, err error) {
+	a, err := c.fetch(ctx, src, request{method: http.MethodGet, url: u, accept: accept, since: &v, maxBody: StreamLimit,
+		read: read})
+	if err != nil {
+		return discovery.Validators{}, false, err
+	}
+	next = discovery.Validators{ETag: validator(a.header.Get("ETag")), LastModified: validator(a.header.Get("Last-Modified"))}
+	if a.notModified {
+		next.ETag, next.LastModified = or(next.ETag, v.ETag), or(next.LastModified, v.LastModified)
+	}
+	return next, a.notModified, nil
+}
+
+// eachXML decodes every element called name of an XML stream into a new value and hands it to each, at most max;
+// stop ends the stream early without error.
+func eachXML[T any](r io.Reader, name string, max int, each func(T) (stop bool)) error {
+	d := xml.NewDecoder(r)
+	d.Strict = false
+	for n := 0; n < max; {
+		tok, err := d.Token()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		se, ok := tok.(xml.StartElement)
+		if !ok || se.Name.Local != name {
+			continue
+		}
+		var v T
+		if err := d.DecodeElement(&v, &se); err != nil {
+			return err
+		}
+		n++
+		if each(v) {
+			return nil
+		}
+	}
+	return nil
 }
 
 func code(ctx context.Context, err error) string {
@@ -522,6 +580,8 @@ func code(ctx context.Context, err error) string {
 		return "blocked"
 	case errors.Is(err, netguard.ErrTooLarge):
 		return "too_large"
+	case errors.Is(err, errDecode):
+		return "decode"
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil:
 		return "timeout"
 	default:
