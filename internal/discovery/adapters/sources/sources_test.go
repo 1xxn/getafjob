@@ -234,9 +234,13 @@ func TestSources(t *testing.T) {
 			"GET https://www.service.bund.de/Content/Globals/Functions/RSSFeed/RSSGenerator_Stellen.xml": {"feed.xml"},
 		}, func(_ *testing.T, c *sources.Client) discovery.Source { return sources.NewServiceBund(c) }},
 		{"amazon", map[string][]string{
-			"GET https://www.amazon.jobs/en/search.json?base_query=software&country=DEU&offset=0&result_limit=100&sort=recent": {"search.json"},
+			// a category and a query in a country; the same jobs again are listed once (#768)
+			"GET https://www.amazon.jobs/en/search.json?category%5B%5D=software-development&normalized_country_code%5B%5D=DEU&offset=0&result_limit=100&sort=recent": {"search.json"},
+			"GET https://www.amazon.jobs/en/search.json?base_query=software&normalized_country_code%5B%5D=DEU&offset=0&result_limit=100&sort=recent":                 {"search.json"},
 		}, func(_ *testing.T, c *sources.Client) discovery.Source {
-			return sources.NewAmazon(c, []string{"software"}, "DEU")
+			s := sources.NewAmazon(c, []string{"software"}, "DEU")
+			s.Categories = []string{"software-development"}
+			return s
 		}},
 		{"google", map[string][]string{
 			"GET https://www.google.com/about/careers/applications/jobs/feed.xml": {"feed.xml"},
