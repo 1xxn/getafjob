@@ -16,6 +16,7 @@ import (
 	"github.com/1xxn/getafjob/internal/platform/db"
 	"github.com/1xxn/getafjob/internal/platform/db/dbtest"
 	"github.com/1xxn/getafjob/internal/platform/queue"
+	"github.com/1xxn/getafjob/internal/web"
 )
 
 // The admin pages read runners from runs, boards with their state and the queue by kind and state; a failed job
@@ -70,17 +71,17 @@ func TestAdminOps(t *testing.T) {
 		t.Fatalf("runners = %+v, %v", runners, err)
 	}
 
-	list, total, err := ops.Sources(ctx, "", "failing", 10)
+	list, total, err := ops.Sources(ctx, "", "failing", 10, 0)
 	if err != nil || total != 1 || len(list) != 1 || list[0].Slug != "beispiel" || list[0].LastError != "http 404" {
 		t.Fatalf("failing = %+v %d %v", list, total, err)
 	}
-	if list, _, _ := ops.Sources(ctx, "mus%", "", 10); len(list) != 0 {
+	if list, _, _ := ops.Sources(ctx, "mus%", "", 10, 0); len(list) != 0 {
 		t.Errorf("a %% in the search matched as a wildcard: %+v", list)
 	}
 	if ok, err := ops.SetSourceEnabled(ctx, list0ID(t, ops, "muster"), false); !ok || err != nil {
 		t.Fatalf("disable: %v %v", ok, err)
 	}
-	if list, total, _ := ops.Sources(ctx, "muster", "disabled", 10); total != 1 || len(list) != 1 || list[0].Enabled {
+	if list, total, _ := ops.Sources(ctx, "muster", "disabled", 10, 0); total != 1 || len(list) != 1 || list[0].Enabled {
 		t.Errorf("disabled = %+v", list)
 	}
 
@@ -210,7 +211,7 @@ func token() []byte {
 
 func list0ID(t *testing.T, ops adminOps, slug string) int64 {
 	t.Helper()
-	list, _, err := ops.Sources(t.Context(), slug, "", 1)
+	list, _, err := ops.Sources(t.Context(), slug, "", 1, 0)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("source %s: %v %v", slug, list, err)
 	}
@@ -253,5 +254,34 @@ func TestFixedSources(t *testing.T) {
 	}
 	if want := "apple:germany-DEU:0: google:0:http_500 amazon:2:"; strings.Join(names, " ") != want {
 		t.Errorf("fixed sources %v, want %s", names, want)
+	}
+}
+
+// The views of the sources page: a gone board counts as gone, not as failing; pages follow each other.
+func TestSourceViews(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := t.Context()
+	ops := adminOps{pool: pool}
+	if err := db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO boards (ats, slug, company, config, origin, it_state, last_error, enabled) VALUES
+			('greenhouse', 'katalog', 'Katalog GmbH', '{}', 'admin', 'it', NULL, true),
+			('greenhouse', 'tot', '', '{}', 'enumerated', 'gone', 'http_404', true),
+			('greenhouse', 'kaputt', '', '{}', 'enumerated', 'unknown', 'http_429', true),
+			('greenhouse', 'leer', '', '{}', 'enumerated', 'none', NULL, true)`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := ops.SourceCounts(ctx)
+	if err != nil || c != (web.SourceCounts{All: 4, Catalog: 1, IT: 1, None: 1, Unknown: 1, Gone: 1, Failing: 1}) {
+		t.Fatalf("counts %+v, %v", c, err)
+	}
+	if list, total, err := ops.Sources(ctx, "", "failing", 10, 0); err != nil || total != 1 || list[0].Slug != "kaputt" {
+		t.Errorf("failing %+v (%d), %v", list, total, err)
+	}
+	first, total, _ := ops.Sources(ctx, "", "all", 2, 0)
+	second, _, _ := ops.Sources(ctx, "", "all", 2, 2)
+	if total != 4 || len(first) != 2 || len(second) != 2 || first[0].Slug != "katalog" || first[1].Slug != "kaputt" {
+		t.Errorf("pages %+v %+v of %d", first, second, total)
 	}
 }

@@ -72,7 +72,9 @@ func (e RegistryEntry) Next(o SourceOutcome, at time.Time) RegistryEntry {
 	case o.Error != "":
 		e.Failures++
 		switch {
-		case notFound[o.Error] && e.Failures >= GoneAfter:
+		// A board never read that the system does not know is a stale entry (the URL index lags by months): gone at
+		// once. One that answered before gets GoneAfter tries, a 404 may be passing.
+		case notFound[o.Error] && (e.Failures >= GoneAfter || e.State == ITUnknown):
 			e.State, e.NextCheck, e.ITJobs = ITGone, due(GoneRecheck), 0
 		case e.State == ITListed:
 			e.NextCheck = nil

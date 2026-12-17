@@ -35,6 +35,10 @@ func TestRegistryNext(t *testing.T) {
 			entry{State: discovery.ITListed, Failures: 2}},
 		{"not found three times: gone", entry{State: discovery.ITListed, Failures: 2, ITJobs: 5}, discovery.SourceOutcome{Error: "http_410"},
 			entry{State: discovery.ITGone, Failures: 3, NextCheck: in(discovery.GoneRecheck)}},
+		{"never read, not found: gone at once", entry{State: discovery.ITUnknown}, discovery.SourceOutcome{Error: "http_404"},
+			entry{State: discovery.ITGone, Failures: 1, NextCheck: in(discovery.GoneRecheck)}},
+		{"never read, other error: a day later", entry{State: discovery.ITUnknown}, discovery.SourceOutcome{Error: "http_429"},
+			entry{State: discovery.ITUnknown, Failures: 1, NextCheck: in(discovery.FailedRecheck)}},
 		{"gone board back", entry{State: discovery.ITGone, Failures: 3}, discovery.SourceOutcome{ITJobs: 1},
 			entry{State: discovery.ITListed, ITJobs: 1}},
 	}

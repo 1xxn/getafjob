@@ -75,7 +75,9 @@ type AdminOps interface {
 	Runners(ctx context.Context, now time.Time) ([]RunnerStat, error)
 	// ServerRunnerUsers counts the people whose applications the server runners sent since since (#620).
 	ServerRunnerUsers(ctx context.Context, since time.Time) (int, error)
-	Sources(ctx context.Context, q, state string, limit int) ([]SourceStat, int, error)
+	Sources(ctx context.Context, q, state string, limit, offset int) ([]SourceStat, int, error)
+	// SourceCounts counts the boards per view of the sources page.
+	SourceCounts(ctx context.Context) (SourceCounts, error)
 	SetSourceEnabled(ctx context.Context, id int64, enabled bool) (bool, error)
 	Queue(ctx context.Context, now time.Time) ([]QueueCount, []QueueFailure, error)
 	Retry(ctx context.Context, id int64) error
@@ -89,6 +91,12 @@ type AdminOps interface {
 	// FixedSources reports the sources every crawl reads besides the boards: their open jobs, when a job of theirs
 	// was seen last and the error of the last full crawl (#768).
 	FixedSources(ctx context.Context) ([]FixedSource, error)
+}
+
+// SourceCounts are the boards per view of the sources page: the curated catalog, the registry states, failing
+// (an error other than a board that is gone) and switched off.
+type SourceCounts struct {
+	All, Catalog, IT, None, Unknown, Gone, Failing, Disabled int
 }
 
 // FixedSource is a source every crawl reads besides the registry boards (Google, Amazon, portals, ...).
@@ -111,6 +119,9 @@ type CrawlJob struct {
 	Running bool
 	Since   time.Time
 }
+
+// sourcesPage is how many boards one page of the sources list shows.
+const sourcesPage = 200
 
 // runnerIdle is how long a runner may go without a run before it counts as quiet.
 const runnerIdle = time.Hour
@@ -147,16 +158,31 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, u *identit
 		return
 	}
 	q, state := r.URL.Query().Get("q"), r.URL.Query().Get("state")
-	if !slices.Contains([]string{"failing", "disabled", "it", "none", "gone", "unknown"}, state) {
-		state = ""
+	if !slices.Contains([]string{"all", "catalog", "failing", "disabled", "it", "none", "gone", "unknown"}, state) {
+		state = "catalog" // the curated employers first; the registry's tens of thousands on demand
 	}
-	list, total, err := s.Ops.Sources(r.Context(), q, state, 200)
+	from, _ := strconv.Atoi(r.URL.Query().Get("from"))
+	from = max(from, 0)
+	list, total, err := s.Ops.Sources(r.Context(), q, state, sourcesPage, from)
 	if err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
+	page := func(at int) string {
+		return "/admin/sources?" + url.Values{"q": {q}, "state": {state}, "from": {strconv.Itoa(at)}}.Encode()
+	}
 	d := views.AdminSourcesData{Name: u.DisplayName, Query: q, State: state, Total: total, Notice: adminNotice(r),
-		Back: "/admin/sources?" + url.Values{"q": {q}, "state": {state}}.Encode()}
+		Back: page(from), From: from}
+	if from+len(list) < total {
+		d.Next = page(from + sourcesPage)
+	}
+	if from > 0 {
+		d.Prev = page(max(from-sourcesPage, 0))
+	}
+	if c, err := s.Ops.SourceCounts(r.Context()); err == nil {
+		d.Counts = &views.AdminSourceCounts{All: c.All, Catalog: c.Catalog, IT: c.IT, None: c.None, Unknown: c.Unknown,
+			Gone: c.Gone, Failing: c.Failing, Disabled: c.Disabled}
+	}
 	for _, x := range list {
 		row := views.AdminSourceRow{ID: strconv.FormatInt(x.ID, 10), ATS: x.ATS, Slug: x.Slug, Company: x.Company,
 			Enabled: x.Enabled, Error: x.LastError, ITState: x.ITState, ITJobs: x.ITJobs}
