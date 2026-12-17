@@ -44,6 +44,14 @@ type AdminSourcesData struct {
 	Lag                              *AdminLag        // nil: could not be read
 	Live                             *AdminCrawlLiveData
 	Fixed                            []AdminFixedRow // sources every crawl reads besides the boards
+	Counts                           *AdminSourceCounts
+	From                             int    // the first board shown, counted from 0
+	Prev, Next                       string // links to the pages around; empty at the ends
+}
+
+// AdminSourceCounts are the boards per view, shown as links above the list.
+type AdminSourceCounts struct {
+	All, Catalog, IT, None, Unknown, Gone, Failing, Disabled int
 }
 
 // AdminFixedRow is a fixed source: open jobs, when one was seen last, the error of the last crawl (#768).
@@ -153,6 +161,9 @@ func registryLabel(ctx context.Context, s AdminSourceRow) string {
 	case "none", "gone":
 		return T(ctx, "admin.sources.reg."+s.ITState)
 	default:
+		if s.LastCrawled != "" { // read, but no answer that rates it yet (an error, details left)
+			return T(ctx, "admin.sources.reg.unrated")
+		}
 		return T(ctx, "admin.sources.reg.unknown")
 	}
 }
@@ -235,10 +246,10 @@ templ AdminSourcesPage(d AdminSourcesData) {
 				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "q", Label: T(ctx, "admin.sources.search"), HideLabel: true},
 					Type: "search", Value: d.Query, Placeholder: T(ctx, "admin.sources.search")})
 				@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "state", Label: T(ctx, "admin.sources.state"), HideLabel: true},
-					Options: []ui.Option{{Value: "", Label: T(ctx, "admin.sources.state.all"), Selected: d.State == ""},
+					Options: []ui.Option{{Value: "catalog", Label: T(ctx, "admin.sources.state.catalog"), Selected: d.State == "catalog"},
+						{Value: "all", Label: T(ctx, "admin.sources.state.all"), Selected: d.State == "all"},
 						{Value: "failing", Label: T(ctx, "admin.sources.state.failing"), Selected: d.State == "failing"},
 						{Value: "disabled", Label: T(ctx, "admin.sources.state.disabled"), Selected: d.State == "disabled"},
-						{Value: "catalog", Label: T(ctx, "admin.sources.state.catalog"), Selected: d.State == "catalog"},
 						{Value: "it", Label: T(ctx, "admin.sources.state.it"), Selected: d.State == "it"},
 						{Value: "none", Label: T(ctx, "admin.sources.state.none"), Selected: d.State == "none"},
 						{Value: "gone", Label: T(ctx, "admin.sources.state.gone"), Selected: d.State == "gone"},
@@ -260,8 +271,13 @@ templ AdminSourcesPage(d AdminSourcesData) {
 			} else {
 				{ T(ctx, "jobs.crawl_never") }
 			}
-			{ " · " + T(ctx, "admin.sources.count", "shown", len(d.Sources), "total", d.Total) }
+			if len(d.Sources) > 0 {
+				{ " · " + T(ctx, "admin.sources.range", "from", d.From+1, "to", d.From+len(d.Sources), "total", d.Total) }
+			}
 		</p>
+		if d.Counts != nil {
+			@adminSourceCounts(*d.Counts, d.State)
+		}
 		if len(d.Sources) == 0 {
 			@ui.EmptyState(ui.EmptyProps{Icon: "database", Title: T(ctx, "admin.sources.none"), Text: T(ctx, "admin.sources.none_text")})
 		} else {
@@ -286,6 +302,7 @@ templ AdminSourcesPage(d AdminSourcesData) {
 								<span class="adm-error">{ s.Error }</span>
 							}
 						</span>
+						if s.ITState != "gone" || !s.Enabled {
 						<form method="post" action={ templ.SafeURL("/admin/sources/" + s.ID + "/" + switchAction(s.Enabled)) }>
 							<input type="hidden" name="back" value={ d.Back }/>
 							if s.Enabled {
@@ -294,9 +311,20 @@ templ AdminSourcesPage(d AdminSourcesData) {
 								@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.sources.enable"), Type: "submit", Size: "sm", Icon: "play"})
 							}
 						</form>
+						}
 					</li>
 				}
 			</ul>
+			if d.Prev != "" || d.Next != "" {
+				<nav class="adm-pages" aria-label={ T(ctx, "admin.sources.pages") }>
+					if d.Prev != "" {
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.sources.prev"), Href: d.Prev, Size: "sm", Icon: "chevron-left"})
+					}
+					if d.Next != "" {
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.sources.next"), Href: d.Next, Size: "sm", Icon: "chevron-right"})
+					}
+				</nav>
+			}
 		}
 	}
 }
@@ -567,4 +595,27 @@ templ adminFixedSources(rows []AdminFixedRow) {
 			</table>
 		</div>
 	</section>
+}
+
+// adminSourceCounts shows the boards per view as links; the view shown is marked.
+templ adminSourceCounts(c AdminSourceCounts, state string) {
+	<nav class="adm-counts" aria-label={ T(ctx, "admin.sources.views") }>
+		@sourceCount("catalog", "admin.sources.state.catalog", c.Catalog, state)
+		@sourceCount("it", "admin.sources.state.it", c.IT, state)
+		@sourceCount("none", "admin.sources.state.none", c.None, state)
+		@sourceCount("unknown", "admin.sources.state.unknown", c.Unknown, state)
+		@sourceCount("failing", "admin.sources.state.failing", c.Failing, state)
+		@sourceCount("gone", "admin.sources.state.gone", c.Gone, state)
+		@sourceCount("disabled", "admin.sources.state.disabled", c.Disabled, state)
+		@sourceCount("all", "admin.sources.state.all", c.All, state)
+	</nav>
+}
+
+templ sourceCount(view, key string, n int, state string) {
+	<a href={ templ.SafeURL("/admin/sources?state=" + view) } data-count={ view } if view == state {
+	aria-current="page"
+} class="adm-count">
+		<span>{ T(ctx, key) }</span>
+		<strong>{ Amount(ctx, strconv.Itoa(n)) }</strong>
+	</a>
 }

@@ -64,7 +64,7 @@ func (o adminOps) ServerRunnerUsers(ctx context.Context, since time.Time) (n int
 
 // Sources lists boards matching q (company or slug); state "failing" keeps boards with an error, "disabled" the
 // switched off ones, "it", "none", "gone" and "unknown" the enabled boards in that registry state. total counts all matches, the list holds at most limit.
-func (o adminOps) Sources(ctx context.Context, q, state string, limit int) (list []web.SourceStat, total int, err error) {
+func (o adminOps) Sources(ctx context.Context, q, state string, limit, offset int) (list []web.SourceStat, total int, err error) {
 	where := []string{"true"}
 	args := []any{}
 	if q = strings.TrimSpace(q); q != "" {
@@ -72,8 +72,8 @@ func (o adminOps) Sources(ctx context.Context, q, state string, limit int) (list
 		where = append(where, "(company ILIKE $1 OR slug ILIKE $1)")
 	}
 	switch state {
-	case "failing":
-		where = append(where, "enabled AND last_error IS NOT NULL AND last_error <> ''")
+	case "failing": // a board that is gone has its own view
+		where = append(where, "enabled AND last_error IS NOT NULL AND last_error <> '' AND it_state <> 'gone'")
 	case "disabled":
 		where = append(where, "NOT enabled")
 	case "catalog": // the curated employers of the catalog and those an admin added (#768)
@@ -83,15 +83,17 @@ func (o adminOps) Sources(ctx context.Context, q, state string, limit int) (list
 		where = append(where, "enabled AND it_state = $"+strconv.Itoa(len(args)))
 	}
 	cond := strings.Join(where, " AND ") // fixed fragments only; values travel as parameters
-	args = append(args, min(max(limit, 1), 500))
-	lim := "$" + strconv.Itoa(len(args))
+	args = append(args, min(max(limit, 1), 500), max(offset, 0))
+	lim := "$" + strconv.Itoa(len(args)-1) + " OFFSET $" + strconv.Itoa(len(args))
 	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM boards WHERE "+cond, args[:len(args)-1]...).Scan(&total); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM boards WHERE "+cond, args[:len(args)-2]...).Scan(&total); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id, ats, slug, company, enabled, last_crawled_at, coalesce(last_error, ''),
 			       it_state, it_jobs
-			FROM boards WHERE `+cond+` ORDER BY (last_error IS NOT NULL AND last_error <> '') DESC, company, slug LIMIT `+lim, args...)
+			FROM boards WHERE `+cond+`
+			ORDER BY origin = 'admin' DESC, (last_error IS NOT NULL AND last_error <> '' AND it_state <> 'gone') DESC,
+			         it_state = 'it' DESC, company, slug LIMIT `+lim, args...)
 		if err != nil {
 			return err
 		}
@@ -297,4 +299,17 @@ func (o adminOps) FixedSources(ctx context.Context) (out []web.FixedSource, err 
 		return cmp.Or(cmp.Compare(bad(a), bad(b)), cmp.Compare(a.Name, b.Name))
 	})
 	return out, err
+}
+
+// SourceCounts counts the boards per view of the sources page.
+func (o adminOps) SourceCounts(ctx context.Context) (c web.SourceCounts, err error) {
+	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE origin = 'admin'),
+			count(*) FILTER (WHERE enabled AND it_state = 'it'), count(*) FILTER (WHERE enabled AND it_state = 'none'),
+			count(*) FILTER (WHERE enabled AND it_state = 'unknown'), count(*) FILTER (WHERE enabled AND it_state = 'gone'),
+			count(*) FILTER (WHERE enabled AND last_error IS NOT NULL AND last_error <> '' AND it_state <> 'gone'),
+			count(*) FILTER (WHERE NOT enabled)
+			FROM boards`).Scan(&c.All, &c.Catalog, &c.IT, &c.None, &c.Unknown, &c.Gone, &c.Failing, &c.Disabled)
+	})
+	return c, err
 }

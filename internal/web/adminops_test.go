@@ -23,7 +23,11 @@ func (f *fakeOps) Runners(context.Context, time.Time) ([]web.RunnerStat, error) 
 
 func (f *fakeOps) ServerRunnerUsers(context.Context, time.Time) (int, error) { return 3, nil }
 
-func (f *fakeOps) Sources(context.Context, string, string, int) ([]web.SourceStat, int, error) {
+func (f *fakeOps) SourceCounts(context.Context) (web.SourceCounts, error) {
+	return web.SourceCounts{All: 18601, Catalog: 230, IT: 1470, None: 3763, Unknown: 12400, Gone: 945, Failing: 12}, nil
+}
+
+func (f *fakeOps) Sources(context.Context, string, string, int, int) ([]web.SourceStat, int, error) {
 	return []web.SourceStat{{ID: 7, ATS: "lever", Slug: "beispiel", Company: "Beispiel AG", Enabled: f.enabled[7], LastError: "http 404"}}, 1, nil
 }
 
@@ -93,7 +97,10 @@ func TestAdminOpsPages(t *testing.T) {
 		// fixed sources with their open jobs, a failing one marked (#768)
 		"/admin/sources?q=y": `data-fixed="amazon"`,
 		"/admin/sources?q=z": `http_429`,
-		"/admin/queue":       `data-job="42"`,
+		// views with their counts; the catalog is the default view (#768 follow-up)
+		"/admin/sources?q=c":            `data-count="gone"`,
+		"/admin/sources?q=d&state=gone": `aria-current="page" class="adm-count"`,
+		"/admin/queue":                  `data-job="42"`,
 	} {
 		if rec := a.do(http.MethodGet, path, nil, user, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("user sees %s: %d", path, rec.Code)
