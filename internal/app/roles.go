@@ -249,11 +249,15 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		notify: pageNotifier(pool, logger), crawled: crawled, latest: store.LatestJobID})
 	river.AddWorker(workers, &watchWorker{svc: discovery.NewService(store), boards: store, client: client,
 		terms: preferenceTerms(pstore, logger), portals: cfg.PortalSearches, crawled: crawled, logger: logger})
+	waiting := crawlWaiting(pool)
 	river.AddWorker(workers, &boardDiscoveryWorker{
-		discovery: discovery.NewBoardDiscovery(store, store, sources.NewFinder(client)), logger: logger, metrics: metrics})
-	river.AddWorker(workers, &tenantsWorker{index: sources.NewCommonCrawl(client), store: store, logger: logger})
+		discovery: discovery.NewBoardDiscovery(store, store, sources.NewFinder(client)), logger: logger, metrics: metrics,
+		waiting: waiting})
+	river.AddWorker(workers, &tenantsWorker{index: sources.NewCommonCrawl(client), store: store, logger: logger,
+		crawled: crawled, waiting: waiting})
 	river.AddWorker(workers, &careerSitesWorker{logger: logger, sites: discovery.NewSiteDiscovery(store,
-		sources.NewSiteFinder(client), sources.NewWebDataCommons(client), sources.NewWikidata(client))})
+		sources.NewSiteFinder(client), sources.NewWebDataCommons(client), sources.NewWikidata(client)),
+		crawled: crawled, waiting: waiting})
 	apps := newApplications(applicationstore.New(pool), cfg)
 	ids := identity.NewService(pgstore.New(pool), nil, cfg.PublicURL)
 	docs := profile.NewDocuments(pstore, sealed, env)
