@@ -634,3 +634,24 @@ func TestLinkedInEmployers(t *testing.T) {
 		}
 	}
 }
+
+// A tenant on the shared host wdN.myworkdaysite.com is read under /wday/cxs/<tenant>/<site>, and its jobs link to
+// /recruiting/<tenant>/<site> (#768).
+func TestWorkdaySharedHost(t *testing.T) {
+	c, _ := client(t, "workday", map[string][]string{
+		"POST https://wd1.myworkdaysite.com/wday/cxs/muster/External/jobs": {"page1.json", "page2.json"},
+	})
+	b, err := board(t, c, "workday", "muster", "Muster AG", `{"host":"wd1.myworkdaysite.com","site":"External"}`).Fetch(context.Background())
+	if err != nil || len(b.Postings) == 0 {
+		t.Fatalf("%d postings, %v", len(b.Postings), err)
+	}
+	if u := b.Postings[0].URL; !strings.HasPrefix(u, "https://wd1.myworkdaysite.com/recruiting/muster/External/job/") {
+		t.Errorf("job URL %s", u)
+	}
+	for _, host := range []string{"wd1.myworkdaysite.evil.com", "myworkdaysite.com", "x.wd1.example.com"} {
+		if _, err := sources.FromBoard(c, sources.Board{ATS: "workday", Slug: "muster", Company: "M",
+			Config: json.RawMessage(`{"host":"` + host + `","site":"External"}`)}); err == nil {
+			t.Errorf("host %s accepted", host)
+		}
+	}
+}

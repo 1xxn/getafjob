@@ -558,6 +558,15 @@ var english = http.Header{"Accept-Language": {"en"}}
 // Name implements discovery.Source.
 func (s *Workday) Name() string { return "workday:" + s.tenant + "/" + s.site }
 
+// jobURL is a job's public page: on a tenant's own host under its site, on the shared host under
+// /recruiting/<tenant>/<site>.
+func (s *Workday) jobURL(path string) string {
+	if strings.HasPrefix(s.host, "wd") && strings.HasSuffix(s.host, ".myworkdaysite.com") {
+		return "https://" + s.host + "/recruiting/" + url.PathEscape(s.tenant) + "/" + url.PathEscape(s.site) + path
+	}
+	return "https://" + s.host + "/" + s.site + path
+}
+
 func (s *Workday) api() string {
 	return "https://" + s.host + "/wday/cxs/" + url.PathEscape(s.tenant) + "/" + url.PathEscape(s.site)
 }
@@ -597,7 +606,7 @@ func (s *Workday) Fetch(ctx context.Context) (discovery.Batch, error) {
 			ext := j.Path[strings.LastIndex(j.Path, "_")+1:]
 			out = append(out, discovery.Posting{
 				Source: s.Name(), ExternalID: or(ext, j.Path), Company: s.company, Title: strings.TrimSpace(j.Title),
-				Location: j.Locations, URL: "https://" + s.host + "/" + s.site + j.Path,
+				Location: j.Locations, URL: s.jobURL(j.Path),
 				Extra: map[string]string{"path": j.Path},
 			})
 		}
