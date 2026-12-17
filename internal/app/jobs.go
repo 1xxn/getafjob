@@ -120,7 +120,9 @@ func (w *crawlWorker) Work(ctx context.Context, job *river.Job[CrawlArgs]) error
 			return err
 		}
 	}
+	stopRating := rateWhileRunning(ctx, w.latest, before, rateEvery, w.logger)
 	rep, err := w.svc.Crawl(ctx, srcs)
+	stopRating()
 	if err != nil {
 		return err // validators stay as they were, so the next crawl fetches everything again
 	}
@@ -143,6 +145,45 @@ func (w *crawlWorker) Work(ctx context.Context, job *river.Job[CrawlArgs]) error
 		}
 	}
 	return nil
+}
+
+// rateEvery is how often a running crawl has its new jobs rated (#757).
+const rateEvery = time.Minute
+
+// rateWhileRunning queues, every so often while a crawl stores what it reads, the rating of the jobs that came in
+// since (#757): they reach the lists during the crawl, like the jobs of a watch pass. The crawl's own rating at the
+// end covers the rest. The returned func stops it.
+func rateWhileRunning(ctx context.Context, latest func(context.Context) (int64, error), after int64, every time.Duration,
+	logger *slog.Logger,
+) func() {
+	c, err := river.ClientFromContextSafely[pgx.Tx](ctx)
+	if latest == nil || err != nil {
+		return func() {}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				newest, err := latest(ctx)
+				if err != nil || newest <= after {
+					continue
+				}
+				if _, err := c.Insert(ctx, MatchArgs{AfterJob: after}, nil); err != nil {
+					logger.WarnContext(ctx, "matching not queued", "err", err)
+					continue
+				}
+				after = newest
+			}
+		}
+	}()
+	return func() { cancel(); <-done }
 }
 
 // BoardDiscoveryArgs looks for the own boards of companies seen only on job boards; queued after each crawl.
