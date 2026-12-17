@@ -515,9 +515,9 @@ func (w *backlogWorker) batch(ctx context.Context) error {
 // linkedInEmployers are large employers no board, careers site or sitemap reaches yet (#768): LinkedIn's public
 // search by their name brings their DACH and remote jobs until a direct source exists; a company board copy found
 // later replaces the portal entry.
-var linkedInEmployers = []string{"Uber", "Tesla", "Dell Technologies", "AMD", "Intuit", "IBM", "JPMorganChase",
-	"Atlassian", "Confluent", "Rippling", "Cursor", "GitHub", "HashiCorp", "Klarna", "Revolut", "Commerzbank", "DKB",
-	"Scalable Capital", "Accenture", "Dynatrace"}
+var linkedInEmployers = []string{"Uber", "Tesla", "Dell Technologies", "AMD", "IBM", "JPMorganChase", "Confluent",
+	"Rippling", "Cursor", "GitHub", "HashiCorp", "Klarna", "Revolut", "Commerzbank", "DKB", "Scalable Capital",
+	"Accenture", "Dynatrace"}
 
 // crawlSources lists what a crawl reads: career sites and job boards, search-based sources when users gave search
 // terms (job portals only as configured in portals, read to the last page, #675), and the company boards of the
@@ -533,7 +533,7 @@ func crawlSources(ctx context.Context, c *sources.Client, boards discovery.Regis
 	// Apple, Amazon and AWS in Germany, Austria and Switzerland: Amazon by every IT category and the users' titles (#768).
 	out = []discovery.Source{sources.NewGoogle(c), sources.NewApple(c, "germany-DEU"),
 		sources.NewApple(c, "switzerland-CHE"), sources.NewApple(c, "austria-AUT"), sources.NewArbeitnow(c, 10),
-		sources.NewAmazon(c, terms.Queries, "DEU", "AUT", "CHE"),
+		sources.NewAmazon(c, terms.Queries, "DEU", "AUT", "CHE"), sources.NewAtlassian(c),
 		sources.NewBerlinStartupJobs(c), ba, sources.NewServiceBund(c)}
 	if len(terms.Queries) > 0 {
 		out = append(out, sources.NewHimalayas(c, terms.Queries, "Germany"))

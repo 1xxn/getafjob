@@ -1,0 +1,31 @@
+{
+  "complete": true,
+  "postings": [
+    {
+      "Source": "atlassian",
+      "ExternalID": "90001",
+      "Company": "Atlassian",
+      "Title": "Platform Engineer",
+      "Location": "Berlin - Germany - Berlin, 10115 Germany; Remote - Remote",
+      "URL": "https://www.atlassian.com/company/careers/details/90001",
+      "ApplyURL": "https://globalcareers-example.icims.com/jobs/90001/platform-engineer/job?mode=apply",
+      "Description": "",
+      "Posted": "",
+      "Workplace": "",
+      "Extra": null
+    },
+    {
+      "Source": "atlassian",
+      "ExternalID": "90002",
+      "Company": "Atlassian",
+      "Title": "Product Designer",
+      "Location": "Remote - Remote",
+      "URL": "https://www.atlassian.com/company/careers/details/90002",
+      "ApplyURL": "",
+      "Description": "",
+      "Posted": "",
+      "Workplace": "",
+      "Extra": null
+    }
+  ]
+}
