@@ -4863,7 +4863,9 @@
   }
 
   /* a grid item that holds a scrolling table must not grow to the table's width */
-  .adm-coverage {
+  .adm-coverage,
+  .adm-fixed,
+  .adm-live {
     min-width: 0;
   }
 

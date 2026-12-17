@@ -1289,7 +1289,7 @@
   "admin.live.phase.close": "schließt verschwundene Jobs",
   "admin.live.phase.done": "fertig",
   "admin.fixed.title": "Feste Quellen",
-  "admin.fixed.intro": "Quellen, die jeder Crawl neben den Boards liest. Eine ohne offenen Job oder mit Fehler steht oben: Sie antwortet vielleicht nicht mehr.",
+  "admin.fixed.intro": "Quellen, die jeder Crawl neben den Boards liest. Quellen ohne offenen Job oder mit Fehler stehen oben: Die Quelle antwortet dann vielleicht nicht mehr.",
   "admin.fixed.source": "Quelle",
   "admin.fixed.open": "Offene Jobs",
   "admin.fixed.seen": "Zuletzt gesehen",
