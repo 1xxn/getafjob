@@ -176,6 +176,7 @@
     {"ats": "workday", "slug": "zendesk", "company": "Zendesk", "config": {"host": "zendesk.wd1.myworkdayjobs.com", "site": "zendesk", "search": "Germany"}},
     {"ats": "eightfold", "slug": "microsoft.com", "company": "Microsoft", "config": {"host": "apply.careers.microsoft.com", "api": "pcsx", "location": "Germany"}},
     {"ats": "eightfold", "slug": "netflix.com", "company": "Netflix", "config": {"host": "explore.jobs.netflix.net", "api": "v2"}},
+    {"ats": "eightfold", "slug": "qualcomm.com", "company": "Qualcomm", "config": {"host": "careers.qualcomm.com", "api": "pcsx", "location": "Germany"}},
     {"ats": "smartrecruiters", "slug": "Auto1", "company": "AUTO1 Group"},
     {"ats": "smartrecruiters", "slug": "BoschGroup", "company": "Bosch", "config": {"country": "de"}},
     {"ats": "smartrecruiters", "slug": "Canva", "company": "Canva"},
