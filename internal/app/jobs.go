@@ -516,8 +516,7 @@ func (w *backlogWorker) batch(ctx context.Context) error {
 // search by their name brings their DACH and remote jobs until a direct source exists; a company board copy found
 // later replaces the portal entry.
 var linkedInEmployers = []string{"Uber", "Tesla", "Dell Technologies", "AMD", "IBM", "JPMorganChase", "Confluent",
-	"Cursor", "GitHub", "HashiCorp", "Klarna", "Revolut", "Commerzbank", "DKB", "Scalable Capital", "Accenture",
-	"Dynatrace"}
+	"Cursor", "GitHub", "HashiCorp", "Klarna", "Revolut", "Accenture", "Dynatrace"}
 
 // crawlSources lists what a crawl reads: career sites and job boards, search-based sources when users gave search
 // terms (job portals only as configured in portals, read to the last page, #675), and the company boards of the

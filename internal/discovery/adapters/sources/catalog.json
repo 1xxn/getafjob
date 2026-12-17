@@ -218,6 +218,9 @@
     {"ats": "sitemap", "slug": "shopify", "company": "Shopify", "config": {"url": "https://www.shopify.com/careers/sitemap.xml", "pattern": "/careers/[a-z0-9-]+_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"}},
     {"ats": "sitemap", "slug": "etsy", "company": "Etsy", "config": {"url": "https://careers.etsy.com/sitemap.xml", "pattern": "/jobs/[a-z0-9-]+-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"}},
     {"ats": "sitemap", "slug": "intuit", "company": "Intuit", "config": {"url": "https://jobs.intuit.com/sitemap.xml", "pattern": "/job/[^/]+/[^/]+/27595/([0-9]+)"}},
-    {"ats": "rippling", "slug": "rippling", "company": "Rippling"}
+    {"ats": "rippling", "slug": "rippling", "company": "Rippling"},
+    {"ats": "successfactors", "slug": "dkb", "company": "DKB", "config": {"host": "jobs.dkb.de"}},
+    {"ats": "sitemap", "slug": "commerzbank", "company": "Commerzbank", "config": {"url": "https://jobs.commerzbank.com/sitemap.xml", "pattern": "ac=jobad&(?:amp;)?id=([0-9]+)"}},
+    {"ats": "smartrecruiters", "slug": "ScalableGmbH", "company": "Scalable Capital"}
   ]
 }

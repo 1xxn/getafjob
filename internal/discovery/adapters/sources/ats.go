@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
+	"html"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -969,10 +970,12 @@ func (s *Join) Details(ctx context.Context, p *discovery.Posting) error {
 }
 
 // SuccessFactors reads SAP SuccessFactors Career Site Builder /search/ listings; descriptions come from item details.
+// Sites that render their results in the browser (DKB) are read through the site's JSON job search instead (#768).
 type SuccessFactors struct {
 	c                   *Client
 	host, slug, company string
 	location, search    string
+	locale              string // of the JSON job search; default de_DE
 	max                 int
 }
 
@@ -1032,10 +1035,89 @@ func (s *SuccessFactors) Fetch(ctx context.Context) (discovery.Batch, error) {
 			}
 		}
 		if added == 0 {
+			if start == 0 { // no result in the page: the site renders its results in the browser
+				return s.fetchJSON(ctx, limit)
+			}
 			return discovery.Batch{Postings: out, Complete: true}, nil
 		}
 	}
 	return discovery.Batch{Postings: out, Complete: len(out) < limit}, nil
+}
+
+// sfJSONResult is one job of the JSON job search of a Career Site Builder site.
+type sfJSONResult struct {
+	Response struct {
+		ID       string   `json:"id"`
+		URLTitle string   `json:"unifiedUrlTitle"`
+		Title    string   `json:"unifiedStandardTitle"`
+		Short    []string `json:"jobLocationShort"`
+		Start    string   `json:"unifiedStandardStart"`
+	} `json:"response"`
+}
+
+// fetchJSON reads the site's JSON job search page by page (10 a page).
+func (s *SuccessFactors) fetchJSON(ctx context.Context, limit int) (discovery.Batch, error) {
+	locale := or(s.locale, "de_DE")
+	var out []discovery.Posting
+	seen := map[string]bool{}
+	for page := 0; len(out) < limit; page++ {
+		body := map[string]any{"locale": locale, "pageNumber": page, "sortBy": "", "keywords": s.search,
+			"location": s.location, "facetFilters": map[string]any{}, "brand": "", "skills": []string{}, "categoryId": 0,
+			"alertId": "", "rcmCandidateId": ""}
+		var data struct {
+			Results []sfJSONResult `json:"jobSearchResult"`
+			Total   int            `json:"totalJobs"`
+		}
+		if err := s.c.PostJSON(ctx, s.Name(), "https://"+s.host+"/services/recruiting/v1/jobs", nil, body, &data); err != nil {
+			return partial(out, err)
+		}
+		added := 0
+		for _, r := range data.Results {
+			j := r.Response
+			slug := sfURLTitle(j.URLTitle)
+			if j.ID == "" || seen[j.ID] || strings.TrimSpace(j.Title) == "" || slug == "" {
+				continue
+			}
+			seen[j.ID] = true
+			locs := make([]string, 0, len(j.Short))
+			for _, l := range j.Short {
+				locs = append(locs, strings.TrimSpace(l))
+			}
+			path := "/job/" + url.PathEscape(slug) + "/" + url.PathEscape(j.ID) + "-" + locale
+			out = append(out, discovery.Posting{
+				Source: s.Name(), ExternalID: j.ID, Company: s.company, Title: strings.TrimSpace(j.Title),
+				Location: or(join("; ", locs...), s.location), URL: "https://" + s.host + path, Posted: sfShortDate(j.Start),
+				Extra: map[string]string{"path": path},
+			})
+			added++
+		}
+		if added == 0 || len(seen) >= data.Total {
+			return discovery.Batch{Postings: out, Complete: len(seen) >= data.Total}, nil
+		}
+	}
+	return discovery.Batch{Postings: out}, nil
+}
+
+// sfURLTitle reads a job's URL title, which comes percent-encoded and with HTML entities
+// ("Functional-Lead-F%C3%B6rderdarlehen", "Analyst-&amp;-Reporting"); the caller escapes it again as one path segment.
+func sfURLTitle(s string) string {
+	s = html.UnescapeString(strings.TrimSpace(s))
+	if dec, err := url.PathUnescape(s); err == nil {
+		s = dec
+	}
+	if len(s) > 300 {
+		return ""
+	}
+	return s
+}
+
+// sfShortDate reads the JSON search's dates, "23.11.26".
+func sfShortDate(s string) string {
+	t, err := time.Parse("02.01.06", strings.TrimSpace(s))
+	if err != nil {
+		return ""
+	}
+	return t.Format(time.DateOnly)
 }
 
 type sfRow struct {
