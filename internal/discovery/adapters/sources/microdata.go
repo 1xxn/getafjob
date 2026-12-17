@@ -98,9 +98,13 @@ func addProp(item map[string]any, name string, v any) {
 	}
 }
 
-// mdValue is the value of a property element: an attribute for links, media and machine-readable values, the
-// rendered HTML for a description, the text otherwise.
+// mdValue is the value of a property element: its content attribute, an attribute for links, media and
+// machine-readable values, the rendered HTML for a description, the text otherwise.
 func mdValue(n *xhtml.Node, names []string) any {
+	// Many sites put the machine-readable value in content on any element, not only on meta (Shopify, #768).
+	if v := nodeAttr(n, "content"); v != "" {
+		return v
+	}
 	switch n.Data {
 	case "meta":
 		return nodeAttr(n, "content")

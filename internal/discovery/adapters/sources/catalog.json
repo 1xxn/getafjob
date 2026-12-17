@@ -214,6 +214,8 @@
     {"ats": "sitemap", "slug": "meta", "company": "Meta", "config": {"url": "https://www.metacareers.com/jobs/sitemap.xml", "pattern": "/profile/job_details/([0-9]+)/"}},
     {"ats": "sitemap", "slug": "teamviewer", "company": "TeamViewer", "config": {"url": "https://careers.teamviewer.com/sitemap.xml", "pattern": "/jobs/([0-9]+)-"}},
     {"ats": "workable", "slug": "huggingface", "company": "Hugging Face"},
-    {"ats": "oracle", "slug": "oracle", "company": "Oracle", "config": {"host": "eeho.fa.us2.oraclecloud.com", "site": "CX_45001"}}
+    {"ats": "oracle", "slug": "oracle", "company": "Oracle", "config": {"host": "eeho.fa.us2.oraclecloud.com", "site": "CX_45001"}},
+    {"ats": "sitemap", "slug": "shopify", "company": "Shopify", "config": {"url": "https://www.shopify.com/careers/sitemap.xml", "pattern": "/careers/[a-z0-9-]+_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"}},
+    {"ats": "sitemap", "slug": "etsy", "company": "Etsy", "config": {"url": "https://careers.etsy.com/sitemap.xml", "pattern": "/jobs/[a-z0-9-]+-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"}}
   ]
 }
