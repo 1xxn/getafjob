@@ -207,7 +207,7 @@ func (s *Eightfold) Fetch(ctx context.Context) (discovery.Batch, error) {
 				} `json:"data"`
 			}
 			if err := s.c.GetJSON(ctx, s.Name(), "https://"+s.host+"/api/pcsx/search", q, english, &data); err != nil {
-				return discovery.Batch{}, err
+				return partial(out, err)
 			}
 			jobs, count = data.Data.Positions, data.Data.Count
 		} else {
@@ -217,7 +217,7 @@ func (s *Eightfold) Fetch(ctx context.Context) (discovery.Batch, error) {
 				Count     int            `json:"count"`
 			}
 			if err := s.c.GetJSON(ctx, s.Name(), "https://"+s.host+"/api/apply/v2/jobs", q, english, &data); err != nil {
-				return discovery.Batch{}, err
+				return partial(out, err)
 			}
 			jobs, count = data.Positions, data.Count
 		}
@@ -249,6 +249,16 @@ func (s *Eightfold) Fetch(ctx context.Context) (discovery.Batch, error) {
 			return discovery.Batch{Postings: out}, nil
 		}
 	}
+}
+
+// partial keeps the pages read before a page failed (#768): a later page that hits a rate limit or a timeout must
+// not drop the jobs already read. The list is not complete, so it closes nothing; the next crawl reads it again.
+// Without a page read the error stands.
+func partial(out []discovery.Posting, err error) (discovery.Batch, error) {
+	if len(out) == 0 {
+		return discovery.Batch{}, err
+	}
+	return discovery.Batch{Postings: out}, nil
 }
 
 // Details implements discovery.Detailer.
