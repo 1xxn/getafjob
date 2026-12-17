@@ -523,10 +523,13 @@ func crawlSources(ctx context.Context, c *sources.Client, boards discovery.Regis
 	// jobs filed under other fields.
 	ba := sources.NewArbeitsagentur(c, terms.Queries, terms.Cities)
 	ba.Fields = sources.ITFields
-	out = []discovery.Source{sources.NewGoogle(c), sources.NewApple(c, "germany-DEU"), sources.NewArbeitnow(c, 10),
+	// Apple, Amazon and AWS in Germany, Austria and Switzerland: Amazon by every IT category and the users' titles (#768).
+	out = []discovery.Source{sources.NewGoogle(c), sources.NewApple(c, "germany-DEU"),
+		sources.NewApple(c, "switzerland-CHE"), sources.NewApple(c, "austria-AUT"), sources.NewArbeitnow(c, 10),
+		sources.NewAmazon(c, terms.Queries, "DEU", "AUT", "CHE"),
 		sources.NewBerlinStartupJobs(c), ba, sources.NewServiceBund(c)}
 	if len(terms.Queries) > 0 {
-		out = append(out, sources.NewHimalayas(c, terms.Queries, "Germany"), sources.NewAmazon(c, terms.Queries, "DEU"))
+		out = append(out, sources.NewHimalayas(c, terms.Queries, "Germany"))
 		locs := []string{"Germany"}
 		if len(terms.Cities) > 0 {
 			n := min(len(terms.Cities), 5)

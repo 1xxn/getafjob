@@ -12,19 +12,29 @@ import (
 	"github.com/1xxn/getafjob/internal/platform/htmltext"
 )
 
-// Amazon searches amazon.jobs (Amazon and AWS).
+// Amazon searches amazon.jobs (Amazon and AWS): every IT job category in each country, and the users' titles for
+// jobs filed elsewhere (#768).
 type Amazon struct {
-	c       *Client
-	Queries []string
-	Country string // ISO 3166 alpha-3 as amazon.jobs uses it, e.g. DEU
-	// MaxPerQuery caps the results of one query; more make the source incomplete.
+	c          *Client
+	Queries    []string
+	Countries  []string // ISO 3166 alpha-3 as amazon.jobs uses it, e.g. DEU
+	Categories []string // amazon.jobs job categories read in full
+	// MaxPerQuery caps the results of one search; more make the source incomplete.
 	MaxPerQuery int
 }
 
-// NewAmazon returns the amazon.jobs source.
-func NewAmazon(c *Client, queries []string, country string) *Amazon {
-	return &Amazon{c: c, Queries: queries, Country: country, MaxPerQuery: 500}
+// AmazonITCategories are the amazon.jobs categories of IT jobs.
+var AmazonITCategories = []string{"software-development", "systems-quality-security-engineering", "solutions-architect",
+	"operations-it-support-engineering", "data-science", "machine-learning-science", "database-administration",
+	"hardware-development", "research-science"}
+
+// NewAmazon returns the amazon.jobs source for the IT categories and queries in countries.
+func NewAmazon(c *Client, queries []string, countries ...string) *Amazon {
+	return &Amazon{c: c, Queries: queries, Countries: countries, Categories: AmazonITCategories, MaxPerQuery: 500}
 }
+
+// amazonSearch is one search of amazon.jobs: a category or a query, in a country.
+type amazonSearch struct{ category, query, country string }
 
 // Name implements discovery.Source.
 func (s *Amazon) Name() string { return "amazon" }
@@ -33,7 +43,20 @@ func (s *Amazon) Name() string { return "amazon" }
 func (s *Amazon) Fetch(ctx context.Context) (discovery.Batch, error) {
 	seen := map[string]bool{}
 	var out []discovery.Posting
-	for _, q := range s.Queries {
+	var searches []amazonSearch
+	countries := s.Countries
+	if len(countries) == 0 {
+		countries = []string{""}
+	}
+	for _, cc := range countries {
+		for _, c := range s.Categories {
+			searches = append(searches, amazonSearch{category: c, country: cc})
+		}
+		for _, q := range s.Queries {
+			searches = append(searches, amazonSearch{query: q, country: cc})
+		}
+	}
+	for _, q := range searches {
 		offset := 0
 		for {
 			var data struct {
@@ -54,9 +77,15 @@ func (s *Amazon) Fetch(ctx context.Context) (discovery.Batch, error) {
 					URLNextStep string `json:"url_next_step"`
 				} `json:"jobs"`
 			}
-			params := url.Values{"base_query": {q}, "result_limit": {"100"}, "offset": {strconv.Itoa(offset)}, "sort": {"recent"}}
-			if s.Country != "" {
-				params.Set("country", s.Country)
+			params := url.Values{"result_limit": {"100"}, "offset": {strconv.Itoa(offset)}, "sort": {"recent"}}
+			if q.query != "" {
+				params.Set("base_query", q.query)
+			}
+			if q.category != "" {
+				params.Set("category[]", q.category)
+			}
+			if q.country != "" {
+				params.Set("normalized_country_code[]", q.country)
 			}
 			if err := s.c.GetJSON(ctx, s.Name(), "https://www.amazon.jobs/en/search.json", params, nil, &data); err != nil {
 				return discovery.Batch{}, err
