@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -175,16 +176,23 @@ func Fresh(n int, tag string, base *url.URL, now time.Time) []discovery.Posting 
 		ro := roles[1] // Go Developer: a match for every demo user who looks for Go, excluded for nobody
 		out[i] = discovery.Posting{Source: Source, ExternalID: fmt.Sprintf("fresh-%s-%d", tag, i+1), Company: company,
 			Title: ro.en, Location: "Remote - Germany", Workplace: discovery.WorkplaceRemote,
-			URL:         base.JoinPath(questionPages[i%len(questionPages)]).String() + fmt.Sprintf("?job=fresh-%s-%d", tag, i+1),
+			URL:         fixturePage(base, i) + fmt.Sprintf("?job=fresh-%s-%d", tag, i+1),
 			Description: description(rand.New(rand.NewPCG(uint64(i), 1)), ro, company, false), //nolint:gosec // demo data
 			Posted:      now.Format(time.DateOnly)}
 	}
 	return out
 }
 
+// fixturePage is the URL of the i-th question page of the fixture site at base; the page names are constants.
+func fixturePage(base *url.URL, i int) string {
+	u := *base
+	u.Path = path.Join("/", base.Path, questionPages[i%len(questionPages)])
+	return u.String()
+}
+
 // PointAt lets the postings link to the fixture site at base, so runs in development apply to fixtures only.
 func PointAt(postings []discovery.Posting, base *url.URL) {
 	for i := range postings {
-		postings[i].URL = base.JoinPath(questionPages[i%len(questionPages)]).String() + "?job=" + postings[i].ExternalID
+		postings[i].URL = fixturePage(base, i) + "?job=" + postings[i].ExternalID
 	}
 }

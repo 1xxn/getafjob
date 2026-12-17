@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"sync/atomic"
@@ -149,11 +150,73 @@ type BoardDiscoveryArgs struct{}
 // Kind implements river.JobArgs.
 func (BoardDiscoveryArgs) Kind() string { return "board_discovery" }
 
-// InsertOpts runs discovery on the crawl queue (never alongside a crawl); at most one waits or runs.
+// InsertOpts runs discovery on the crawl queue (never alongside a crawl, after a waiting one); at most one waits or
+// runs.
 func (BoardDiscoveryArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: queue.Crawl, MaxAttempts: 2, UniqueOpts: river.UniqueOpts{
+	return river.InsertOpts{Queue: queue.Crawl, Priority: backgroundPriority, MaxAttempts: 2, UniqueOpts: river.UniqueOpts{
 		ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
 			rivertype.JobStateRetryable, rivertype.JobStateScheduled}}}
+}
+
+// Background jobs on the crawl queue (board discovery, index read, career sites) never hold up a crawl (#752).
+const (
+	// backgroundPriority ranks them after crawls: River runs priority 1, the default, first.
+	backgroundPriority = 2
+	// yieldPoll is how often a running one looks for a waiting crawl.
+	yieldPoll = 5 * time.Second
+	// firstCrawlWait is how long one waits before it looks again whether the first crawl has finished.
+	firstCrawlWait = 10 * time.Minute
+)
+
+// errCrawlWaits ends the context of a background job when a crawl waits for the crawl queue.
+var errCrawlWaits = errors.New("a crawl waits")
+
+// stepAside runs work and stops it once waiting reports a crawl waiting for the crawl queue. The job then comes back
+// after that crawl: a snooze uses no attempt, and crawls go first. A failed look only skips that look.
+func stepAside(ctx context.Context, waiting func(context.Context) (bool, error), every time.Duration,
+	work func(context.Context) error,
+) error {
+	if waiting == nil {
+		return work(ctx)
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	go func() {
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if ok, err := waiting(ctx); err == nil && ok {
+					cancel(errCrawlWaits)
+					return
+				}
+			}
+		}
+	}()
+	err := work(ctx)
+	if err != nil && errors.Is(context.Cause(ctx), errCrawlWaits) {
+		return river.JobSnooze(0)
+	}
+	return err
+}
+
+// afterFirstCrawl holds a background job back until the first crawl someone started has finished: getafjob reads
+// nothing on its own before that (#507), and that crawl must not wait for the job (#752).
+func afterFirstCrawl(ctx context.Context, crawled func(context.Context) (bool, error)) error {
+	if crawled == nil {
+		return nil
+	}
+	done, err := crawled(ctx)
+	if err != nil {
+		return err
+	}
+	if !done {
+		return river.JobSnooze(firstCrawlWait)
+	}
+	return nil
 }
 
 type boardDiscoveryWorker struct {
@@ -161,6 +224,7 @@ type boardDiscoveryWorker struct {
 	discovery *discovery.BoardDiscovery
 	logger    *slog.Logger
 	metrics   *crawlMetrics
+	waiting   func(context.Context) (bool, error)
 }
 
 // Timeout bounds one run: its budget and the checks under way when the budget ends.
@@ -169,6 +233,10 @@ func (w *boardDiscoveryWorker) Timeout(*river.Job[BoardDiscoveryArgs]) time.Dura
 }
 
 func (w *boardDiscoveryWorker) Work(ctx context.Context, _ *river.Job[BoardDiscoveryArgs]) error {
+	return stepAside(ctx, w.waiting, yieldPoll, w.run)
+}
+
+func (w *boardDiscoveryWorker) run(ctx context.Context) error {
 	st, err := w.discovery.Run(ctx)
 	if err != nil {
 		return err
@@ -187,9 +255,9 @@ type TenantsArgs struct{}
 // Kind implements river.JobArgs.
 func (TenantsArgs) Kind() string { return "ats_tenants" }
 
-// InsertOpts runs on the crawl queue (never alongside a crawl); at most one waits or runs.
+// InsertOpts runs on the crawl queue (never alongside a crawl, after a waiting one); at most one waits or runs.
 func (TenantsArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: queue.Crawl, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{
+	return river.InsertOpts{Queue: queue.Crawl, Priority: backgroundPriority, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{
 		ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
 			rivertype.JobStateRetryable, rivertype.JobStateScheduled}}}
 }
@@ -202,15 +270,24 @@ type tenantIndex interface {
 
 type tenantsWorker struct {
 	river.WorkerDefaults[TenantsArgs]
-	index  tenantIndex
-	store  discovery.Tenants
-	logger *slog.Logger
+	index   tenantIndex
+	store   discovery.Tenants
+	logger  *slog.Logger
+	crawled func(context.Context) (bool, error)
+	waiting func(context.Context) (bool, error)
 }
 
 // Timeout bounds one read: a few hundred paced requests.
 func (w *tenantsWorker) Timeout(*river.Job[TenantsArgs]) time.Duration { return 2 * time.Hour }
 
 func (w *tenantsWorker) Work(ctx context.Context, _ *river.Job[TenantsArgs]) error {
+	if err := afterFirstCrawl(ctx, w.crawled); err != nil {
+		return err
+	}
+	return stepAside(ctx, w.waiting, yieldPoll, w.read)
+}
+
+func (w *tenantsWorker) read(ctx context.Context) error {
 	crawl, err := w.index.Latest(ctx)
 	if err != nil {
 		return err
@@ -247,17 +324,19 @@ type CareerSitesArgs struct{}
 // Kind implements river.JobArgs.
 func (CareerSitesArgs) Kind() string { return "career_sites" }
 
-// InsertOpts runs on the crawl queue; at most one waits or runs.
+// InsertOpts runs on the crawl queue, after a waiting crawl; at most one waits or runs.
 func (CareerSitesArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: queue.Crawl, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{
+	return river.InsertOpts{Queue: queue.Crawl, Priority: backgroundPriority, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{
 		ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
 			rivertype.JobStateRetryable, rivertype.JobStateScheduled}}}
 }
 
 type careerSitesWorker struct {
 	river.WorkerDefaults[CareerSitesArgs]
-	sites  *discovery.SiteDiscovery
-	logger *slog.Logger
+	sites   *discovery.SiteDiscovery
+	logger  *slog.Logger
+	crawled func(context.Context) (bool, error)
+	waiting func(context.Context) (bool, error)
 }
 
 // Timeout bounds one run: the check budget and the list downloads.
@@ -266,6 +345,13 @@ func (w *careerSitesWorker) Timeout(*river.Job[CareerSitesArgs]) time.Duration {
 }
 
 func (w *careerSitesWorker) Work(ctx context.Context, _ *river.Job[CareerSitesArgs]) error {
+	if err := afterFirstCrawl(ctx, w.crawled); err != nil {
+		return err
+	}
+	return stepAside(ctx, w.waiting, yieldPoll, w.run)
+}
+
+func (w *careerSitesWorker) run(ctx context.Context) error {
 	st, err := w.sites.Run(ctx)
 	if err != nil {
 		return err

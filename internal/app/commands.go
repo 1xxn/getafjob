@@ -45,11 +45,11 @@ Commands:
 
 // admin bundles administrative commands.
 func admin(ctx context.Context, args []string, env Env) int {
-	if len(args) == 0 {
+	cmd, rest, ok := subcommand(args)
+	if !ok {
 		_, _ = fmt.Fprint(env.Stderr, adminUsage)
 		return ExitUsage
 	}
-	cmd := args[0]
 	switch cmd {
 	case "check-config":
 		cfg, err := config.Load(env.Config)
@@ -68,37 +68,37 @@ func admin(ctx context.Context, args []string, env Env) int {
 		}
 		return ExitOK
 	case "invite":
-		return adminInvite(ctx, args[1:], env)
+		return adminInvite(ctx, rest, env)
 	case "boards":
-		return adminBoards(ctx, args[1:], env)
+		return adminBoards(ctx, rest, env)
 	case "sign-out":
-		return adminSignOut(ctx, args[1:], env)
+		return adminSignOut(ctx, rest, env)
 	case "disable", "enable":
-		return adminDisable(ctx, cmd, args[1:], env)
+		return adminDisable(ctx, cmd, rest, env)
 	case "rotate-master-key":
-		return adminRotate(ctx, args[1:], env)
+		return adminRotate(ctx, rest, env)
 	case "demo":
-		return adminDemo(ctx, args[1:], env)
+		return adminDemo(ctx, rest, env)
 	case "crawl":
-		return adminCrawl(ctx, args[1:], env)
+		return adminCrawl(ctx, rest, env)
 	case "plan":
-		return adminPlan(ctx, args[1:], env)
+		return adminPlan(ctx, rest, env)
 	case "inbox":
-		return adminInbox(ctx, args[1:], env)
+		return adminInbox(ctx, rest, env)
 	case "maintenance":
-		return adminMaintenance(ctx, args[1:], env)
+		return adminMaintenance(ctx, rest, env)
 	case "load-test":
-		return adminLoadTest(ctx, args[1:], env)
+		return adminLoadTest(ctx, rest, env)
 	case "notify":
-		return adminNotifySummary(ctx, args[1:], env)
+		return adminNotifySummary(ctx, rest, env)
 	case "delete-user":
-		return adminDeleteUser(ctx, args[1:], env)
+		return adminDeleteUser(ctx, rest, env)
 	case "export-user":
-		return adminExportUser(ctx, args[1:], env)
+		return adminExportUser(ctx, rest, env)
 	case "backup-done":
-		return adminBackupDone(ctx, args[1:], env)
+		return adminBackupDone(ctx, rest, env)
 	case "cleanup":
-		return adminCleanup(ctx, args[1:], env)
+		return adminCleanup(ctx, rest, env)
 	case "gen-secret":
 		b := make([]byte, 32)
 		_, _ = rand.Read(b) // crypto/rand.Read never returns an error (it crashes instead)
@@ -169,4 +169,12 @@ func healthcheck(ctx context.Context, args []string, env Env) int {
 		_, _ = fmt.Fprintln(env.Stderr, "healthcheck: scheme must be http, https or tcp")
 		return ExitUsage
 	}
+}
+
+// subcommand splits args into a subcommand and its arguments; ok is false without one.
+func subcommand(args []string) (cmd string, rest []string, ok bool) {
+	for i, a := range args {
+		return a, args[i+1:], true
+	}
+	return "", nil, false
 }

@@ -59,15 +59,15 @@ const maintenanceUsage = "usage: getafjob admin maintenance on [-message …] | 
 
 // adminMaintenance switches the maintenance mode from the command line.
 func adminMaintenance(ctx context.Context, args []string, env Env) int {
-	if len(args) == 0 {
+	cmd, rest, ok := subcommand(args)
+	if !ok {
 		_, _ = fmt.Fprintln(env.Stderr, maintenanceUsage)
 		return ExitUsage
 	}
-	cmd := args[0]
 	fs := flag.NewFlagSet("maintenance", flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
 	message := fs.String("message", "", "note for visitors on the maintenance page, e.g. when it ends")
-	if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 || (cmd != "on" && cmd != "off" && cmd != "status") ||
+	if err := fs.Parse(rest); err != nil || fs.NArg() != 0 || (cmd != "on" && cmd != "off" && cmd != "status") ||
 		(cmd != "on" && *message != "") {
 		_, _ = fmt.Fprintln(env.Stderr, maintenanceUsage)
 		return ExitUsage

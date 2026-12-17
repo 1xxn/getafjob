@@ -75,7 +75,7 @@ CMD ["--listen-ip=0.0.0.0", "--listen-port=4750", "--timeout=15s", \
 
 # Chrome stable (159.0.8154.59 on 2026-12-04): dev and beta builds get no security backports. Renovate takes new
 # digests at once, without the cooldown (#735).
-FROM chromedp/headless-shell:stable@sha256:fe9b51771f64909f53ecc9386f2b459ffc671a829f780d8d55ae2b898ab2291f AS runner
+FROM chromedp/headless-shell:stable@sha256:4e0b5aa7371da0f37d5aec4287254ee074753ad220a25206332a11459ae2e0b0 AS runner
 USER root
 # CI sets this to the day, so a cached build still takes the latest Debian security updates (#734).
 ARG OS_UPDATES=
