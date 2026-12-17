@@ -37,6 +37,20 @@ func TestPacerSlots(t *testing.T) {
 	}
 }
 
+// Workday's sites get a slower gap of their own across every tenant host (#768).
+func TestPacerSiteGaps(t *testing.T) {
+	p := &pacer{gap: time.Second, next: map[string]time.Time{}}
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	for i, u := range []string{"https://adobe.wd5.myworkdayjobs.com/x", "https://cisco.wd5.myworkdayjobs.com/y"} {
+		if got, want := p.wait(site(u), now), time.Duration(i)*3*time.Second; got != want {
+			t.Errorf("request %d waits %v, want %v", i, got, want)
+		}
+	}
+	if got := p.wait(site("https://wd1.myworkdaysite.com/recruiting/x/y"), now); got != 0 {
+		t.Errorf("first request to the shared host waits %v", got)
+	}
+}
+
 // A site that answers 429 gets a longer gap of its own; 429s within one gap count once, answers shorten it again,
 // and a request whose slot is too far off is not queued.
 func TestPacerSlowDown(t *testing.T) {
@@ -98,12 +112,12 @@ func TestSite(t *testing.T) {
 func TestPacerHold(t *testing.T) {
 	p := &pacer{gap: time.Second, next: map[string]time.Time{}}
 	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
-	p.hold("myworkdayjobs.com", now, 8*time.Second)
-	if got := p.wait("myworkdayjobs.com", now); got != 8*time.Second {
+	p.hold("example-ats.com", now, 8*time.Second)
+	if got := p.wait("example-ats.com", now); got != 8*time.Second {
 		t.Errorf("held site waits %v, want 8s", got)
 	}
-	p.hold("myworkdayjobs.com", now, time.Second) // a shorter hold keeps the later slot
-	if got := p.wait("myworkdayjobs.com", now); got != 9*time.Second {
+	p.hold("example-ats.com", now, time.Second) // a shorter hold keeps the later slot
+	if got := p.wait("example-ats.com", now); got != 9*time.Second {
 		t.Errorf("next request waits %v, want 9s", got)
 	}
 }
