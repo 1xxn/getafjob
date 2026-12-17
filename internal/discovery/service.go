@@ -30,6 +30,9 @@ func NewService(store Store) *Service {
 	return &Service{store: store, now: time.Now, parallelism: 6}
 }
 
+// WithParallelism sets how many sources and detail requests run at once; 1 reads sources in order (tests).
+func (s *Service) WithParallelism(n int) *Service { s.parallelism = max(n, 1); return s }
+
 // WithClock replaces the clock (tests).
 func (s *Service) WithClock(now func() time.Time) *Service { s.now = now; return s }
 
@@ -183,6 +186,14 @@ func (s *Service) run(ctx context.Context, sources []Source, kind runKind) (rep 
 	return rep, s.store.FinishRun(ctx, runID, rep.Stats, rep.Errors, s.now())
 }
 
+// sourceErrorCode is the error code of a failed fetch; empty when the source answered.
+func sourceErrorCode(err error) string {
+	if err == nil {
+		return ""
+	}
+	return errorCode(err)
+}
+
 // runState is what a run keeps while its sources come in.
 type runState struct {
 	runID    int64
@@ -198,9 +209,9 @@ type runState struct {
 // first, within the run's budget) and stored.
 func (s *Service) ingest(ctx context.Context, r fetched, st *runState) error {
 	rep, name := st.rep, r.src.Name()
-	if r.err != nil {
-		rep.Errors[name] = errorCode(r.err)
-		rep.Outcomes[name] = SourceOutcome{Error: rep.Errors[name]}
+	if code := sourceErrorCode(r.err); code != "" { // a failed source is recorded, the run goes on
+		rep.Errors[name] = code
+		rep.Outcomes[name] = SourceOutcome{Error: code}
 		st.runs[name] = SourceRun{Name: name}
 		return nil
 	}
@@ -505,8 +516,8 @@ func parallel(n, k int, fn func(int)) {
 	sem := make(chan struct{}, k)
 	var wg sync.WaitGroup
 	for i := range n {
+		sem <- struct{}{} // taken before the start: tasks start in order, with k = 1 one after the other
 		wg.Go(func() {
-			sem <- struct{}{}
 			defer func() { <-sem }()
 			fn(i)
 		})
