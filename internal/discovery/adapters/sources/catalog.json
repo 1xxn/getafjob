@@ -175,6 +175,7 @@
     {"ats": "workday", "slug": "visa", "company": "Visa", "config": {"host": "visa.wd5.myworkdayjobs.com", "site": "Visa", "search": "Germany"}},
     {"ats": "workday", "slug": "workday", "company": "Workday", "config": {"host": "workday.wd5.myworkdayjobs.com", "site": "Workday"}},
     {"ats": "workday", "slug": "zendesk", "company": "Zendesk", "config": {"host": "zendesk.wd1.myworkdayjobs.com", "site": "zendesk", "search": "Germany"}},
+    {"ats": "workday", "slug": "snapchat", "company": "Snap", "config": {"host": "wd1.myworkdaysite.com", "site": "snap"}},
     {"ats": "eightfold", "slug": "microsoft.com", "company": "Microsoft", "config": {"host": "apply.careers.microsoft.com", "api": "pcsx", "location": "Germany"}},
     {"ats": "eightfold", "slug": "netflix.com", "company": "Netflix", "config": {"host": "explore.jobs.netflix.net", "api": "v2"}},
     {"ats": "eightfold", "slug": "qualcomm.com", "company": "Qualcomm", "config": {"host": "careers.qualcomm.com", "api": "pcsx", "location": "Germany"}},
