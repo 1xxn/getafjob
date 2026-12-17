@@ -839,6 +839,20 @@ func TestCrawlBoardsRegistry(t *testing.T) {
 	if got[0].Registry != (discovery.RegistryEntry{State: discovery.ITListed, ITJobs: 3}) || got[0].Validators != v {
 		t.Errorf("IT board = %+v", got[0])
 	}
+	// A backlog read reads the due ones alone, with the same limits (#754).
+	due, err := st.DueBoards(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dueAshby []string
+	for _, b := range due {
+		if b.ATS == "ashby" {
+			dueAshby = append(dueAshby, b.Slug)
+		}
+	}
+	if want := []string{"new", "gone", "due"}; !slices.Equal(dueAshby, want) || len(due) != len(got)-1 {
+		t.Errorf("due ashby %v (want %v), %d due of %d", dueAshby, want, len(due), len(got))
+	}
 	var etag *string
 	if err := pool.QueryRow(ctx, "SELECT etag FROM boards WHERE id = $1", ids["gone"]).Scan(&etag); err != nil || etag != nil {
 		t.Errorf("gone board keeps validators: %v, %v", etag, err)

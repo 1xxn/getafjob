@@ -255,6 +255,8 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		waiting: waiting})
 	river.AddWorker(workers, &tenantsWorker{index: sources.NewCommonCrawl(client), store: store, logger: logger,
 		crawled: crawled, waiting: waiting})
+	river.AddWorker(workers, &backlogWorker{svc: discovery.NewService(store), boards: store, states: store,
+		client: client, latest: store.LatestJobID, crawled: crawled, waiting: waiting, logger: logger})
 	river.AddWorker(workers, &careerSitesWorker{logger: logger, sites: discovery.NewSiteDiscovery(store,
 		sources.NewSiteFinder(client), sources.NewWebDataCommons(client), sources.NewWikidata(client)),
 		crawled: crawled, waiting: waiting})

@@ -74,6 +74,33 @@ func TestWatch(t *testing.T) {
 	}
 }
 
+// A backlog read adds the jobs of the boards it reads and close the gone ones; crawl status and schedule keep
+// following the full crawls (#754).
+func TestBacklogRun(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := context.Background()
+	st := pgstore.New(pool)
+	svc := discovery.NewService(st)
+	acme := &source{name: "greenhouse:acme", batch: discovery.Batch{Complete: true, Postings: []discovery.Posting{
+		posting("greenhouse:acme", "1", "ACME GmbH", "Backend Engineer", "Berlin"),
+	}}}
+	crawl, err := svc.Crawl(ctx, []discovery.Source{acme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acme.batch.Postings = []discovery.Posting{posting("greenhouse:acme", "2", "ACME GmbH", "Platform Engineer", "Berlin")}
+	rep, err := svc.ReadBacklog(ctx, []discovery.Source{acme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Stats.Changes[discovery.ChangeNew] != 1 || rep.Stats.Closed != 1 {
+		t.Fatalf("backlog: stats %+v", rep.Stats)
+	}
+	if run, err := st.LatestCrawlRun(ctx); err != nil || run == nil || run.ID != crawl.RunID {
+		t.Fatalf("latest crawl = %+v, %v; want run %d, not the backlog read", run, err, crawl.RunID)
+	}
+}
+
 // seenDuring marks a job seen while it is being fetched, as a pass running beside the crawl does.
 type seenDuring struct {
 	source

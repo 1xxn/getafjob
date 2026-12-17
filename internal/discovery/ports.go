@@ -134,6 +134,13 @@ type Registry interface {
 	CrawlBoards(ctx context.Context, now time.Time) ([]Board, error)
 }
 
+// Backlog lists the boards a backlog read reads between crawls (#754).
+type Backlog interface {
+	// DueBoards lists the enabled boards outside the IT state that are due at now, new ones first, at most
+	// MaxBoardChecks and MaxChecksPerSystem per system.
+	DueBoards(ctx context.Context, now time.Time) ([]Board, error)
+}
+
 // BoardStates records the outcome of a crawl per board.
 type BoardStates interface {
 	SaveBoardStates(ctx context.Context, states []BoardState, at time.Time) error

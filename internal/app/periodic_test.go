@@ -10,6 +10,7 @@ import (
 
 	"github.com/riverqueue/river"
 
+	"github.com/1xxn/getafjob/internal/discovery"
 	"github.com/1xxn/getafjob/internal/platform/config"
 	"github.com/1xxn/getafjob/internal/platform/queue"
 )
@@ -91,9 +92,11 @@ func TestBackgroundJobsWaitForTheFirstCrawl(t *testing.T) {
 	// index and sites are nil: touching them would panic, so a snooze shows the job waited.
 	tenants := &tenantsWorker{crawled: crawled}
 	sites := &careerSitesWorker{crawled: crawled}
+	checks := &backlogWorker{crawled: crawled}
 	for name, work := range map[string]func() error{
 		"tenants": func() error { return tenants.Work(t.Context(), &river.Job[TenantsArgs]{}) },
 		"sites":   func() error { return sites.Work(t.Context(), &river.Job[CareerSitesArgs]{}) },
+		"checks":  func() error { return checks.Work(t.Context(), &river.Job[BacklogArgs]{}) },
 	} {
 		readErr = nil
 		var snooze *river.JobSnoozeError
@@ -107,16 +110,34 @@ func TestBackgroundJobsWaitForTheFirstCrawl(t *testing.T) {
 	}
 }
 
-// A waiting crawl goes before every other job of the crawl queue (#752).
+// A waiting crawl goes before every other job of the crawl queue (#752), and reading known boards before looking
+// for new ones (#754).
 func TestCrawlsGoFirst(t *testing.T) {
 	crawl := (CrawlArgs{}).InsertOpts()
-	for name, o := range map[string]river.InsertOpts{"board_discovery": (BoardDiscoveryArgs{}).InsertOpts(),
-		"ats_tenants": (TenantsArgs{}).InsertOpts(), "career_sites": (CareerSitesArgs{}).InsertOpts()} {
+	checks := (BacklogArgs{}).InsertOpts()
+	for name, o := range map[string]river.InsertOpts{"board_backlog": checks, "ats_tenants": (TenantsArgs{}).InsertOpts(),
+		"board_discovery": (BoardDiscoveryArgs{}).InsertOpts(), "career_sites": (CareerSitesArgs{}).InsertOpts()} {
 		if o.Queue != queue.Crawl || o.Priority <= max(crawl.Priority, 1) {
 			t.Errorf("%s: queue %q priority %d, crawl priority %d", name, o.Queue, o.Priority, crawl.Priority)
 		}
 	}
+	if (BoardDiscoveryArgs{}).InsertOpts().Priority <= checks.Priority || (CareerSitesArgs{}).InsertOpts().Priority <= checks.Priority {
+		t.Error("searches for new boards go before backlog reads")
+	}
 }
+
+// A backlog read ends when no board is due; a crawl reads the rest.
+func TestBacklogEndsWithoutDueBoards(t *testing.T) {
+	w := &backlogWorker{boards: noBoards{}, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	// svc is nil: touching it would panic, so a nil error shows the job ended before reading.
+	if err := w.Work(t.Context(), &river.Job[BacklogArgs]{}); err != nil {
+		t.Fatalf("no due board: %v", err)
+	}
+}
+
+type noBoards struct{}
+
+func (noBoards) DueBoards(context.Context, time.Time) ([]discovery.Board, error) { return nil, nil }
 
 func TestJobQueueAssignments(t *testing.T) {
 	cases := []struct {
