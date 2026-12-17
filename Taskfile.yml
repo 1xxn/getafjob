@@ -3,7 +3,7 @@ version: "3"
 
 vars:
   # Same version as in .github/workflows/ci.yml (Renovate keeps both in sync).
-  GOLANGCI_LINT_VERSION: v2.15.0
+  GOLANGCI_LINT_VERSION: v2.16.0
   BIN: bin/getafjob{{exeExt}}
   COMPOSE: docker compose -f deploy/compose.yaml -f deploy/compose.dev.yaml
   RUNNER_IMAGE: getafjob-runner:dev
@@ -280,7 +280,7 @@ tasks:
   release:snapshot:
     desc: goreleaser dry run (no publishing)
     cmds:
-      - docker run --rm -v "{{.ROOT_DIR}}:/src" -w /src goreleaser/goreleaser:v2.20.3 release --snapshot --clean
+      - docker run --rm -v "{{.ROOT_DIR}}:/src" -w /src goreleaser/goreleaser:v2.20.6 release --snapshot --clean
 
   hooks:
     desc: Install git hooks (lefthook)
