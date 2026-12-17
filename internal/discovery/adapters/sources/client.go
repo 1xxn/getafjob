@@ -46,6 +46,13 @@ type Client struct {
 // system, and systems that give each tenant a host of its own limit requests per address across all of them.
 const HostGap = time.Second
 
+// siteGaps are slower gaps for sites that check for bots across all their tenants: Workday answered most catalog
+// boards with a bot check while a fresh registry was read at HostGap (#768).
+var siteGaps = map[string]time.Duration{
+	"myworkdayjobs.com": 3 * time.Second,
+	"myworkdaysite.com": 3 * time.Second,
+}
+
 // BotCheckPause is how long a host that answered with a bot check is not asked again (ADR 0038): about one crawl.
 const BotCheckPause = time.Hour
 
@@ -96,7 +103,7 @@ func (p *pacer) slot(site string, now time.Time) (time.Duration, bool) {
 	if t.Sub(now) > MaxSiteWait {
 		return 0, false
 	}
-	p.next[site] = t.Add(max(p.gap, p.slow[site].gap))
+	p.next[site] = t.Add(max(p.gap, siteGaps[site], p.slow[site].gap))
 	return t.Sub(now), true
 }
 
