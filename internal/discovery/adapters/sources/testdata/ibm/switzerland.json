@@ -1,0 +1,4 @@
+{"hits":{"total":{"value":2},"hits":[
+ {"_id":"c","_source":{"title":"Research Engineer","url":"https://careers.ibm.com/careers/JobDetail?jobId=900003","description":"Quantum.","field_keyword_19":"Rueschlikon, CH","field_keyword_05":"Switzerland"}},
+ {"_id":"d","_source":{"title":"Not a job link","url":"https://example.com/careers/JobDetail?jobId=900004","description":"","field_keyword_19":"Zurich, CH","field_keyword_05":"Switzerland"}}
+]}}
