@@ -19,6 +19,7 @@
     {"ats": "greenhouse", "slug": "coreweave", "company": "CoreWeave"},
     {"ats": "greenhouse", "slug": "databricks", "company": "Databricks"},
     {"ats": "greenhouse", "slug": "datadog", "company": "Datadog"},
+    {"ats": "greenhouse", "slug": "digitalocean98", "company": "DigitalOcean"},
     {"ats": "greenhouse", "slug": "discord", "company": "Discord"},
     {"ats": "greenhouse", "slug": "doordashusa", "company": "DoorDash"},
     {"ats": "greenhouse", "slug": "dropbox", "company": "Dropbox"},
