@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path"
 	"regexp"
 	"time"
 
@@ -101,15 +102,21 @@ func (s *Service) Invite(ctx context.Context, r InviteRequest) (link string, exp
 }
 
 // SendInvitation mails an invitation link: who invites, what getafjob is and until when the link works, in the
-// language of r.Locale (#630). The link of a failed mail still works; the caller may pass it on by hand.
+// language of r.Locale (#630). The mail goes to the address stored with the invitation, never to the request's
+// own. The link of a failed mail still works; the caller may pass it on by hand.
 func (s *Service) SendInvitation(ctx context.Context, r InviteRequest, link string, expires time.Time) error {
 	if s.mailer == nil {
 		return ErrMailDisabled
 	}
-	email, err := NormalizeEmail(r.Email)
+	h, ok := ParseToken(path.Base(link))
+	if !ok {
+		return ErrInvalidToken
+	}
+	inv, err := s.store.InvitationByHash(ctx, h)
 	if err != nil {
 		return err
 	}
+	email := inv.Email
 	l := r.Locale
 	key, params := "mail.invitation.body", map[string]any{"link": link, "expires": s.stamp(l, expires)}
 	if r.By != nil {
