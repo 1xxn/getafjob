@@ -132,105 +132,31 @@ func (s *Service) run(ctx context.Context, sources []Source, kind runKind) (rep 
 		defer cancel()
 		budget = WatchDetailBudget
 	}
-	results := s.fetchAll(fetchCtx, sources)
-
-	runs := map[string]SourceRun{}
-	listed := map[string]bool{}
-	var items, stubs []item
-	var unchanged []string
-	for _, r := range results {
-		name := r.src.Name()
-		if r.err != nil {
-			rep.Errors[name] = errorCode(r.err)
-			rep.Outcomes[name] = SourceOutcome{Error: rep.Errors[name]}
-			runs[name] = SourceRun{Name: name}
-			continue
+	// Sources are fetched in parallel and each is stored as soon as it is read, by this goroutine alone (#757): the
+	// first jobs are in the index within seconds, not after the slowest source. Order does not matter for
+	// duplicates, a company board copy replaces a job board entry either way.
+	fetchCtx, stop := context.WithCancel(fetchCtx)
+	defer stop()
+	results := make(chan fetched)
+	go func() {
+		s.fetchAll(fetchCtx, sources, func(f fetched) { results <- f })
+		close(results)
+	}()
+	st := &runState{runID: runID, rep: &rep, runs: map[string]SourceRun{}, listed: map[string]bool{},
+		budget: budget, details: MaxDetails}
+	var failed error
+	for r := range results {
+		if failed != nil {
+			continue // drain: the fetches end once stopped
 		}
-		rep.Outcomes[name] = SourceOutcome{}
-		_, detailer := r.src.(Detailer)
-		if !detailer { // a detailer may leave jobs without details for later; a 304 would hide them
-			rep.Validators[name] = r.batch.Validators
-		}
-		if r.batch.NotModified && !detailer {
-			runs[name] = SourceRun{Name: name, OK: true} // not complete: closes nothing
-			rep.Outcomes[name] = SourceOutcome{NotModified: true}
-			unchanged = append(unchanged, name)
-			rep.Stats.NotModified++
-			continue
-		}
-		runs[name] = SourceRun{Name: name, OK: true, Complete: r.batch.Complete}
-		for _, p := range r.batch.Postings {
-			rep.Stats.Fetched++
-			valid := ValidPosting(p) || (detailer && ValidStub(p))
-			if !valid {
-				rep.Stats.Invalid++
-				continue
-			}
-			listed[Fingerprint(p.Source, p.ExternalID)] = true
-			if c := strings.TrimSpace(p.Company); c != "" && rep.Companies[name] == "" {
-				rep.Companies[name] = c // also from jobs that are not stored
-			}
-			switch {
-			case p.Stub:
-				stubs = append(stubs, item{src: r.src, p: p, stub: true})
-			case ITOnly(p.Source) && !InScope(p): // before details: their pages are not loaded
-				rep.Stats.OutOfScope++
-			default:
-				items = append(items, item{src: r.src, p: p})
-			}
+		if failed = s.ingest(ctx, r, st); failed != nil {
+			stop()
 		}
 	}
-	now := s.now()
-	if err := s.unchanged(ctx, unchanged, listed, now, &rep.Stats); err != nil {
-		return rep, err
+	if failed != nil {
+		return rep, failed
 	}
-	newStubs, err := s.seen(ctx, stubs, now, &rep)
-	if err != nil {
-		return rep, err
-	}
-	items = append(items, newStubs...)
-	// Company boards first: an aggregator copy arriving later is recognized as a duplicate.
-	sort.SliceStable(items, func(i, j int) bool {
-		return !IsAggregator(items[i].p.Source) && IsAggregator(items[j].p.Source)
-	})
-	if err := s.details(ctx, items, &rep.Stats, budget); err != nil {
-		return rep, err
-	}
-	items, err = s.judgeStubs(ctx, items, now, &rep)
-	if err != nil {
-		return rep, err
-	}
-
-	for _, it := range items {
-		if it.p.Stub {
-			continue // no details this time (cap or failure); the next crawl tries again
-		}
-		if c := strings.TrimSpace(it.p.Company); c != "" && rep.Companies[it.src.Name()] == "" {
-			rep.Companies[it.src.Name()] = c
-		}
-		if err := ctx.Err(); err != nil {
-			return rep, err
-		}
-		change, dup, err := s.store.Upsert(ctx, runID, it.p, now)
-		if err != nil {
-			return rep, err
-		}
-		if ITOnly(it.p.Source) {
-			o := rep.Outcomes[it.src.Name()]
-			o.ITJobs++
-			rep.Outcomes[it.src.Name()] = o
-		}
-		if dup {
-			rep.Stats.Duplicates++
-			continue
-		}
-		rep.Stats.Changes[change]++
-		if change == ChangeNew {
-			o := rep.Outcomes[it.src.Name()]
-			o.New++
-			rep.Outcomes[it.src.Name()] = o
-		}
-	}
+	runs, listed, now := st.runs, st.listed, s.now()
 
 	open, err := s.store.OpenJobs(ctx, names)
 	if err != nil {
@@ -255,6 +181,104 @@ func (s *Service) run(ctx context.Context, sources []Source, kind runKind) (rep 
 		}
 	}
 	return rep, s.store.FinishRun(ctx, runID, rep.Stats, rep.Errors, s.now())
+}
+
+// runState is what a run keeps while its sources come in.
+type runState struct {
+	runID    int64
+	rep      *Report
+	runs     map[string]SourceRun
+	listed   map[string]bool
+	budget   time.Duration // for detail requests, from the first one on
+	deadline time.Time
+	details  int // detail requests left (MaxDetails per run)
+}
+
+// ingest stores what one source listed: known jobs are marked seen, new and changed ones loaded in detail (newest
+// first, within the run's budget) and stored.
+func (s *Service) ingest(ctx context.Context, r fetched, st *runState) error {
+	rep, name := st.rep, r.src.Name()
+	if r.err != nil {
+		rep.Errors[name] = errorCode(r.err)
+		rep.Outcomes[name] = SourceOutcome{Error: rep.Errors[name]}
+		st.runs[name] = SourceRun{Name: name}
+		return nil
+	}
+	rep.Outcomes[name] = SourceOutcome{}
+	_, detailer := r.src.(Detailer)
+	if !detailer { // a detailer may leave jobs without details for later; a 304 would hide them
+		rep.Validators[name] = r.batch.Validators
+	}
+	now := s.now()
+	if r.batch.NotModified && !detailer {
+		st.runs[name] = SourceRun{Name: name, OK: true} // not complete: closes nothing
+		rep.Outcomes[name] = SourceOutcome{NotModified: true}
+		rep.Stats.NotModified++
+		return s.unchanged(ctx, []string{name}, st.listed, now, &rep.Stats)
+	}
+	st.runs[name] = SourceRun{Name: name, OK: true, Complete: r.batch.Complete}
+	var items, stubs []item
+	for _, p := range r.batch.Postings {
+		rep.Stats.Fetched++
+		if !ValidPosting(p) && (!detailer || !ValidStub(p)) {
+			rep.Stats.Invalid++
+			continue
+		}
+		st.listed[Fingerprint(p.Source, p.ExternalID)] = true
+		if c := strings.TrimSpace(p.Company); c != "" && rep.Companies[name] == "" {
+			rep.Companies[name] = c // also from jobs that are not stored
+		}
+		switch {
+		case p.Stub:
+			stubs = append(stubs, item{src: r.src, p: p, stub: true})
+		case ITOnly(p.Source) && !InScope(p): // before details: their pages are not loaded
+			rep.Stats.OutOfScope++
+		default:
+			items = append(items, item{src: r.src, p: p})
+		}
+	}
+	newStubs, err := s.seen(ctx, stubs, now, rep)
+	if err != nil {
+		return err
+	}
+	items = append(items, newStubs...)
+	if err := s.details(ctx, items, &rep.Stats, st); err != nil {
+		return err
+	}
+	if items, err = s.judgeStubs(ctx, items, now, rep); err != nil {
+		return err
+	}
+	for _, it := range items {
+		if it.p.Stub {
+			continue // no details this time (cap or failure); the next crawl tries again
+		}
+		if c := strings.TrimSpace(it.p.Company); c != "" && rep.Companies[name] == "" {
+			rep.Companies[name] = c
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		change, dup, err := s.store.Upsert(ctx, st.runID, it.p, now)
+		if err != nil {
+			return err
+		}
+		if ITOnly(it.p.Source) {
+			o := rep.Outcomes[name]
+			o.ITJobs++
+			rep.Outcomes[name] = o
+		}
+		if dup {
+			rep.Stats.Duplicates++
+			continue
+		}
+		rep.Stats.Changes[change]++
+		if change == ChangeNew {
+			o := rep.Outcomes[name]
+			o.New++
+			rep.Outcomes[name] = o
+		}
+	}
+	return nil
 }
 
 // recheckImports looks at the pages of jobs added by URL that were not seen for ImportRecheck: a job still there is
@@ -378,13 +402,11 @@ func (s *Service) judgeStubs(ctx context.Context, items []item, now time.Time, r
 	return out, s.store.Skip(ctx, skip, now)
 }
 
-func (s *Service) fetchAll(ctx context.Context, sources []Source) []fetched {
-	out := make([]fetched, len(sources))
+func (s *Service) fetchAll(ctx context.Context, sources []Source, done func(fetched)) {
 	s.parallel(len(sources), func(i int) {
 		b, err := sources[i].Fetch(ctx)
-		out[i] = fetched{src: sources[i], batch: b, err: err}
+		done(fetched{src: sources[i], batch: b, err: err})
 	})
-	return out
 }
 
 // detailOrder orders the postings that need details: sources take turns, in the order they first appear, and each
@@ -415,7 +437,7 @@ func detailOrder(items []item, need []int) []int {
 
 // details loads missing descriptions, and whole postings for new stubs, for DetailBudget and at most MaxDetails per
 // crawl. A failed request leaves the posting as it was (a stub is then skipped); the next crawl tries again.
-func (s *Service) details(ctx context.Context, items []item, st *Stats, budget time.Duration) error {
+func (s *Service) details(ctx context.Context, items []item, st *Stats, rs *runState) error {
 	var need []int
 	var fps []string
 	for i, it := range items {
@@ -438,11 +460,15 @@ func (s *Service) details(ctx context.Context, items []item, st *Stats, budget t
 		}
 	}
 	todo := detailOrder(items, open)
-	if len(todo) > MaxDetails {
-		st.DetailsLeft += len(todo) - MaxDetails
-		todo = todo[:MaxDetails]
+	if len(todo) > rs.details {
+		st.DetailsLeft += len(todo) - rs.details
+		todo = todo[:rs.details]
 	}
-	deadline := s.now().Add(budget)
+	rs.details -= len(todo)
+	if rs.deadline.IsZero() {
+		rs.deadline = s.now().Add(rs.budget)
+	}
+	deadline := rs.deadline
 	failed, left := make([]bool, len(todo)), make([]bool, len(todo))
 	s.parallel(len(todo), func(k int) {
 		if s.now().After(deadline) {

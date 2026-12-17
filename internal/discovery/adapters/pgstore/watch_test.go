@@ -267,3 +267,59 @@ func TestWatchBoardsBusyFirst(t *testing.T) {
 		t.Fatalf("next pass: %v", got)
 	}
 }
+
+// slow lists its batch only once released.
+type slow struct {
+	source
+	release chan struct{}
+}
+
+func (s *slow) Fetch(ctx context.Context) (discovery.Batch, error) {
+	select {
+	case <-s.release:
+		return s.batch, s.err
+	case <-ctx.Done():
+		return discovery.Batch{}, ctx.Err()
+	}
+}
+
+// A crawl stores each source as soon as it is read: the jobs of a fast board are in the index while a slow source
+// is still loading (#757).
+func TestCrawlStoresEachSourceAtOnce(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := context.Background()
+	svc := discovery.NewService(pgstore.New(pool))
+	fast := &source{name: "greenhouse:acme", batch: discovery.Batch{Complete: true, Postings: []discovery.Posting{
+		posting("greenhouse:acme", "1", "ACME GmbH", "Backend Engineer", "Berlin"),
+	}}}
+	late := &slow{source: source{name: "arbeitnow", batch: discovery.Batch{Postings: []discovery.Posting{
+		posting("arbeitnow", "a1", "Globex AG", "Data Engineer", "Köln"),
+	}}}, release: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() {
+		_, err := svc.Crawl(ctx, []discovery.Source{late, fast})
+		done <- err
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var n int
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM jobs").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			close(late.release)
+			t.Fatalf("jobs while the slow source loads: %d", n)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	close(late.release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if mustLoad(t, pool, "arbeitnow", "a1").Status != "open" {
+		t.Error("slow source not stored")
+	}
+}
