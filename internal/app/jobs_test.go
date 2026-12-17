@@ -39,13 +39,13 @@ func TestCrawlSources(t *testing.T) {
 		portals []string
 		want    string
 	}{
-		{searchTerms{}, []string{"linkedin"}, "google apple:germany-DEU apple:switzerland-CHE apple:austria-AUT arbeitnow amazon atlassian berlinstartupjobs arbeitsagentur servicebund greenhouse:acme workday:muster/External"},
-		{searchTerms{Queries: []string{"Go"}}, []string{"linkedin"}, "google apple:germany-DEU apple:switzerland-CHE apple:austria-AUT arbeitnow amazon atlassian berlinstartupjobs arbeitsagentur servicebund himalayas linkedin greenhouse:acme workday:muster/External"},
-		{searchTerms{Queries: []string{"Go"}}, nil, "google apple:germany-DEU apple:switzerland-CHE apple:austria-AUT arbeitnow amazon atlassian berlinstartupjobs arbeitsagentur servicebund himalayas greenhouse:acme workday:muster/External"},
+		{searchTerms{}, []string{"linkedin"}, "google apple:germany-DEU apple:switzerland-CHE apple:austria-AUT arbeitnow amazon atlassian ibm berlinstartupjobs arbeitsagentur servicebund greenhouse:acme workday:muster/External"},
+		{searchTerms{Queries: []string{"Go"}}, []string{"linkedin"}, "google apple:germany-DEU apple:switzerland-CHE apple:austria-AUT arbeitnow amazon atlassian ibm berlinstartupjobs arbeitsagentur servicebund himalayas linkedin greenhouse:acme workday:muster/External"},
+		{searchTerms{Queries: []string{"Go"}}, nil, "google apple:germany-DEU apple:switzerland-CHE apple:austria-AUT arbeitnow amazon atlassian ibm berlinstartupjobs arbeitsagentur servicebund himalayas greenhouse:acme workday:muster/External"},
 		{searchTerms{Queries: []string{"Go"}, Cities: []string{"Berlin"}}, []string{"linkedin", "indeed", "glassdoor"},
-			"google apple:germany-DEU apple:switzerland-CHE apple:austria-AUT arbeitnow amazon atlassian berlinstartupjobs arbeitsagentur servicebund himalayas linkedin indeed glassdoor greenhouse:acme workday:muster/External"},
+			"google apple:germany-DEU apple:switzerland-CHE apple:austria-AUT arbeitnow amazon atlassian ibm berlinstartupjobs arbeitsagentur servicebund himalayas linkedin indeed glassdoor greenhouse:acme workday:muster/External"},
 		{searchTerms{Queries: []string{"Go"}}, []string{"linkedin", "xing", "stepstone"},
-			"google apple:germany-DEU apple:switzerland-CHE apple:austria-AUT arbeitnow amazon atlassian berlinstartupjobs arbeitsagentur servicebund himalayas linkedin xing stepstone greenhouse:acme workday:muster/External"},
+			"google apple:germany-DEU apple:switzerland-CHE apple:austria-AUT arbeitnow amazon atlassian ibm berlinstartupjobs arbeitsagentur servicebund himalayas linkedin xing stepstone greenhouse:acme workday:muster/External"},
 	}
 	for _, tc := range cases {
 		got, _, err := crawlSources(context.Background(), c, boards, tc.terms, tc.portals, logger)

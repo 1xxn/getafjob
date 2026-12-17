@@ -62,6 +62,7 @@ func TestNetwork(t *testing.T) {
 		"servicebund": func(*testing.T) discovery.Source { return sources.NewServiceBund(c) },
 		"google":      func(*testing.T) discovery.Source { return sources.NewGoogle(c) },
 		"atlassian":   func(*testing.T) discovery.Source { return sources.NewAtlassian(c) },
+		"ibm":         func(*testing.T) discovery.Source { return sources.NewIBM(c, "Germany") },
 		"apple": func(*testing.T) discovery.Source {
 			s := sources.NewApple(c, "germany-DEU")
 			s.MaxPages = 2
