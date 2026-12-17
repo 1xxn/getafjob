@@ -1,0 +1,5 @@
+{"items": [{"TotalJobsCount": 2, "requisitionList": [
+  {"Id": "100001", "Title": "Senior Site Reliability Engineer", "PrimaryLocation": "BERLIN, Germany", "PostedDate": "2026-12-16", "WorkplaceType": "Hybrid",
+   "secondaryLocations": [{"Name": "MUNICH, Germany"}]},
+  {"Id": "100002", "Title": "Cloud Platform Engineer", "PrimaryLocation": "Germany", "PostedDate": "2026-12-10", "WorkplaceType": "Remote", "secondaryLocations": []}
+]}]}

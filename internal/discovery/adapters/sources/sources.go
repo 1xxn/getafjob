@@ -31,6 +31,10 @@ var (
 	pathSlug = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 	// hostName is a public DNS name (Eightfold sites run on company domains).
 	hostName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
+	// oracleHost limits Oracle Recruiting Cloud sites to Oracle's own cloud domain.
+	oracleHost = regexp.MustCompile(`^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63}){1,4}\.oraclecloud\.com$`)
+	// oracleLocation is a country or place name as the candidate API filters by it.
+	oracleLocation = regexp.MustCompile(`^[\p{L} .'-]{2,60}$`)
 	// workdayHost limits Workday sites to Workday's own domains.
 	workdayHost = regexp.MustCompile(`^[a-z0-9-]{1,63}\.wd[0-9]{1,3}\.(myworkdayjobs|myworkdaysite)\.com$`)
 )
@@ -158,6 +162,26 @@ func FromBoard(c *Client, b Board) (discovery.Source, error) {
 		}
 		return &Workday{c: c, host: cfg.Host, tenant: slug, site: cfg.Site, search: cfg.Search,
 			company: or(company, pretty(slug)), max: cfg.Max}, nil
+	case "oracle":
+		var cfg struct {
+			Host      string   `json:"host"`
+			Site      string   `json:"site"`
+			Locations []string `json:"locations"`
+			Max       int      `json:"max"`
+		}
+		if err := config(b.Config, &cfg); err != nil || !oracleHost.MatchString(cfg.Host) || !pathSlug.MatchString(cfg.Site) {
+			return nil, bad("config")
+		}
+		if len(cfg.Locations) == 0 {
+			cfg.Locations = []string{"Germany", "Austria", "Switzerland"}
+		}
+		for _, l := range cfg.Locations {
+			if !oracleLocation.MatchString(l) {
+				return nil, bad("config")
+			}
+		}
+		return &Oracle{c: c, slug: slug, host: cfg.Host, site: cfg.Site, company: or(company, pretty(slug)),
+			locations: cfg.Locations, max: cfg.Max}, nil
 	case "eightfold":
 		var cfg struct {
 			Host     string `json:"host"`

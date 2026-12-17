@@ -276,6 +276,15 @@ func TestSources(t *testing.T) {
 		}, func(t *testing.T, c *sources.Client) discovery.Source {
 			return board(t, c, "careers", "muster-bau.example", "Muster Bau", musterBauCareers)
 		}},
+		{"oracle", map[string][]string{
+			// a job in two countries is listed once (#768)
+			"GET https://careers.example.oraclecloud.com/hcmRestApi/resources/latest/recruitingCEJobRequisitions?expand=requisitionList.secondaryLocations&finder=findReqs%3BsiteNumber%3DCX_1%2Climit%3D25%2Coffset%3D0%2Clocation%3DGermany&onlyData=true":     {"germany.json"},
+			"GET https://careers.example.oraclecloud.com/hcmRestApi/resources/latest/recruitingCEJobRequisitions?expand=requisitionList.secondaryLocations&finder=findReqs%3BsiteNumber%3DCX_1%2Climit%3D25%2Coffset%3D0%2Clocation%3DSwitzerland&onlyData=true": {"switzerland.json"},
+			"GET https://careers.example.oraclecloud.com/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all&finder=ById%3BId%3D%22100001%22%2CsiteNumber%3DCX_1&onlyData=true":                                                             {"detail1.json"},
+			"GET https://careers.example.oraclecloud.com/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all&finder=ById%3BId%3D%22100002%22%2CsiteNumber%3DCX_1&onlyData=true":                                                             {"detail2.json"},
+		}, func(t *testing.T, c *sources.Client) discovery.Source {
+			return board(t, c, "oracle", "example", "Example Cloud", `{"host":"careers.example.oraclecloud.com","site":"CX_1","locations":["Germany","Switzerland"]}`)
+		}},
 		{"eightfold-v2", map[string][]string{
 			"GET https://careers.example.org/api/apply/v2/jobs?domain=example.org&location=Germany&num=100&start=0": {"jobs.json"},
 			"GET https://careers.example.org/api/apply/v2/jobs/800000000001?domain=example.org":                     {"detail1.json"},
