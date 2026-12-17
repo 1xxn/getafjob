@@ -50,6 +50,16 @@ func (q *RiverCrawlQueue) IsQueued(ctx context.Context) (bool, error) {
 	return queued, nil
 }
 
+// crawlWaiting reports whether a crawl waits for the crawl queue; background jobs there step aside for it (#752).
+func crawlWaiting(pool *pgxpool.Pool) func(context.Context) (bool, error) {
+	return func(ctx context.Context) (bool, error) {
+		var waits bool
+		err := pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM river_job WHERE queue = $1 AND kind = 'crawl' AND state = 'available')",
+			queue.Crawl).Scan(&waits)
+		return waits, err
+	}
+}
+
 // AppMatchEvaluator adapts matching profile evaluation to the urlimport MatchEvaluator interface.
 type AppMatchEvaluator struct {
 	profiles matching.Profiles

@@ -54,6 +54,70 @@ func TestScheduledCrawlWaitsForTheFirstOne(t *testing.T) {
 	}
 }
 
+// A background job on the crawl queue stops for a waiting crawl and comes back after it without using an attempt;
+// with no crawl waiting, or when the look fails, it runs to its end (#752).
+func TestStepAside(t *testing.T) {
+	waits := func(context.Context) (bool, error) { return true, nil }
+	err := stepAside(t.Context(), waits, time.Millisecond, func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	var snooze *river.JobSnoozeError
+	if !errors.As(err, &snooze) || snooze.Duration != 0 {
+		t.Fatalf("crawl waits: %v", err)
+	}
+	ended := errors.New("ended")
+	fails := func(context.Context) (bool, error) { return false, errors.New("db down") }
+	for _, look := range []func(context.Context) (bool, error){nil, fails} {
+		err := stepAside(t.Context(), look, time.Millisecond, func(ctx context.Context) error {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(20 * time.Millisecond):
+				return ended
+			}
+		})
+		if !errors.Is(err, ended) {
+			t.Errorf("no crawl waits: %v", err)
+		}
+	}
+}
+
+// The index read and the career site checks wait for the first crawl someone started and do not hold it up (#507,
+// #752).
+func TestBackgroundJobsWaitForTheFirstCrawl(t *testing.T) {
+	readErr := error(nil)
+	crawled := func(context.Context) (bool, error) { return false, readErr }
+	// index and sites are nil: touching them would panic, so a snooze shows the job waited.
+	tenants := &tenantsWorker{crawled: crawled}
+	sites := &careerSitesWorker{crawled: crawled}
+	for name, work := range map[string]func() error{
+		"tenants": func() error { return tenants.Work(t.Context(), &river.Job[TenantsArgs]{}) },
+		"sites":   func() error { return sites.Work(t.Context(), &river.Job[CareerSitesArgs]{}) },
+	} {
+		readErr = nil
+		var snooze *river.JobSnoozeError
+		if err := work(); !errors.As(err, &snooze) || snooze.Duration != firstCrawlWait {
+			t.Errorf("%s before the first crawl: %v", name, err)
+		}
+		readErr = errors.New("db down")
+		if err := work(); !errors.Is(err, readErr) {
+			t.Errorf("%s read error = %v", name, err)
+		}
+	}
+}
+
+// A waiting crawl goes before every other job of the crawl queue (#752).
+func TestCrawlsGoFirst(t *testing.T) {
+	crawl := (CrawlArgs{}).InsertOpts()
+	for name, o := range map[string]river.InsertOpts{"board_discovery": (BoardDiscoveryArgs{}).InsertOpts(),
+		"ats_tenants": (TenantsArgs{}).InsertOpts(), "career_sites": (CareerSitesArgs{}).InsertOpts()} {
+		if o.Queue != queue.Crawl || o.Priority <= max(crawl.Priority, 1) {
+			t.Errorf("%s: queue %q priority %d, crawl priority %d", name, o.Queue, o.Priority, crawl.Priority)
+		}
+	}
+}
+
 func TestJobQueueAssignments(t *testing.T) {
 	cases := []struct {
 		name string
