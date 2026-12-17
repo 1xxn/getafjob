@@ -1,0 +1,4 @@
+{"hits":{"total":{"value":2},"hits":[
+ {"_id":"a","_source":{"title":"Confluent - Senior Software Engineer - Streaming","url":"https://careers.ibm.com/careers/JobDetail?jobId=900001","description":"<p>Build <b>Kafka</b> services.</p>","field_keyword_19":"Ehningen, DE","field_keyword_05":"Germany"}},
+ {"_id":"b","_source":{"title":"Cloud Architect (m/w/d)","url":"https://careers.ibm.com/careers/JobDetail?jobId=900002","description":"Design cloud platforms.","field_keyword_19":"Multiple Cities","field_keyword_05":"Germany"}}
+]}}

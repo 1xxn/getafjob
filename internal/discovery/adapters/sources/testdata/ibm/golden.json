@@ -1,0 +1,44 @@
+{
+  "complete": true,
+  "postings": [
+    {
+      "Source": "ibm",
+      "ExternalID": "900001",
+      "Company": "Confluent",
+      "Title": "Senior Software Engineer - Streaming",
+      "Location": "Ehningen, DE, Germany",
+      "URL": "https://careers.ibm.com/careers/JobDetail?jobId=900001",
+      "ApplyURL": "",
+      "Description": "Build Kafka services.",
+      "Posted": "",
+      "Workplace": "",
+      "Extra": null
+    },
+    {
+      "Source": "ibm",
+      "ExternalID": "900002",
+      "Company": "IBM",
+      "Title": "Cloud Architect (m/w/d)",
+      "Location": "Germany",
+      "URL": "https://careers.ibm.com/careers/JobDetail?jobId=900002",
+      "ApplyURL": "",
+      "Description": "Design cloud platforms.",
+      "Posted": "",
+      "Workplace": "",
+      "Extra": null
+    },
+    {
+      "Source": "ibm",
+      "ExternalID": "900003",
+      "Company": "IBM",
+      "Title": "Research Engineer",
+      "Location": "Rueschlikon, CH, Switzerland",
+      "URL": "https://careers.ibm.com/careers/JobDetail?jobId=900003",
+      "ApplyURL": "",
+      "Description": "Quantum.",
+      "Posted": "",
+      "Workplace": "",
+      "Extra": null
+    }
+  ]
+}

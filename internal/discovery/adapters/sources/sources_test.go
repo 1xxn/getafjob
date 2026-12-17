@@ -254,6 +254,12 @@ func TestSources(t *testing.T) {
 		}, func(t *testing.T, c *sources.Client) discovery.Source {
 			return board(t, c, "rippling", "example", "Example", "")
 		}},
+		{"ibm", map[string][]string{
+			// a country a page; an IBM company's prefix names the employer, a link off careers.ibm.com is dropped (#768)
+			"POST https://www-api.ibm.com/search/api/v2": {"germany.json", "switzerland.json"},
+		}, func(_ *testing.T, c *sources.Client) discovery.Source {
+			return sources.NewIBM(c, "Germany", "Switzerland")
+		}},
 		{"google", map[string][]string{
 			"GET https://www.google.com/about/careers/applications/jobs/feed.xml": {"feed.xml"},
 		}, func(_ *testing.T, c *sources.Client) discovery.Source { return sources.NewGoogle(c) }},
