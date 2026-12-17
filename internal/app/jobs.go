@@ -512,11 +512,12 @@ func (w *backlogWorker) batch(ctx context.Context) error {
 	return river.JobSnooze(0)
 }
 
-// linkedInEmployers are large employers no board, careers site or sitemap reaches yet (#768): LinkedIn's public
-// search by their name brings their DACH and remote jobs until a direct source exists; a company board copy found
-// later replaces the portal entry.
+// linkedInEmployers are large employers no board, careers site or sitemap reaches (#768): LinkedIn's public search
+// by their name brings their DACH and remote jobs until a direct source exists; a company board copy found later
+// replaces the portal entry. CrowdStrike, GlobalFoundries and Workday answer their Workday boards with a bot check,
+// which getafjob does not get around (ADR 0015).
 var linkedInEmployers = []string{"Uber", "Tesla", "Dell Technologies", "AMD", "JPMorganChase", "Cursor", "GitHub",
-	"Klarna", "Revolut", "Accenture", "Dynatrace"}
+	"Klarna", "Revolut", "Accenture", "Dynatrace", "CrowdStrike", "GlobalFoundries", "Workday"}
 
 // crawlSources lists what a crawl reads: career sites and job boards, search-based sources when users gave search
 // terms (job portals only as configured in portals, read to the last page, #675), and the company boards of the
