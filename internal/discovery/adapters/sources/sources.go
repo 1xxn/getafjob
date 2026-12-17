@@ -36,7 +36,8 @@ var (
 	// oracleLocation is a country or place name as the candidate API filters by it.
 	oracleLocation = regexp.MustCompile(`^[\p{L} .'-]{2,60}$`)
 	// workdayHost limits Workday sites to Workday's own domains.
-	workdayHost = regexp.MustCompile(`^[a-z0-9-]{1,63}\.wd[0-9]{1,3}\.(myworkdayjobs|myworkdaysite)\.com$`)
+	// The shared host wdN.myworkdaysite.com serves several tenants under /recruiting/<tenant>/<site> (Snap, #768).
+	workdayHost = regexp.MustCompile(`^([a-z0-9-]{1,63}\.)?wd[0-9]{1,3}\.(myworkdayjobs|myworkdaysite)\.com$`)
 )
 
 // FromBoard returns the source for a board.
