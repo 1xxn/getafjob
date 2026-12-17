@@ -1231,7 +1231,8 @@ func (q *Queries) UpdateJob(ctx context.Context, arg UpdateJobParams) error {
 
 const upsertBoard = `-- name: UpsertBoard :one
 INSERT INTO boards (ats, slug, company, config, origin) VALUES ($1, $2, $3, $4, 'admin')
-ON CONFLICT (ats, slug) DO UPDATE SET company = EXCLUDED.company, config = EXCLUDED.config
+ON CONFLICT (ats, slug) DO UPDATE SET company = EXCLUDED.company, config = EXCLUDED.config,
+  origin = CASE WHEN boards.origin = 'enumerated' THEN 'admin' ELSE boards.origin END
 RETURNING (xmax = 0)::bool AS inserted
 `
 
@@ -1242,7 +1243,9 @@ type UpsertBoardParams struct {
 	Config  []byte
 }
 
-// Keeps enabled, origin and crawl state; refreshes name and config.
+// Keeps enabled and crawl state; refreshes name and config. A board the URL index found first becomes a catalog
+// board, so it keeps the catalog's place before enumerated tenants (#694): on a fresh instance the index is read
+// before the catalog is imported.
 func (q *Queries) UpsertBoard(ctx context.Context, arg UpsertBoardParams) (bool, error) {
 	row := q.db.QueryRow(ctx, upsertBoard,
 		arg.Ats,

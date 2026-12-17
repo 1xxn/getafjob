@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -878,5 +879,31 @@ func TestSkipped(t *testing.T) {
 	got, err = st.Skipped(ctx, []string{"a", "b"}, at.Add(discovery.SkipMemory+time.Hour))
 	if err != nil || len(got) != 1 || !got["a"] {
 		t.Fatalf("after forgetting: %v, %v", got, err)
+	}
+}
+
+// A board the URL index found before the catalog was imported becomes a catalog board, so it is read before the
+// enumerated tenants; a board switched off stays off.
+func TestCatalogImportLiftsEnumeratedBoards(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := context.Background()
+	st := pgstore.New(pool)
+	if _, err := pool.Exec(ctx, `INSERT INTO boards (ats, slug, company, config, origin, enabled) VALUES
+		('greenhouse', 'muster', '', '{}', 'enumerated', true), ('greenhouse', 'aus', '', '{}', 'enumerated', false)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.ImportBoards(ctx, []discovery.Board{{ATS: "greenhouse", Slug: "muster", Company: "Muster GmbH"},
+		{ATS: "greenhouse", Slug: "aus", Company: "Aus AG"}}); err != nil {
+		t.Fatal(err)
+	}
+	for slug, want := range map[string]string{"muster": "admin true", "aus": "admin false"} {
+		var origin string
+		var enabled bool
+		if err := pool.QueryRow(ctx, "SELECT origin, enabled FROM boards WHERE slug = $1", slug).Scan(&origin, &enabled); err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprintf("%s %v", origin, enabled); got != want {
+			t.Errorf("%s: %s, want %s", slug, got, want)
+		}
 	}
 }
