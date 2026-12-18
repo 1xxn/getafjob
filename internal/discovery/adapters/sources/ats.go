@@ -572,38 +572,140 @@ func (s *Workday) api() string {
 	return "https://" + s.host + "/wday/cxs/" + url.PathEscape(s.tenant) + "/" + url.PathEscape(s.site)
 }
 
-// Fetch implements discovery.Source.
+// workdayPage is one page of a Workday job search; only the first page reports the total.
+type workdayPage struct {
+	Total    int `json:"total"`
+	Postings []struct {
+		Title     string `json:"title"`
+		Path      string `json:"externalPath"`
+		Locations string `json:"locationsText"`
+		PostedOn  string `json:"postedOn"`
+	} `json:"jobPostings"`
+	Facets []workdayFacet `json:"facets"`
+}
+
+// workdayFacet is a facet of a Workday search or one of its values; groups nest further facets.
+type workdayFacet struct {
+	Param  string         `json:"facetParameter"`
+	ID     string         `json:"id"`
+	Name   string         `json:"descriptor"`
+	Count  int            `json:"count"`
+	Values []workdayFacet `json:"values"`
+}
+
+// workdayRemote names a remote location value ("Remote (Germany)", "Virtual", "Home Office").
+var workdayRemote = regexp.MustCompile(`(?i)remote|anywhere|virtual|home|telework|telecommut`)
+
+// Fetch implements discovery.Source. A site with more jobs than one page is searched only for its jobs in the region
+// (workdayFilters) when its facets account for every job: a page holds at most 20 jobs at Workday's request gap, and
+// most tenants list hundreds of jobs elsewhere.
 func (s *Workday) Fetch(ctx context.Context) (discovery.Batch, error) {
 	limit := s.max
 	if limit <= 0 {
 		limit = workdayMax
 	}
-	var out []discovery.Posting
-	total := -1
-	for offset := 0; total < 0 || offset < total; {
-		var data struct {
-			Total    int `json:"total"`
-			Postings []struct {
-				Title     string `json:"title"`
-				Path      string `json:"externalPath"`
-				Locations string `json:"locationsText"`
-				PostedOn  string `json:"postedOn"`
-			} `json:"jobPostings"`
-		}
-		body := map[string]any{"appliedFacets": map[string]any{}, "limit": 20, "offset": offset, "searchText": s.search}
-		if err := s.c.PostJSON(ctx, s.Name(), s.api()+"/jobs", english, body, &data); err != nil {
+	first, err := s.page(ctx, nil, 0)
+	if err != nil {
+		return discovery.Batch{}, err
+	}
+	seen := map[string]bool{}
+	queries, ok := workdayFilters(first)
+	if !ok || first.Total <= len(first.Postings) {
+		out, complete, err := s.all(ctx, nil, first, nil, seen, limit)
+		if err != nil {
 			return discovery.Batch{}, err
 		}
-		if total < 0 {
-			total = data.Total // later pages report 0
+		return discovery.Batch{Postings: out, Complete: complete}, nil
+	}
+	var out []discovery.Posting
+	complete := true
+	for _, f := range queries {
+		page, err := s.page(ctx, f, 0)
+		if err != nil {
+			return discovery.Batch{}, err
 		}
-		if len(data.Postings) == 0 {
-			break
+		var done bool
+		if out, done, err = s.all(ctx, f, page, out, seen, limit); err != nil {
+			return discovery.Batch{}, err
 		}
-		for _, j := range data.Postings {
-			if !strings.HasPrefix(j.Path, "/") {
+		complete = complete && done
+	}
+	return discovery.Batch{Postings: out, Complete: complete}, nil
+}
+
+// workdayFilters picks the searches that list a site's jobs in the region (ADR 0038): with a country facet that
+// accounts for every job, the countries InDACH keeps and, apart, the remote locations it keeps; without one, the
+// locations InDACH keeps when they account for every job. ok is false when the facets do not account for every job:
+// the site is read whole. No search at all means no job in the region.
+func workdayFilters(p workdayPage) (queries []map[string][]string, ok bool) {
+	var country, loc *workdayFacet
+	var walk func([]workdayFacet)
+	walk = func(fs []workdayFacet) {
+		for i := range fs {
+			switch prm := strings.ToLower(fs[i].Param); {
+			case country == nil && strings.Contains(prm, "country"):
+				country = &fs[i]
+			case loc == nil && (prm == "locations" || prm == "location"):
+				loc = &fs[i]
+			}
+			walk(fs[i].Values)
+		}
+	}
+	walk(p.Facets)
+	inRegion := func(name string) bool { return discovery.InDACH(discovery.Posting{Location: name}) }
+	query := func(f *workdayFacet, keep func(string) bool) []map[string][]string {
+		var ids []string
+		for _, v := range f.Values {
+			if v.ID != "" && keep(v.Name) {
+				ids = append(ids, v.ID)
+			}
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		return []map[string][]string{{f.Param: ids}}
+	}
+	switch {
+	case country != nil && loc != nil && country.jobs() >= p.Total:
+		remote := func(name string) bool { return workdayRemote.MatchString(name) && inRegion(name) }
+		return append(query(country, inRegion), query(loc, remote)...), true
+	case loc != nil && loc.jobs() >= p.Total:
+		return query(loc, inRegion), true
+	}
+	return nil, false
+}
+
+// jobs counts the jobs of a facet's values; a job in two places counts twice.
+func (f *workdayFacet) jobs() int {
+	n := 0
+	for _, v := range f.Values {
+		n += v.Count
+	}
+	return n
+}
+
+func (s *Workday) page(ctx context.Context, facets map[string][]string, offset int) (workdayPage, error) {
+	applied := map[string]any{}
+	for k, v := range facets {
+		applied[k] = v
+	}
+	var data workdayPage
+	body := map[string]any{"appliedFacets": applied, "limit": 20, "offset": offset, "searchText": s.search}
+	err := s.c.PostJSON(ctx, s.Name(), s.api()+"/jobs", english, body, &data)
+	return data, err
+}
+
+// all adds the jobs of a search from its first page on to out, each job once; complete is false when it stopped at
+// limit jobs.
+func (s *Workday) all(ctx context.Context, facets map[string][]string, page workdayPage, out []discovery.Posting,
+	seen map[string]bool, limit int) ([]discovery.Posting, bool, error) {
+	total := page.Total // later pages report 0
+	for offset := 0; ; {
+		for _, j := range page.Postings {
+			if !strings.HasPrefix(j.Path, "/") || seen[j.Path] {
 				continue
 			}
+			seen[j.Path] = true
 			ext := j.Path[strings.LastIndex(j.Path, "_")+1:]
 			out = append(out, discovery.Posting{
 				Source: s.Name(), ExternalID: or(ext, j.Path), Company: s.company, Title: strings.TrimSpace(j.Title),
@@ -611,12 +713,18 @@ func (s *Workday) Fetch(ctx context.Context) (discovery.Batch, error) {
 				Extra: map[string]string{"path": j.Path},
 			})
 		}
-		offset += len(data.Postings)
+		offset += len(page.Postings)
+		if len(page.Postings) == 0 || offset >= total {
+			return out, true, nil
+		}
 		if offset >= limit {
-			return discovery.Batch{Postings: out, Complete: offset >= total}, nil
+			return out, false, nil
+		}
+		var err error
+		if page, err = s.page(ctx, facets, offset); err != nil {
+			return nil, false, err
 		}
 	}
-	return discovery.Batch{Postings: out, Complete: true}, nil
 }
 
 // Details implements discovery.Detailer.

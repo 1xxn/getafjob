@@ -1,0 +1,24 @@
+{
+  "total": 45,
+  "jobPostings": [
+    {"title": "Store Manager", "externalPath": "/job/Madison/Store-Manager_R-90", "locationsText": "Madison", "postedOn": "Posted Today"},
+    {"title": "Cloud Engineer", "externalPath": "/job/Madison/Cloud-Engineer_R-91", "locationsText": "Madison", "postedOn": "Posted Today"}
+  ],
+  "facets": [
+    {"facetParameter": "timeType", "values": [{"descriptor": "Full time", "id": "ft", "count": 45}]},
+    {"facetParameter": "locationMainGroup", "values": [
+      {"facetParameter": "locationCountry", "values": [
+        {"descriptor": "United States of America", "id": "us", "count": 40},
+        {"descriptor": "Germany", "id": "de", "count": 4},
+        {"descriptor": "Austria", "id": "at", "count": 1}
+      ]},
+      {"facetParameter": "locations", "values": [
+        {"descriptor": "Madison", "id": "m", "count": 38},
+        {"descriptor": "Remote - US", "id": "ru", "count": 2},
+        {"descriptor": "Berlin", "id": "b", "count": 4},
+        {"descriptor": "Remote", "id": "r", "count": 2},
+        {"descriptor": "Wien", "id": "w", "count": 1}
+      ]}
+    ]}
+  ]
+}
