@@ -37,6 +37,8 @@ func TestReaderFetchesFromThePage(t *testing.T) {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"total":1,"jobPostings":[{"title":"Engineer"}]}`)
+		case r.URL.Path == "/wday/cxs/acme/External/job/Berlin/Engineer_R-1" && r.Method == http.MethodGet:
+			_, _ = io.WriteString(w, `{"jobPostingInfo":{"jobDescription":"Go"}}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -60,6 +62,16 @@ func TestReaderFetchesFromThePage(t *testing.T) {
 			!strings.Contains(got.Body, "Engineer") {
 			t.Fatalf("answer %d %s: %+v, %v", rec.Code, rec.Body, got, err)
 		}
+	}
+	// a detail is a GET without a body, even when the worker sends "null"
+	body, _ := json.Marshal(Request{Method: "GET", URL: site.URL + "/wday/cxs/acme/External/job/Berlin/Engineer_R-1",
+		Body: json.RawMessage("null")})
+	req := httptest.NewRequest(http.MethodPost, "/fetch", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+strings.Repeat("s", 32))
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), "jobDescription") {
+		t.Errorf("detail: %d %s", rec.Code, rec.Body)
 	}
 	if pages != 1 || posts != 2 {
 		t.Errorf("%d page loads, %d requests; want 1 and 2", pages, posts)
