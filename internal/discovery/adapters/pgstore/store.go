@@ -466,7 +466,7 @@ func (s *Store) DueBoards(ctx context.Context, now time.Time) ([]discovery.Board
 
 func dueBoards(ctx context.Context, qs *q.Queries, now time.Time) ([]discovery.Board, error) {
 	rows, err := qs.DueBoards(ctx, q.DueBoardsParams{Now: &now, MaxPerSystem: discovery.MaxChecksPerSystem,
-		MaxRows: discovery.MaxBoardChecks})
+		Slow: discovery.SlowSystems, SlowMax: discovery.MaxChecksSlowSystem, MaxRows: discovery.MaxBoardChecks})
 	out := make([]discovery.Board, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, registryBoard(r.ID, r.Ats, r.Slug, r.Company, r.Config, r.Etag, r.LastModified, r.ItState, r.ItJobs, r.Failures))

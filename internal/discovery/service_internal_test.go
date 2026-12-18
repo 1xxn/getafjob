@@ -3,6 +3,7 @@ package discovery
 import (
 	"context"
 	"slices"
+	"sync"
 	"testing"
 )
 
@@ -27,5 +28,52 @@ func TestDetailOrder(t *testing.T) {
 	}
 	if want := []string{"ba-new", "meta-1", "ba-mid", "ba-old", "ba-undated"}; !slices.Equal(got, want) {
 		t.Errorf("order = %v, want %v", got, want)
+	}
+}
+
+// A site group that fills its slots does not hold up the others, and none runs more than SiteSlots at once; boards
+// of own-host systems are groups of their own.
+func TestBySite(t *testing.T) {
+	groups := []string{"careers:a", "careers:b"}
+	for range 3 * SiteSlots {
+		groups = append(groups, "greenhouse")
+	}
+	groups = append(groups, "workable")
+	for i := range groups {
+		groups[i] = siteGroup(groups[i])
+	}
+	if groups[0] == groups[1] {
+		t.Fatalf("own-host boards share a group: %v", groups[:2])
+	}
+	release := make(chan struct{})
+	others := make(chan string, 3)
+	var mu sync.Mutex
+	running, most := 0, 0
+	s := &Service{parallelism: Parallelism}
+	done := make(chan struct{})
+	go func() {
+		s.bySite(groups, func(i int) {
+			if groups[i] != "greenhouse" {
+				others <- groups[i]
+				return
+			}
+			mu.Lock()
+			running++
+			most = max(most, running)
+			mu.Unlock()
+			<-release
+			mu.Lock()
+			running--
+			mu.Unlock()
+		})
+		close(done)
+	}()
+	for range 3 { // while greenhouse waits with its slots full
+		<-others
+	}
+	close(release)
+	<-done
+	if most != SiteSlots {
+		t.Errorf("greenhouse ran %d at once, want %d", most, SiteSlots)
 	}
 }
