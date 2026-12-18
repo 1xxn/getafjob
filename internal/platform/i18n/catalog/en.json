@@ -1273,7 +1273,7 @@
   "admin.live.counts": "{listed} listed, {stored} stored, {new} new, {failed} failed sources",
   "admin.live.details": "Details loaded: {done} of {todo}",
   "admin.live.active": "Reading now: {sources}",
-  "admin.live.elapsed": "Running for {time}, updated {updated}",
+  "admin.live.started": "Running since {time}, updated {updated}",
   "admin.live.job.crawl": "Crawl",
   "admin.live.job.watch": "Watch pass",
   "admin.live.job.backlog": "Board backlog",

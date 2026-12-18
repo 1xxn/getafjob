@@ -89,7 +89,7 @@ type AdminCrawlRun struct {
 	Sources, Read, Failed, Listed, Stored int
 	New, Details, DetailsTodo             int
 	Active                                []string
-	Elapsed, Updated                      string
+	Started, Updated                      string
 	Stalled                               bool // no update for minutes: the worker may have stopped
 }
 
@@ -2063,7 +2063,7 @@ func AdminCrawlLive(d AdminCrawlLiveData) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var96 string
-			templ_7745c5c3_Var96, templ_7745c5c3_Err = templ.JoinStringErrs(T(ctx, "admin.live.elapsed", "time", r.Elapsed, "updated", r.Updated))
+			templ_7745c5c3_Var96, templ_7745c5c3_Err = templ.JoinStringErrs(T(ctx, "admin.live.started", "time", r.Started, "updated", r.Updated))
 			if templ_7745c5c3_Err != nil {
 				return templ.Error{Err: templ_7745c5c3_Err, FileName: `admin_ops.templ`, Line: 554, Col: 95}
 			}
