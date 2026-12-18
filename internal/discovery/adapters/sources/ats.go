@@ -593,8 +593,10 @@ type workdayFacet struct {
 	Values []workdayFacet `json:"values"`
 }
 
-// workdayRemote names a remote location value ("Remote (Germany)", "Virtual", "Home Office").
-var workdayRemote = regexp.MustCompile(`(?i)remote|anywhere|virtual|home|telework|telecommut`)
+// workdayOpen names a location value that is not one place: remote ("Remote (Germany)", "Virtual", "Home Office") or
+// a region ("Europe", "EMEA"). Such a job sits in a country of its own, so the country search would miss it.
+var workdayOpen = regexp.MustCompile(`(?i)remote|anywhere|virtual|home|telework|telecommut|europe|emea|\beu\b|eea|` +
+	`worldwide|global|international`)
 
 // Fetch implements discovery.Source. A site with more jobs than one page is searched only for its jobs in the region
 // (workdayFilters) when its facets account for every job: a page holds at most 20 jobs at Workday's request gap, and
@@ -634,7 +636,7 @@ func (s *Workday) Fetch(ctx context.Context) (discovery.Batch, error) {
 }
 
 // workdayFilters picks the searches that list a site's jobs in the region (ADR 0038): with a country facet that
-// accounts for every job, the countries InDACH keeps and, apart, the remote locations it keeps; without one, the
+// accounts for every job, the countries InDACH keeps and, apart, the remote and regional locations it keeps; without one, the
 // locations InDACH keeps when they account for every job. ok is false when the facets do not account for every job:
 // the site is read whole. No search at all means no job in the region.
 func workdayFilters(p workdayPage) (queries []map[string][]string, ok bool) {
@@ -667,8 +669,8 @@ func workdayFilters(p workdayPage) (queries []map[string][]string, ok bool) {
 	}
 	switch {
 	case country != nil && loc != nil && country.jobs() >= p.Total:
-		remote := func(name string) bool { return workdayRemote.MatchString(name) && inRegion(name) }
-		return append(query(country, inRegion), query(loc, remote)...), true
+		open := func(name string) bool { return workdayOpen.MatchString(name) && inRegion(name) }
+		return append(query(country, inRegion), query(loc, open)...), true
 	case loc != nil && loc.jobs() >= p.Total:
 		return query(loc, inRegion), true
 	}
