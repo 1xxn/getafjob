@@ -747,6 +747,47 @@ func TestWorkdayMemo(t *testing.T) {
 	}
 }
 
+// A search that listed more than a page of jobs newest first stops after its first page while that page is unchanged:
+// no new job, nothing closes. A new job on top reads it whole again and keeps the new head (#802).
+func TestWorkdayHead(t *testing.T) {
+	const api = "POST https://muster.wd3.myworkdayjobs.com/wday/cxs/muster/External/jobs"
+	cfg := `{"host":"muster.wd3.myworkdayjobs.com","site":"External"}`
+	read := func(memo []byte, files ...string) (discovery.Batch, int) {
+		t.Helper()
+		c, r := client(t, "workday-head", map[string][]string{api: files})
+		src := board(t, c, "workday", "muster", "Muster AG", cfg)
+		src.(discovery.Memoizer).SetMemo(memo)
+		b, err := src.Fetch(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b, len(r.seen)
+	}
+	b, n := read(nil, "first.json", "region1.json", "region2.json", "remote.json")
+	if n != 4 || len(b.Postings) != 27 || !b.Complete {
+		t.Fatalf("fresh read: %d requests, %d jobs, complete %v", n, len(b.Postings), b.Complete)
+	}
+	var m struct {
+		Heads []struct {
+			Paths  []string `json:"paths"`
+			Newest bool     `json:"newest"`
+		} `json:"heads"`
+	}
+	if err := json.Unmarshal(b.Memo, &m); err != nil || len(m.Heads) != 2 || !m.Heads[0].Newest || m.Heads[1].Newest ||
+		len(m.Heads[0].Paths) != 20 {
+		t.Fatalf("memo %s: %v", b.Memo, err)
+	}
+	memo := b.Memo
+	b, n = read(memo, "region1.json", "remote.json")
+	if n != 2 || len(b.Postings) != 22 || b.Complete || b.Memo != nil {
+		t.Errorf("unchanged: %d requests, %d jobs, complete %v, memo %s", n, len(b.Postings), b.Complete, b.Memo)
+	}
+	b, n = read(memo, "region1new.json", "region2new.json", "remote.json")
+	if n != 3 || len(b.Postings) != 28 || !b.Complete || b.Postings[0].ExternalID != "R-101" || b.Memo == nil {
+		t.Errorf("new job: %d requests, %d jobs, complete %v, memo %s", n, len(b.Postings), b.Complete, b.Memo)
+	}
+}
+
 // A Career Site Builder site that renders its results in the browser is read through its JSON job search; URL titles
 // come percent-encoded and with entities and are escaped again (#768).
 func TestSuccessFactorsJSONSearch(t *testing.T) {

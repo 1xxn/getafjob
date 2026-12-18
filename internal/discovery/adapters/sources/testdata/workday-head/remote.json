@@ -1,0 +1,17 @@
+{
+ "total": 2,
+ "jobPostings": [
+  {
+   "title": "DevOps Engineer",
+   "externalPath": "/job/Remote/DevOps-Engineer_R-6",
+   "locationsText": "Remote",
+   "postedOn": "Posted 3 Days Ago"
+  },
+  {
+   "title": "SRE",
+   "externalPath": "/job/Remote/SRE_R-7",
+   "locationsText": "Remote",
+   "postedOn": "Posted Today"
+  }
+ ]
+}

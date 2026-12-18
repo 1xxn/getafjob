@@ -113,9 +113,50 @@ func (p *pacer) restsBeyond(key string, now, end time.Time) bool {
 	return u.After(now) && u.After(end)
 }
 
-// laneLog is when a Workday lane sent its recent requests and got its recent bot checks, oldest first.
+// laneLog is when a Workday lane sent its recent requests and got its recent bot checks, oldest first, and its recent
+// searches.
 type laneLog struct {
 	sent, checks []time.Time
+	searches     []searchNote
+}
+
+// searchNote is one Workday search: its pages and whether it listed its jobs newest first (#802).
+type searchNote struct {
+	at      time.Time
+	pages   int
+	ordered int // 1 newest first, -1 not, 0 one page or no labels
+}
+
+// noteSearch records a Workday search on host's lane: its pages and its order.
+func (c *Client) noteSearch(host string, pages int, o newestFirst) {
+	if c.pace == nil {
+		return
+	}
+	lane := site("https://" + host)
+	ordered := 0
+	if pages > 1 && o.seen > 20 {
+		ordered = 1
+		if o.against > 0 {
+			ordered = -1
+		}
+	}
+	p := c.pace
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.seen == nil {
+		p.seen = map[string]*laneLog{}
+	}
+	l := p.seen[lane]
+	if l == nil {
+		l = &laneLog{}
+		p.seen[lane] = l
+	}
+	now := time.Now()
+	i := 0
+	for i < len(l.searches) && l.searches[i].at.Before(now.Add(-LaneCheckWindow)) {
+		i++
+	}
+	l.searches = append(l.searches[i:], searchNote{at: now, pages: pages, ordered: ordered})
 }
 
 // Lane figures cover the requests of the last LaneWindow and the bot checks of the last LaneCheckWindow.
@@ -168,6 +209,19 @@ func (c *Client) Lanes(now time.Time) []discovery.LaneState {
 			Requests: len(since(l.sent, now.Add(-LaneWindow))), Checks: len(since(l.checks, now.Add(-LaneCheckWindow)))}
 		if r := p.off[lane]; r.until.After(now) {
 			st.RestUntil = r.until
+		}
+		for _, n := range l.searches {
+			if n.at.Before(now.Add(-LaneCheckWindow)) {
+				continue
+			}
+			st.Searches++
+			st.Pages += n.pages
+			switch n.ordered {
+			case 1:
+				st.Ordered++
+			case -1:
+				st.Unordered++
+			}
 		}
 		if st.Requests > 0 || st.Checks > 0 || !st.RestUntil.IsZero() {
 			out = append(out, st)

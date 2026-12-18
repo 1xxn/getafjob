@@ -369,3 +369,27 @@ func TestWorkdayCookies(t *testing.T) {
 		t.Errorf("sent %v, want %v", sent, want)
 	}
 }
+
+// Workday's "Posted …" labels give days; a search lists newest first when no label is younger than the one before.
+func TestNewestFirst(t *testing.T) {
+	for label, want := range map[string]int{"Posted Today": 0, "Posted Yesterday": 1, "Posted 3 Days Ago": 3,
+		"Posted 30+ Days Ago": 30} {
+		if d, ok := postedDays(label); !ok || d != want {
+			t.Errorf("%q: %d %v", label, d, ok)
+		}
+	}
+	if _, ok := postedDays("Gestern"); ok {
+		t.Error("unknown label read")
+	}
+	var o newestFirst
+	for _, l := range []string{"Posted Today", "Posted Today", "Posted 2 Days Ago", "Posted 30+ Days Ago"} {
+		o.add(l)
+	}
+	if o.seen != 4 || o.against != 0 {
+		t.Errorf("ordered %+v", o)
+	}
+	o.add("Posted Yesterday")
+	if o.against != 1 {
+		t.Errorf("younger after older %+v", o)
+	}
+}
