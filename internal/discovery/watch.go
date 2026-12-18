@@ -11,7 +11,7 @@ const (
 	WatchEvery       = time.Hour
 	BusyFor          = 24 * time.Hour
 	BusyLead         = 30 * time.Minute
-	MaxWatchBoards   = 300
+	MaxWatchBoards   = 1200 // the lanes read side by side, each at most MaxWatchPerLane: 300 took a round of 3 hours (#804)
 	// MaxWatchPerLane caps the boards of one lane per pass (a system, or a Workday data center): they share its request
 	// gap (sources.HostGap) plus the answer, so 135 Personio boards ran past WatchBudget and took the others with them.
 	MaxWatchPerLane   = 75

@@ -48,7 +48,8 @@ minutes 11 % and after five 4 % on wd1.
   board is due again after 20 minutes. A bot check is tried three times, 20 minutes apart, before a board waits a day.
 - Backlog requests are background requests: they take only slots nobody holds.
 - The watch reads the longest unread boards first, busy ones (a new job within a day) 30 minutes ahead of their turn,
-  at most 75 per lane.
+  at most 75 per lane and 1,200 per pass (was 300: with lanes side by side a round of the 3,000 boards with IT jobs
+  took three hours, and most lanes idled).
 - A Workday board keeps the searches its facets gave for 6 hours and skips the unfiltered first page meanwhile.
 - A search that listed more than a page of jobs newest first (by its "Posted …" labels) keeps its first page; while
   that page is unchanged there is no new job and the read stops after it, closing nothing. The lane figures count
