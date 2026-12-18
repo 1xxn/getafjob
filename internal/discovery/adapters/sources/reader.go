@@ -71,7 +71,11 @@ func (c *Client) viaReader(ctx context.Context, src string, r request, lane stri
 		}
 		body = b
 	}
-	req, err := json.Marshal(map[string]any{"method": r.method, "url": r.url, "body": body})
+	msg := map[string]any{"method": r.method, "url": r.url}
+	if body != nil {
+		msg["body"] = body
+	}
+	req, err := json.Marshal(msg)
 	if err != nil {
 		return answer{}, err
 	}

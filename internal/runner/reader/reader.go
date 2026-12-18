@@ -45,7 +45,7 @@ const (
 	MaxBody     = 32 << 20
 	PageTimeout = 45 * time.Second
 	CallTimeout = time.Minute
-	MaxTabs     = 4               // career pages kept open, one per board
+	MaxTabs     = 12              // career pages kept open, one per board; more only while all are in use
 	TabIdle     = 3 * time.Minute // an unused page closes after it
 	settle      = 2 * time.Second // after the page loaded, for its own first requests
 )
@@ -75,6 +75,7 @@ type tab struct {
 	mu   sync.Mutex
 	page *rod.Page
 	used time.Time
+	busy int // requests that hold or wait for the page; guarded by Server.mu
 }
 
 // ServeHTTP implements http.Handler.
@@ -146,6 +147,7 @@ func (s *Server) fetch(ctx context.Context, pageURL, apiURL *url.URL, req Reques
 	if err != nil {
 		return Response{}, err
 	}
+	defer s.release(t)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if fresh {
@@ -162,7 +164,7 @@ func (s *Server) fetch(ctx context.Context, pageURL, apiURL *url.URL, req Reques
 	}
 	t.used = time.Now()
 	body := ""
-	if len(req.Body) > 0 {
+	if req.Method == http.MethodPost && len(req.Body) > 0 && string(req.Body) != "null" {
 		body = string(req.Body)
 	}
 	res, err := t.page.Context(ctx).Timeout(CallTimeout).Eval(call, apiURL.RequestURI(), req.Method, body, MaxBody)
@@ -199,6 +201,7 @@ func (s *Server) tab(ctx context.Context, pageURL string) (*tab, bool, error) {
 		s.tabs = map[string]*tab{}
 	}
 	if t, ok := s.tabs[pageURL]; ok {
+		t.busy++
 		return t, false, nil
 	}
 	if s.b == nil {
@@ -208,15 +211,17 @@ func (s *Server) tab(ctx context.Context, pageURL string) (*tab, bool, error) {
 		}
 		s.b = b
 	}
-	if len(s.tabs) >= MaxTabs {
+	if len(s.tabs) >= MaxTabs { // close the least used page no request holds
 		var oldest string
 		for k, t := range s.tabs {
-			if oldest == "" || t.used.Before(s.tabs[oldest].used) {
+			if t.busy == 0 && (oldest == "" || t.used.Before(s.tabs[oldest].used)) {
 				oldest = k
 			}
 		}
-		_ = s.tabs[oldest].page.Close()
-		delete(s.tabs, oldest)
+		if oldest != "" {
+			_ = s.tabs[oldest].page.Close()
+			delete(s.tabs, oldest)
+		}
 	}
 	page, err := s.b.Page(proto.TargetCreateTarget{})
 	if err != nil { // the browser went away: start a new one with the next request
@@ -224,12 +229,19 @@ func (s *Server) tab(ctx context.Context, pageURL string) (*tab, bool, error) {
 		s.b, s.tabs = nil, map[string]*tab{}
 		return nil, false, err
 	}
-	t := &tab{page: page, used: time.Now()}
+	t := &tab{page: page, used: time.Now(), busy: 1}
 	s.tabs[pageURL] = t
 	return t, true, nil
 }
 
-// drop closes the page for pageURL; the next request opens it again.
+// release gives t back after a request.
+func (s *Server) release(t *tab) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t.busy--
+}
+
+// drop closes the page for pageURL, which the caller holds; the next request opens it again.
 func (s *Server) drop(pageURL string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -257,12 +269,9 @@ func (s *Server) Sweep(ctx context.Context) {
 		}
 		s.mu.Lock()
 		for k, t := range s.tabs {
-			if t.mu.TryLock() {
-				if time.Since(t.used) > TabIdle {
-					_ = t.page.Close()
-					delete(s.tabs, k)
-				}
-				t.mu.Unlock()
+			if t.busy == 0 && time.Since(t.used) > TabIdle {
+				_ = t.page.Close()
+				delete(s.tabs, k)
 			}
 		}
 		if len(s.tabs) == 0 && s.b != nil {
