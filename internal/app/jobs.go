@@ -781,9 +781,10 @@ func periodicJobs(cfg config.Config) []*river.PeriodicJob {
 				func() (river.JobArgs, *river.InsertOpts) { return BacklogArgs{Slow: true}, nil }, start))
 	}
 	if cfg.WatchInterval > 0 {
-		// A pass does nothing before the first crawl (ADR 0028).
+		// A pass does nothing before the first crawl (ADR 0028). On start too: a restart must not leave the boards a
+		// whole interval unread (#802).
 		jobs = append(jobs, river.NewPeriodicJob(river.PeriodicInterval(cfg.WatchInterval),
-			func() (river.JobArgs, *river.InsertOpts) { return WatchArgs{}, nil }, nil))
+			func() (river.JobArgs, *river.InsertOpts) { return WatchArgs{}, nil }, start))
 	}
 	return jobs
 }
