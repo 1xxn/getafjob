@@ -50,6 +50,9 @@ const (
 	settle      = 2 * time.Second // after the page loaded, for its own first requests
 )
 
+// oneLine keeps a logged error on one line.
+var oneLine = strings.NewReplacer("\n", " ", "\r", " ")
+
 // workdayHost limits the reader to Workday's own sites: tenant hosts and the shared hosts of the data centers.
 var workdayHost = regexp.MustCompile(`^([a-z0-9-]{1,63}\.)?wd[0-9]{1,3}\.(myworkdayjobs|myworkdaysite)\.com$`)
 
@@ -101,7 +104,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := s.fetch(r.Context(), pageURL, apiURL, req)
 	if err != nil {
-		s.Logger.WarnContext(r.Context(), "reader request failed", "host", apiURL.Host, "err", err)
+		// No part of the request goes into the log: the error alone, on one line.
+		s.Logger.WarnContext(r.Context(), "reader request failed", "err", oneLine.Replace(err.Error()))
 		http.Error(w, "browser error", http.StatusBadGateway)
 		return
 	}
