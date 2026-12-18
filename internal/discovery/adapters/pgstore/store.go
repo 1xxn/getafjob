@@ -626,6 +626,20 @@ func (s *Store) LatestJobID(ctx context.Context) (id int64, err error) {
 	return id, err
 }
 
+// LatestCrawlStart returns when the newest full crawl started, finished or not; false before the first one.
+func (s *Store) LatestCrawlStart(ctx context.Context) (time.Time, bool, error) {
+	var at time.Time
+	err := s.system(ctx, func(qs *q.Queries) error {
+		t, err := qs.LatestCrawlStart(ctx)
+		at = t
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	return at, err == nil, err
+}
+
 // LatestCrawlRun returns the most recent completed crawl run.
 func (s *Store) LatestCrawlRun(ctx context.Context) (*discovery.CrawlRun, error) {
 	var out *discovery.CrawlRun

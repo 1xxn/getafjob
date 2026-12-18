@@ -30,6 +30,7 @@ const (
 	GoneRecheck        = 30 * 24 * time.Hour
 	FailedRecheck      = 24 * time.Hour      // a board outside the IT state that failed
 	GoneAfter          = 3                   // answers in a row that the board does not exist
+	PendingTries       = 3                   // reads in a row that left jobs unjudged before FailedRecheck
 	SkipMemory         = 30 * 24 * time.Hour // a job judged not IT is remembered while seen within this
 )
 
@@ -61,7 +62,7 @@ type SourceOutcome struct {
 // RegistryEntry is a board's registry state.
 type RegistryEntry struct {
 	State     ITState
-	Failures  int        // failed crawls in a row
+	Failures  int        // failed or unfinished (Pending) crawls in a row
 	NextCheck *time.Time // nil: due in the next crawl
 	ITJobs    int
 }
@@ -98,6 +99,7 @@ func (e RegistryEntry) Next(o SourceOutcome, at time.Time) RegistryEntry {
 		}
 		return e
 	}
+	failures := e.Failures
 	e.Failures, e.ITJobs = 0, o.ITJobs
 	switch {
 	case o.ITJobs > 0:
@@ -106,7 +108,12 @@ func (e RegistryEntry) Next(o SourceOutcome, at time.Time) RegistryEntry {
 		if e.State == ITGone {
 			e.State = ITUnknown
 		}
-		e.NextCheck = nil // judge the rest in the next crawl
+		// Judge the rest in the next crawl; jobs whose details keep failing (pages without a JobPosting) would hold
+		// the board in every batch, so after PendingTries reads in a row it waits like a failed one.
+		e.Failures, e.NextCheck = failures+1, nil
+		if e.Failures >= PendingTries {
+			e.NextCheck = due(FailedRecheck)
+		}
 	default:
 		e.State, e.NextCheck = ITNone, due(NoITRecheck)
 	}

@@ -788,6 +788,18 @@ func (q *Queries) LatestCrawlRun(ctx context.Context) (LatestCrawlRunRow, error)
 	return i, err
 }
 
+const latestCrawlStart = `-- name: LatestCrawlStart :one
+SELECT started_at FROM crawl_runs WHERE NOT watch ORDER BY id DESC LIMIT 1
+`
+
+// When the newest full crawl started, finished or not.
+func (q *Queries) LatestCrawlStart(ctx context.Context) (time.Time, error) {
+	row := q.db.QueryRow(ctx, latestCrawlStart)
+	var started_at time.Time
+	err := row.Scan(&started_at)
+	return started_at, err
+}
+
 const latestJobID = `-- name: LatestJobID :one
 SELECT coalesce(max(id), 0)::bigint FROM jobs
 `

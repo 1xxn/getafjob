@@ -55,6 +55,43 @@ func TestScheduledCrawlWaitsForTheFirstOne(t *testing.T) {
 	}
 }
 
+// The scheduled crawl is due an interval after the last crawl started, whenever the worker came up (#800): never
+// before the first crawl, and not while one waits or runs.
+func TestCrawlDue(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name       string
+		last       time.Time
+		ok, busy   bool
+		wantInsert bool
+	}{
+		{"no crawl yet", time.Time{}, false, false, false},
+		{"started recently", now.Add(-5 * time.Hour), true, false, false},
+		{"due", now.Add(-6 * time.Hour), true, false, true},
+		{"overdue after a restart", now.Add(-17 * time.Hour), true, false, true},
+		{"crawl waits or runs", now.Add(-7 * time.Hour), true, true, false},
+	}
+	for _, c := range cases {
+		var inserted []river.JobArgs
+		w := &crawlDueWorker{interval: 6 * time.Hour, now: func() time.Time { return now },
+			last:   func(context.Context) (time.Time, bool, error) { return c.last, c.ok, nil },
+			busy:   func(context.Context) (bool, error) { return c.busy, nil },
+			insert: func(_ context.Context, a river.JobArgs) error { inserted = append(inserted, a); return nil }}
+		if err := w.Work(t.Context(), &river.Job[CrawlDueArgs]{}); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := len(inserted) == 1 && inserted[0] == (CrawlArgs{}); got != c.wantInsert || len(inserted) > 1 {
+			t.Errorf("%s: inserted %v", c.name, inserted)
+		}
+	}
+	readErr := errors.New("db down")
+	w := &crawlDueWorker{interval: time.Hour, now: time.Now,
+		last: func(context.Context) (time.Time, bool, error) { return time.Time{}, false, readErr }}
+	if err := w.Work(t.Context(), &river.Job[CrawlDueArgs]{}); !errors.Is(err, readErr) {
+		t.Fatalf("read error = %v", err)
+	}
+}
+
 // A job of the discover queue does not start while a crawl waits or runs: it comes back a minute later without
 // using an attempt; otherwise it runs.
 func TestBesideCrawl(t *testing.T) {

@@ -256,6 +256,10 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		discovery: discovery.NewBoardDiscovery(store, store, sources.NewFinder(client)), logger: logger, metrics: metrics,
 		waiting: waiting})
 	busy := crawlBusy(pool)
+	if cfg.CrawlInterval > 0 {
+		river.AddWorker(workers, &crawlDueWorker{interval: cfg.CrawlInterval, last: store.LatestCrawlStart, busy: busy,
+			now: time.Now})
+	}
 	river.AddWorker(workers, &tenantsWorker{index: sources.NewCommonCrawl(client), store: store, logger: logger,
 		crawled: crawled, waiting: busy})
 	river.AddWorker(workers, &backlogWorker{svc: discovery.NewService(store).WithProgress(progress.report), boards: store, states: store,

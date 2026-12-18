@@ -15,6 +15,10 @@ WHERE finished_at IS NOT NULL AND NOT watch
 ORDER BY id DESC
 LIMIT 1;
 
+-- name: LatestCrawlStart :one
+-- When the newest full crawl started, finished or not.
+SELECT started_at FROM crawl_runs WHERE NOT watch ORDER BY id DESC LIMIT 1;
+
 -- name: ActiveCrawlRun :one
 SELECT id, started_at, sources
 FROM crawl_runs
