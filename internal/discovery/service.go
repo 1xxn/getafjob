@@ -28,8 +28,20 @@ const (
 // ownHost are the systems whose boards each have a site of their own.
 var ownHost = map[string]bool{"careers": true, "sitemap": true}
 
-// siteGroup is the group of a source's requests: its system, or the source itself for ownHost systems.
-func siteGroup(name string) string {
+// Laned is a source whose requests go to a lane of their own within its system: a Workday board to its data center
+// (#802).
+type Laned interface {
+	Lane() string // e.g. "workday:wd5"
+}
+
+// siteGroup is the group of a source's requests: its lane, its system, or the source itself for ownHost systems.
+func siteGroup(src Source) string {
+	if l, ok := src.(Laned); ok {
+		if lane := l.Lane(); lane != "" {
+			return lane
+		}
+	}
+	name := src.Name()
 	system, _, _ := strings.Cut(name, ":")
 	if ownHost[system] {
 		return name
@@ -71,6 +83,20 @@ func (e *SourceError) Error() string { return e.Source + ": " + e.Code }
 // NotReached is the code of a source a watch pass did not start within WatchBudget.
 const NotReached = "not_reached"
 
+// Codes of the sources' clients: a request not sent because its site's line was too long (SiteBusy) or its site rests
+// after a bot check (SitePaused), and a site that answered with a bot check instead of data (BotCheck).
+const (
+	SiteBusy   = "site_busy"
+	SitePaused = "site_paused"
+	BotCheck   = "bot_check"
+)
+
+// Deferred reports whether code means the source was not read for want of a turn: nothing failed, it comes up again
+// soon (#802).
+func Deferred(code string) bool {
+	return code == SiteBusy || code == SitePaused || code == NotReached
+}
+
 // Report is the result of a crawl.
 type Report struct {
 	RunID  int64
@@ -79,6 +105,8 @@ type Report struct {
 	// Validators per source that answered; save them only after the crawl succeeded, or the next crawl may skip
 	// changes it never stored.
 	Validators map[string]Validators
+	// Memos per source that answered with one (Memoizer).
+	Memos map[string][]byte
 	// Companies records the first non-empty posting company per crawled source.
 	Companies map[string]string
 	// Outcomes records what the crawl saw of each source, for the board registry.
@@ -155,7 +183,8 @@ func (s *Service) run(ctx context.Context, sources []Source, kind runKind) (rep 
 		return Report{}, err
 	}
 	rep = Report{RunID: runID, Stats: Stats{Changes: map[Change]int{}}, Errors: map[string]string{},
-		Validators: map[string]Validators{}, Companies: map[string]string{}, Outcomes: map[string]SourceOutcome{}}
+		Validators: map[string]Validators{}, Memos: map[string][]byte{}, Companies: map[string]string{},
+		Outcomes: map[string]SourceOutcome{}}
 	defer func() {
 		if err == nil {
 			return
@@ -263,6 +292,9 @@ func (s *Service) ingest(ctx context.Context, r fetched, st *runState) error {
 		return nil
 	}
 	rep.Outcomes[name] = SourceOutcome{}
+	if r.batch.Memo != nil {
+		rep.Memos[name] = r.batch.Memo
+	}
 	_, detailer := r.src.(Detailer)
 	if !detailer { // a detailer may leave jobs without details for later; a 304 would hide them
 		rep.Validators[name] = r.batch.Validators
@@ -500,7 +532,7 @@ func (s *Service) judgeStubs(ctx context.Context, items []item, now time.Time, r
 func (s *Service) fetchAll(ctx context.Context, sources []Source, startBy time.Time, t *tracker, done func(fetched)) {
 	groups := make([]string, len(sources))
 	for i, src := range sources {
-		groups[i] = siteGroup(src.Name())
+		groups[i] = siteGroup(src)
 	}
 	s.bySite(groups, func(i int) {
 		if !startBy.IsZero() && s.now().After(startBy) {
@@ -579,7 +611,7 @@ func (s *Service) details(ctx context.Context, items []item, st *Stats, rs *runS
 	failed, left := make([]bool, len(todo)), make([]bool, len(todo))
 	groups := make([]string, len(todo))
 	for k, i := range todo {
-		groups[k] = siteGroup(items[i].src.Name())
+		groups[k] = siteGroup(items[i].src)
 	}
 	s.bySite(groups, func(k int) {
 		if s.now().After(deadline) {
@@ -590,6 +622,10 @@ func (s *Service) details(ctx context.Context, items []item, st *Stats, rs *runS
 		p := it.p
 		err := it.src.(Detailer).Details(ctx, &p)
 		rs.t.update(func(pr *Progress) { pr.Details++ })
+		if err != nil && Deferred(errorCode(err)) { // not sent: left for the next read, like one past the budget
+			left[k] = true
+			return
+		}
 		p.Stub = false // filled now, or dropped below
 		if err != nil || !ValidPosting(p) || p.Source != it.p.Source || p.ExternalID != it.p.ExternalID {
 			failed[k] = true

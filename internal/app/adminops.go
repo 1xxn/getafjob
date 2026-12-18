@@ -220,7 +220,7 @@ func (o adminOps) Retry(ctx context.Context, id int64) error {
 // A run without an update for hours is left out: its worker stopped.
 func (o adminOps) CrawlActivity(ctx context.Context, now time.Time) (a web.CrawlActivity, err error) {
 	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT kind, state = 'running', coalesce(attempted_at, scheduled_at) FROM river_job
+		rows, err := tx.Query(ctx, `SELECT kind, queue, state = 'running', coalesce(attempted_at, scheduled_at) FROM river_job
 			WHERE queue = ANY($1) AND (state IN ('running', 'available') OR (state = 'scheduled' AND scheduled_at <= $2))
 			ORDER BY state = 'running' DESC, priority, scheduled_at, id LIMIT 10`,
 			[]string{queue.Crawl, queue.Watch, queue.Discover, queue.Slow}, now.Add(time.Minute))
@@ -229,7 +229,7 @@ func (o adminOps) CrawlActivity(ctx context.Context, now time.Time) (a web.Crawl
 		}
 		if a.Jobs, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (web.CrawlJob, error) {
 			var j web.CrawlJob
-			err := r.Scan(&j.Kind, &j.Running, &j.Since)
+			err := r.Scan(&j.Kind, &j.Queue, &j.Running, &j.Since)
 			return j, err
 		}); err != nil {
 			return err
@@ -248,9 +248,47 @@ func (o adminOps) CrawlActivity(ctx context.Context, now time.Time) (a web.Crawl
 			}
 			return p, json.Unmarshal(b, &p)
 		})
+		if err != nil {
+			return err
+		}
+		a.Lanes, err = crawlLanes(ctx, tx, a.Runs)
 		return err
 	})
 	return a, err
+}
+
+// crawlLanes reports the Workday data centers with boards with IT jobs (#802): how many, the oldest read among them,
+// and what the worker last reported of their request lanes (the newest run under way).
+func crawlLanes(ctx context.Context, tx pgx.Tx, runs []discovery.Progress) ([]web.CrawlLane, error) {
+	rows, err := tx.Query(ctx, `SELECT substring(lower(config->>'host') FROM '(wd[0-9]+)\.myworkday') AS lane, count(*),
+			min(coalesce(watched_at, last_crawled_at)), count(*) FILTER (WHERE watched_at IS NULL AND last_crawled_at IS NULL)
+		FROM boards
+		WHERE enabled AND it_state = 'it' AND ats = 'workday' AND lower(config->>'host') ~ '(wd[0-9]+)\.myworkday'
+		GROUP BY 1 ORDER BY 1`)
+	if err != nil {
+		return nil, err
+	}
+	reported := map[string]discovery.LaneState{}
+	if len(runs) > 0 { // newest first
+		for _, l := range runs[0].Lanes {
+			reported[l.Lane] = l
+		}
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (web.CrawlLane, error) {
+		var l web.CrawlLane
+		var oldest *time.Time
+		var never int
+		if err := r.Scan(&l.Lane, &l.Boards, &oldest, &never); err != nil {
+			return l, err
+		}
+		if oldest != nil && never == 0 {
+			l.Oldest = *oldest
+		}
+		st := reported[l.Lane]
+		l.Requests, l.Checks, l.RestUntil = st.Requests, st.Checks, st.RestUntil
+		return l, nil
+	})
+	return out, err
 }
 
 // FixedSources reports the sources of the last full crawl that are not registry boards (no "system:" prefix, and

@@ -45,3 +45,4 @@ rewritten once accepted: a changed decision gets a new ADR that supersedes the o
 | [0037](0037-e2e-in-the-pull-request-gate.md) | The pull request gate runs the same stack as main, e2e journeys included | accepted |
 | [0038](0038-find-every-it-job-by-channel.md) | Find every IT job: discovery by channel | accepted |
 | [0039](0039-first-to-know.md) | First to know: new postings within minutes | accepted |
+| [0040](0040-request-lanes-per-workday-data-center.md) | Request lanes per Workday data center | accepted |

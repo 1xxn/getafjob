@@ -698,6 +698,55 @@ func TestWorkdayRegionFacets(t *testing.T) {
 	}
 }
 
+// A Workday board keeps the searches its facets gave: the next read runs them at once and skips the unfiltered first
+// page; a search that comes back empty sends the read back to the facets, and an old memo is not used (#802).
+func TestWorkdayMemo(t *testing.T) {
+	const api = "POST https://muster.wd3.myworkdayjobs.com/wday/cxs/muster/External/jobs"
+	cfg := `{"host":"muster.wd3.myworkdayjobs.com","site":"External"}`
+	ids := func(b discovery.Batch) string {
+		var out []string
+		for _, p := range b.Postings {
+			out = append(out, p.ExternalID)
+		}
+		return strings.Join(out, " ")
+	}
+	c, r := client(t, "workday-facets", map[string][]string{api: {"first.json", "region.json", "remote.json"}})
+	b, err := board(t, c, "workday", "muster", "Muster AG", cfg).Fetch(context.Background())
+	if err != nil || b.Memo == nil || len(r.seen) != 3 {
+		t.Fatalf("first read: memo %s after %d requests, %v", b.Memo, len(r.seen), err)
+	}
+	memo := b.Memo
+	var m map[string]any
+	if err := json.Unmarshal(memo, &m); err != nil || m["queries"] == nil {
+		t.Fatalf("memo %s: %v", memo, err)
+	}
+	m["at"] = "2001-01-01T00:00:00Z"
+	old, _ := json.Marshal(m)
+	for _, tc := range []struct {
+		name     string
+		memo     []byte
+		files    []string
+		requests int
+		newMemo  bool
+	}{
+		{"memo", memo, []string{"region.json", "remote.json"}, 2, false},
+		{"empty search", memo, []string{"none.json", "first.json", "region.json", "remote.json"}, 4, true},
+		{"old memo", old, []string{"first.json", "region.json", "remote.json"}, 3, true},
+		{"broken memo", []byte("{"), []string{"first.json", "region.json", "remote.json"}, 3, true},
+	} {
+		c, r := client(t, "workday-facets", map[string][]string{api: tc.files})
+		src := board(t, c, "workday", "muster", "Muster AG", cfg)
+		src.(discovery.Memoizer).SetMemo(tc.memo)
+		b, err := src.Fetch(context.Background())
+		if err != nil || !b.Complete || ids(b) != "R-1 R-2 R-3 R-4 R-5 R-6" {
+			t.Errorf("%s: jobs %s, complete %v, %v", tc.name, ids(b), b.Complete, err)
+		}
+		if len(r.seen) != tc.requests || (b.Memo != nil) != tc.newMemo {
+			t.Errorf("%s: %d requests (want %d), new memo %s", tc.name, len(r.seen), tc.requests, b.Memo)
+		}
+	}
+}
+
 // A Career Site Builder site that renders its results in the browser is read through its JSON job search; URL titles
 // come percent-encoded and with entities and are escaped again (#768).
 func TestSuccessFactorsJSONSearch(t *testing.T) {

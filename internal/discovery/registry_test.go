@@ -48,6 +48,17 @@ func TestRegistryNext(t *testing.T) {
 			entry{State: discovery.ITUnknown, Failures: 1, NextCheck: in(discovery.FailedRecheck)}},
 		{"gone board back", entry{State: discovery.ITGone, Failures: 3}, discovery.SourceOutcome{ITJobs: 1},
 			entry{State: discovery.ITListed, ITJobs: 1}},
+		// #802: a board not read for want of a turn did not fail; bot checks get a few tries soon.
+		{"never read, site busy: soon again", entry{State: discovery.ITUnknown, Failures: 1}, discovery.SourceOutcome{Error: discovery.SiteBusy},
+			entry{State: discovery.ITUnknown, Failures: 1, NextCheck: in(discovery.DeferRecheck)}},
+		{"none board, site paused: soon again", entry{State: discovery.ITNone}, discovery.SourceOutcome{Error: discovery.SitePaused},
+			entry{State: discovery.ITNone, NextCheck: in(discovery.DeferRecheck)}},
+		{"IT board, site paused: stays, no failure", entry{State: discovery.ITListed, ITJobs: 2}, discovery.SourceOutcome{Error: discovery.SitePaused},
+			entry{State: discovery.ITListed, ITJobs: 2}},
+		{"first bot check: soon again", entry{State: discovery.ITUnknown}, discovery.SourceOutcome{Error: discovery.BotCheck},
+			entry{State: discovery.ITUnknown, Failures: 1, NextCheck: in(discovery.DeferRecheck)}},
+		{"third bot check: a day later", entry{State: discovery.ITUnknown, Failures: 2}, discovery.SourceOutcome{Error: discovery.BotCheck},
+			entry{State: discovery.ITUnknown, Failures: 3, NextCheck: in(discovery.FailedRecheck)}},
 	}
 	for _, c := range cases {
 		got := c.from.Next(c.o, at)

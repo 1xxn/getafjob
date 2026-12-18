@@ -285,3 +285,39 @@ func TestSourceViews(t *testing.T) {
 		t.Errorf("pages %+v %+v of %d", first, second, total)
 	}
 }
+
+// The live panel lists the Workday data centers with boards with IT jobs: how many, the oldest read (zero while one
+// was never read) and what the newest run reported of their lanes (#802).
+func TestCrawlLanes(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := t.Context()
+	ops := adminOps{pool: pool}
+	now := time.Now().UTC().Truncate(time.Second)
+	if err := db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO boards (ats, slug, company, config, origin, it_state, watched_at, last_crawled_at) VALUES
+			('workday', 'a', '', '{"host": "a.wd5.myworkdayjobs.com", "site": "X"}', 'admin', 'it', $1, $1),
+			('workday', 'b', '', '{"host": "b.wd5.myworkdayjobs.com", "site": "X"}', 'admin', 'it', NULL, $2),
+			('workday', 'c', '', '{"host": "c.wd3.myworkdayjobs.com", "site": "X"}', 'admin', 'it', NULL, NULL),
+			('workday', 'd', '', '{"host": "d.wd3.myworkdayjobs.com", "site": "X"}', 'admin', 'none', NULL, NULL),
+			('greenhouse', 'e', '', '{}', 'admin', 'it', NULL, NULL)`, now.Add(-2*time.Hour), now.Add(-time.Hour))
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO crawl_runs (started_at, watch, progress) VALUES ($1, true, $2)`, now,
+			`{"run": 1, "kind": "watch", "lanes": [{"lane": "wd5", "requests": 9, "checks": 1}]}`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a, err := ops.CrawlActivity(ctx, now)
+	if err != nil || len(a.Lanes) != 2 {
+		t.Fatalf("lanes %+v, %v", a.Lanes, err)
+	}
+	wd3, wd5 := a.Lanes[0], a.Lanes[1]
+	if wd3.Lane != "wd3" || wd3.Boards != 1 || !wd3.Oldest.IsZero() || wd3.Requests != 0 {
+		t.Errorf("wd3 %+v", wd3)
+	}
+	if wd5.Lane != "wd5" || wd5.Boards != 2 || !wd5.Oldest.Equal(now.Add(-2*time.Hour)) || wd5.Requests != 9 || wd5.Checks != 1 {
+		t.Errorf("wd5 %+v", wd5)
+	}
+}

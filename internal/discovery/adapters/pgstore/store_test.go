@@ -776,7 +776,7 @@ func TestCrawlITOnly(t *testing.T) {
 }
 
 // A due board that an open job links to comes first in its system; a slow system gives MaxChecksSlowSystem boards
-// to a batch, and systems take turns.
+// per lane (a Workday data center, #802) to a batch, and systems take turns.
 func TestDueBoardsLinkedFirst(t *testing.T) {
 	pool := dbtest.AppPool(t)
 	ctx := context.Background()
@@ -793,6 +793,13 @@ func TestDueBoardsLinkedFirst(t *testing.T) {
 		slug := "w" + strconv.Itoa(i)
 		if _, err := pool.Exec(ctx, `INSERT INTO boards (ats, slug, company, config, origin)
 			VALUES ('workday', $1, '', jsonb_build_object('host', $1 || '.wd3.myworkdayjobs.com', 'site', 'External'),
+			'enumerated')`, slug); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, slug := range []string{"x0", "x1"} {
+		if _, err := pool.Exec(ctx, `INSERT INTO boards (ats, slug, company, config, origin)
+			VALUES ('workday', $1, '', jsonb_build_object('host', $1 || '.wd5.myworkdayjobs.com', 'site', 'External'),
 			'enumerated')`, slug); err != nil {
 			t.Fatal(err)
 		}
@@ -838,8 +845,8 @@ func TestDueBoardsLinkedFirst(t *testing.T) {
 	if want := []string{"linked", "a", "b"}; !slices.Equal(greenhouse, want) {
 		t.Errorf("greenhouse %v, want %v", greenhouse, want)
 	}
-	if len(workday) != discovery.MaxChecksSlowSystem || workday[0] != "w40" {
-		t.Errorf("workday: %d boards, first %v", len(workday), workday[:1])
+	if len(workday) != discovery.MaxChecksSlowSystem+2 || workday[0] != "w40" || !slices.Contains(workday, "x1") {
+		t.Errorf("workday: %d boards, first %v, x1 in them %v", len(workday), workday[:1], slices.Contains(workday, "x1"))
 	}
 	if due[0].ATS == due[1].ATS {
 		t.Errorf("systems do not take turns: %s, %s", due[0].ATS, due[1].ATS)

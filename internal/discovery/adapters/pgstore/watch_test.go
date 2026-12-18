@@ -208,7 +208,7 @@ func TestWatchBoards(t *testing.T) {
 	it := discovery.RegistryEntry{State: discovery.ITListed, ITJobs: 3}
 	if err := st.SaveBoardStates(ctx, []discovery.BoardState{{ID: id["busy"], Registry: it, New: true},
 		{ID: id["calm"], Registry: it}, {ID: id["none"], Registry: discovery.RegistryEntry{State: discovery.ITNone}}},
-		now.Add(-48*time.Hour)); err != nil {
+		now.Add(-12*time.Hour)); err != nil { // within BusyFor
 		t.Fatal(err)
 	}
 	slugs := func(at time.Time) []string {
@@ -251,13 +251,14 @@ func TestWatchBoards(t *testing.T) {
 	}
 }
 
-// Busy boards come first, also when more boards are due than a pass reads, and take two thirds of it at most; they
-// take turns among themselves.
-func TestWatchBoardsBusyFirst(t *testing.T) {
+// Boards come up longest unread first, busy ones BusyLead ahead of their turn: due boards are not held back by busy
+// ones, and busy ones come up in every pass, taking turns among themselves. A board no pass read yet counts from its
+// last crawl (#802).
+func TestWatchBoardsTurns(t *testing.T) {
 	pool := dbtest.AppPool(t)
 	ctx := context.Background()
 	st := pgstore.New(pool)
-	names := []string{"busy1", "busy2", "busy3", "calm1", "calm2"}
+	names := []string{"busy1", "busy2", "busy3", "calm1", "calm2", "fresh"}
 	var boards []discovery.Board
 	for _, n := range names {
 		boards = append(boards, discovery.Board{ATS: "greenhouse", Slug: n})
@@ -272,19 +273,29 @@ func TestWatchBoardsBusyFirst(t *testing.T) {
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	it := discovery.RegistryEntry{State: discovery.ITListed, ITJobs: 3}
 	id := map[string]int64{}
-	var states, read []discovery.BoardState
+	var states, busy, calm []discovery.BoardState
 	for _, b := range all {
 		id[b.Slug] = b.ID
-		busy := strings.HasPrefix(b.Slug, "busy")
-		states = append(states, discovery.BoardState{ID: b.ID, Registry: it, New: busy})
-		if busy {
-			read = append(read, discovery.BoardState{ID: b.ID})
+		states = append(states, discovery.BoardState{ID: b.ID, Registry: it})
+		switch {
+		case strings.HasPrefix(b.Slug, "busy"):
+			busy = append(busy, discovery.BoardState{ID: b.ID, New: true})
+		case strings.HasPrefix(b.Slug, "calm"):
+			calm = append(calm, discovery.BoardState{ID: b.ID})
 		}
 	}
 	if err := st.SaveBoardStates(ctx, states, now.Add(-48*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SaveWatched(ctx, read, now); err != nil { // the calm boards are due, never read
+	if err := st.SaveWatched(ctx, calm, now.Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveWatched(ctx, busy, now); err != nil {
+		t.Fatal(err)
+	}
+	// fresh: found by a backlog read five minutes ago, with new jobs, never watched
+	if err := st.SaveBoardStates(ctx, []discovery.BoardState{{ID: id["fresh"], Registry: it, New: true}},
+		now.Add(-5*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	slugs := func(at time.Time, n int) []string {
@@ -299,31 +310,37 @@ func TestWatchBoardsBusyFirst(t *testing.T) {
 		}
 		return out
 	}
-	if got := slugs(now.Add(10*time.Minute), 3); !equal(got, []string{"busy1", "busy2", "calm1"}) {
+	if got := slugs(now.Add(10*time.Minute), 6); !equal(got, []string{"calm1", "calm2", "fresh", "busy1", "busy2", "busy3"}) {
+		t.Fatalf("first pass: %v", got)
+	}
+	if got := slugs(now.Add(10*time.Minute), 3); !equal(got, []string{"calm1", "calm2", "fresh"}) {
 		t.Fatalf("pass of three: %v", got)
 	}
-	if got := slugs(now.Add(10*time.Minute), 1); !equal(got, []string{"busy1"}) {
-		t.Fatalf("pass of one: %v", got)
-	}
-	if err := st.SaveWatched(ctx, []discovery.BoardState{{ID: id["busy1"]}, {ID: id["busy2"]}, {ID: id["calm1"]}},
+	if err := st.SaveWatched(ctx, []discovery.BoardState{{ID: id["calm1"]}, {ID: id["calm2"]}, {ID: id["fresh"]}},
 		now.Add(10*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if got := slugs(now.Add(20*time.Minute), 3); !equal(got, []string{"busy3", "busy1", "calm2"}) {
+	if got := slugs(now.Add(20*time.Minute), 3); !equal(got, []string{"busy1", "busy2", "busy3"}) {
 		t.Fatalf("next pass: %v", got)
 	}
 }
 
-// A pass reads at most MaxWatchPerSystem boards of one system, so the boards of other systems still fit in it; the
-// rest of the system comes up in the next pass.
-func TestWatchBoardsPerSystem(t *testing.T) {
+// A pass reads at most MaxWatchPerLane boards of one lane, so the boards of other systems still fit in it; the rest
+// of the lane comes up in the next pass. Each Workday data center is a lane of its own (#802).
+func TestWatchBoardsPerLane(t *testing.T) {
 	pool := dbtest.AppPool(t)
 	ctx := context.Background()
 	st := pgstore.New(pool)
-	n := discovery.MaxWatchPerSystem + 5
+	n := discovery.MaxWatchPerLane + 5
 	boards := []discovery.Board{{ATS: "greenhouse", Slug: "other"}}
 	for i := range n {
-		boards = append(boards, discovery.Board{ATS: "personio", Slug: fmt.Sprintf("p%03d", i)})
+		boards = append(boards, discovery.Board{ATS: "personio", Slug: fmt.Sprintf("p%03d", i)},
+			discovery.Board{ATS: "workday", Slug: fmt.Sprintf("w%03d", i),
+				Config: []byte(fmt.Sprintf(`{"host":"w%03d.wd5.myworkdayjobs.com","site":"External"}`, i))})
+	}
+	for i := range 2 {
+		boards = append(boards, discovery.Board{ATS: "workday", Slug: fmt.Sprintf("v%03d", i),
+			Config: []byte(fmt.Sprintf(`{"host":"v%03d.wd3.myworkdayjobs.com","site":"External"}`, i))})
 	}
 	if _, _, err := st.ImportBoards(ctx, boards); err != nil {
 		t.Fatal(err)
@@ -348,10 +365,11 @@ func TestWatchBoardsPerSystem(t *testing.T) {
 	per := map[string]int{}
 	var read []discovery.BoardState
 	for _, b := range list {
-		per[b.ATS]++
+		per[b.ATS+":"+b.Slug[:1]]++
 		read = append(read, discovery.BoardState{ID: b.ID})
 	}
-	if per["personio"] != discovery.MaxWatchPerSystem || per["greenhouse"] != 1 {
+	if per["personio:p"] != discovery.MaxWatchPerLane || per["greenhouse:o"] != 1 ||
+		per["workday:w"] != discovery.MaxWatchPerLane || per["workday:v"] != 2 {
 		t.Fatalf("first pass: %v", per)
 	}
 	if err := st.SaveWatched(ctx, read, now); err != nil {
@@ -361,13 +379,100 @@ func TestWatchBoardsPerSystem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) == 0 || list[0].ATS != "personio" || len(list) < 5 {
+	if len(list) < 10 {
 		t.Fatalf("next pass: %d boards", len(list))
 	}
-	for _, b := range list[:5] {
-		if b.Slug < fmt.Sprintf("p%03d", discovery.MaxWatchPerSystem) {
+	for _, b := range list[:10] {
+		if b.Slug[1:] < fmt.Sprintf("%03d", discovery.MaxWatchPerLane) {
 			t.Errorf("next pass reads %s again before the rest", b.Slug)
 		}
+	}
+}
+
+// A board keeps the memo of its last read that gave one; a read without one keeps it, a gone board loses it (#802).
+func TestBoardMemo(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := context.Background()
+	st := pgstore.New(pool)
+	if _, _, err := st.ImportBoards(ctx, []discovery.Board{{ATS: "workday", Slug: "muster",
+		Config: []byte(`{"host":"muster.wd3.myworkdayjobs.com","site":"External"}`)}}); err != nil {
+		t.Fatal(err)
+	}
+	all, err := st.EnabledBoards(ctx)
+	if err != nil || len(all) != 1 {
+		t.Fatalf("boards %+v, %v", all, err)
+	}
+	id, now := all[0].ID, time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	it := discovery.RegistryEntry{State: discovery.ITListed, ITJobs: 2}
+	memo := func() string {
+		t.Helper()
+		list, err := st.CrawlBoards(ctx, now)
+		if err != nil || len(list) != 1 {
+			t.Fatalf("crawl boards %+v, %v", list, err)
+		}
+		return string(list[0].Memo)
+	}
+	m1, m2 := `{"at": "2026-12-18T12:00:00Z", "queries": [{"locationCountry": ["de"]}]}`, `{"at": "2026-12-18T13:00:00Z"}`
+	if err := st.SaveBoardStates(ctx, []discovery.BoardState{{ID: id, Registry: it, Memo: []byte(m1)}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := memo(); got != m1 {
+		t.Fatalf("after a crawl: %s", got)
+	}
+	if err := st.SaveWatched(ctx, []discovery.BoardState{{ID: id}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := memo(); got != m1 {
+		t.Errorf("a pass without a memo: %s", got)
+	}
+	if err := st.SaveWatched(ctx, []discovery.BoardState{{ID: id, Memo: []byte(m2)}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := memo(); got != m2 {
+		t.Errorf("a pass with one: %s", got)
+	}
+	gone := discovery.RegistryEntry{State: discovery.ITGone}
+	if err := st.SaveBoardStates(ctx, []discovery.BoardState{{ID: id, Registry: gone, Error: "http_404"}}, now); err != nil {
+		t.Fatal(err)
+	}
+	var left *string
+	if err := pool.QueryRow(ctx, `SELECT memo::text FROM boards WHERE id = $1`, id).Scan(&left); err != nil || left != nil {
+		t.Errorf("gone board keeps %v, %v", left, err)
+	}
+}
+
+// A board not read for want of a turn keeps when it was read last and its last error; its registry state moves on
+// (#802).
+func TestDeferredBoardKeepsLastRead(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := context.Background()
+	st := pgstore.New(pool)
+	if _, _, err := st.ImportBoards(ctx, []discovery.Board{{ATS: "greenhouse", Slug: "acme"}}); err != nil {
+		t.Fatal(err)
+	}
+	all, err := st.EnabledBoards(ctx)
+	if err != nil || len(all) != 1 {
+		t.Fatalf("boards %+v, %v", all, err)
+	}
+	id, now := all[0].ID, time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	first := discovery.RegistryEntry{State: discovery.ITUnknown, Failures: 1, NextCheck: &now}
+	if err := st.SaveBoardStates(ctx, []discovery.BoardState{{ID: id, Registry: first, Error: discovery.BotCheck}}, now); err != nil {
+		t.Fatal(err)
+	}
+	later, next := now.Add(time.Hour), now.Add(80*time.Minute)
+	deferred := discovery.RegistryEntry{State: discovery.ITUnknown, Failures: 1, NextCheck: &next}
+	if err := st.SaveBoardStates(ctx, []discovery.BoardState{{ID: id, Registry: deferred, Error: discovery.SitePaused}},
+		later); err != nil {
+		t.Fatal(err)
+	}
+	var crawled, check time.Time
+	var lastErr string
+	if err := pool.QueryRow(ctx, `SELECT last_crawled_at, last_error, next_check_at FROM boards WHERE id = $1`, id).
+		Scan(&crawled, &lastErr, &check); err != nil {
+		t.Fatal(err)
+	}
+	if !crawled.Equal(now) || lastErr != discovery.BotCheck || !check.Equal(next) {
+		t.Errorf("crawled %v, error %s, next check %v", crawled, lastErr, check)
 	}
 }
 

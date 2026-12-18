@@ -37,17 +37,19 @@ func TestPacerSlots(t *testing.T) {
 	}
 }
 
-// Workday's sites get a slower gap of their own across every tenant host (#768).
-func TestPacerSiteGaps(t *testing.T) {
+// Each Workday data center is a lane with a slower gap of its own across every tenant host on it, the shared host of
+// the data center included; other data centers do not wait for it (#768, #802).
+func TestPacerWorkdayLanes(t *testing.T) {
 	p := &pacer{gap: time.Second, next: map[string]time.Time{}}
 	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
-	for i, u := range []string{"https://adobe.wd5.myworkdayjobs.com/x", "https://cisco.wd5.myworkdayjobs.com/y"} {
-		if got, want := p.wait(site(u), now), time.Duration(i)*3*time.Second; got != want {
+	for i, u := range []string{"https://adobe.wd5.myworkdayjobs.com/x", "https://cisco.wd5.myworkdayjobs.com/y",
+		"https://wd5.myworkdaysite.com/recruiting/x/y"} {
+		if got, want := p.wait(site(u), now), time.Duration(i)*WorkdayGap; got != want {
 			t.Errorf("request %d waits %v, want %v", i, got, want)
 		}
 	}
-	if got := p.wait(site("https://wd1.myworkdaysite.com/recruiting/x/y"), now); got != 0 {
-		t.Errorf("first request to the shared host waits %v", got)
+	if got := p.wait(site("https://bayer.wd103.myworkdayjobs.com/x"), now); got != 0 {
+		t.Errorf("first request to another data center waits %v", got)
 	}
 }
 
@@ -77,12 +79,12 @@ func TestPacerSlowDown(t *testing.T) {
 	if g := p.slow[s].gap; g != MaxSlowGap {
 		t.Fatalf("gap after many 429s: %v", g)
 	}
-	p.answered(s)
+	p.answered(s, "")
 	if g := p.slow[s].gap; g != MaxSlowGap*7/8 {
 		t.Errorf("gap after an answer: %v", g)
 	}
 	for range 20 {
-		p.answered(s)
+		p.answered(s, "")
 	}
 	if _, ok := p.slow[s]; ok {
 		t.Errorf("site still slowed: %+v", p.slow[s])
@@ -97,7 +99,11 @@ func TestPacerSlowDown(t *testing.T) {
 
 func TestSite(t *testing.T) {
 	for u, want := range map[string]string{
-		"https://adobe.wd5.myworkdayjobs.com/wday/cxs/adobe/External/jobs": "myworkdayjobs.com",
+		"https://adobe.wd5.myworkdayjobs.com/wday/cxs/adobe/External/jobs": "wd5.workday",
+		"https://wd1.myworkdaysite.com/wday/cxs/snap/External/jobs":        "wd1.workday",
+		"https://myworkdayjobs.com/x":                                      "myworkdayjobs.com",
+		"https://www.myworkdayjobs.com/x":                                  "myworkdayjobs.com",
+		"https://acme.wdx.myworkdayjobs.com/x":                             "myworkdayjobs.com",
 		"https://acme.jobs.personio.de/xml":                                "personio.de",
 		"https://boards-api.greenhouse.io/v1/boards/acme/jobs":             "greenhouse.io",
 		"http://127.0.0.1:8080/jobs":                                       "127.0.0.1:8080",
@@ -148,7 +154,7 @@ func TestRateLimitHoldsSite(t *testing.T) {
 	if _, err := c.GetBytes(ctx, "workday:a", "https://a.wd5.myworkdayjobs.com/jobs", nil, "application/json"); Status(err) != http.StatusTooManyRequests {
 		t.Fatalf("first request: %v", err)
 	}
-	if _, err := c.GetBytes(ctx, "workday:b", "https://b.wd1.myworkdayjobs.com/jobs", nil, "application/json"); err != nil {
+	if _, err := c.GetBytes(ctx, "workday:b", "https://b.wd5.myworkdayjobs.com/jobs", nil, "application/json"); err != nil {
 		t.Fatalf("second request: %v", err)
 	}
 	if len(waits) != 1 || waits[0] < MinSlowGap-time.Second || waits[0] > MinSlowGap {
@@ -164,23 +170,113 @@ func (c *challenge) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusTooManyRequests, Header: h, Body: io.NopCloser(strings.NewReader("<!DOCTYPE html>")), Request: r}, nil
 }
 
-// A challenge page is a bot check: reported as such, never retried, and the host is not asked again for
-// BotCheckPause; other tenants of the system still are (ADR 0015, 0038).
-func TestBotCheckStopsHost(t *testing.T) {
+// A challenge page is a bot check: reported as such and never retried. The host and its lane rest: their next
+// requests are not sent (site_paused), while another Workday data center is still asked (ADR 0015, #802).
+func TestBotCheckRestsHostAndLane(t *testing.T) {
 	rt := &challenge{}
 	c := NewClient(&http.Client{Transport: rt}).WithHostGap(time.Second)
 	c.sleep = func(context.Context, time.Duration) error { return nil }
 	ctx := context.Background()
-	for i, u := range []string{"https://a.wd5.myworkdayjobs.com/jobs", "https://a.wd5.myworkdayjobs.com/jobs?offset=20",
-		"https://b.wd1.myworkdayjobs.com/jobs"} {
-		_, err := c.GetBytes(ctx, "workday", u, nil, "application/json")
+	for i, tc := range []struct{ url, code string }{
+		{"https://a.wd5.myworkdayjobs.com/jobs", BotCheck},
+		{"https://a.wd5.myworkdayjobs.com/jobs?offset=20", discovery.SitePaused},
+		{"https://b.wd5.myworkdayjobs.com/jobs", discovery.SitePaused},
+		{"https://c.wd1.myworkdayjobs.com/jobs", BotCheck},
+	} {
+		_, err := c.GetBytes(ctx, "workday", tc.url, nil, "application/json")
 		var se *discovery.SourceError
-		if !errors.As(err, &se) || se.Code != BotCheck {
-			t.Errorf("request %d: %v, want %s", i+1, err, BotCheck)
+		if !errors.As(err, &se) || se.Code != tc.code {
+			t.Errorf("request %d: %v, want %s", i+1, err, tc.code)
 		}
 	}
 	if rt.calls != 2 {
-		t.Errorf("%d requests sent, want 2 (one per host)", rt.calls)
+		t.Errorf("%d requests sent, want 2 (one per data center)", rt.calls)
+	}
+	lanes := c.Lanes(time.Now())
+	if len(lanes) != 2 || lanes[0].Lane != "wd1" || lanes[0].Checks != 1 || lanes[1].Lane != "wd5" ||
+		lanes[1].RestUntil.IsZero() {
+		t.Errorf("lanes %+v", lanes)
+	}
+}
+
+// A lane rests LanePause after a bot check, twice as long when it checks again soon after a rest, up to MaxLanePause,
+// and LanePause again after a quiet while; a check of a request sent before the rest changes nothing.
+func TestLaneRest(t *testing.T) {
+	p := &pacer{}
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	const lane = "wd5.workday"
+	rested := func() time.Duration { return p.off[lane].length }
+	p.rest(lane, now, LanePause, MaxLanePause, LaneRepeat)
+	if !p.resting(lane, now.Add(LanePause-time.Second)) || p.resting(lane, now.Add(LanePause)) {
+		t.Fatalf("rest %+v", p.off[lane])
+	}
+	p.rest(lane, now.Add(time.Minute), LanePause, MaxLanePause, LaneRepeat)
+	if rested() != LanePause {
+		t.Errorf("check during the rest: %v", rested())
+	}
+	at := now.Add(LanePause + time.Second)
+	for _, want := range []time.Duration{2 * LanePause, 4 * LanePause, MaxLanePause, MaxLanePause} {
+		p.rest(lane, at, LanePause, MaxLanePause, LaneRepeat)
+		if rested() != want {
+			t.Errorf("repeated check: rest %v, want %v", rested(), want)
+		}
+		at = p.off[lane].until.Add(time.Minute)
+	}
+	p.rest(lane, p.off[lane].until.Add(LaneRepeat), LanePause, MaxLanePause, LaneRepeat)
+	if rested() != LanePause {
+		t.Errorf("check after a quiet while: rest %v", rested())
+	}
+}
+
+// An answer ends a host's bot check record: its next check starts again at HostPause.
+func TestHostRestEndsWithAnswer(t *testing.T) {
+	p := &pacer{}
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	const host = "a.wd5.myworkdayjobs.com"
+	p.rest(host, now, HostPause, MaxHostPause, MaxHostPause)
+	p.rest(host, now.Add(HostPause+time.Minute), HostPause, MaxHostPause, MaxHostPause)
+	if got := p.off[host].length; got != 2*HostPause {
+		t.Fatalf("second check: %v", got)
+	}
+	p.answered("wd5.workday", host)
+	p.rest(host, now.Add(4*HostPause), HostPause, MaxHostPause, MaxHostPause)
+	if got := p.off[host].length; got != HostPause {
+		t.Errorf("check after an answer: %v", got)
+	}
+}
+
+// A background request takes only a slot nobody holds: it never queues ahead of the others, which then wait at most
+// one gap for it (#802).
+func TestBackgroundTakesFreeSlots(t *testing.T) {
+	p := &pacer{gap: time.Second, next: map[string]time.Time{}}
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	const lane = "wd3.workday"
+	if d, ok := p.free(lane, now); !ok || d != 0 {
+		t.Fatalf("free lane: %v %v", d, ok)
+	}
+	if d, ok := p.free(lane, now); ok || d != WorkdayGap {
+		t.Errorf("held slot: %v %v, want to wait %v", d, ok, WorkdayGap)
+	}
+	if got := p.wait(lane, now); got != WorkdayGap {
+		t.Errorf("request after a background one waits %v", got)
+	}
+	if d, ok := p.free(lane, now.Add(WorkdayGap)); ok || d != WorkdayGap {
+		t.Errorf("background behind a queued request: %v %v", d, ok)
+	}
+}
+
+// A background request that finds no free slot within MaxBackgroundWait is not sent: site_busy, no failure.
+func TestBackgroundGivesUp(t *testing.T) {
+	c := NewClient(&http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("x")), Request: r}, nil
+	})}).WithHostGap(time.Second)
+	c.pace.hold("wd3.workday", time.Now(), MaxBackgroundWait+time.Minute)
+	slept := 0
+	c.sleep = func(context.Context, time.Duration) error { slept++; return nil }
+	_, err := c.GetBytes(Background(context.Background()), "workday", "https://a.wd3.myworkdayjobs.com/x", nil, "*/*")
+	var se *discovery.SourceError
+	if !errors.As(err, &se) || se.Code != discovery.SiteBusy || slept != 0 {
+		t.Errorf("%v after %d sleeps, want %s at once", err, slept, discovery.SiteBusy)
 	}
 }
 
@@ -213,3 +309,25 @@ func TestStreamFeed(t *testing.T) {
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// With the cookie switch on, cookies a Workday site sets go back to it, and no other site's are kept (#802).
+func TestWorkdayCookies(t *testing.T) {
+	var sent []string
+	c := NewClient(&http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		sent = append(sent, r.URL.Host+"="+r.Header.Get("Cookie"))
+		h := http.Header{"Set-Cookie": {"__cf_bm=abc; Path=/"}}
+		return &http.Response{StatusCode: http.StatusOK, Header: h, Body: io.NopCloser(strings.NewReader("x")), Request: r}, nil
+	})}).WithoutWaiting().WithWorkdayCookies()
+	ctx := context.Background()
+	for _, u := range []string{"https://a.wd5.myworkdayjobs.com/x", "https://a.wd5.myworkdayjobs.com/y",
+		"https://acme.jobs.personio.de/xml", "https://acme.jobs.personio.de/xml"} {
+		if _, err := c.GetBytes(ctx, "s", u, nil, "*/*"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"a.wd5.myworkdayjobs.com=", "a.wd5.myworkdayjobs.com=__cf_bm=abc", "acme.jobs.personio.de=",
+		"acme.jobs.personio.de="}
+	if strings.Join(sent, " ") != strings.Join(want, " ") {
+		t.Errorf("sent %v, want %v", sent, want)
+	}
+}

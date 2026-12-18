@@ -249,12 +249,15 @@ WITH linked AS (
         FROM jobs, unnest(array[url, apply_url] || alt_urls) AS u
         WHERE status = 'open' AND u IS NOT NULL) AS links
 )
-SELECT id, ats, slug, company, config, etag, last_modified, it_state, it_jobs, failures
+SELECT id, ats, slug, company, config, etag, last_modified, it_state, it_jobs, failures, memo
 FROM (SELECT b.id, b.ats, b.slug, b.company, b.config, coalesce(b.etag, '')::text AS etag,
              coalesce(b.last_modified, '')::text AS last_modified, b.it_state, b.it_jobs, b.failures, b.next_check_at,
+             b.memo,
              b.origin = 'enumerated' AS enumerated,
-             row_number() OVER (PARTITION BY b.ats ORDER BY b.next_check_at NULLS FIRST, l.key IS NULL,
-                                b.origin = 'enumerated', b.id) AS n
+             row_number() OVER (PARTITION BY CASE WHEN b.ats = 'workday'
+                                                  THEN substring(lower(b.config->>'host') FROM '(wd[0-9]+)\.myworkday')
+                                                  ELSE b.ats END
+                                ORDER BY b.next_check_at NULLS FIRST, l.key IS NULL, b.origin = 'enumerated', b.id) AS n
       FROM boards AS b
       LEFT JOIN linked AS l ON l.key = CASE WHEN b.ats = 'workday' THEN 'workday:' || lower(b.config->>'host')
                                             ELSE b.ats || ':' || lower(b.slug) END
@@ -286,10 +289,11 @@ type DueBoardsRow struct {
 	ItState      string
 	ItJobs       int32
 	Failures     int16
+	Memo         []byte
 }
 
-// Enabled boards without IT jobs that are due at now, at most max_per_system per system and slow_max per slow system
-// (a longer request gap): of each system new ones first, among them those that open jobs link to (a hint of jobs in
+// Enabled boards without IT jobs that are due at now, at most max_per_system per system and slow_max per lane of a slow
+// system (a Workday data center, #802): of each new ones first, among them those that open jobs link to (a hint of jobs in
 // the region), then the catalog and admin boards before enumerated tenants (#694). Systems take turns. part ”
 // takes every system, 'slow' only the slow ones, any other only the others.
 func (q *Queries) DueBoards(ctx context.Context, arg DueBoardsParams) ([]DueBoardsRow, error) {
@@ -319,6 +323,7 @@ func (q *Queries) DueBoards(ctx context.Context, arg DueBoardsParams) ([]DueBoar
 			&i.ItState,
 			&i.ItJobs,
 			&i.Failures,
+			&i.Memo,
 		); err != nil {
 			return nil, err
 		}
@@ -445,7 +450,7 @@ func (q *Queries) ForgetSkipped(ctx context.Context, before time.Time) error {
 
 const iTBoards = `-- name: ITBoards :many
 SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified,
-       it_state, it_jobs, failures
+       it_state, it_jobs, failures, memo
 FROM boards WHERE enabled AND it_state = 'it' ORDER BY id
 `
 
@@ -460,6 +465,7 @@ type ITBoardsRow struct {
 	ItState      string
 	ItJobs       int32
 	Failures     int16
+	Memo         []byte
 }
 
 // Enabled boards with IT jobs: read in every crawl.
@@ -483,6 +489,7 @@ func (q *Queries) ITBoards(ctx context.Context) ([]ITBoardsRow, error) {
 			&i.ItState,
 			&i.ItJobs,
 			&i.Failures,
+			&i.Memo,
 		); err != nil {
 			return nil, err
 		}
@@ -947,26 +954,30 @@ func (q *Queries) RecordSiteCheck(ctx context.Context, arg RecordSiteCheckParams
 
 const saveBoardState = `-- name: SaveBoardState :exec
 UPDATE boards
-SET last_crawled_at = $1,
-    it_state        = $2::text,
-    it_jobs         = $3::integer,
-    failures        = $4::smallint,
-    next_check_at   = $5::timestamptz,
-    last_error      = nullif($6::text, ''),
-    company         = CASE WHEN $7::text <> ''
+SET last_crawled_at = CASE WHEN $1::boolean THEN last_crawled_at ELSE $2 END,
+    it_state        = $3::text,
+    it_jobs         = $4::integer,
+    failures        = $5::smallint,
+    next_check_at   = $6::timestamptz,
+    last_error      = CASE WHEN $1::boolean THEN last_error
+                           ELSE nullif($7::text, '') END,
+    company         = CASE WHEN $8::text <> ''
                             AND (boards.company = '' OR lower(boards.company) = lower(replace(replace(boards.slug, '-', ' '), '_', ' ')))
-                           THEN $7::text
+                           THEN $8::text
                            ELSE boards.company END,
-    etag            = CASE WHEN $2::text = 'gone' THEN NULL
-                           WHEN $6::text = '' THEN nullif($8::text, '') ELSE etag END,
-    last_modified   = CASE WHEN $2::text = 'gone' THEN NULL
-                           WHEN $6::text = '' THEN nullif($9::text, '')
+    etag            = CASE WHEN $3::text = 'gone' THEN NULL
+                           WHEN $7::text = '' THEN nullif($9::text, '') ELSE etag END,
+    last_modified   = CASE WHEN $3::text = 'gone' THEN NULL
+                           WHEN $7::text = '' THEN nullif($10::text, '')
                            ELSE last_modified END,
-    new_at          = CASE WHEN $10::boolean THEN $1 ELSE new_at END
-WHERE id = $11
+    new_at          = CASE WHEN $11::boolean THEN $2 ELSE new_at END,
+    memo            = CASE WHEN $3::text = 'gone' THEN NULL
+                           ELSE coalesce($12::jsonb, memo) END
+WHERE id = $13
 `
 
 type SaveBoardStateParams struct {
+	Deferred     bool
 	At           *time.Time
 	ItState      string
 	ItJobs       int32
@@ -977,12 +988,15 @@ type SaveBoardStateParams struct {
 	Etag         string
 	LastModified string
 	FoundNew     bool
+	Memo         []byte
 	ID           int64
 }
 
-// A failed fetch keeps the validators of the last good one; a gone board loses them.
+// A failed fetch keeps the validators of the last good one; a gone board loses them. A board deferred (not read for
+// want of a turn, #802) keeps when it was read last and its last error.
 func (q *Queries) SaveBoardState(ctx context.Context, arg SaveBoardStateParams) error {
 	_, err := q.db.Exec(ctx, saveBoardState,
+		arg.Deferred,
 		arg.At,
 		arg.ItState,
 		arg.ItJobs,
@@ -993,6 +1007,7 @@ func (q *Queries) SaveBoardState(ctx context.Context, arg SaveBoardStateParams) 
 		arg.Etag,
 		arg.LastModified,
 		arg.FoundNew,
+		arg.Memo,
 		arg.ID,
 	)
 	return err
@@ -1034,8 +1049,9 @@ SET watched_at    = $1,
     new_at        = CASE WHEN $2::boolean THEN $1 ELSE new_at END,
     etag          = CASE WHEN $3::boolean THEN etag ELSE nullif($4::text, '') END,
     last_modified = CASE WHEN $3::boolean THEN last_modified
-                         ELSE nullif($5::text, '') END
-WHERE id = $6
+                         ELSE nullif($5::text, '') END,
+    memo          = coalesce($6::jsonb, memo)
+WHERE id = $7
 `
 
 type SaveWatchedParams struct {
@@ -1044,6 +1060,7 @@ type SaveWatchedParams struct {
 	Failed       bool
 	Etag         string
 	LastModified string
+	Memo         []byte
 	ID           int64
 }
 
@@ -1055,6 +1072,7 @@ func (q *Queries) SaveWatched(ctx context.Context, arg SaveWatchedParams) error 
 		arg.Failed,
 		arg.Etag,
 		arg.LastModified,
+		arg.Memo,
 		arg.ID,
 	)
 	return err
@@ -1310,44 +1328,38 @@ func (q *Queries) UpsertBoard(ctx context.Context, arg UpsertBoardParams) (bool,
 
 const watchBoards = `-- name: WatchBoards :many
 WITH listed AS (
-  SELECT id, ats, slug, company, config, etag, last_modified, watched_at,
-         coalesce(new_at > $2::timestamptz, false) AS busy
+  SELECT id, ats, slug, company, config, etag, last_modified, memo,
+         coalesce(watched_at, last_crawled_at) AS read_at,
+         coalesce(new_at > $3::timestamptz, false) AS busy,
+         CASE WHEN ats = 'workday'
+              THEN coalesce('workday:' || substring(lower(config->>'host') FROM '(wd[0-9]+)\.myworkday'), 'workday')
+              ELSE ats END AS lane
   FROM boards
   WHERE enabled AND it_state = 'it'
-), eligible AS (
-  SELECT id, ats, slug, company, config, etag, last_modified, watched_at, busy
-  FROM (
-    SELECT id, ats, slug, company, config, etag, last_modified, watched_at, busy,
-           row_number() OVER (PARTITION BY ats ORDER BY busy DESC, watched_at NULLS FIRST, id) AS nth
-    FROM listed
-    WHERE busy OR watched_at IS NULL OR watched_at <= $3::timestamptz
-  ) AS ranked
-  WHERE nth <= $4::bigint
-), busy AS (
-  SELECT 0 AS turn, id, ats, slug, company, config, etag, last_modified, watched_at
-  FROM eligible
-  WHERE busy
-  ORDER BY watched_at NULLS FIRST, id
-  LIMIT $5
-), due AS (
-  SELECT 1 AS turn, id, ats, slug, company, config, etag, last_modified, watched_at
-  FROM eligible
-  WHERE NOT busy
-  ORDER BY watched_at NULLS FIRST, id
-  LIMIT $1
+), turns AS (
+  SELECT id, ats, slug, company, config, etag, last_modified, memo, lane,
+         CASE WHEN busy THEN read_at - make_interval(secs => $4::float8)
+              ELSE read_at END AS turn_at
+  FROM listed
+  WHERE busy OR read_at IS NULL OR read_at <= $5::timestamptz
+), laned AS (
+  SELECT id, ats, slug, company, config, etag, last_modified, memo, lane, turn_at, row_number() OVER (PARTITION BY lane ORDER BY turn_at NULLS FIRST, id) AS nth
+  FROM turns
 )
-SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified
-FROM (SELECT turn, id, ats, slug, company, config, etag, last_modified, watched_at FROM busy UNION ALL SELECT turn, id, ats, slug, company, config, etag, last_modified, watched_at FROM due) AS pass
-ORDER BY turn, watched_at NULLS FIRST, id
-LIMIT $1
+SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified,
+       memo
+FROM laned
+WHERE nth <= $1::bigint
+ORDER BY turn_at NULLS FIRST, id
+LIMIT $2
 `
 
 type WatchBoardsParams struct {
-	MaxRows   int32
-	BusySince time.Time
-	DueBefore time.Time
-	PerSystem int64
-	BusyRows  int32
+	PerLane         int64
+	MaxRows         int32
+	BusySince       time.Time
+	BusyLeadSeconds float64
+	DueBefore       time.Time
 }
 
 type WatchBoardsRow struct {
@@ -1358,18 +1370,20 @@ type WatchBoardsRow struct {
 	Config       []byte
 	Etag         string
 	LastModified string
+	Memo         []byte
 }
 
-// Enabled boards with IT jobs a watch pass reads: busy ones (a new job since busy_since) first, at most busy_rows of
-// them, then those not read since due_before; longest unread first in each, so every board comes up in turn. At most
-// per_system boards of one system: their requests share one site and its request gap.
+// Enabled boards with IT jobs a watch pass reads: busy ones (a new job since busy_since) and those not read since
+// due_before, longest unread first, a busy one busy_lead_seconds ahead of its turn, so every board comes up in turn and
+// busy ones more often. A board no pass read yet counts from its last crawl (#802). At most per_lane boards of one lane:
+// a system, or a Workday data center; its boards share its request gap.
 func (q *Queries) WatchBoards(ctx context.Context, arg WatchBoardsParams) ([]WatchBoardsRow, error) {
 	rows, err := q.db.Query(ctx, watchBoards,
+		arg.PerLane,
 		arg.MaxRows,
 		arg.BusySince,
+		arg.BusyLeadSeconds,
 		arg.DueBefore,
-		arg.PerSystem,
-		arg.BusyRows,
 	)
 	if err != nil {
 		return nil, err
@@ -1386,6 +1400,7 @@ func (q *Queries) WatchBoards(ctx context.Context, arg WatchBoardsParams) ([]Wat
 			&i.Config,
 			&i.Etag,
 			&i.LastModified,
+			&i.Memo,
 		); err != nil {
 			return nil, err
 		}

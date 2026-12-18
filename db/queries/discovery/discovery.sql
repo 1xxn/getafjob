@@ -108,12 +108,12 @@ FROM boards WHERE enabled ORDER BY id;
 -- name: ITBoards :many
 -- Enabled boards with IT jobs: read in every crawl.
 SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified,
-       it_state, it_jobs, failures
+       it_state, it_jobs, failures, memo
 FROM boards WHERE enabled AND it_state = 'it' ORDER BY id;
 
 -- name: DueBoards :many
--- Enabled boards without IT jobs that are due at now, at most max_per_system per system and slow_max per slow system
--- (a longer request gap): of each system new ones first, among them those that open jobs link to (a hint of jobs in
+-- Enabled boards without IT jobs that are due at now, at most max_per_system per system and slow_max per lane of a slow
+-- system (a Workday data center, #802): of each new ones first, among them those that open jobs link to (a hint of jobs in
 -- the region), then the catalog and admin boards before enumerated tenants (#694). Systems take turns. part ''
 -- takes every system, 'slow' only the slow ones, any other only the others.
 WITH linked AS (
@@ -137,12 +137,15 @@ WITH linked AS (
         FROM jobs, unnest(array[url, apply_url] || alt_urls) AS u
         WHERE status = 'open' AND u IS NOT NULL) AS links
 )
-SELECT id, ats, slug, company, config, etag, last_modified, it_state, it_jobs, failures
+SELECT id, ats, slug, company, config, etag, last_modified, it_state, it_jobs, failures, memo
 FROM (SELECT b.id, b.ats, b.slug, b.company, b.config, coalesce(b.etag, '')::text AS etag,
              coalesce(b.last_modified, '')::text AS last_modified, b.it_state, b.it_jobs, b.failures, b.next_check_at,
+             b.memo,
              b.origin = 'enumerated' AS enumerated,
-             row_number() OVER (PARTITION BY b.ats ORDER BY b.next_check_at NULLS FIRST, l.key IS NULL,
-                                b.origin = 'enumerated', b.id) AS n
+             row_number() OVER (PARTITION BY CASE WHEN b.ats = 'workday'
+                                                  THEN substring(lower(b.config->>'host') FROM '(wd[0-9]+)\.myworkday')
+                                                  ELSE b.ats END
+                                ORDER BY b.next_check_at NULLS FIRST, l.key IS NULL, b.origin = 'enumerated', b.id) AS n
       FROM boards AS b
       LEFT JOIN linked AS l ON l.key = CASE WHEN b.ats = 'workday' THEN 'workday:' || lower(b.config->>'host')
                                             ELSE b.ats || ':' || lower(b.slug) END
@@ -196,14 +199,16 @@ SET checked_at = EXCLUDED.checked_at, recheck_at = EXCLUDED.recheck_at, result =
     board_id = EXCLUDED.board_id;
 
 -- name: SaveBoardState :exec
--- A failed fetch keeps the validators of the last good one; a gone board loses them.
+-- A failed fetch keeps the validators of the last good one; a gone board loses them. A board deferred (not read for
+-- want of a turn, #802) keeps when it was read last and its last error.
 UPDATE boards
-SET last_crawled_at = sqlc.arg(at),
+SET last_crawled_at = CASE WHEN sqlc.arg(deferred)::boolean THEN last_crawled_at ELSE sqlc.arg(at) END,
     it_state        = sqlc.arg(it_state)::text,
     it_jobs         = sqlc.arg(it_jobs)::integer,
     failures        = sqlc.arg(failures)::smallint,
     next_check_at   = sqlc.narg(next_check_at)::timestamptz,
-    last_error      = nullif(sqlc.arg(last_error)::text, ''),
+    last_error      = CASE WHEN sqlc.arg(deferred)::boolean THEN last_error
+                           ELSE nullif(sqlc.arg(last_error)::text, '') END,
     company         = CASE WHEN sqlc.arg(company)::text <> ''
                             AND (boards.company = '' OR lower(boards.company) = lower(replace(replace(boards.slug, '-', ' '), '_', ' ')))
                            THEN sqlc.arg(company)::text
@@ -213,43 +218,40 @@ SET last_crawled_at = sqlc.arg(at),
     last_modified   = CASE WHEN sqlc.arg(it_state)::text = 'gone' THEN NULL
                            WHEN sqlc.arg(last_error)::text = '' THEN nullif(sqlc.arg(last_modified)::text, '')
                            ELSE last_modified END,
-    new_at          = CASE WHEN sqlc.arg(found_new)::boolean THEN sqlc.arg(at) ELSE new_at END
+    new_at          = CASE WHEN sqlc.arg(found_new)::boolean THEN sqlc.arg(at) ELSE new_at END,
+    memo            = CASE WHEN sqlc.arg(it_state)::text = 'gone' THEN NULL
+                           ELSE coalesce(sqlc.narg(memo)::jsonb, memo) END
 WHERE id = sqlc.arg(id);
 
 -- name: WatchBoards :many
--- Enabled boards with IT jobs a watch pass reads: busy ones (a new job since busy_since) first, at most busy_rows of
--- them, then those not read since due_before; longest unread first in each, so every board comes up in turn. At most
--- per_system boards of one system: their requests share one site and its request gap.
+-- Enabled boards with IT jobs a watch pass reads: busy ones (a new job since busy_since) and those not read since
+-- due_before, longest unread first, a busy one busy_lead_seconds ahead of its turn, so every board comes up in turn and
+-- busy ones more often. A board no pass read yet counts from its last crawl (#802). At most per_lane boards of one lane:
+-- a system, or a Workday data center; its boards share its request gap.
 WITH listed AS (
-  SELECT id, ats, slug, company, config, etag, last_modified, watched_at,
-         coalesce(new_at > sqlc.arg(busy_since)::timestamptz, false) AS busy
+  SELECT id, ats, slug, company, config, etag, last_modified, memo,
+         coalesce(watched_at, last_crawled_at) AS read_at,
+         coalesce(new_at > sqlc.arg(busy_since)::timestamptz, false) AS busy,
+         CASE WHEN ats = 'workday'
+              THEN coalesce('workday:' || substring(lower(config->>'host') FROM '(wd[0-9]+)\.myworkday'), 'workday')
+              ELSE ats END AS lane
   FROM boards
   WHERE enabled AND it_state = 'it'
-), eligible AS (
-  SELECT id, ats, slug, company, config, etag, last_modified, watched_at, busy
-  FROM (
-    SELECT id, ats, slug, company, config, etag, last_modified, watched_at, busy,
-           row_number() OVER (PARTITION BY ats ORDER BY busy DESC, watched_at NULLS FIRST, id) AS nth
-    FROM listed
-    WHERE busy OR watched_at IS NULL OR watched_at <= sqlc.arg(due_before)::timestamptz
-  ) AS ranked
-  WHERE nth <= sqlc.arg(per_system)::bigint
-), busy AS (
-  SELECT 0 AS turn, id, ats, slug, company, config, etag, last_modified, watched_at
-  FROM eligible
-  WHERE busy
-  ORDER BY watched_at NULLS FIRST, id
-  LIMIT sqlc.arg(busy_rows)
-), due AS (
-  SELECT 1 AS turn, id, ats, slug, company, config, etag, last_modified, watched_at
-  FROM eligible
-  WHERE NOT busy
-  ORDER BY watched_at NULLS FIRST, id
-  LIMIT sqlc.arg(max_rows)
+), turns AS (
+  SELECT id, ats, slug, company, config, etag, last_modified, memo, lane,
+         CASE WHEN busy THEN read_at - make_interval(secs => sqlc.arg(busy_lead_seconds)::float8)
+              ELSE read_at END AS turn_at
+  FROM listed
+  WHERE busy OR read_at IS NULL OR read_at <= sqlc.arg(due_before)::timestamptz
+), laned AS (
+  SELECT *, row_number() OVER (PARTITION BY lane ORDER BY turn_at NULLS FIRST, id) AS nth
+  FROM turns
 )
-SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified
-FROM (SELECT * FROM busy UNION ALL SELECT * FROM due) AS pass
-ORDER BY turn, watched_at NULLS FIRST, id
+SELECT id, ats, slug, company, config, coalesce(etag, '')::text AS etag, coalesce(last_modified, '')::text AS last_modified,
+       memo
+FROM laned
+WHERE nth <= sqlc.arg(per_lane)::bigint
+ORDER BY turn_at NULLS FIRST, id
 LIMIT sqlc.arg(max_rows);
 
 -- name: SaveWatched :exec
@@ -259,7 +261,8 @@ SET watched_at    = sqlc.arg(at),
     new_at        = CASE WHEN sqlc.arg(found_new)::boolean THEN sqlc.arg(at) ELSE new_at END,
     etag          = CASE WHEN sqlc.arg(failed)::boolean THEN etag ELSE nullif(sqlc.arg(etag)::text, '') END,
     last_modified = CASE WHEN sqlc.arg(failed)::boolean THEN last_modified
-                         ELSE nullif(sqlc.arg(last_modified)::text, '') END
+                         ELSE nullif(sqlc.arg(last_modified)::text, '') END,
+    memo          = coalesce(sqlc.narg(memo)::jsonb, memo)
 WHERE id = sqlc.arg(id);
 
 -- name: InsertCoverageReport :exec

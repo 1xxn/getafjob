@@ -244,7 +244,7 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		run, err := store.LatestCrawlRun(ctx)
 		return run != nil, err
 	}
-	progress := newProgressSink(store.SaveRunProgress, logger)
+	progress := newProgressSink(store.SaveRunProgress, client.Lanes, logger)
 	go progress.run(ctx, progressEvery)
 	river.AddWorker(workers, &crawlWorker{svc: discovery.NewService(store).WithImportChecker(recheck).WithProgress(progress.report), boards: store, states: store, catalog: store, client: client, portals: cfg.PortalSearches,
 		terms: preferenceTerms(pstore, logger), logger: logger, timeout: 90 * time.Minute, metrics: metrics,

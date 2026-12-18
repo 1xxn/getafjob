@@ -56,7 +56,13 @@ func (f *fakeOps) FixedSources(context.Context) ([]web.FixedSource, error) {
 
 func (f *fakeOps) CrawlActivity(_ context.Context, now time.Time) (web.CrawlActivity, error) {
 	return web.CrawlActivity{
-		Jobs: []web.CrawlJob{{Kind: "crawl", Running: true, Since: now.Add(-time.Minute)}, {Kind: "board_backlog", Since: now}},
+		Jobs: []web.CrawlJob{{Kind: "crawl", Running: true, Since: now.Add(-time.Minute)}, {Kind: "board_backlog", Since: now},
+			{Kind: "board_backlog", Queue: "slow", Since: now}},
+		Lanes: []web.CrawlLane{
+			{LaneState: discovery.LaneState{Lane: "wd5", Requests: 12, Checks: 2, RestUntil: now.Add(4 * time.Minute)},
+				Boards: 29, Oldest: now.Add(-2 * time.Hour)},
+			{LaneState: discovery.LaneState{Lane: "wd3"}, Boards: 150},
+		},
 		Runs: []discovery.Progress{{Run: 7, Kind: "crawl", Phase: discovery.PhaseRead, Sources: 640, Read: 120, Failed: 2,
 			Active: []string{"greenhouse:acme"}, Listed: 3100, Stored: 2900, New: 41, Started: now.Add(-90 * time.Second),
 			At: now}},
@@ -94,6 +100,11 @@ func TestAdminOpsPages(t *testing.T) {
 		// what the crawl queues run and how far a run is, live (#755)
 		"/admin/sources?q=x":  `data-crawl-job="board_backlog"`,
 		"/admin/sources/live": `Reading now: greenhouse:acme`,
+		// the Workday data centers: a resting one marked, the backlog of the slow queue named apart (#802)
+		"/admin/sources/live?a": `data-lane="wd5"`,
+		"/admin/sources/live?b": `Rests until`,
+		"/admin/sources/live?c": `Board backlog (Workday)`,
+		"/admin/sources/live?d": `150 boards with IT jobs, oldest read: never`,
 		// fixed sources with their open jobs, a failing one marked (#768)
 		"/admin/sources?q=y": `data-fixed="amazon"`,
 		"/admin/sources?q=z": `http_429`,

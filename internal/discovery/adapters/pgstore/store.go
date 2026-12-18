@@ -429,8 +429,10 @@ func (s *Store) EnabledBoards(ctx context.Context) ([]discovery.Board, error) {
 }
 
 // registryBoard is a board as the crawl reads it from the registry.
-func registryBoard(id int64, ats, slug, company string, cfg []byte, etag, lm, state string, itJobs int32, failures int16) discovery.Board {
-	return discovery.Board{ID: id, ATS: ats, Slug: slug, Company: company, Config: cfg,
+func registryBoard(id int64, ats, slug, company string, cfg []byte, etag, lm, state string, itJobs int32, failures int16,
+	memo []byte,
+) discovery.Board {
+	return discovery.Board{ID: id, ATS: ats, Slug: slug, Company: company, Config: cfg, Memo: memo,
 		Validators: discovery.Validators{ETag: etag, LastModified: lm},
 		Registry:   discovery.RegistryEntry{State: discovery.ITState(state), ITJobs: int(itJobs), Failures: int(failures)}}
 }
@@ -444,7 +446,8 @@ func (s *Store) CrawlBoards(ctx context.Context, now time.Time) ([]discovery.Boa
 			return err
 		}
 		for _, r := range it {
-			out = append(out, registryBoard(r.ID, r.Ats, r.Slug, r.Company, r.Config, r.Etag, r.LastModified, r.ItState, r.ItJobs, r.Failures))
+			out = append(out, registryBoard(r.ID, r.Ats, r.Slug, r.Company, r.Config, r.Etag, r.LastModified, r.ItState, r.ItJobs, r.Failures,
+				r.Memo))
 		}
 		due, err := dueBoards(ctx, qs, now, discovery.AllSystems)
 		out = append(out, due...)
@@ -470,7 +473,8 @@ func dueBoards(ctx context.Context, qs *q.Queries, now time.Time, part discovery
 		Part: string(part)})
 	out := make([]discovery.Board, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, registryBoard(r.ID, r.Ats, r.Slug, r.Company, r.Config, r.Etag, r.LastModified, r.ItState, r.ItJobs, r.Failures))
+		out = append(out, registryBoard(r.ID, r.Ats, r.Slug, r.Company, r.Config, r.Etag, r.LastModified, r.ItState, r.ItJobs, r.Failures,
+			r.Memo))
 	}
 	return out, err
 }
@@ -481,12 +485,12 @@ func (s *Store) WatchBoards(ctx context.Context, now time.Time, n int) ([]discov
 	err := s.system(ctx, func(qs *q.Queries) error {
 		n = min(max(n, 0), math.MaxInt32)
 		rows, err := qs.WatchBoards(ctx, q.WatchBoardsParams{DueBefore: now.Add(-discovery.WatchEvery),
-			BusySince: now.Add(-discovery.BusyFor), BusyRows: int32(discovery.BusyRows(n)), //nolint:gosec // bounded
-			MaxRows: int32(n), PerSystem: discovery.MaxWatchPerSystem}) //nolint:gosec // bounded
+			BusySince: now.Add(-discovery.BusyFor), BusyLeadSeconds: discovery.BusyLead.Seconds(),
+			MaxRows: int32(n), PerLane: discovery.MaxWatchPerLane}) //nolint:gosec // bounded
 		for _, r := range rows {
 			out = append(out, discovery.Board{ID: r.ID, ATS: r.Ats, Slug: r.Slug, Company: r.Company, Config: r.Config,
-				Validators: discovery.Validators{ETag: r.Etag, LastModified: r.LastModified},
-				Registry:   discovery.RegistryEntry{State: discovery.ITListed}})
+				Validators: discovery.Validators{ETag: r.Etag, LastModified: r.LastModified}, Memo: r.Memo,
+				Registry: discovery.RegistryEntry{State: discovery.ITListed}})
 		}
 		return err
 	})
@@ -498,7 +502,7 @@ func (s *Store) SaveWatched(ctx context.Context, states []discovery.BoardState, 
 	return s.system(ctx, func(qs *q.Queries) error {
 		for _, st := range states {
 			if err := qs.SaveWatched(ctx, q.SaveWatchedParams{ID: st.ID, At: &at, FoundNew: st.New, Failed: st.Error != "",
-				Etag: st.Validators.ETag, LastModified: st.Validators.LastModified}); err != nil {
+				Etag: st.Validators.ETag, LastModified: st.Validators.LastModified, Memo: memo(st.Memo)}); err != nil {
 				return err
 			}
 		}
@@ -608,13 +612,24 @@ func (s *Store) SaveBoardStates(ctx context.Context, states []discovery.BoardSta
 				Etag: st.Validators.ETag, LastModified: st.Validators.LastModified,
 				ItState: string(r.State), ItJobs: int32(min(r.ITJobs, math.MaxInt32)), //nolint:gosec // bounded
 				Failures: int16(min(r.Failures, math.MaxInt16)), NextCheckAt: r.NextCheck, //nolint:gosec // bounded
-				FoundNew: st.New,
+				FoundNew: st.New, Memo: memo(st.Memo), Deferred: discovery.Deferred(st.Error),
 			}); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// maxMemo bounds a stored memo; a larger one is not kept.
+const maxMemo = 16 << 10
+
+// memo is the memo to store: nil (keep the stored one) when there is none or it is too large.
+func memo(b []byte) []byte {
+	if len(b) == 0 || len(b) > maxMemo {
+		return nil
+	}
+	return b
 }
 
 // LatestJobID returns the newest job of the index (0: none).

@@ -1,5 +1,15 @@
 package views
 
+import "context"
+
+// laneOldest is how long ago the longest unread board of a data center was read, or "never".
+func laneOldest(ctx context.Context, ago string) string {
+	if ago == "" {
+		return T(ctx, "admin.live.lane_never")
+	}
+	return ago
+}
+
 // liveTrigger reloads the live crawl panel every 2 s while something runs or waits, else every 15 s (#755).
 func liveTrigger(active bool) string {
 	if active {
@@ -8,14 +18,17 @@ func liveTrigger(active bool) string {
 	return "every 15s"
 }
 
-// crawlJobKey names a job of the crawl queues.
-func crawlJobKey(kind string) string {
+// crawlJobKey names a job of the crawl queues; the backlog of the slow systems (Workday) has a queue of its own.
+func crawlJobKey(kind, queue string) string {
 	switch kind {
 	case "crawl":
 		return "admin.live.job.crawl"
 	case "watch":
 		return "admin.live.job.watch"
 	case "board_backlog":
+		if queue == "slow" {
+			return "admin.live.job.backlog_slow"
+		}
 		return "admin.live.job.backlog"
 	case "ats_tenants":
 		return "admin.live.job.tenants"

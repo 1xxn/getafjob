@@ -31,11 +31,13 @@ const (
 	FailedRecheck      = 24 * time.Hour      // a board outside the IT state that failed
 	GoneAfter          = 3                   // answers in a row that the board does not exist
 	PendingTries       = 3                   // reads in a row that left jobs unjudged before FailedRecheck
+	BotCheckTries      = 3                   // bot checks in a row, DeferRecheck apart, before FailedRecheck
+	DeferRecheck       = 20 * time.Minute    // a board not read for want of a turn (Deferred) or after a bot check
 	SkipMemory         = 30 * 24 * time.Hour // a job judged not IT is remembered while seen within this
 )
 
-// SlowSystems have a request gap three times HostGap (sources.siteGaps): a batch takes MaxChecksSlowSystem of their
-// boards, so every system's share takes about as long and no site waits for another.
+// SlowSystems have a request gap three times HostGap (sources.WorkdayGap): a batch takes MaxChecksSlowSystem of their
+// boards per lane (a Workday data center), so every share takes about as long and no lane waits for another.
 var SlowSystems = []string{"workday"}
 
 // MaxChecksSlowSystem is the share of a slow system.
@@ -77,6 +79,11 @@ func (e RegistryEntry) Next(o SourceOutcome, at time.Time) RegistryEntry {
 		e.State = ITUnknown
 	}
 	switch {
+	case Deferred(o.Error): // not read for want of a turn: no failure, and soon again
+		if e.State != ITListed {
+			e.NextCheck = due(DeferRecheck)
+		}
+		return e
 	case o.Error != "":
 		e.Failures++
 		switch {
@@ -86,6 +93,9 @@ func (e RegistryEntry) Next(o SourceOutcome, at time.Time) RegistryEntry {
 			e.State, e.NextCheck, e.ITJobs = ITGone, due(GoneRecheck), 0
 		case e.State == ITListed:
 			e.NextCheck = nil
+		case o.Error == BotCheck && e.Failures < BotCheckTries:
+			// Bot checks come in runs and pass within minutes (#802): another try soon, a day only after a few.
+			e.NextCheck = due(DeferRecheck)
 		default:
 			e.NextCheck = due(FailedRecheck)
 		}
