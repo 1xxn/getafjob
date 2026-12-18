@@ -68,6 +68,9 @@ type SourceError struct {
 
 func (e *SourceError) Error() string { return e.Source + ": " + e.Code }
 
+// NotReached is the code of a source a watch pass did not start within WatchBudget.
+const NotReached = "not_reached"
+
 // Report is the result of a crawl.
 type Report struct {
 	RunID  int64
@@ -160,12 +163,14 @@ func (s *Service) run(ctx context.Context, sources []Source, kind runKind) (rep 
 		rep.Errors[crawlFailed] = errorCode(err)
 		err = errors.Join(err, s.store.FinishRun(context.WithoutCancel(ctx), runID, rep.Stats, rep.Errors, s.now()))
 	}()
-	fetchCtx, budget := ctx, DetailBudget
+	fetchCtx, budget, startBy := ctx, DetailBudget, time.Time{}
 	if kind == runWatch {
+		// Sources start within WatchBudget and those started may finish within WatchGrace: a read cut short wastes
+		// its requests, one not started comes first in the next pass.
 		var cancel context.CancelFunc
-		fetchCtx, cancel = context.WithTimeout(ctx, WatchBudget)
+		fetchCtx, cancel = context.WithTimeout(ctx, WatchBudget+WatchGrace)
 		defer cancel()
-		budget = WatchDetailBudget
+		budget, startBy = WatchDetailBudget, start.Add(WatchBudget)
 	}
 	// Sources are fetched in parallel and each is stored as soon as it is read, by this goroutine alone (#757): the
 	// first jobs are in the index within seconds, not after the slowest source. Order does not matter for
@@ -177,7 +182,7 @@ func (s *Service) run(ctx context.Context, sources []Source, kind runKind) (rep 
 	defer stop()
 	results := make(chan fetched)
 	go func() {
-		s.fetchAll(fetchCtx, sources, t, func(f fetched) { results <- f })
+		s.fetchAll(fetchCtx, sources, startBy, t, func(f fetched) { results <- f })
 		close(results)
 	}()
 	st := &runState{runID: runID, rep: &rep, runs: map[string]SourceRun{}, listed: map[string]bool{},
@@ -491,12 +496,18 @@ func (s *Service) judgeStubs(ctx context.Context, items []item, now time.Time, r
 	return out, s.store.Skip(ctx, skip, now)
 }
 
-func (s *Service) fetchAll(ctx context.Context, sources []Source, t *tracker, done func(fetched)) {
+// fetchAll reads the sources by site; with a startBy, a source not started by then is not read (NotReached).
+func (s *Service) fetchAll(ctx context.Context, sources []Source, startBy time.Time, t *tracker, done func(fetched)) {
 	groups := make([]string, len(sources))
 	for i, src := range sources {
 		groups[i] = siteGroup(src.Name())
 	}
 	s.bySite(groups, func(i int) {
+		if !startBy.IsZero() && s.now().After(startBy) {
+			t.read(sources[i].Name(), 0, nil) // left for the next pass, not failed
+			done(fetched{src: sources[i], err: &SourceError{Source: sources[i].Name(), Code: NotReached}})
+			return
+		}
 		t.start(sources[i].Name())
 		b, err := sources[i].Fetch(ctx)
 		t.read(sources[i].Name(), len(b.Postings), err)

@@ -13,7 +13,8 @@ const (
 	// MaxWatchPerSystem caps the boards of one system per pass: they share one site, read one request a second
 	// (sources.HostGap) plus the answer, so 135 Personio boards ran past WatchBudget and took the others with them.
 	MaxWatchPerSystem = 75
-	WatchBudget       = 5 * time.Minute // reading the sources
+	WatchBudget       = 5 * time.Minute // starting to read the sources
+	WatchGrace        = 3 * time.Minute // for the reads started to finish
 	WatchDetailBudget = 3 * time.Minute // loading the details of new jobs
 )
 

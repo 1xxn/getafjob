@@ -127,7 +127,7 @@ func inTurn(list []string, n int, k uint64) []string {
 func watchStates(boards map[string]discovery.Board, rep discovery.Report) []discovery.BoardState {
 	out := make([]discovery.BoardState, 0, len(boards))
 	for name, b := range boards {
-		if rep.Errors[name] == "timeout" {
+		if e := rep.Errors[name]; e == "timeout" || e == discovery.NotReached {
 			continue
 		}
 		out = append(out, discovery.BoardState{ID: b.ID, Error: rep.Errors[name], Validators: rep.Validators[name],

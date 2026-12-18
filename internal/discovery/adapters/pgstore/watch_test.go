@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -75,6 +76,48 @@ func TestWatch(t *testing.T) {
 	if active, err := st.ActiveCrawlRun(ctx, now.Add(-time.Hour)); err != nil || active != nil {
 		t.Fatalf("a running pass shows as a crawl: %+v, %v", active, err)
 	}
+}
+
+// A pass starts no source after WatchBudget: it reports it not reached and closes none of its jobs, so its
+// read is not cut short and it comes first in the next pass.
+func TestWatchNotReached(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := context.Background()
+	start := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	var clock atomic.Int64
+	clock.Store(start.UnixNano())
+	st := pgstore.New(pool)
+	svc := discovery.NewService(st).WithParallelism(1).WithClock(func() time.Time { return time.Unix(0, clock.Load()).UTC() })
+	acme := &source{name: "greenhouse:acme", batch: discovery.Batch{Complete: true, Postings: []discovery.Posting{
+		posting("greenhouse:acme", "1", "ACME GmbH", "Backend Engineer", "Berlin"),
+	}}}
+	if _, err := svc.Crawl(ctx, []discovery.Source{acme}); err != nil {
+		t.Fatal(err)
+	}
+	long := &clockSource{source: source{name: "greenhouse:long", batch: discovery.Batch{Complete: true}},
+		advance: func() { clock.Store(start.Add(discovery.WatchBudget + time.Minute).UnixNano()) }}
+	acme.batch.Postings = nil // would close job 1 if read
+	rep, err := svc.Watch(ctx, []discovery.Source{long, acme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Errors["greenhouse:long"] != "" || rep.Errors["greenhouse:acme"] != discovery.NotReached || rep.Stats.Closed != 0 {
+		t.Fatalf("pass: errors %v, stats %+v", rep.Errors, rep.Stats)
+	}
+	if mustLoad(t, pool, "greenhouse:acme", "1").Status != "open" {
+		t.Error("a source not reached closed its jobs")
+	}
+}
+
+// clockSource moves the clock while it is read.
+type clockSource struct {
+	source
+	advance func()
+}
+
+func (s *clockSource) Fetch(ctx context.Context) (discovery.Batch, error) {
+	s.advance()
+	return s.source.Fetch(ctx)
 }
 
 // A backlog read adds the jobs of the boards it reads and close the gone ones; crawl status and schedule keep

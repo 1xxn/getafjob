@@ -42,6 +42,43 @@ func (CrawlArgs) InsertOpts() river.InsertOpts {
 			rivertype.JobStateRetryable, rivertype.JobStateScheduled}}}
 }
 
+// CrawlDueArgs checks whether the scheduled crawl is due (#800): the interval counts from the start of the last
+// crawl, so restarts and deploys do not push it back as a periodic job of its own would.
+type CrawlDueArgs struct{}
+
+// Kind implements river.JobArgs.
+func (CrawlDueArgs) Kind() string { return "crawl_due" }
+
+// crawlDueWorker queues a scheduled crawl once interval has passed since the last crawl started. Before the first
+// crawl, which is started by hand, and while a crawl waits or runs it does nothing.
+type crawlDueWorker struct {
+	river.WorkerDefaults[CrawlDueArgs]
+	interval time.Duration
+	last     func(context.Context) (time.Time, bool, error)
+	busy     func(context.Context) (bool, error)
+	insert   func(context.Context, river.JobArgs) error // nil: the client of the job
+	now      func() time.Time
+}
+
+func (w *crawlDueWorker) Work(ctx context.Context, _ *river.Job[CrawlDueArgs]) error {
+	at, ok, err := w.last(ctx)
+	if err != nil || !ok || w.now().Sub(at) < w.interval {
+		return err
+	}
+	if busy, err := w.busy(ctx); err != nil || busy {
+		return err
+	}
+	if w.insert != nil {
+		return w.insert(ctx, CrawlArgs{})
+	}
+	c, err := river.ClientFromContextSafely[pgx.Tx](ctx)
+	if err != nil {
+		return err
+	}
+	_, err = c.Insert(ctx, CrawlArgs{}, nil)
+	return err
+}
+
 // crawlWorker runs a crawl over the built-in sources and every enabled board.
 type crawlWorker struct {
 	river.WorkerDefaults[CrawlArgs]
@@ -671,6 +708,9 @@ func (w *cleanupWorker) Work(ctx context.Context, _ *river.Job[CleanupArgs]) err
 	return nil
 }
 
+// crawlDueEvery is how often the worker checks whether the scheduled crawl is due.
+const crawlDueEvery = 5 * time.Minute
+
 // periodicJobs schedules the crawl and the watch pass (unless their interval is 0), the cleanup, the recovery of stuck submits and the handoff watch; all also run
 // once at start.
 func periodicJobs(cfg config.Config) []*river.PeriodicJob {
@@ -694,9 +734,10 @@ func periodicJobs(cfg config.Config) []*river.PeriodicJob {
 			func() (river.JobArgs, *river.InsertOpts) { return EmailBundleArgs{}, nil }, start),
 	}
 	if cfg.CrawlInterval > 0 {
-		// Not on start: a deploy or restart never starts a crawl, and the first one is always started by hand.
-		jobs = append(jobs, river.NewPeriodicJob(river.PeriodicInterval(cfg.CrawlInterval),
-			func() (river.JobArgs, *river.InsertOpts) { return CrawlArgs{}, nil }, nil),
+		// The crawl is due CrawlInterval after the last one started, checked every few minutes and on start; the
+		// first crawl is always started by hand.
+		jobs = append(jobs, river.NewPeriodicJob(river.PeriodicInterval(crawlDueEvery),
+			func() (river.JobArgs, *river.InsertOpts) { return CrawlDueArgs{}, nil }, start),
 			// On start too: it only reads the index when there is a new one, and restarts must not starve it.
 			river.NewPeriodicJob(river.PeriodicInterval(24*time.Hour),
 				func() (river.JobArgs, *river.InsertOpts) { return TenantsArgs{}, nil }, start),
