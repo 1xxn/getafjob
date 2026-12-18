@@ -1,0 +1,12 @@
+{
+  "total": 30,
+  "jobPostings": [
+    {"title": "Cloud Engineer", "externalPath": "/job/Madison/Cloud-Engineer_R-91", "locationsText": "Madison", "postedOn": "Posted Today"}
+  ],
+  "facets": [
+    {"facetParameter": "locationMainGroup", "values": [
+      {"facetParameter": "locationCountry", "values": [{"descriptor": "United States of America", "id": "us", "count": 30}]},
+      {"facetParameter": "locations", "values": [{"descriptor": "Madison", "id": "m", "count": 28}, {"descriptor": "Remote - US", "id": "ru", "count": 2}]}
+    ]}
+  ]
+}

@@ -674,6 +674,30 @@ func TestWorkdaySharedHost(t *testing.T) {
 	}
 }
 
+// A Workday site with more jobs than one page is searched for its countries in the region and, apart, its remote
+// locations in the region, each job once; a site whose facets name nothing in the region costs one request.
+func TestWorkdayRegionFacets(t *testing.T) {
+	const api = "POST https://muster.wd3.myworkdayjobs.com/wday/cxs/muster/External/jobs"
+	cfg := `{"host":"muster.wd3.myworkdayjobs.com","site":"External"}`
+	c, _ := client(t, "workday-facets", map[string][]string{api: {"first.json", "region.json", "remote.json"}})
+	b, err := board(t, c, "workday", "muster", "Muster AG", cfg).Fetch(context.Background())
+	if err != nil || !b.Complete {
+		t.Fatalf("complete %v, %v", b.Complete, err)
+	}
+	var ids []string
+	for _, p := range b.Postings {
+		ids = append(ids, p.ExternalID)
+	}
+	if got := strings.Join(ids, " "); got != "R-1 R-2 R-3 R-4 R-5 R-6" {
+		t.Errorf("jobs %s", got)
+	}
+	c, _ = client(t, "workday-facets", map[string][]string{api: {"elsewhere.json"}})
+	b, err = board(t, c, "workday", "muster", "Muster AG", cfg).Fetch(context.Background())
+	if err != nil || !b.Complete || len(b.Postings) != 0 {
+		t.Errorf("elsewhere: %d jobs, complete %v, %v", len(b.Postings), b.Complete, err)
+	}
+}
+
 // A Career Site Builder site that renders its results in the browser is read through its JSON job search; URL titles
 // come percent-encoded and with entities and are escaped again (#768).
 func TestSuccessFactorsJSONSearch(t *testing.T) {

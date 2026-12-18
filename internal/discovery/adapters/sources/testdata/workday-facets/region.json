@@ -1,0 +1,10 @@
+{
+  "total": 5,
+  "jobPostings": [
+    {"title": "Backend Engineer", "externalPath": "/job/Berlin/Backend-Engineer_R-1", "locationsText": "Berlin", "postedOn": "Posted Today"},
+    {"title": "Data Engineer", "externalPath": "/job/Berlin/Data-Engineer_R-2", "locationsText": "Berlin", "postedOn": "Posted Today"},
+    {"title": "Site Reliability Engineer", "externalPath": "/job/Wien/SRE_R-3", "locationsText": "Wien", "postedOn": "Posted Today"},
+    {"title": "Platform Engineer", "externalPath": "/job/Berlin/Platform-Engineer_R-4", "locationsText": "2 Locations", "postedOn": "Posted Today"},
+    {"title": "Cloud Engineer", "externalPath": "/job/Berlin/Cloud-Engineer_R-5", "locationsText": "Berlin", "postedOn": "Posted Today"}
+  ]
+}
