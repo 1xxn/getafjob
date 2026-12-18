@@ -61,7 +61,7 @@ const (
 	HostPause    = 30 * time.Minute
 	MaxHostPause = 6 * time.Hour
 	LanePause    = 2 * time.Minute
-	MaxLanePause = 30 * time.Minute
+	MaxLanePause = 10 * time.Minute // wd1 checked three probes in a row and then answered eight requests in a row
 	LaneRepeat   = 10 * time.Minute
 )
 
