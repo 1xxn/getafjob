@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 )
 
 type named string
@@ -68,9 +69,18 @@ func TestBySite(t *testing.T) {
 		})
 		close(done)
 	}()
-	for range 3 { // while greenhouse waits with its slots full
+	for range 3 { // while greenhouse waits
 		<-others
 	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) { // its slots fill
+		mu.Lock()
+		full := running == SiteSlots
+		mu.Unlock()
+		if full || time.Now().After(deadline) {
+			break
+		}
+	}
+	time.Sleep(20 * time.Millisecond) // a fifth would start now if it could
 	close(release)
 	<-done
 	if most != SiteSlots {
