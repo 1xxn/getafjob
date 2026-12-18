@@ -433,14 +433,21 @@ func (w *careerSitesWorker) run(ctx context.Context) error {
 // BacklogArgs reads the due boards outside the IT state between crawls (#754), a batch at a time until none is
 // due: a crawl reads only MaxBoardChecks of them, so a fresh index read would take dozens of crawls. Queued after
 // each crawl and whenever boards join the registry.
-type BacklogArgs struct{}
+type BacklogArgs struct {
+	Slow bool `json:"slow,omitempty"` // the SlowSystems alone, on their own queue (discovery.SlowOnly)
+}
 
 // Kind implements river.JobArgs.
 func (BacklogArgs) Kind() string { return "board_backlog" }
 
-// InsertOpts runs backlog reads on the crawl queue, after a waiting crawl; at most one waits or runs.
-func (BacklogArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: queue.Crawl, Priority: backlogPriority, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{
+// InsertOpts runs backlog reads on the crawl queue, after a waiting crawl, and those of the slow systems on their own
+// queue beside them; at most one of each waits or runs.
+func (a BacklogArgs) InsertOpts() river.InsertOpts {
+	q := queue.Crawl
+	if a.Slow {
+		q = queue.Slow
+	}
+	return river.InsertOpts{Queue: q, Priority: backlogPriority, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{ByArgs: true,
 		ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
 			rivertype.JobStateRetryable, rivertype.JobStateScheduled}}}
 }
@@ -448,8 +455,10 @@ func (BacklogArgs) InsertOpts() river.InsertOpts {
 // queueBacklog queues a backlog read from a running job; a failure only leaves the boards to the next crawl.
 func queueBacklog(ctx context.Context, logger *slog.Logger) {
 	if c, err := river.ClientFromContextSafely[pgx.Tx](ctx); err == nil {
-		if _, err := c.Insert(ctx, BacklogArgs{}, nil); err != nil {
-			logger.WarnContext(ctx, "backlog read not queued", "err", err)
+		for _, a := range []BacklogArgs{{}, {Slow: true}} {
+			if _, err := c.Insert(ctx, a, nil); err != nil {
+				logger.WarnContext(ctx, "backlog read not queued", "err", err)
+			}
 		}
 	}
 }
@@ -463,6 +472,7 @@ type backlogWorker struct {
 	latest  func(context.Context) (int64, error)
 	crawled func(context.Context) (bool, error)
 	waiting func(context.Context) (bool, error)
+	busy    func(context.Context) (bool, error)
 	logger  *slog.Logger
 }
 
@@ -471,17 +481,22 @@ func (w *backlogWorker) Timeout(*river.Job[BacklogArgs]) time.Duration {
 	return 45 * time.Minute
 }
 
-func (w *backlogWorker) Work(ctx context.Context, _ *river.Job[BacklogArgs]) error {
+func (w *backlogWorker) Work(ctx context.Context, job *river.Job[BacklogArgs]) error {
 	if err := afterFirstCrawl(ctx, w.crawled); err != nil {
 		return err
 	}
-	return stepAside(ctx, w.waiting, yieldPoll, w.batch)
+	if job.Args.Slow { // beside the other backlog reads, but never beside a crawl: it reads due boards too
+		return besideCrawl(ctx, w.busy, func(ctx context.Context) error { return w.batch(ctx, discovery.SlowOnly) })
+	}
+	return stepAside(ctx, w.waiting, yieldPoll, func(ctx context.Context) error {
+		return w.batch(ctx, discovery.FastSystems)
+	})
 }
 
-// batch reads one batch of due boards and comes back for the next (a snooze uses no attempt) while the batch moved
-// boards out of the due ones; boards that stay due (details left) wait for the next crawl.
-func (w *backlogWorker) batch(ctx context.Context) error {
-	list, err := w.boards.DueBoards(ctx, time.Now())
+// batch reads one batch of due boards of part and comes back for the next (a snooze uses no attempt) while the batch
+// moved boards out of the due ones; boards that stay due (details left) wait for the next crawl.
+func (w *backlogWorker) batch(ctx context.Context, part discovery.Part) error {
+	list, err := w.boards.DueBoards(ctx, time.Now(), part)
 	if err != nil {
 		return err
 	}
@@ -691,7 +706,9 @@ func periodicJobs(cfg config.Config) []*river.PeriodicJob {
 			// On start and every hour: every restart cancels the running backlog read and costs it an attempt, so
 			// after three it was discarded until the next crawl. At most one waits or runs; with no due board it ends.
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour),
-				func() (river.JobArgs, *river.InsertOpts) { return BacklogArgs{}, nil }, start))
+				func() (river.JobArgs, *river.InsertOpts) { return BacklogArgs{}, nil }, start),
+			river.NewPeriodicJob(river.PeriodicInterval(time.Hour),
+				func() (river.JobArgs, *river.InsertOpts) { return BacklogArgs{Slow: true}, nil }, start))
 	}
 	if cfg.WatchInterval > 0 {
 		// A pass does nothing before the first crawl (ADR 0028).

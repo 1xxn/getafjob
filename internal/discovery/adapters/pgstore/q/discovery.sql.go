@@ -258,15 +258,17 @@ FROM (SELECT b.id, b.ats, b.slug, b.company, b.config, coalesce(b.etag, '')::tex
       FROM boards AS b
       LEFT JOIN linked AS l ON l.key = CASE WHEN b.ats = 'workday' THEN 'workday:' || lower(b.config->>'host')
                                             ELSE b.ats || ':' || lower(b.slug) END
-      WHERE b.enabled AND b.it_state <> 'it' AND (b.next_check_at IS NULL OR b.next_check_at <= $1)) due
-WHERE n <= CASE WHEN ats = ANY($2::text[]) THEN $3::bigint
-                ELSE $4::bigint END
+      WHERE b.enabled AND b.it_state <> 'it' AND (b.next_check_at IS NULL OR b.next_check_at <= $1)
+        AND ($2::text = '' OR (b.ats = ANY($3::text[])) = ($2::text = 'slow'))) due
+WHERE n <= CASE WHEN ats = ANY($3::text[]) THEN $4::bigint
+                ELSE $5::bigint END
 ORDER BY n, next_check_at NULLS FIRST, enumerated, id
-LIMIT $5
+LIMIT $6
 `
 
 type DueBoardsParams struct {
 	Now          *time.Time
+	Part         string
 	Slow         []string
 	SlowMax      int64
 	MaxPerSystem int64
@@ -288,10 +290,12 @@ type DueBoardsRow struct {
 
 // Enabled boards without IT jobs that are due at now, at most max_per_system per system and slow_max per slow system
 // (a longer request gap): of each system new ones first, among them those that open jobs link to (a hint of jobs in
-// the region), then the catalog and admin boards before enumerated tenants (#694). Systems take turns.
+// the region), then the catalog and admin boards before enumerated tenants (#694). Systems take turns. part ”
+// takes every system, 'slow' only the slow ones, any other only the others.
 func (q *Queries) DueBoards(ctx context.Context, arg DueBoardsParams) ([]DueBoardsRow, error) {
 	rows, err := q.db.Query(ctx, dueBoards,
 		arg.Now,
+		arg.Part,
 		arg.Slow,
 		arg.SlowMax,
 		arg.MaxPerSystem,

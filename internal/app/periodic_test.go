@@ -20,7 +20,7 @@ import (
 func TestPeriodicJobsWithoutCrawl(t *testing.T) {
 	with := periodicJobs(config.Config{CrawlInterval: 6 * time.Hour, WatchInterval: 10 * time.Minute})
 	without := periodicJobs(config.Config{})
-	if len(with) != len(without)+5 {
+	if len(with) != len(without)+6 {
 		t.Fatalf("jobs with crawl %d, without %d", len(with), len(without))
 	}
 }
@@ -150,14 +150,18 @@ func TestCrawlsGoFirst(t *testing.T) {
 func TestBacklogEndsWithoutDueBoards(t *testing.T) {
 	w := &backlogWorker{boards: noBoards{}, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	// svc is nil: touching it would panic, so a nil error shows the job ended before reading.
-	if err := w.Work(t.Context(), &river.Job[BacklogArgs]{}); err != nil {
-		t.Fatalf("no due board: %v", err)
+	for _, slow := range []bool{false, true} {
+		if err := w.Work(t.Context(), &river.Job[BacklogArgs]{Args: BacklogArgs{Slow: slow}}); err != nil {
+			t.Fatalf("no due board (slow %v): %v", slow, err)
+		}
 	}
 }
 
 type noBoards struct{}
 
-func (noBoards) DueBoards(context.Context, time.Time) ([]discovery.Board, error) { return nil, nil }
+func (noBoards) DueBoards(context.Context, time.Time, discovery.Part) ([]discovery.Board, error) {
+	return nil, nil
+}
 
 func TestJobQueueAssignments(t *testing.T) {
 	cases := []struct {
@@ -166,6 +170,8 @@ func TestJobQueueAssignments(t *testing.T) {
 		want string
 	}{
 		{"inbox", (InboxArgs{}).InsertOpts().Queue, queue.Mail},
+		{"board_backlog", (BacklogArgs{}).InsertOpts().Queue, queue.Crawl},
+		{"board_backlog slow", (BacklogArgs{Slow: true}).InsertOpts().Queue, queue.Slow},
 		{"daily_summary", (DailySummaryArgs{}).InsertOpts().Queue, queue.Mail},
 		{"search_alert", (SearchAlertArgs{}).InsertOpts().Queue, queue.Mail},
 		{"email_bundles", (EmailBundleArgs{}).InsertOpts().Queue, queue.Mail},

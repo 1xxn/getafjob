@@ -110,7 +110,8 @@ FROM boards WHERE enabled AND it_state = 'it' ORDER BY id;
 -- name: DueBoards :many
 -- Enabled boards without IT jobs that are due at now, at most max_per_system per system and slow_max per slow system
 -- (a longer request gap): of each system new ones first, among them those that open jobs link to (a hint of jobs in
--- the region), then the catalog and admin boards before enumerated tenants (#694). Systems take turns.
+-- the region), then the catalog and admin boards before enumerated tenants (#694). Systems take turns. part ''
+-- takes every system, 'slow' only the slow ones, any other only the others.
 WITH linked AS (
   SELECT DISTINCT
          CASE WHEN host LIKE '%.myworkdayjobs.com' OR host LIKE '%.myworkdaysite.com' THEN 'workday:' || host
@@ -141,7 +142,8 @@ FROM (SELECT b.id, b.ats, b.slug, b.company, b.config, coalesce(b.etag, '')::tex
       FROM boards AS b
       LEFT JOIN linked AS l ON l.key = CASE WHEN b.ats = 'workday' THEN 'workday:' || lower(b.config->>'host')
                                             ELSE b.ats || ':' || lower(b.slug) END
-      WHERE b.enabled AND b.it_state <> 'it' AND (b.next_check_at IS NULL OR b.next_check_at <= sqlc.arg(now))) due
+      WHERE b.enabled AND b.it_state <> 'it' AND (b.next_check_at IS NULL OR b.next_check_at <= sqlc.arg(now))
+        AND (sqlc.arg(part)::text = '' OR (b.ats = ANY(sqlc.arg(slow)::text[])) = (sqlc.arg(part)::text = 'slow'))) due
 WHERE n <= CASE WHEN ats = ANY(sqlc.arg(slow)::text[]) THEN sqlc.arg(slow_max)::bigint
                 ELSE sqlc.arg(max_per_system)::bigint END
 ORDER BY n, next_check_at NULLS FIRST, enumerated, id

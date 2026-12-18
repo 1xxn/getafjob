@@ -811,9 +811,20 @@ func TestDueBoardsLinkedFirst(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	due, err := st.DueBoards(ctx, now)
+	due, err := st.DueBoards(ctx, now, discovery.AllSystems)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for part, want := range map[discovery.Part]string{discovery.FastSystems: "greenhouse", discovery.SlowOnly: "workday"} {
+		list, err := st.DueBoards(ctx, now, part)
+		if err != nil || len(list) == 0 {
+			t.Fatalf("%s: %d boards, %v", part, len(list), err)
+		}
+		for _, b := range list {
+			if b.ATS != want {
+				t.Errorf("%s part lists %s", part, b.ATS)
+			}
+		}
 	}
 	var greenhouse, workday []string
 	for _, b := range due {
@@ -902,7 +913,7 @@ func TestCrawlBoardsRegistry(t *testing.T) {
 		t.Errorf("IT board = %+v", got[0])
 	}
 	// A backlog read reads the due ones alone, with the same limits (#754).
-	due, err := st.DueBoards(ctx, now)
+	due, err := st.DueBoards(ctx, now, discovery.AllSystems)
 	if err != nil {
 		t.Fatal(err)
 	}

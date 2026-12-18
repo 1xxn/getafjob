@@ -21,8 +21,10 @@ const (
 	// Discover runs the index read and the career site search beside the backlog reads: they ask other sites. Never
 	// beside a crawl.
 	Discover = "discover"
-	Apply    = "apply"
-	Mail     = "mail"
+	// Slow runs the backlog reads of the systems with a long request gap beside the others (discovery.SlowOnly).
+	Slow  = "slow"
+	Apply = "apply"
+	Mail  = "mail"
 )
 
 // Client is the River client used by the worker (and, for inserts only, by serve).
@@ -75,6 +77,7 @@ func NewWorker(pool *pgxpool.Pool, o Options) (*Client, error) {
 			Crawl:              {MaxWorkers: 1},
 			Watch:              {MaxWorkers: 1},
 			Discover:           {MaxWorkers: 1},
+			Slow:               {MaxWorkers: 1},
 			Apply:              {MaxWorkers: 2},
 			Mail:               {MaxWorkers: 2},
 		},
