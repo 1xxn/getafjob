@@ -121,6 +121,8 @@ services:
       # Time between scheduled crawls; the schedule starts after the first crawl someone starts by hand. 0: none.
       GETAFJOB_CRAWL_INTERVAL: ${GETAFJOB_CRAWL_INTERVAL:-6h}
       GETAFJOB_WATCH_INTERVAL: ${GETAFJOB_WATCH_INTERVAL:-10m}
+      # Keep Workday's cookies (a measured trial, #802); off unless set.
+      GETAFJOB_SOURCE_COOKIES: ${GETAFJOB_SOURCE_COOKIES:-false}
     secrets: [db_app_password, master_key, smtp_url]
     volumes:
       - blobs:/var/lib/getafjob/blobs

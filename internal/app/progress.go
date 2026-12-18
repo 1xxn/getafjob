@@ -18,11 +18,14 @@ type progressSink struct {
 	mu     sync.Mutex
 	latest map[int64]discovery.Progress
 	save   func(context.Context, discovery.Progress) error
+	lanes  func(time.Time) []discovery.LaneState // the Workday lanes at a time, saved with each progress (#802)
 	logger *slog.Logger
 }
 
-func newProgressSink(save func(context.Context, discovery.Progress) error, logger *slog.Logger) *progressSink {
-	return &progressSink{latest: map[int64]discovery.Progress{}, save: save, logger: logger}
+func newProgressSink(save func(context.Context, discovery.Progress) error, lanes func(time.Time) []discovery.LaneState,
+	logger *slog.Logger,
+) *progressSink {
+	return &progressSink{latest: map[int64]discovery.Progress{}, save: save, lanes: lanes, logger: logger}
 }
 
 // report keeps p as the latest progress of its run; it never waits for the database.
@@ -38,7 +41,12 @@ func (s *progressSink) flush(ctx context.Context) {
 	pending := s.latest
 	s.latest = map[int64]discovery.Progress{}
 	s.mu.Unlock()
+	var lanes []discovery.LaneState
+	if s.lanes != nil && len(pending) > 0 {
+		lanes = s.lanes(time.Now())
+	}
 	for _, p := range pending {
+		p.Lanes = lanes
 		if err := s.save(ctx, p); err != nil {
 			s.logger.WarnContext(ctx, "crawl progress not saved", "run", p.Run, "err", err)
 		}

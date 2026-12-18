@@ -8,20 +8,30 @@ import (
 
 // Progress is how far a run is, for an admin to watch live (#755).
 type Progress struct {
-	Run         int64     `json:"run"`
-	Kind        string    `json:"kind"`  // crawl, watch or backlog
-	Phase       string    `json:"phase"` // read, details, close or done
-	Sources     int       `json:"sources"`
-	Read        int       `json:"read"`   // sources answered or failed
-	Failed      int       `json:"failed"` // of them failed
-	Active      []string  `json:"active,omitempty"`
-	Listed      int       `json:"listed"`       // postings the read sources listed
-	DetailsTodo int       `json:"details_todo"` // detail requests planned so far
-	Details     int       `json:"details"`      // of them done, loaded or failed
-	Stored      int       `json:"stored"`       // postings stored
-	New         int       `json:"new"`
-	Started     time.Time `json:"started"`
-	At          time.Time `json:"at"`
+	Run         int64       `json:"run"`
+	Kind        string      `json:"kind"`  // crawl, watch or backlog
+	Phase       string      `json:"phase"` // read, details, close or done
+	Sources     int         `json:"sources"`
+	Read        int         `json:"read"`   // sources answered or failed
+	Failed      int         `json:"failed"` // of them failed
+	Active      []string    `json:"active,omitempty"`
+	Listed      int         `json:"listed"`       // postings the read sources listed
+	DetailsTodo int         `json:"details_todo"` // detail requests planned so far
+	Details     int         `json:"details"`      // of them done, loaded or failed
+	Stored      int         `json:"stored"`       // postings stored
+	New         int         `json:"new"`
+	Started     time.Time   `json:"started"`
+	At          time.Time   `json:"at"`
+	Lanes       []LaneState `json:"lanes,omitempty"` // the Workday lanes when this was saved
+}
+
+// LaneState is what one Workday data center did lately (#802): requests sent in the last 10 minutes, bot checks met
+// in the last hour, and until when it rests after one.
+type LaneState struct {
+	Lane      string    `json:"lane"`
+	Requests  int       `json:"requests"`
+	Checks    int       `json:"checks"`
+	RestUntil time.Time `json:"rest_until,omitzero"`
 }
 
 // Progress phases: sources are read and stored one by one, then the details they left are loaded, then gone jobs
@@ -81,7 +91,7 @@ func (t *tracker) read(name string, listed int, err error) {
 		}
 		p.Read++
 		p.Listed += listed
-		if err != nil {
+		if err != nil && !Deferred(errorCode(err)) { // a source without a turn did not fail
 			p.Failed++
 		}
 	})

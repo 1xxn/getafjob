@@ -12,6 +12,13 @@ type Batch struct {
 	// NotModified: the source answered 304, nothing changed since the last crawl (no postings).
 	NotModified bool
 	Validators  Validators // for the next conditional request
+	Memo        []byte     // what the source keeps for its next read (Memoizer); nil keeps the last one
+}
+
+// Memoizer is a source that keeps something between reads, such as the searches a Workday board's facets gave
+// (#802); it gets the memo of its last successful read before it is read.
+type Memoizer interface {
+	SetMemo(memo []byte)
 }
 
 // Validators are the HTTP cache validators of a source's last answer.
@@ -106,6 +113,7 @@ type Board struct {
 	Company    string
 	Config     []byte
 	Validators Validators
+	Memo       []byte // see Memoizer
 	Registry   RegistryEntry
 }
 
@@ -115,6 +123,7 @@ type BoardState struct {
 	ID         int64
 	Company    string
 	Validators Validators
+	Memo       []byte // nil keeps the last one
 	Error      string
 	Registry   RegistryEntry
 	New        bool
@@ -162,7 +171,8 @@ type Watchlist interface {
 	// LatestJobID returns the newest job of the index (0: none); the jobs a pass adds come after it.
 	LatestJobID(ctx context.Context) (int64, error)
 	// WatchBoards lists at most n enabled boards with IT jobs that a pass at now reads: the busy ones (a new job
-	// within BusyFor) first, BusyRows(n) at most, then those no pass read for WatchEvery; longest unread first.
+	// within BusyFor) and those no pass read for WatchEvery, longest unread first, a busy one BusyLead ahead of its
+	// turn, at most MaxWatchPerLane of one lane.
 	WatchBoards(ctx context.Context, now time.Time, n int) ([]Board, error)
 	// SaveWatched records when a pass read the boards, their validators (unless the read failed) and new jobs; the
 	// registry state stays with the crawl.

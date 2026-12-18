@@ -547,6 +547,26 @@ type Workday struct {
 	c                                   *Client
 	host, tenant, site, search, company string
 	max                                 int
+	memo                                workdayMemo
+}
+
+// workdayMemo is what a Workday board keeps between reads (#802): the searches its facets gave at At. A read within
+// WorkdayMemoFor runs them at once and skips the unfiltered first page, one request of every two or three.
+type workdayMemo struct {
+	At      time.Time             `json:"at"`
+	Queries []map[string][]string `json:"queries,omitempty"`
+}
+
+// WorkdayMemoFor is how long a board's searches are used before its facets are read again: a job filed under a new
+// location of the region shows up within it at the latest.
+const WorkdayMemoFor = 6 * time.Hour
+
+// SetMemo implements discovery.Memoizer; a memo that does not parse is ignored.
+func (s *Workday) SetMemo(b []byte) {
+	var m workdayMemo
+	if len(b) > 0 && json.Unmarshal(b, &m) == nil {
+		s.memo = m
+	}
 }
 
 // workdayMax caps one site's list unless the board config sets "max".
@@ -558,6 +578,14 @@ var english = http.Header{"Accept-Language": {"en"}}
 
 // Name implements discovery.Source.
 func (s *Workday) Name() string { return "workday:" + s.tenant + "/" + s.site }
+
+// Lane implements discovery.Laned: the boards of one data center share its lane (#802).
+func (s *Workday) Lane() string {
+	if dc := workdayDC(s.host); dc != "" {
+		return "workday:" + dc
+	}
+	return ""
+}
 
 // jobURL is a job's public page: on a tenant's own host under its site, on the shared host under
 // /recruiting/<tenant>/<site>.
@@ -600,39 +628,70 @@ var workdayOpen = regexp.MustCompile(`(?i)remote|anywhere|virtual|home|telework|
 
 // Fetch implements discovery.Source. A site with more jobs than one page is searched only for its jobs in the region
 // (workdayFilters) when its facets account for every job: a page holds at most 20 jobs at Workday's request gap, and
-// most tenants list hundreds of jobs elsewhere.
+// most tenants list hundreds of jobs elsewhere. The searches are kept (Batch.Memo) and used for WorkdayMemoFor; one
+// that comes back empty sends the read back to the facets.
 func (s *Workday) Fetch(ctx context.Context) (discovery.Batch, error) {
 	limit := s.max
 	if limit <= 0 {
 		limit = workdayMax
 	}
+	if m := s.memo; len(m.Queries) > 0 && time.Since(m.At) < WorkdayMemoFor {
+		b, ok, err := s.searches(ctx, m.Queries, limit, nil)
+		if err != nil || ok {
+			return b, err
+		}
+	}
 	first, err := s.page(ctx, nil, 0)
 	if err != nil {
 		return discovery.Batch{}, err
 	}
-	seen := map[string]bool{}
+	memo := workdayMemo{At: time.Now().UTC()}
 	queries, ok := workdayFilters(first)
 	if !ok || first.Total <= len(first.Postings) {
-		out, complete, err := s.all(ctx, nil, first, nil, seen, limit)
+		out, complete, err := s.all(ctx, nil, first, nil, map[string]bool{}, limit)
 		if err != nil {
 			return discovery.Batch{}, err
 		}
-		return discovery.Batch{Postings: out, Complete: complete}, nil
+		return discovery.Batch{Postings: out, Complete: complete, Memo: memoJSON(memo)}, nil
 	}
+	memo.Queries = queries
+	b, _, err := s.searches(ctx, queries, limit, &first)
+	b.Memo = memoJSON(memo)
+	return b, err
+}
+
+// searches lists the jobs of queries; ok is false when one of them found nothing although it had jobs when its facets
+// were read (first is nil: a search from the memo).
+func (s *Workday) searches(ctx context.Context, queries []map[string][]string, limit int, first *workdayPage) (
+	b discovery.Batch, ok bool, err error,
+) {
 	var out []discovery.Posting
+	seen := map[string]bool{}
 	complete := true
 	for _, f := range queries {
 		page, err := s.page(ctx, f, 0)
 		if err != nil {
-			return discovery.Batch{}, err
+			return discovery.Batch{}, false, err
+		}
+		if first == nil && page.Total == 0 {
+			return discovery.Batch{}, false, nil
 		}
 		var done bool
 		if out, done, err = s.all(ctx, f, page, out, seen, limit); err != nil {
-			return discovery.Batch{}, err
+			return discovery.Batch{}, false, err
 		}
 		complete = complete && done
 	}
-	return discovery.Batch{Postings: out, Complete: complete}, nil
+	return discovery.Batch{Postings: out, Complete: complete}, true, nil
+}
+
+// memoJSON encodes a memo; nil (keep the old one) when it does not encode.
+func memoJSON(m workdayMemo) []byte {
+	b, err := json.Marshal(m)
+	if err != nil {
+		return nil
+	}
+	return b
 }
 
 // workdayFilters picks the searches that list a site's jobs in the region (ADR 0038): with a country facet that

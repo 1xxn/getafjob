@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -51,16 +52,20 @@ func TestWatchSearches(t *testing.T) {
 	}
 }
 
-// A board the pass's budget cut off counts as unread; a failed one as read, keeping its validators.
+// A board the pass's budget cut off or that had no turn (its lane busy or resting) counts as unread; a failed one,
+// a bot check included, as read, keeping its validators.
 func TestWatchStates(t *testing.T) {
-	boards := map[string]discovery.Board{"greenhouse:a": {ID: 1}, "greenhouse:b": {ID: 2}, "greenhouse:c": {ID: 3}}
+	boards := map[string]discovery.Board{"greenhouse:a": {ID: 1}, "greenhouse:b": {ID: 2}, "greenhouse:c": {ID: 3},
+		"workday:d/x": {ID: 4}, "workday:e/x": {ID: 5}, "workable:f": {ID: 6}}
 	v := discovery.Validators{ETag: `"1"`}
-	rep := discovery.Report{Errors: map[string]string{"greenhouse:b": "timeout", "greenhouse:c": "http_503"},
+	rep := discovery.Report{Errors: map[string]string{"greenhouse:b": "timeout", "greenhouse:c": "http_503",
+		"workday:d/x": discovery.SitePaused, "workday:e/x": discovery.BotCheck, "workable:f": discovery.SiteBusy},
 		Validators: map[string]discovery.Validators{"greenhouse:a": v},
 		Outcomes:   map[string]discovery.SourceOutcome{"greenhouse:a": {New: 2}}}
 	got := watchStates(boards, rep)
-	want := []discovery.BoardState{{ID: 1, Validators: v, New: true}, {ID: 3, Error: "http_503"}}
-	if !slices.Equal(got, want) {
+	want := []discovery.BoardState{{ID: 1, Validators: v, New: true}, {ID: 3, Error: "http_503"},
+		{ID: 5, Error: discovery.BotCheck}}
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("states = %+v", got)
 	}
 }

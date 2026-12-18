@@ -538,7 +538,11 @@ func (w *backlogWorker) batch(ctx context.Context, part discovery.Part) error {
 		return err
 	}
 	srcs, boards := boardSources(ctx, w.client, list, w.logger)
+	srcs, wake := w.awake(srcs, time.Now())
 	if len(srcs) == 0 {
+		if !wake.IsZero() { // every due board waits for its lane: come back when the first one may be asked
+			return river.JobSnooze(time.Until(wake) + time.Second)
+		}
 		return nil
 	}
 	var before int64
@@ -547,7 +551,7 @@ func (w *backlogWorker) batch(ctx context.Context, part discovery.Part) error {
 			return err
 		}
 	}
-	rep, err := w.svc.ReadBacklog(ctx, srcs)
+	rep, err := w.svc.ReadBacklog(sources.Background(ctx), srcs) // a watch pass goes first on every lane (#802)
 	if err != nil {
 		return err
 	}
@@ -576,6 +580,23 @@ func (w *backlogWorker) batch(ctx context.Context, part discovery.Part) error {
 		return nil
 	}
 	return river.JobSnooze(0)
+}
+
+// awake drops the sources whose lane rests after a bot check: asking would send nothing and only defer them. They
+// stay due; wake is when the first of them may be asked (zero: none dropped).
+func (w *backlogWorker) awake(srcs []discovery.Source, now time.Time) (out []discovery.Source, wake time.Time) {
+	out = srcs[:0:0]
+	for _, src := range srcs {
+		until, resting := w.client.Resting(src, now)
+		if !resting {
+			out = append(out, src)
+			continue
+		}
+		if wake.IsZero() || until.Before(wake) {
+			wake = until
+		}
+	}
+	return out, wake
 }
 
 // linkedInEmployers are large employers no board, careers site or sitemap reaches (#768): LinkedIn's public search
@@ -645,7 +666,8 @@ func crawlSources(ctx context.Context, c *sources.Client, boards discovery.Regis
 	return append(out, srcs...), byName, nil
 }
 
-// boardSources turns boards into sources that send the validators of their last answer, by source name.
+// boardSources turns boards into sources that send the validators of their last answer and get their memo, by source
+// name.
 func boardSources(ctx context.Context, c *sources.Client, list []discovery.Board, logger *slog.Logger) (
 	out []discovery.Source, byName map[string]discovery.Board,
 ) {
@@ -658,6 +680,9 @@ func boardSources(ctx context.Context, c *sources.Client, list []discovery.Board
 		}
 		if cs, ok := src.(discovery.Conditional); ok {
 			cs.SetValidators(b.Validators)
+		}
+		if m, ok := src.(discovery.Memoizer); ok {
+			m.SetMemo(b.Memo)
 		}
 		byName[src.Name()] = b
 		out = append(out, src)
@@ -675,7 +700,7 @@ func boardStates(boards map[string]discovery.Board, rep discovery.Report, at tim
 			reg = reg.Next(o, at)
 		}
 		out = append(out, discovery.BoardState{ID: b.ID, Company: rep.Companies[name], Error: rep.Errors[name],
-			Validators: rep.Validators[name], Registry: reg, New: rep.Outcomes[name].New > 0})
+			Validators: rep.Validators[name], Memo: rep.Memos[name], Registry: reg, New: rep.Outcomes[name].New > 0})
 	}
 	slices.SortFunc(out, func(a, b discovery.BoardState) int { return cmp.Compare(a.ID, b.ID) })
 	return out
@@ -686,7 +711,11 @@ func sourceClient(cfg config.Config) *sources.Client {
 	hc := netguard.NewClient(netguard.ClientOptions{Proxy: cfg.EgressProxy, Timeout: 2 * time.Minute})
 	// Client spans only: no trace headers go to third-party sites; netguard still checks every connection.
 	hc.Transport = otelhttp.NewTransport(hc.Transport, otelhttp.WithPropagators(propagation.NewCompositeTextMapPropagator()))
-	return sources.NewClient(hc).WithHostGap(sources.HostGap)
+	c := sources.NewClient(hc).WithHostGap(sources.HostGap)
+	if cfg.SourceCookies {
+		c = c.WithWorkdayCookies()
+	}
+	return c
 }
 
 // CleanupArgs removes expired sign-in tokens, sessions, invitations, and screenshots past retention, and seals

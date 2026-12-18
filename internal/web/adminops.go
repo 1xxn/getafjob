@@ -106,17 +106,27 @@ type FixedSource struct {
 	Error    string
 }
 
-// CrawlActivity is what the crawl queues do now (#755).
+// CrawlActivity is what the crawl queues do now (#755) and how the Workday data centers fare (#802).
 type CrawlActivity struct {
-	Jobs []CrawlJob
-	Runs []discovery.Progress
+	Jobs  []CrawlJob
+	Runs  []discovery.Progress
+	Lanes []CrawlLane
 }
 
 // CrawlJob is a job of the crawl or watch queue that runs or waits.
 type CrawlJob struct {
 	Kind    string
+	Queue   string
 	Running bool
 	Since   time.Time
+}
+
+// CrawlLane is a Workday data center: its boards with IT jobs, when the longest unread of them was read last (zero:
+// never), and what its request lane did lately.
+type CrawlLane struct {
+	discovery.LaneState
+	Boards int
+	Oldest time.Time
 }
 
 // sourcesPage is how many boards one page of the sources list shows.
@@ -286,7 +296,18 @@ func (s *Server) crawlLive(ctx context.Context) views.AdminCrawlLiveData {
 	}
 	d := views.AdminCrawlLiveData{Active: len(a.Jobs) > 0 || len(a.Runs) > 0}
 	for _, j := range a.Jobs {
-		d.Jobs = append(d.Jobs, views.AdminCrawlJob{Kind: j.Kind, Running: j.Running, Since: views.Since(ctx, j.Since)})
+		d.Jobs = append(d.Jobs, views.AdminCrawlJob{Kind: j.Kind, Queue: j.Queue, Running: j.Running,
+			Since: views.Since(ctx, j.Since)})
+	}
+	for _, l := range a.Lanes {
+		row := views.AdminCrawlLane{Lane: l.Lane, Boards: l.Boards, Requests: l.Requests, Checks: l.Checks}
+		if !l.Oldest.IsZero() {
+			row.Oldest = views.Ago(ctx, l.Oldest)
+		}
+		if l.RestUntil.After(now) {
+			row.RestUntil = l.RestUntil.In(views.Zone(ctx)).Format("15:04")
+		}
+		d.Lanes = append(d.Lanes, row)
 	}
 	for _, p := range a.Runs {
 		d.Runs = append(d.Runs, views.AdminCrawlRun{ID: strconv.FormatInt(p.Run, 10), Kind: p.Kind, Phase: p.Phase,

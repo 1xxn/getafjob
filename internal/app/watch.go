@@ -122,16 +122,16 @@ func inTurn(list []string, n int, k uint64) []string {
 	return out
 }
 
-// watchStates is what a pass leaves on the boards it read; a board the budget cut off was not read and comes up
-// first in the next pass.
+// watchStates is what a pass leaves on the boards it read; a board the budget cut off or that had no turn (its lane
+// was busy or rested after a bot check, #802) was not read and comes up first in the next pass.
 func watchStates(boards map[string]discovery.Board, rep discovery.Report) []discovery.BoardState {
 	out := make([]discovery.BoardState, 0, len(boards))
 	for name, b := range boards {
-		if e := rep.Errors[name]; e == "timeout" || e == discovery.NotReached {
+		if e := rep.Errors[name]; e == "timeout" || discovery.Deferred(e) {
 			continue
 		}
 		out = append(out, discovery.BoardState{ID: b.ID, Error: rep.Errors[name], Validators: rep.Validators[name],
-			New: rep.Outcomes[name].New > 0})
+			Memo: rep.Memos[name], New: rep.Outcomes[name].New > 0})
 	}
 	slices.SortFunc(out, func(a, b discovery.BoardState) int { return cmp.Compare(a.ID, b.ID) })
 	return out

@@ -85,6 +85,9 @@ type Config struct {
 	CrawlInterval time.Duration
 	// WatchInterval is the time between two watch passes (worker, ADR 0039); 0 schedules none.
 	WatchInterval time.Duration
+	// SourceCookies keeps the cookies Workday's sites set and sends them back (worker, #802): a switch for a measured
+	// trial whether that changes their bot checks. Off by default.
+	SourceCookies bool
 	// PortalSearches are the job portals whose public search the crawl reads (linkedin, xing, stepstone, indeed,
 	// glassdoor).
 	PortalSearches []string
@@ -182,6 +185,7 @@ var specs = []spec{
 	{"CRAWL_INTERVAL", "6h", setCrawlInterval},
 	{"WATCH_INTERVAL", "10m", setWatchInterval},
 	{"PORTAL_SEARCHES", "linkedin,xing,stepstone", setPortalSearches},
+	{"SOURCE_COOKIES", "false", func(c *Config, v string) error { return setBool(&c.SourceCookies, v) }},
 	{"EASY_APPLY_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.EasyApplyEnabled, v) }},
 	{"EXTENSION_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.ExtensionEnabled, v) }},
 	{"HOME_RUNNER_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.HomeRunnerEnabled, v) }},

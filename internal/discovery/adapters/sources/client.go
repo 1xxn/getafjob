@@ -23,8 +23,6 @@ import (
 	"syscall"
 	"time"
 
-	"golang.org/x/net/publicsuffix"
-
 	"github.com/1xxn/getafjob/internal/discovery"
 	"github.com/1xxn/getafjob/internal/platform/buildinfo"
 	"github.com/1xxn/getafjob/internal/platform/netguard"
@@ -47,33 +45,28 @@ type Client struct {
 // system, and systems that give each tenant a host of its own limit requests per address across all of them.
 const HostGap = time.Second
 
-// siteGaps are slower gaps for sites that check for bots across all their tenants: Workday answered most catalog
-// boards with a bot check while a fresh registry was read at HostGap (#768).
-var siteGaps = map[string]time.Duration{
-	"myworkdayjobs.com": 3 * time.Second,
-	"myworkdaysite.com": 3 * time.Second,
-}
-
-// BotCheckPause is how long a host that answered with a bot check is not asked again (ADR 0038): about one crawl.
-const BotCheckPause = time.Hour
+// WorkdayGap is the least time between two requests to one Workday data center (wd1, wd3, wd5, …): each serves many
+// tenants behind a front end of its own, which answered a fresh registry read at HostGap with bot checks (#768).
+const WorkdayGap = 3 * time.Second
 
 // A site that answers 429 without a bot check gets a gap of its own: MinSlowGap at first, doubled with every further
 // 429 up to MaxSlowGap, an eighth shorter with every answer, back to HostGap below MinSlowGap. A request that would
-// wait more than MaxSiteWait for its slot is not sent and reports http_429; the next crawl asks again.
+// wait more than MaxSiteWait for its slot is not sent and reports discovery.SiteBusy; the next read asks again.
 const (
 	MinSlowGap  = 15 * time.Second
 	MaxSlowGap  = 2 * time.Minute
 	MaxSiteWait = 4 * time.Minute
 )
 
-// pacer spaces requests per site: each request takes the next free slot of its site. Hosts that showed a bot check
-// stay off for BotCheckPause; sites that answered 429 are slowed down.
+// pacer spaces requests per lane (a site, or a Workday data center): each request takes the next free slot of its
+// lane. Hosts and lanes that showed a bot check rest (rest); lanes that answered 429 are slowed down.
 type pacer struct {
 	mu   sync.Mutex
 	gap  time.Duration
 	next map[string]time.Time
-	off  map[string]time.Time
-	slow map[string]slowed // a site's own gap after 429
+	off  map[string]rest     // hosts and lanes resting after a bot check
+	slow map[string]slowed   // a lane's own gap after 429
+	seen map[string]*laneLog // requests and bot checks of the Workday lanes, for the live panel
 }
 
 // slowed is a site's own gap and when it last grew.
@@ -90,13 +83,7 @@ const maxPacedHosts = 10000
 func (p *pacer) slot(site string, now time.Time) (time.Duration, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if len(p.next) >= maxPacedHosts {
-		for h, t := range p.next {
-			if !t.After(now) {
-				delete(p.next, h)
-			}
-		}
-	}
+	p.prune(now)
 	t := p.next[site]
 	if t.Before(now) {
 		t = now
@@ -104,8 +91,42 @@ func (p *pacer) slot(site string, now time.Time) (time.Duration, bool) {
 	if t.Sub(now) > MaxSiteWait {
 		return 0, false
 	}
-	p.next[site] = t.Add(max(p.gap, siteGaps[site], p.slow[site].gap))
+	p.next[site] = t.Add(p.gapOf(site))
 	return t.Sub(now), true
+}
+
+// free reserves the slot of site at now if no request holds it; otherwise it returns how long until the reserved
+// slots end. Background requests take only free slots, so they never queue ahead of others.
+func (p *pacer) free(site string, now time.Time) (time.Duration, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.prune(now)
+	if t := p.next[site]; t.After(now) {
+		return t.Sub(now), false
+	}
+	p.next[site] = now.Add(p.gapOf(site))
+	return 0, true
+}
+
+// gapOf is the gap after a request to site; the caller holds mu.
+func (p *pacer) gapOf(site string) time.Duration {
+	g := max(p.gap, p.slow[site].gap)
+	if strings.HasSuffix(site, workdayLane) {
+		g = max(g, WorkdayGap)
+	}
+	return g
+}
+
+// prune drops past slots once maxPacedHosts are kept; the caller holds mu.
+func (p *pacer) prune(now time.Time) {
+	if len(p.next) < maxPacedHosts {
+		return
+	}
+	for h, t := range p.next {
+		if !t.After(now) {
+			delete(p.next, h)
+		}
+	}
 }
 
 // slowDown lengthens the gap of a site that answered 429 and holds the site for it; it returns the gap. The 429s of
@@ -127,10 +148,11 @@ func (p *pacer) slowDown(site string, now time.Time) time.Duration {
 	return s.gap
 }
 
-// answered shortens the gap of a slowed site that answered.
-func (p *pacer) answered(site string) {
+// answered shortens the gap of a slowed site that answered and ends the bot check record of host.
+func (p *pacer) answered(site, host string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	delete(p.off, host)
 	s, ok := p.slow[site]
 	if !ok {
 		return
@@ -142,28 +164,6 @@ func (p *pacer) answered(site string) {
 	p.slow[site] = s
 }
 
-// stop keeps host off until now+BotCheckPause.
-func (p *pacer) stop(host string, now time.Time) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if len(p.off) >= maxPacedHosts {
-		for h, t := range p.off {
-			if !t.After(now) {
-				delete(p.off, h)
-			}
-		}
-	}
-	p.off[host] = now.Add(BotCheckPause)
-}
-
-// stopped reports whether host is off at now.
-func (p *pacer) stopped(host string, now time.Time) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	t, ok := p.off[host]
-	return ok && now.Before(t)
-}
-
 // hold keeps the site free of requests until now+d: a 429 answers for all boards on it.
 func (p *pacer) hold(site string, now time.Time, d time.Duration) {
 	p.mu.Lock()
@@ -173,40 +173,45 @@ func (p *pacer) hold(site string, now time.Time, d time.Duration) {
 	}
 }
 
-// site returns the registrable domain of the host of u ("adobe.wd5.myworkdayjobs.com": "myworkdayjobs.com"); an
-// address or a name without a public suffix stands for itself.
-func site(u string) string {
-	p, err := url.Parse(u)
-	if err != nil {
-		return u // an address that does not parse fails in the request; it still takes a slot
-	}
-	if d, err := publicsuffix.EffectiveTLDPlusOne(strings.ToLower(p.Hostname())); err == nil {
-		return d
-	}
-	return strings.ToLower(p.Host)
-}
-
 // errSiteBusy is a request not sent because its site's queue is longer than MaxSiteWait.
 var errSiteBusy = errors.New("site busy")
 
-// waitSite waits for the next free slot of the site of u.
-func (c *Client) waitSite(ctx context.Context, u string) error {
+// waitSite waits for the next free slot of lane: in line, or as a background request for a slot nobody holds, at
+// most MaxBackgroundWait.
+func (c *Client) waitSite(ctx context.Context, lane string) error {
 	if c.pace == nil {
 		return nil
 	}
-	d, ok := c.pace.slot(site(u), time.Now())
-	if !ok {
-		return errSiteBusy
+	if !isBackground(ctx) {
+		d, ok := c.pace.slot(lane, time.Now())
+		if !ok {
+			return errSiteBusy
+		}
+		if d > 0 {
+			return c.sleep(ctx, d)
+		}
+		return nil
 	}
-	if d > 0 {
-		return c.sleep(ctx, d)
+	start := time.Now()
+	for {
+		now := time.Now()
+		d, ok := c.pace.free(lane, now)
+		if ok {
+			return nil
+		}
+		if now.Add(d).Sub(start) > MaxBackgroundWait {
+			return errSiteBusy
+		}
+		if err := c.sleep(ctx, d); err != nil {
+			return err
+		}
 	}
-	return nil
 }
 
 // WithHostGap spaces the requests to one site by gap, across every copy of the client (Once).
 func (c *Client) WithHostGap(gap time.Duration) *Client {
-	c.pace = &pacer{gap: gap, next: map[string]time.Time{}, off: map[string]time.Time{}, slow: map[string]slowed{}}
+	c.pace = &pacer{gap: gap, next: map[string]time.Time{}, off: map[string]rest{}, slow: map[string]slowed{},
+		seen: map[string]*laneLog{}}
 	return c
 }
 
@@ -386,8 +391,9 @@ func (c *Client) fetch(ctx context.Context, src string, r request) (answer, erro
 	if u, err := url.Parse(r.url); err == nil {
 		host = strings.ToLower(u.Host)
 	}
-	if c.pace != nil && c.pace.stopped(host, time.Now()) {
-		return answer{}, &discovery.SourceError{Source: src, Code: BotCheck}
+	lane := site(r.url)
+	if c.paused(host, lane) {
+		return answer{}, &discovery.SourceError{Source: src, Code: discovery.SitePaused}
 	}
 	var last error
 	var wait time.Duration
@@ -397,21 +403,29 @@ func (c *Client) fetch(ctx context.Context, src string, r request) (answer, erro
 				return answer{}, err
 			}
 		}
-		if err := c.waitSite(ctx, r.url); err != nil {
+		if err := c.waitSite(ctx, lane); err != nil {
 			return answer{}, &discovery.SourceError{Source: src, Code: code(ctx, err)}
 		}
+		if c.paused(host, lane) { // the lane began to rest while this request waited for its slot
+			return answer{}, &discovery.SourceError{Source: src, Code: discovery.SitePaused}
+		}
 		a, err := c.once(ctx, r)
+		var se *statusError
+		status := errors.As(err, &se)
+		if c.pace != nil {
+			c.pace.logLane(lane, time.Now(), status && se.botCheck)
+		}
 		if err == nil {
 			if c.pace != nil {
-				c.pace.answered(site(r.url))
+				c.pace.answered(lane, host)
 			}
 			return a, nil
 		}
 		last = err
-		var se *statusError
-		status := errors.As(err, &se)
 		if status && se.botCheck && c.pace != nil {
-			c.pace.stop(host, time.Now())
+			now := time.Now()
+			c.pace.rest(host, now, HostPause, MaxHostPause, MaxHostPause)
+			c.pace.rest(lane, now, LanePause, MaxLanePause, LaneRepeat)
 		}
 		if !retryable(err) || ctx.Err() != nil {
 			break
@@ -422,11 +436,20 @@ func (c *Client) fetch(ctx context.Context, src string, r request) (answer, erro
 		}
 		if status && se.code == http.StatusTooManyRequests && c.pace != nil {
 			// The site asks for fewer requests: slow it down, and the other boards of the site wait too.
-			wait = max(wait, c.pace.slowDown(site(r.url), time.Now()))
-			c.pace.hold(site(r.url), time.Now(), wait)
+			wait = max(wait, c.pace.slowDown(lane, time.Now()))
+			c.pace.hold(lane, time.Now(), wait)
 		}
 	}
 	return answer{}, &discovery.SourceError{Source: src, Code: code(ctx, last)}
+}
+
+// paused reports whether host or lane rests after a bot check.
+func (c *Client) paused(host, lane string) bool {
+	if c.pace == nil {
+		return false
+	}
+	now := time.Now()
+	return c.pace.resting(host, now) || c.pace.resting(lane, now)
 }
 
 func (c *Client) once(ctx context.Context, r request) (answer, error) {
@@ -571,7 +594,7 @@ func code(ctx context.Context, err error) string {
 	var se *statusError
 	switch {
 	case errors.Is(err, errSiteBusy):
-		return "http_429"
+		return discovery.SiteBusy
 	case errors.As(err, &se) && se.botCheck:
 		return BotCheck
 	case errors.As(err, &se):
@@ -615,7 +638,7 @@ func network(err error) string {
 }
 
 // BotCheck is the error code of a site that answered with a bot check instead of data.
-const BotCheck = "bot_check"
+const BotCheck = discovery.BotCheck
 
 // Status returns the HTTP status behind a source error from this client, or 0.
 func Status(err error) int {

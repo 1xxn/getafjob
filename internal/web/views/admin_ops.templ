@@ -65,13 +65,22 @@ type AdminCrawlLiveData struct {
 	Active bool // something runs or waits: the panel reloads every few seconds
 	Jobs   []AdminCrawlJob
 	Runs   []AdminCrawlRun
+	Lanes  []AdminCrawlLane
 }
 
 // AdminCrawlJob is a job of the crawl or watch queue.
 type AdminCrawlJob struct {
 	Kind    string
+	Queue   string
 	Running bool
 	Since   string
+}
+
+// AdminCrawlLane is a Workday data center (#802): its boards with IT jobs, how long ago the longest unread of them was
+// read (empty: never), its requests in the last 10 minutes, bot checks in the last hour and the end of a rest.
+type AdminCrawlLane struct {
+	Lane, Oldest, RestUntil   string
+	Boards, Requests, Checks int
 }
 
 // AdminCrawlRun is the progress of a crawl, watch pass or backlog read under way.
@@ -522,7 +531,7 @@ templ AdminCrawlLive(d AdminCrawlLiveData) {
 				for _, j := range d.Jobs {
 					<li class="adm-row" data-crawl-job={ j.Kind }>
 						<span class="adm-name">
-							{ T(ctx, crawlJobKey(j.Kind)) }
+							{ T(ctx, crawlJobKey(j.Kind, j.Queue)) }
 							if j.Running {
 								@ui.StatusPill(ui.StatusProps{Label: T(ctx, "admin.live.running"), Tone: ui.Info, Live: true})
 							} else {
@@ -552,6 +561,26 @@ templ AdminCrawlLive(d AdminCrawlLiveData) {
 					<p class="adm-meta">{ T(ctx, "admin.live.active", "sources", strings.Join(r.Active, ", ")) }</p>
 				}
 				<p class="adm-meta">{ T(ctx, "admin.live.started", "time", r.Started, "updated", r.Updated) }</p>
+			</div>
+		}
+		if len(d.Lanes) > 0 {
+			<div class="stack adm-live-lanes">
+				<h3>{ T(ctx, "admin.live.lanes") }</h3>
+				<p class="app-hint">{ T(ctx, "admin.live.lanes_intro") }</p>
+				<ul class="adm-list">
+					for _, l := range d.Lanes {
+						<li class="adm-row" data-lane={ l.Lane }>
+							<span class="adm-name">
+								{ l.Lane }
+								if l.RestUntil != "" {
+									@ui.Badge(T(ctx, "admin.live.lane_rest", "time", l.RestUntil), ui.Warning)
+								}
+							</span>
+							<span class="adm-meta">{ T(ctx, "admin.live.lane_meta", "boards", l.Boards, "oldest", laneOldest(ctx, l.Oldest),
+								"requests", l.Requests, "checks", l.Checks) }</span>
+						</li>
+					}
+				</ul>
 			</div>
 		}
 	</section>

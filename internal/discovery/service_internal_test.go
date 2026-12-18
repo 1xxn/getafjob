@@ -13,6 +13,28 @@ type named string
 func (n named) Name() string                         { return string(n) }
 func (n named) Fetch(context.Context) (Batch, error) { return Batch{}, nil }
 
+// laned is a source with a lane of its own.
+type laned struct {
+	named
+	lane string
+}
+
+func (l laned) Lane() string { return l.lane }
+
+// A Workday board's requests go to its data center's lane, so data centers read side by side (#802).
+func TestSiteGroupLane(t *testing.T) {
+	for src, want := range map[Source]string{
+		laned{"workday:cisco/External", "workday:wd5"}: "workday:wd5",
+		laned{"workday:x/y", ""}:                       "workday",
+		named("greenhouse:acme"):                       "greenhouse",
+		named("careers:acme"):                          "careers:acme",
+	} {
+		if got := siteGroup(src); got != want {
+			t.Errorf("siteGroup(%s) = %s, want %s", src.Name(), got, want)
+		}
+	}
+}
+
 // Sources take turns and each gives its newest postings first (#706).
 func TestDetailOrder(t *testing.T) {
 	ba, meta := named("arbeitsagentur"), named("sitemap:meta")
@@ -41,7 +63,7 @@ func TestBySite(t *testing.T) {
 	}
 	groups = append(groups, "workable")
 	for i := range groups {
-		groups[i] = siteGroup(groups[i])
+		groups[i] = siteGroup(named(groups[i]))
 	}
 	if groups[0] == groups[1] {
 		t.Fatalf("own-host boards share a group: %v", groups[:2])

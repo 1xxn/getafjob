@@ -125,6 +125,7 @@ type Board struct {
 	Failures      int16
 	WatchedAt     *time.Time
 	NewAt         *time.Time
+	Memo          []byte
 }
 
 type BoardCheck struct {
