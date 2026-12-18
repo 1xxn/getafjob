@@ -123,7 +123,10 @@ services:
       GETAFJOB_WATCH_INTERVAL: ${GETAFJOB_WATCH_INTERVAL:-10m}
       # Keep Workday's cookies (a measured trial, #802); off unless set.
       GETAFJOB_SOURCE_COOKIES: ${GETAFJOB_SOURCE_COOKIES:-false}
-    secrets: [db_app_password, master_key, smtp_url]
+      # The reader answers Workday requests after a bot check (ADR 0041).
+      GETAFJOB_READER_URL: http://reader:8095
+      GETAFJOB_READER_SECRET_FILE: /run/secrets/reader_secret
+    secrets: [db_app_password, master_key, smtp_url, reader_secret]
     volumes:
       - blobs:/var/lib/getafjob/blobs
     depends_on:
@@ -135,7 +138,7 @@ services:
       timeout: 5s
       start_period: 10s
       start_interval: 1s
-    networks: [backend, proxy, observability]
+    networks: [backend, proxy, observability, readers]
 
   runner:
     <<: *hardening
@@ -166,6 +169,38 @@ services:
       start_period: 20s
       start_interval: 1s
     networks: [gateway, proxy]
+
+  # Reads Workday boards from their career pages when the crawler met a bot check (ADR 0041). A Chromium of its own:
+  # nothing of the applications, no gateway, no database; the web only through the egress proxy, the worker on a
+  # network of their own.
+  reader:
+    <<: *hardening
+    image: getafjob-runner:dev
+    command: [reader]
+    environment:
+      GETAFJOB_LOG_FORMAT: json
+      GETAFJOB_LOG_LEVEL: ${GETAFJOB_LOG_LEVEL:-info}
+      GETAFJOB_HEALTH_ADDR: ":8081"
+      GETAFJOB_READER_ADDR: ":8095"
+      GETAFJOB_EGRESS_PROXY: http://egress:4750
+      GETAFJOB_READER_SECRET_FILE: /run/secrets/reader_secret
+    secrets: [reader_secret]
+    # Chromium's own sandbox stays on: the seccomp profile allows user namespaces instead of --no-sandbox.
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./seccomp/chromium.json
+    tmpfs:
+      - /tmp:rw,size=512m,mode=1777
+    shm_size: 512mb
+    depends_on:
+      egress: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/getafjob", "healthcheck", "http://127.0.0.1:8081/readyz"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+    networks: [readers, proxy]
 
   egress:
     <<: *hardening
@@ -312,6 +347,7 @@ networks:
   proxy: { internal: true }
   devtools: {}
   observability: { internal: true }
+  readers: { internal: true }
 
 secrets:
   db_password:
@@ -324,6 +360,8 @@ secrets:
     file: ${GETAFJOB_SECRETS_DIR:-./secrets}/smtp_url
   runner_secret:
     file: ${GETAFJOB_SECRETS_DIR:-./secrets}/runner_secret
+  reader_secret:
+    file: ${GETAFJOB_SECRETS_DIR:-./secrets}/reader_secret
 
 volumes:
   pgdata: {}

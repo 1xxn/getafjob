@@ -1292,6 +1292,7 @@
   "admin.live.lanes": "Workday-Rechenzentren",
   "admin.live.lanes_intro": "Jedes Rechenzentrum hat eine eigene Leitung und pausiert nach einem Bot-Check mindestens zwei Minuten.",
   "admin.live.lane_meta": "{boards} Boards mit IT-Jobs, ältester Stand: {oldest}; {requests} Anfragen in 10 Min., {checks} Bot-Checks in 1 Std.",
+  "admin.live.lane_browser": " · {requests} über den Leser nach einem Bot-Check",
   "admin.live.lane_rest": "Pausiert bis {time} Uhr",
   "admin.live.lane_never": "nie",
   "admin.fixed.title": "Feste Quellen",

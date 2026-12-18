@@ -198,6 +198,7 @@ tasks:
       - test -f deploy/secrets/master_key
       - test -f deploy/secrets/smtp_url
       - test -f deploy/secrets/runner_secret
+      - test -f deploy/secrets/reader_secret
       - test -f deploy/secrets/backup_password
     cmds:
       - go run ./internal/devsecrets

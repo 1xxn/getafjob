@@ -300,7 +300,8 @@ func (s *Server) crawlLive(ctx context.Context) views.AdminCrawlLiveData {
 			Since: views.Since(ctx, j.Since)})
 	}
 	for _, l := range a.Lanes {
-		row := views.AdminCrawlLane{Lane: l.Lane, Boards: l.Boards, Requests: l.Requests, Checks: l.Checks}
+		row := views.AdminCrawlLane{Lane: l.Lane, Boards: l.Boards, Requests: l.Requests, Checks: l.Checks,
+			Browser: l.Browser}
 		if !l.Oldest.IsZero() {
 			row.Oldest = views.Ago(ctx, l.Oldest)
 		}

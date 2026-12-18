@@ -117,7 +117,27 @@ func (p *pacer) restsBeyond(key string, now, end time.Time) bool {
 // searches.
 type laneLog struct {
 	sent, checks []time.Time
+	browser      []time.Time // requests the reader answered (ADR 0041)
+	browserCheck []time.Time // and bot checks it met
 	searches     []searchNote
+}
+
+// logBrowser records a request the reader sent for lane at now and whether it met a bot check.
+func (p *pacer) logBrowser(lane string, now time.Time, checked bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.seen == nil {
+		p.seen = map[string]*laneLog{}
+	}
+	l := p.seen[lane]
+	if l == nil {
+		l = &laneLog{}
+		p.seen[lane] = l
+	}
+	l.browser = append(since(l.browser, now.Add(-LaneWindow)), now)
+	if checked {
+		l.browserCheck = append(since(l.browserCheck, now.Add(-LaneCheckWindow)), now)
+	}
 }
 
 // searchNote is one Workday search: its pages and whether it listed its jobs newest first (#802).
@@ -210,6 +230,8 @@ func (c *Client) Lanes(now time.Time) []discovery.LaneState {
 		if r := p.off[lane]; r.until.After(now) {
 			st.RestUntil = r.until
 		}
+		st.Browser = len(since(l.browser, now.Add(-LaneWindow)))
+		st.BrowserChecks = len(since(l.browserCheck, now.Add(-LaneCheckWindow)))
 		for _, n := range l.searches {
 			if n.at.Before(now.Add(-LaneCheckWindow)) {
 				continue
@@ -223,7 +245,7 @@ func (c *Client) Lanes(now time.Time) []discovery.LaneState {
 				st.Unordered++
 			}
 		}
-		if st.Requests > 0 || st.Checks > 0 || !st.RestUntil.IsZero() {
+		if st.Requests > 0 || st.Checks > 0 || st.Browser > 0 || !st.RestUntil.IsZero() {
 			out = append(out, st)
 		}
 	}
@@ -232,10 +254,11 @@ func (c *Client) Lanes(now time.Time) []discovery.LaneState {
 }
 
 // Resting reports until when src's requests rest after a bot check, for the sources whose host is known before they
-// are read (Workday boards): a backlog read leaves them for later instead of asking for nothing.
+// are read (Workday boards): a backlog read leaves them for later instead of asking for nothing. With a reader nothing
+// rests: it reads them.
 func (c *Client) Resting(src discovery.Source, now time.Time) (time.Time, bool) {
 	w, ok := src.(*Workday)
-	if !ok || c.pace == nil {
+	if !ok || c.pace == nil || c.reader != nil { // with a reader, a resting site is read by it
 		return time.Time{}, false
 	}
 	p := c.pace

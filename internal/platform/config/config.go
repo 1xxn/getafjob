@@ -47,6 +47,11 @@ type Config struct {
 	QuestionHold time.Duration
 	// GatewayURL is where a runner reaches the gateway (http://serve:8090). Empty: the runner only self-tests.
 	GatewayURL *url.URL
+	// ReaderAddr is where the reader role listens (ADR 0041); ReaderURL is where the worker reaches it (empty: no
+	// reader); ReaderSecret authenticates the worker at the reader on both sides.
+	ReaderAddr   string
+	ReaderURL    *url.URL
+	ReaderSecret Secret
 	// PublicURL is the public address behind Caddy (links in mails, WebAuthn origin, cookies).
 	PublicURL *url.URL
 	// DatabaseURL is the PostgreSQL connection (postgres://…); the password should rather come from DatabasePassword.
@@ -163,6 +168,9 @@ var specs = []spec{
 		return nil
 	}},
 	{"GATEWAY_URL", "", setGatewayURL},
+	{"READER_ADDR", ":8095", func(c *Config, v string) error { return setAddr(&c.ReaderAddr, v) }},
+	{"READER_URL", "", setReaderURL},
+	{"READER_SECRET", "", setReaderSecret},
 	{"PUBLIC_URL", "https://localhost:8443", setPublicURL},
 	{"DATABASE_URL", "", setDatabaseURL},
 	{"DATABASE_PASSWORD", "", func(c *Config, v string) error { c.DatabasePassword = Secret(v); return nil }},
@@ -347,6 +355,27 @@ func setGatewayURL(c *Config, v string) error {
 		return errors.New("must be an http(s) URL without path or credentials")
 	}
 	c.GatewayURL = u
+	return nil
+}
+
+func setReaderURL(c *Config, v string) error {
+	if v == "" {
+		return nil
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") {
+		return errors.New("must be an http(s) URL without path or credentials")
+	}
+	c.ReaderURL = u
+	return nil
+}
+
+// setReaderSecret takes a secret of at least 32 characters (admin gen-secret gives 43).
+func setReaderSecret(c *Config, v string) error {
+	if v != "" && len(v) < 32 {
+		return errors.New("must be at least 32 characters (getafjob admin gen-secret)")
+	}
+	c.ReaderSecret = Secret(v)
 	return nil
 }
 

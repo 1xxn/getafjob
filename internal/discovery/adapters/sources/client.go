@@ -38,7 +38,8 @@ type Client struct {
 	attempts  int
 	backoff   func(attempt int) time.Duration
 	sleep     func(ctx context.Context, d time.Duration) error
-	pace      *pacer // nil: no pause between requests to one site
+	pace      *pacer        // nil: no pause between requests to one site
+	reader    *readerClient // nil: no reader (ADR 0041)
 }
 
 // HostGap is the least time between two requests to one site (ADR 0038): many boards share the site of their
@@ -392,8 +393,12 @@ func (c *Client) fetch(ctx context.Context, src string, r request) (answer, erro
 		host = strings.ToLower(u.Host)
 	}
 	lane := site(r.url)
+	browser := c.readable(r)
 	if c.pace != nil { // a host's rest is long; a lane's short rest is waited out in line (waitSite)
 		now := time.Now()
+		if browser && (c.pace.resting(host, now) || c.pace.resting(lane, now)) {
+			return c.viaReader(ctx, src, r, lane) // the crawler met a bot check here: the reader asks instead
+		}
 		if c.pace.resting(host, now) || c.pace.restsBeyond(lane, now, now.Add(MaxSiteWait)) {
 			return answer{}, &discovery.SourceError{Source: src, Code: discovery.SitePaused}
 		}
@@ -410,6 +415,9 @@ func (c *Client) fetch(ctx context.Context, src string, r request) (answer, erro
 			return answer{}, &discovery.SourceError{Source: src, Code: code(ctx, err)}
 		}
 		if c.paused(host, lane) { // the lane rests again: a request just before this one met a bot check
+			if browser {
+				return c.viaReader(ctx, src, r, lane)
+			}
 			return answer{}, &discovery.SourceError{Source: src, Code: discovery.SitePaused}
 		}
 		a, err := c.once(ctx, r)
@@ -429,6 +437,9 @@ func (c *Client) fetch(ctx context.Context, src string, r request) (answer, erro
 			now := time.Now()
 			c.pace.rest(host, now, HostPause, MaxHostPause, MaxHostPause)
 			c.pace.rest(lane, now, LanePause, MaxLanePause, LaneRepeat)
+			if browser {
+				return c.viaReader(ctx, src, r, lane)
+			}
 		}
 		if !retryable(err) || ctx.Err() != nil {
 			break

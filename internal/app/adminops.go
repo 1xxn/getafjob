@@ -285,7 +285,7 @@ func crawlLanes(ctx context.Context, tx pgx.Tx, runs []discovery.Progress) ([]we
 			l.Oldest = *oldest
 		}
 		st := reported[l.Lane]
-		l.Requests, l.Checks, l.RestUntil = st.Requests, st.Checks, st.RestUntil
+		l.Requests, l.Checks, l.RestUntil, l.Browser = st.Requests, st.Checks, st.RestUntil, st.Browser
 		return l, nil
 	})
 	return out, err
