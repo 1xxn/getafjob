@@ -214,6 +214,20 @@ const (
 	firstCrawlWait = 10 * time.Minute
 )
 
+// crawlWait is how long a job of the discover queue waits while a crawl waits or runs.
+const crawlWait = time.Minute
+
+// besideCrawl runs work of the discover queue unless a crawl waits or runs (busy); a crawl that comes stops it. The
+// job then comes back after the crawl: a snooze uses no attempt.
+func besideCrawl(ctx context.Context, busy func(context.Context) (bool, error), work func(context.Context) error) error {
+	if busy != nil {
+		if b, err := busy(ctx); err == nil && b {
+			return river.JobSnooze(crawlWait)
+		}
+	}
+	return stepAside(ctx, busy, yieldPoll, work)
+}
+
 // errCrawlWaits ends the context of a background job when a crawl waits for the crawl queue.
 var errCrawlWaits = errors.New("a crawl waits")
 
@@ -304,9 +318,9 @@ type TenantsArgs struct{}
 // Kind implements river.JobArgs.
 func (TenantsArgs) Kind() string { return "ats_tenants" }
 
-// InsertOpts runs on the crawl queue (never alongside a crawl, after a waiting one); at most one waits or runs.
+// InsertOpts runs on the discover queue, beside the backlog reads but never beside a crawl; at most one waits or runs.
 func (TenantsArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: queue.Crawl, Priority: backlogPriority, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{
+	return river.InsertOpts{Queue: queue.Discover, Priority: backlogPriority, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{
 		ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
 			rivertype.JobStateRetryable, rivertype.JobStateScheduled}}}
 }
@@ -333,7 +347,7 @@ func (w *tenantsWorker) Work(ctx context.Context, _ *river.Job[TenantsArgs]) err
 	if err := afterFirstCrawl(ctx, w.crawled); err != nil {
 		return err
 	}
-	return stepAside(ctx, w.waiting, yieldPoll, w.read)
+	return besideCrawl(ctx, w.waiting, w.read)
 }
 
 func (w *tenantsWorker) read(ctx context.Context) error {
@@ -376,9 +390,9 @@ type CareerSitesArgs struct{}
 // Kind implements river.JobArgs.
 func (CareerSitesArgs) Kind() string { return "career_sites" }
 
-// InsertOpts runs on the crawl queue, after a waiting crawl; at most one waits or runs.
+// InsertOpts runs on the discover queue, beside the backlog reads but never beside a crawl; at most one waits or runs.
 func (CareerSitesArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: queue.Crawl, Priority: backgroundPriority, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{
+	return river.InsertOpts{Queue: queue.Discover, Priority: backgroundPriority, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{
 		ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
 			rivertype.JobStateRetryable, rivertype.JobStateScheduled}}}
 }
@@ -400,7 +414,7 @@ func (w *careerSitesWorker) Work(ctx context.Context, _ *river.Job[CareerSitesAr
 	if err := afterFirstCrawl(ctx, w.crawled); err != nil {
 		return err
 	}
-	return stepAside(ctx, w.waiting, yieldPoll, w.run)
+	return besideCrawl(ctx, w.waiting, w.run)
 }
 
 func (w *careerSitesWorker) run(ctx context.Context) error {

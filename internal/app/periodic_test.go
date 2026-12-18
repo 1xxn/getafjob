@@ -55,6 +55,22 @@ func TestScheduledCrawlWaitsForTheFirstOne(t *testing.T) {
 	}
 }
 
+// A job of the discover queue does not start while a crawl waits or runs: it comes back a minute later without
+// using an attempt; otherwise it runs.
+func TestBesideCrawl(t *testing.T) {
+	ran := false
+	work := func(context.Context) error { ran = true; return nil }
+	busy := func(context.Context) (bool, error) { return true, nil }
+	var snooze *river.JobSnoozeError
+	if err := besideCrawl(t.Context(), busy, work); !errors.As(err, &snooze) || snooze.Duration != crawlWait || ran {
+		t.Fatalf("crawl busy: %v, ran %v", err, ran)
+	}
+	idle := func(context.Context) (bool, error) { return false, nil }
+	if err := besideCrawl(t.Context(), idle, work); err != nil || !ran {
+		t.Fatalf("no crawl: %v, ran %v", err, ran)
+	}
+}
+
 // A background job on the crawl queue stops for a waiting crawl and comes back after it without using an attempt;
 // with no crawl waiting, or when the look fails, it runs to its end (#752).
 func TestStepAside(t *testing.T) {
@@ -111,13 +127,17 @@ func TestBackgroundJobsWaitForTheFirstCrawl(t *testing.T) {
 }
 
 // A waiting crawl goes before every other job of the crawl queue (#752), and reading known boards before looking
-// for new ones (#754).
+// for new ones (#754); the index read and the career sites run on the discover queue beside them.
 func TestCrawlsGoFirst(t *testing.T) {
 	crawl := (CrawlArgs{}).InsertOpts()
 	checks := (BacklogArgs{}).InsertOpts()
 	for name, o := range map[string]river.InsertOpts{"board_backlog": checks, "ats_tenants": (TenantsArgs{}).InsertOpts(),
 		"board_discovery": (BoardDiscoveryArgs{}).InsertOpts(), "career_sites": (CareerSitesArgs{}).InsertOpts()} {
-		if o.Queue != queue.Crawl || o.Priority <= max(crawl.Priority, 1) {
+		want := queue.Crawl
+		if name == "ats_tenants" || name == "career_sites" {
+			want = queue.Discover
+		}
+		if o.Queue != want || o.Priority <= max(crawl.Priority, 1) {
 			t.Errorf("%s: queue %q priority %d, crawl priority %d", name, o.Queue, o.Priority, crawl.Priority)
 		}
 	}

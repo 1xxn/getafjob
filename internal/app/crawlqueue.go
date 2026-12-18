@@ -60,6 +60,16 @@ func crawlWaiting(pool *pgxpool.Pool) func(context.Context) (bool, error) {
 	}
 }
 
+// crawlBusy reports whether a crawl waits for the crawl queue or runs; the discover queue steps aside for both.
+func crawlBusy(pool *pgxpool.Pool) func(context.Context) (bool, error) {
+	return func(ctx context.Context) (bool, error) {
+		var busy bool
+		err := pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM river_job WHERE queue = $1 AND kind = 'crawl' AND state IN ('available', 'running'))",
+			queue.Crawl).Scan(&busy)
+		return busy, err
+	}
+}
+
 // AppMatchEvaluator adapts matching profile evaluation to the urlimport MatchEvaluator interface.
 type AppMatchEvaluator struct {
 	profiles matching.Profiles

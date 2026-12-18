@@ -18,8 +18,11 @@ import (
 const (
 	Crawl = "crawl" // one crawl at a time
 	Watch = "watch" // one watch pass at a time, beside a crawl (ADR 0039)
-	Apply = "apply"
-	Mail  = "mail"
+	// Discover runs the index read and the career site search beside the backlog reads: they ask other sites. Never
+	// beside a crawl.
+	Discover = "discover"
+	Apply    = "apply"
+	Mail     = "mail"
 )
 
 // Client is the River client used by the worker (and, for inserts only, by serve).
@@ -71,6 +74,7 @@ func NewWorker(pool *pgxpool.Pool, o Options) (*Client, error) {
 			river.QueueDefault: {MaxWorkers: 4},
 			Crawl:              {MaxWorkers: 1},
 			Watch:              {MaxWorkers: 1},
+			Discover:           {MaxWorkers: 1},
 			Apply:              {MaxWorkers: 2},
 			Mail:               {MaxWorkers: 2},
 		},
