@@ -17,7 +17,9 @@
         {"descriptor": "Remote - US", "id": "ru", "count": 2},
         {"descriptor": "Berlin", "id": "b", "count": 4},
         {"descriptor": "Remote", "id": "r", "count": 2},
-        {"descriptor": "Wien", "id": "w", "count": 1}
+        {"descriptor": "Wien", "id": "w", "count": 1},
+        {"descriptor": "EMEA", "id": "e", "count": 1},
+        {"descriptor": "Remote - APAC", "id": "ra", "count": 1}
       ]}
     ]}
   ]
