@@ -687,7 +687,11 @@ func periodicJobs(cfg config.Config) []*river.PeriodicJob {
 				func() (river.JobArgs, *river.InsertOpts) { return TenantsArgs{}, nil }, start),
 			// On start too: a run checks only due sites within its budget.
 			river.NewPeriodicJob(river.PeriodicInterval(24*time.Hour),
-				func() (river.JobArgs, *river.InsertOpts) { return CareerSitesArgs{}, nil }, start))
+				func() (river.JobArgs, *river.InsertOpts) { return CareerSitesArgs{}, nil }, start),
+			// On start and every hour: every restart cancels the running backlog read and costs it an attempt, so
+			// after three it was discarded until the next crawl. At most one waits or runs; with no due board it ends.
+			river.NewPeriodicJob(river.PeriodicInterval(time.Hour),
+				func() (river.JobArgs, *river.InsertOpts) { return BacklogArgs{}, nil }, start))
 	}
 	if cfg.WatchInterval > 0 {
 		// A pass does nothing before the first crawl (ADR 0028).
