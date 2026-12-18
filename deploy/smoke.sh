@@ -41,4 +41,17 @@ if "${compose[@]}" exec -T runner bash -c 'timeout 5 bash -c "exec 3<>/dev/tcp/1
 else
   ok "runner has no direct internet access"
 fi
+# The reader (ADR 0041) reaches the web only through the proxy, and neither the gateway nor the database.
+if "${compose[@]}" exec -T reader bash -c 'timeout 5 bash -c "exec 3<>/dev/tcp/1.1.1.1/443"' 2>/dev/null; then
+  bad "reader reaches the internet without the proxy"
+else
+  ok "reader has no direct internet access"
+fi
+for target in serve/8090 postgres/5432; do
+  if "${compose[@]}" exec -T reader bash -c "timeout 5 bash -c 'exec 3<>/dev/tcp/$target'" 2>/dev/null; then
+    bad "reader reaches $target"
+  else
+    ok "reader cannot reach $target"
+  fi
+done
 exit "$fail"

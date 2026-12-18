@@ -44,6 +44,7 @@ Roles:
   serve        web UI, API v1, SSE and runner gateway
   worker       background jobs (crawl, matching, rules, inbox, push, cleanup, planning)
   runner       browser runner (Chromium), talks to the gateway only
+  reader       Chromium that reads Workday boards after a bot check (ADR 0041)
   migrate      apply database migrations and exit
   admin        administrative commands (admin help)
 
@@ -71,6 +72,8 @@ func Main(ctx context.Context, args []string, env Env) int {
 		return run(ctx, env, "worker", worker)
 	case "runner":
 		return run(ctx, env, "runner", runner)
+	case "reader":
+		return run(ctx, env, "reader", readerRole)
 	case "migrate":
 		return run(ctx, env, "migrate", migrate)
 	case "admin":

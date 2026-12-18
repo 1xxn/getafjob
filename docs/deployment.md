@@ -29,6 +29,7 @@ Required secret files in `$GETAFJOB_SECRETS_DIR`:
 | `db_app_password` | Random string (`getafjob admin gen-secret`) for RLS-restricted runtime role `getafjob_app` |
 | `master_key` | 32 random base64url bytes (`getafjob admin gen-secret`) wrapping user data keys |
 | `runner_secret` | >= 32 character shared secret (`getafjob admin gen-secret`) for runner-to-gateway RPC |
+| `reader_secret` | >= 32 character shared secret (`getafjob admin gen-secret`) for worker-to-reader requests (ADR 0041) |
 | `smtp_url` | e.g. `smtps://user:pass@smtp.example.com:465` or `smtp://user:pass@smtp.example.com:587` |
 | `backup_password` | *(Optional)* Restic repository encryption password (`deploy/backup.sh`) |
 

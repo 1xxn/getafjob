@@ -2,9 +2,12 @@ package sources
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -391,5 +394,59 @@ func TestNewestFirst(t *testing.T) {
 	o.add("Posted Yesterday")
 	if o.against != 1 {
 		t.Errorf("younger after older %+v", o)
+	}
+}
+
+// With a reader, a Workday request that met a bot check goes through it, and so do the next ones to the resting data
+// center; a request to another site or another data center goes out as before (ADR 0041).
+func TestReaderAfterBotCheck(t *testing.T) {
+	direct := 0
+	c := NewClient(&http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		direct++
+		h := http.Header{}
+		if strings.Contains(r.URL.Host, ".wd1.") {
+			h.Set("Cf-Mitigated", "challenge")
+			return &http.Response{StatusCode: http.StatusForbidden, Header: h, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: h, Body: io.NopCloser(strings.NewReader(`{"total":3}`)), Request: r}, nil
+	})}).WithHostGap(time.Second)
+	c.sleep = func(context.Context, time.Duration) error { return nil }
+	var asked []string
+	up := true
+	rd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Method, URL string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if !up || r.Header.Get("Authorization") != "Bearer "+strings.Repeat("s", 32) {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		asked = append(asked, req.Method+" "+req.URL)
+		_, _ = io.WriteString(w, `{"status":200,"body":"{\"total\":7}"}`)
+	}))
+	defer rd.Close()
+	u, _ := url.Parse(rd.URL)
+	c = c.WithReader(u, strings.Repeat("s", 32))
+	ctx := context.Background()
+	var out struct{ Total int }
+	if err := c.PostJSON(ctx, "workday:a", "https://a.wd1.myworkdayjobs.com/wday/cxs/a/X/jobs", nil, map[string]int{"limit": 20}, &out); err != nil || out.Total != 7 {
+		t.Fatalf("after a bot check: %+v, %v", out, err)
+	}
+	if err := c.GetJSON(ctx, "workday:b", "https://b.wd1.myworkdayjobs.com/wday/cxs/b/X/job/R-1", nil, nil, &out); err != nil || out.Total != 7 {
+		t.Fatalf("resting data center: %+v, %v", out, err)
+	}
+	if direct != 1 || len(asked) != 2 || asked[0] != "POST https://a.wd1.myworkdayjobs.com/wday/cxs/a/X/jobs" {
+		t.Errorf("%d direct requests, reader asked %v", direct, asked)
+	}
+	if err := c.PostJSON(ctx, "workday:c", "https://c.wd3.myworkdayjobs.com/wday/cxs/c/X/jobs", nil, nil, &out); err != nil || out.Total != 3 || direct != 2 {
+		t.Errorf("other data center: %+v, %v, %d direct", out, err, direct)
+	}
+	up = false
+	err := c.PostJSON(ctx, "workday:d", "https://d.wd1.myworkdayjobs.com/wday/cxs/d/X/jobs", nil, nil, &out)
+	var se *discovery.SourceError
+	if !errors.As(err, &se) || se.Code != discovery.SitePaused {
+		t.Errorf("reader down: %v, want %s", err, discovery.SitePaused)
+	}
+	if l := c.Lanes(time.Now()); len(l) == 0 || l[0].Lane != "wd1" || l[0].Browser != 2 {
+		t.Errorf("lanes %+v", l)
 	}
 }

@@ -49,6 +49,7 @@ import (
 	"github.com/1xxn/getafjob/internal/runner/agent"
 	"github.com/1xxn/getafjob/internal/runner/ats"
 	"github.com/1xxn/getafjob/internal/runner/browser"
+	"github.com/1xxn/getafjob/internal/runner/reader"
 	"github.com/1xxn/getafjob/internal/tracking"
 	trackingcrypto "github.com/1xxn/getafjob/internal/tracking/adapters/crypto"
 	trackingimap "github.com/1xxn/getafjob/internal/tracking/adapters/imap"
@@ -340,6 +341,40 @@ func runner(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	err := serveHealth(ctx, cfg, health, logger)
 	stop()
 	return errors.Join(err, <-done)
+}
+
+// readerRole: the reader (ADR 0041). Its Chromium answers the worker's Workday requests after a bot check, from the
+// board's career page. No gateway, database or queue; nothing of the applications. Without a secret it only
+// self-tests.
+func readerRole(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+	health := httpx.NewHealth(logger)
+	selfTest := selfTestBrowser(ctx, cfg, logger)
+	health.Add("browser", func(context.Context) error { return selfTest })
+	if cfg.ReaderSecret == "" || selfTest != nil {
+		logger.Info("reader answers nothing: reader secret missing or the browser self-test failed")
+		return serveHealth(ctx, cfg, health, logger)
+	}
+	rd := &reader.Server{Browser: browser.Options{Bin: cfg.BrowserBin, Proxy: cfg.EgressProxy},
+		Secret: cfg.ReaderSecret.Reveal(), Logger: logger}
+	srv := &http.Server{Addr: cfg.ReaderAddr, Handler: rd, ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout: 30 * time.Second, WriteTimeout: 3 * time.Minute, IdleTimeout: 2 * time.Minute}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	go rd.Sweep(ctx)
+	done := make(chan error, 1)
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			done <- err
+			stop()
+			return
+		}
+		done <- nil
+	}()
+	logger.Info("reader listening", "addr", cfg.ReaderAddr)
+	err := serveHealth(ctx, cfg, health, logger)
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	return errors.Join(err, srv.Shutdown(sctx), <-done)
 }
 
 func selfTestBrowser(ctx context.Context, cfg config.Config, logger *slog.Logger) error {

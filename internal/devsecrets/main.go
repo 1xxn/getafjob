@@ -23,6 +23,7 @@ func main() {
 func run(dir string) error {
 	files := map[string]func() string{
 		"db_password": random, "db_app_password": random, "master_key": random, "runner_secret": random,
+		"reader_secret":   random,
 		"backup_password": random, "smtp_url": func() string { return "smtp+insecure://mailpit:1025" },
 	}
 	for name, value := range files {

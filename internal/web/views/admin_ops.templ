@@ -81,6 +81,7 @@ type AdminCrawlJob struct {
 type AdminCrawlLane struct {
 	Lane, Oldest, RestUntil   string
 	Boards, Requests, Checks int
+	Browser                  int // requests the reader answered after a bot check (ADR 0041)
 }
 
 // AdminCrawlRun is the progress of a crawl, watch pass or backlog read under way.
@@ -576,8 +577,13 @@ templ AdminCrawlLive(d AdminCrawlLiveData) {
 									@ui.Badge(T(ctx, "admin.live.lane_rest", "time", l.RestUntil), ui.Warning)
 								}
 							</span>
-							<span class="adm-meta">{ T(ctx, "admin.live.lane_meta", "boards", l.Boards, "oldest", laneOldest(ctx, l.Oldest),
-								"requests", l.Requests, "checks", l.Checks) }</span>
+							<span class="adm-meta">
+								{ T(ctx, "admin.live.lane_meta", "boards", l.Boards, "oldest", laneOldest(ctx, l.Oldest),
+									"requests", l.Requests, "checks", l.Checks) }
+								if l.Browser > 0 {
+									{ T(ctx, "admin.live.lane_browser", "requests", l.Browser) }
+								}
+							</span>
 						</li>
 					}
 				</ul>

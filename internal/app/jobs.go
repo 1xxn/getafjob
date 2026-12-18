@@ -715,7 +715,7 @@ func sourceClient(cfg config.Config) *sources.Client {
 	if cfg.SourceCookies {
 		c = c.WithWorkdayCookies()
 	}
-	return c
+	return c.WithReader(cfg.ReaderURL, cfg.ReaderSecret.Reveal())
 }
 
 // CleanupArgs removes expired sign-in tokens, sessions, invitations, and screenshots past retention, and seals

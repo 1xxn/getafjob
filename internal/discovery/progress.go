@@ -38,6 +38,9 @@ type LaneState struct {
 	Pages     int `json:"pages,omitempty"`
 	Ordered   int `json:"ordered,omitempty"`
 	Unordered int `json:"unordered,omitempty"`
+	// Requests the reader answered after a bot check (last 10 minutes) and bot checks it met (last hour), ADR 0041.
+	Browser       int `json:"browser,omitempty"`
+	BrowserChecks int `json:"browser_checks,omitempty"`
 }
 
 // Progress phases: sources are read and stored one by one, then the details they left are loaded, then gone jobs

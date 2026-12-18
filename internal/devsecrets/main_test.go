@@ -30,7 +30,7 @@ func TestRunWritesMissingSecretsOnly(t *testing.T) {
 	if got := read("smtp_url"); got != "smtp+insecure://mailpit:1025" {
 		t.Errorf("smtp_url = %q", got)
 	}
-	for _, name := range []string{"db_password", "db_app_password", "runner_secret", "backup_password"} {
+	for _, name := range []string{"db_password", "db_app_password", "runner_secret", "reader_secret", "backup_password"} {
 		v := read(name)
 		b, err := base64.RawURLEncoding.DecodeString(strings.TrimSuffix(v, "\n"))
 		if err != nil || len(b) != 32 || !strings.HasSuffix(v, "\n") {
