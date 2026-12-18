@@ -244,7 +244,7 @@ func TestShortLaneRestWaited(t *testing.T) {
 	c.sleep = func(_ context.Context, d time.Duration) error { waited += d; return nil }
 	const lane = "wd3.workday"
 	c.pace.rest(lane, time.Now().Add(-LanePause+time.Second), LanePause, MaxLanePause, LaneRepeat) // a second left
-	time.Sleep(1100 * time.Millisecond)                                                           // over by now
+	time.Sleep(1100 * time.Millisecond)                                                            // over by now
 	if _, err := c.GetBytes(context.Background(), "workday", "https://a.wd3.myworkdayjobs.com/x", nil, "*/*"); err != nil || calls != 1 {
 		t.Fatalf("after a short rest: %v, %d calls", err, calls)
 	}
