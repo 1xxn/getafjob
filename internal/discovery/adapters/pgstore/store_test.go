@@ -775,6 +775,66 @@ func TestCrawlITOnly(t *testing.T) {
 	}
 }
 
+// A due board that an open job links to comes first in its system; a slow system gives MaxChecksSlowSystem boards
+// to a batch, and systems take turns.
+func TestDueBoardsLinkedFirst(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := context.Background()
+	st := pgstore.New(pool)
+	for _, b := range []struct{ ats, slug, config string }{
+		{"greenhouse", "a", "{}"}, {"greenhouse", "b", "{}"}, {"greenhouse", "linked", "{}"},
+	} {
+		if _, err := pool.Exec(ctx, `INSERT INTO boards (ats, slug, company, config, origin)
+			VALUES ($1, $2, '', $3, 'enumerated')`, b.ats, b.slug, b.config); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range discovery.MaxChecksSlowSystem + 5 {
+		slug := "w" + strconv.Itoa(i)
+		if _, err := pool.Exec(ctx, `INSERT INTO boards (ats, slug, company, config, origin)
+			VALUES ('workday', $1, '', jsonb_build_object('host', $1 || '.wd3.myworkdayjobs.com', 'site', 'External'),
+			'enumerated')`, slug); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	run, err := st.StartRun(ctx, []string{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := posting("arbeitnow", "1", "Linked GmbH", "Backend Engineer", "Berlin")
+	p.ApplyURL = "https://job-boards.greenhouse.io/Linked/jobs/42"
+	w := posting("arbeitnow", "2", "W GmbH", "Data Engineer", "Berlin")
+	w.URL = "https://w40.wd3.myworkdayjobs.com/External/job/Berlin/Data-Engineer_R-1"
+	for _, p := range []discovery.Posting{p, w} {
+		if _, _, err := st.Upsert(ctx, run, p, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	due, err := st.DueBoards(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var greenhouse, workday []string
+	for _, b := range due {
+		switch b.ATS {
+		case "greenhouse":
+			greenhouse = append(greenhouse, b.Slug)
+		case "workday":
+			workday = append(workday, b.Slug)
+		}
+	}
+	if want := []string{"linked", "a", "b"}; !slices.Equal(greenhouse, want) {
+		t.Errorf("greenhouse %v, want %v", greenhouse, want)
+	}
+	if len(workday) != discovery.MaxChecksSlowSystem || workday[0] != "w40" {
+		t.Errorf("workday: %d boards, first %v", len(workday), workday[:1])
+	}
+	if due[0].ATS == due[1].ATS {
+		t.Errorf("systems do not take turns: %s, %s", due[0].ATS, due[1].ATS)
+	}
+}
+
 func TestCrawlBoardsRegistry(t *testing.T) {
 	pool := dbtest.AppPool(t)
 	ctx := context.Background()

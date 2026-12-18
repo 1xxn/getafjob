@@ -17,6 +17,26 @@ const (
 	MaxDetails   = 5000
 )
 
+// Sources and detail requests run SiteSlots at a time per site group and Parallelism at a time in all: the sources
+// of one system share its site and its request gap (sources.HostGap), so each group keeps its site busy while the
+// others read theirs, instead of all slots waiting in one site's line.
+const (
+	Parallelism = 32
+	SiteSlots   = 4
+)
+
+// ownHost are the systems whose boards each have a site of their own.
+var ownHost = map[string]bool{"careers": true, "sitemap": true}
+
+// siteGroup is the group of a source's requests: its system, or the source itself for ownHost systems.
+func siteGroup(name string) string {
+	system, _, _ := strings.Cut(name, ":")
+	if ownHost[system] {
+		return name
+	}
+	return system
+}
+
 // Service runs crawls.
 type Service struct {
 	store       Store
@@ -28,7 +48,7 @@ type Service struct {
 
 // NewService returns a crawl service.
 func NewService(store Store) *Service {
-	return &Service{store: store, now: time.Now, parallelism: 6}
+	return &Service{store: store, now: time.Now, parallelism: Parallelism}
 }
 
 // WithParallelism sets how many sources and detail requests run at once; 1 reads sources in order (tests).
@@ -472,7 +492,11 @@ func (s *Service) judgeStubs(ctx context.Context, items []item, now time.Time, r
 }
 
 func (s *Service) fetchAll(ctx context.Context, sources []Source, t *tracker, done func(fetched)) {
-	s.parallel(len(sources), func(i int) {
+	groups := make([]string, len(sources))
+	for i, src := range sources {
+		groups[i] = siteGroup(src.Name())
+	}
+	s.bySite(groups, func(i int) {
 		t.start(sources[i].Name())
 		b, err := sources[i].Fetch(ctx)
 		t.read(sources[i].Name(), len(b.Postings), err)
@@ -542,7 +566,11 @@ func (s *Service) details(ctx context.Context, items []item, st *Stats, rs *runS
 	deadline := rs.deadline
 	rs.t.update(func(p *Progress) { p.DetailsTodo += len(todo) })
 	failed, left := make([]bool, len(todo)), make([]bool, len(todo))
-	s.parallel(len(todo), func(k int) {
+	groups := make([]string, len(todo))
+	for k, i := range todo {
+		groups[k] = siteGroup(items[i].src.Name())
+	}
+	s.bySite(groups, func(k int) {
 		if s.now().After(deadline) {
 			left[k] = true
 			return
@@ -572,6 +600,41 @@ func (s *Service) details(ctx context.Context, items []item, st *Stats, rs *runS
 }
 
 func (s *Service) parallel(n int, fn func(int)) { parallel(n, s.parallelism, fn) }
+
+// bySite runs fn for every task, in order within each site group: at most SiteSlots of a group and s.parallelism in
+// all at once. With a parallelism of 1 the tasks run one after the other in order (tests).
+func (s *Service) bySite(groups []string, fn func(int)) {
+	if s.parallelism == 1 {
+		parallel(len(groups), 1, fn)
+		return
+	}
+	var order []string
+	tasks := map[string][]int{}
+	for i, g := range groups {
+		if _, ok := tasks[g]; !ok {
+			order = append(order, g)
+		}
+		tasks[g] = append(tasks[g], i)
+	}
+	all := make(chan struct{}, s.parallelism)
+	var wg sync.WaitGroup
+	for _, g := range order {
+		wg.Go(func() { // one dispatcher per group: a full group does not hold up the others
+			slots := make(chan struct{}, SiteSlots)
+			var run sync.WaitGroup
+			for _, i := range tasks[g] {
+				slots <- struct{}{}
+				all <- struct{}{}
+				run.Go(func() {
+					defer func() { <-all; <-slots }()
+					fn(i)
+				})
+			}
+			run.Wait()
+		})
+	}
+	wg.Wait()
+}
 
 // parallel runs fn for 0..n-1 with at most k at a time.
 func parallel(n, k int, fn func(int)) {

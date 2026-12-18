@@ -24,14 +24,21 @@ const (
 
 // Registry budgets and intervals.
 const (
-	MaxBoardChecks     = 500 // boards outside the IT state read per crawl
-	MaxChecksPerSystem = 150 // of them on one system
+	MaxBoardChecks     = 2000 // boards outside the IT state read per crawl or backlog batch: every system's share
+	MaxChecksPerSystem = 150  // of them on one system: at HostGap about two and a half minutes of its site
 	NoITRecheck        = 7 * 24 * time.Hour
 	GoneRecheck        = 30 * 24 * time.Hour
 	FailedRecheck      = 24 * time.Hour      // a board outside the IT state that failed
 	GoneAfter          = 3                   // answers in a row that the board does not exist
 	SkipMemory         = 30 * 24 * time.Hour // a job judged not IT is remembered while seen within this
 )
+
+// SlowSystems have a request gap three times HostGap (sources.siteGaps): a batch takes MaxChecksSlowSystem of their
+// boards, so every system's share takes about as long and no site waits for another.
+var SlowSystems = []string{"workday"}
+
+// MaxChecksSlowSystem is the share of a slow system.
+const MaxChecksSlowSystem = MaxChecksPerSystem / 3
 
 // ITOnly reports whether a source stores only jobs InScope: company boards and career sites do, job boards and
 // portals (read with the users' searches) store everything they list.
