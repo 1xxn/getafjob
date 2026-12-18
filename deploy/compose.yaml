@@ -171,8 +171,8 @@ services:
     networks: [gateway, proxy]
 
   # Reads Workday boards from their career pages when the crawler met a bot check (ADR 0041). A Chromium of its own:
-  # nothing of the applications, no gateway, no database; the web only through the egress proxy, the worker on a
-  # network of their own.
+  # nothing of the applications, no gateway, no database; the web only through the egress proxy (network
+  # readerproxy), the worker on a network of their own (readers).
   reader:
     <<: *hardening
     image: getafjob-runner:dev
@@ -200,7 +200,7 @@ services:
       timeout: 5s
       start_period: 20s
       start_interval: 1s
-    networks: [readers, proxy]
+    networks: [readers, readerproxy]
 
   egress:
     <<: *hardening
@@ -212,7 +212,7 @@ services:
       timeout: 3s
       start_period: 5s
       start_interval: 1s
-    networks: [proxy, internet]
+    networks: [proxy, internet, readerproxy]
 
   # Development only (profile dev): catches all mail; web UI on http://127.0.0.1:8025.
   mailpit:
@@ -348,6 +348,7 @@ networks:
   devtools: {}
   observability: { internal: true }
   readers: { internal: true }
+  readerproxy: { internal: true } # the reader and the egress proxy alone: the reader sees no other service
 
 secrets:
   db_password:
