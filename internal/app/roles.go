@@ -255,13 +255,14 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	river.AddWorker(workers, &boardDiscoveryWorker{
 		discovery: discovery.NewBoardDiscovery(store, store, sources.NewFinder(client)), logger: logger, metrics: metrics,
 		waiting: waiting})
+	busy := crawlBusy(pool)
 	river.AddWorker(workers, &tenantsWorker{index: sources.NewCommonCrawl(client), store: store, logger: logger,
-		crawled: crawled, waiting: waiting})
+		crawled: crawled, waiting: busy})
 	river.AddWorker(workers, &backlogWorker{svc: discovery.NewService(store).WithProgress(progress.report), boards: store, states: store,
 		client: client, latest: store.LatestJobID, crawled: crawled, waiting: waiting, logger: logger})
 	river.AddWorker(workers, &careerSitesWorker{logger: logger, sites: discovery.NewSiteDiscovery(store,
 		sources.NewSiteFinder(client), sources.NewWebDataCommons(client), sources.NewWikidata(client)),
-		crawled: crawled, waiting: waiting})
+		crawled: crawled, waiting: busy})
 	apps := newApplications(applicationstore.New(pool), cfg)
 	ids := identity.NewService(pgstore.New(pool), nil, cfg.PublicURL)
 	docs := profile.NewDocuments(pstore, sealed, env)
