@@ -481,7 +481,7 @@ func (s *Store) WatchBoards(ctx context.Context, now time.Time, n int) ([]discov
 		n = min(max(n, 0), math.MaxInt32)
 		rows, err := qs.WatchBoards(ctx, q.WatchBoardsParams{DueBefore: now.Add(-discovery.WatchEvery),
 			BusySince: now.Add(-discovery.BusyFor), BusyRows: int32(discovery.BusyRows(n)), //nolint:gosec // bounded
-			MaxRows: int32(n)}) //nolint:gosec // bounded
+			MaxRows: int32(n), PerSystem: discovery.MaxWatchPerSystem}) //nolint:gosec // bounded
 		for _, r := range rows {
 			out = append(out, discovery.Board{ID: r.ID, ATS: r.Ats, Slug: r.Slug, Company: r.Company, Config: r.Config,
 				Validators: discovery.Validators{ETag: r.Etag, LastModified: r.LastModified},

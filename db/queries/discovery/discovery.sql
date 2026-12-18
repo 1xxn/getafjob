@@ -186,22 +186,32 @@ WHERE id = sqlc.arg(id);
 
 -- name: WatchBoards :many
 -- Enabled boards with IT jobs a watch pass reads: busy ones (a new job since busy_since) first, at most busy_rows of
--- them, then those not read since due_before; longest unread first in each, so every board comes up in turn.
+-- them, then those not read since due_before; longest unread first in each, so every board comes up in turn. At most
+-- per_system boards of one system: their requests share one site and its request gap.
 WITH listed AS (
   SELECT id, ats, slug, company, config, etag, last_modified, watched_at,
          coalesce(new_at > sqlc.arg(busy_since)::timestamptz, false) AS busy
   FROM boards
   WHERE enabled AND it_state = 'it'
+), eligible AS (
+  SELECT id, ats, slug, company, config, etag, last_modified, watched_at, busy
+  FROM (
+    SELECT id, ats, slug, company, config, etag, last_modified, watched_at, busy,
+           row_number() OVER (PARTITION BY ats ORDER BY busy DESC, watched_at NULLS FIRST, id) AS nth
+    FROM listed
+    WHERE busy OR watched_at IS NULL OR watched_at <= sqlc.arg(due_before)::timestamptz
+  ) AS ranked
+  WHERE nth <= sqlc.arg(per_system)::bigint
 ), busy AS (
   SELECT 0 AS turn, id, ats, slug, company, config, etag, last_modified, watched_at
-  FROM listed
+  FROM eligible
   WHERE busy
   ORDER BY watched_at NULLS FIRST, id
   LIMIT sqlc.arg(busy_rows)
 ), due AS (
   SELECT 1 AS turn, id, ats, slug, company, config, etag, last_modified, watched_at
-  FROM listed
-  WHERE NOT busy AND (watched_at IS NULL OR watched_at <= sqlc.arg(due_before)::timestamptz)
+  FROM eligible
+  WHERE NOT busy
   ORDER BY watched_at NULLS FIRST, id
   LIMIT sqlc.arg(max_rows)
 )

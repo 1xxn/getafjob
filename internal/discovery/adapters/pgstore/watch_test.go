@@ -3,6 +3,7 @@ package pgstore_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -267,6 +268,63 @@ func TestWatchBoardsBusyFirst(t *testing.T) {
 	}
 	if got := slugs(now.Add(20*time.Minute), 3); !equal(got, []string{"busy3", "busy1", "calm2"}) {
 		t.Fatalf("next pass: %v", got)
+	}
+}
+
+// A pass reads at most MaxWatchPerSystem boards of one system, so the boards of other systems still fit in it; the
+// rest of the system comes up in the next pass.
+func TestWatchBoardsPerSystem(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := context.Background()
+	st := pgstore.New(pool)
+	n := discovery.MaxWatchPerSystem + 5
+	boards := []discovery.Board{{ATS: "greenhouse", Slug: "other"}}
+	for i := range n {
+		boards = append(boards, discovery.Board{ATS: "personio", Slug: fmt.Sprintf("p%03d", i)})
+	}
+	if _, _, err := st.ImportBoards(ctx, boards); err != nil {
+		t.Fatal(err)
+	}
+	all, err := st.EnabledBoards(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	it := discovery.RegistryEntry{State: discovery.ITListed, ITJobs: 3}
+	states := make([]discovery.BoardState, 0, len(all))
+	for _, b := range all {
+		states = append(states, discovery.BoardState{ID: b.ID, Registry: it, New: true})
+	}
+	if err := st.SaveBoardStates(ctx, states, now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	list, err := st.WatchBoards(ctx, now, discovery.MaxWatchBoards)
+	if err != nil {
+		t.Fatal(err)
+	}
+	per := map[string]int{}
+	var read []discovery.BoardState
+	for _, b := range list {
+		per[b.ATS]++
+		read = append(read, discovery.BoardState{ID: b.ID})
+	}
+	if per["personio"] != discovery.MaxWatchPerSystem || per["greenhouse"] != 1 {
+		t.Fatalf("first pass: %v", per)
+	}
+	if err := st.SaveWatched(ctx, read, now); err != nil {
+		t.Fatal(err)
+	}
+	list, err = st.WatchBoards(ctx, now.Add(10*time.Minute), discovery.MaxWatchBoards)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) == 0 || list[0].ATS != "personio" || len(list) < 5 {
+		t.Fatalf("next pass: %d boards", len(list))
+	}
+	for _, b := range list[:5] {
+		if b.Slug < fmt.Sprintf("p%03d", discovery.MaxWatchPerSystem) {
+			t.Errorf("next pass reads %s again before the rest", b.Slug)
+		}
 	}
 }
 
