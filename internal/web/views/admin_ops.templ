@@ -80,7 +80,7 @@ type AdminCrawlRun struct {
 	Sources, Read, Failed, Listed, Stored  int
 	New, Details, DetailsTodo              int
 	Active                                 []string
-	Elapsed, Updated                       string
+	Started, Updated                       string
 	Stalled                                bool // no update for minutes: the worker may have stopped
 }
 
@@ -551,7 +551,7 @@ templ AdminCrawlLive(d AdminCrawlLiveData) {
 				if len(r.Active) > 0 {
 					<p class="adm-meta">{ T(ctx, "admin.live.active", "sources", strings.Join(r.Active, ", ")) }</p>
 				}
-				<p class="adm-meta">{ T(ctx, "admin.live.elapsed", "time", r.Elapsed, "updated", r.Updated) }</p>
+				<p class="adm-meta">{ T(ctx, "admin.live.started", "time", r.Started, "updated", r.Updated) }</p>
 			</div>
 		}
 	</section>

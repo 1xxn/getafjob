@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -290,11 +289,10 @@ func (s *Server) crawlLive(ctx context.Context) views.AdminCrawlLiveData {
 		d.Jobs = append(d.Jobs, views.AdminCrawlJob{Kind: j.Kind, Running: j.Running, Since: views.Since(ctx, j.Since)})
 	}
 	for _, p := range a.Runs {
-		el := now.Sub(p.Started).Round(time.Second)
 		d.Runs = append(d.Runs, views.AdminCrawlRun{ID: strconv.FormatInt(p.Run, 10), Kind: p.Kind, Phase: p.Phase,
 			Sources: p.Sources, Read: p.Read, Failed: p.Failed, Active: p.Active, Listed: p.Listed, Stored: p.Stored,
 			New: p.New, Details: p.Details, DetailsTodo: p.DetailsTodo,
-			Elapsed: fmt.Sprintf("%d:%02d", int(el.Minutes()), int(el.Seconds())%60), Updated: views.Since(ctx, p.At),
+			Started: p.Started.In(views.Zone(ctx)).Format("15:04"), Updated: views.Since(ctx, p.At),
 			Stalled: now.Sub(p.At) > 2*time.Minute})
 	}
 	return d
