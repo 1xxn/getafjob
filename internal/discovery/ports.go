@@ -136,10 +136,21 @@ type Registry interface {
 
 // Backlog lists the boards a backlog read reads between crawls (#754).
 type Backlog interface {
-	// DueBoards lists the enabled boards outside the IT state that are due at now, new ones first, at most
+	// DueBoards lists the enabled boards of part outside the IT state that are due at now, new ones first, at most
 	// MaxBoardChecks and MaxChecksPerSystem per system.
-	DueBoards(ctx context.Context, now time.Time) ([]Board, error)
+	DueBoards(ctx context.Context, now time.Time, part Part) ([]Board, error)
 }
+
+// Part is the systems a backlog read takes: a batch waits for its slowest site, so the SlowSystems are read apart
+// and keep their site busy without the others waiting for them.
+type Part string
+
+// Parts.
+const (
+	AllSystems  Part = ""     // a crawl
+	FastSystems Part = "fast" // all but SlowSystems
+	SlowOnly    Part = "slow" // SlowSystems
+)
 
 // BoardStates records the outcome of a crawl per board.
 type BoardStates interface {

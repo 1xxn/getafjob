@@ -446,7 +446,7 @@ func (s *Store) CrawlBoards(ctx context.Context, now time.Time) ([]discovery.Boa
 		for _, r := range it {
 			out = append(out, registryBoard(r.ID, r.Ats, r.Slug, r.Company, r.Config, r.Etag, r.LastModified, r.ItState, r.ItJobs, r.Failures))
 		}
-		due, err := dueBoards(ctx, qs, now)
+		due, err := dueBoards(ctx, qs, now, discovery.AllSystems)
 		out = append(out, due...)
 		return err
 	})
@@ -454,19 +454,20 @@ func (s *Store) CrawlBoards(ctx context.Context, now time.Time) ([]discovery.Boa
 }
 
 // DueBoards lists the due boards outside the IT state that a backlog read at now reads (discovery.Backlog).
-func (s *Store) DueBoards(ctx context.Context, now time.Time) ([]discovery.Board, error) {
+func (s *Store) DueBoards(ctx context.Context, now time.Time, part discovery.Part) ([]discovery.Board, error) {
 	var out []discovery.Board
 	err := s.system(ctx, func(qs *q.Queries) error {
 		var err error
-		out, err = dueBoards(ctx, qs, now)
+		out, err = dueBoards(ctx, qs, now, part)
 		return err
 	})
 	return out, err
 }
 
-func dueBoards(ctx context.Context, qs *q.Queries, now time.Time) ([]discovery.Board, error) {
+func dueBoards(ctx context.Context, qs *q.Queries, now time.Time, part discovery.Part) ([]discovery.Board, error) {
 	rows, err := qs.DueBoards(ctx, q.DueBoardsParams{Now: &now, MaxPerSystem: discovery.MaxChecksPerSystem,
-		Slow: discovery.SlowSystems, SlowMax: discovery.MaxChecksSlowSystem, MaxRows: discovery.MaxBoardChecks})
+		Slow: discovery.SlowSystems, SlowMax: discovery.MaxChecksSlowSystem, MaxRows: discovery.MaxBoardChecks,
+		Part: string(part)})
 	out := make([]discovery.Board, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, registryBoard(r.ID, r.Ats, r.Slug, r.Company, r.Config, r.Etag, r.LastModified, r.ItState, r.ItJobs, r.Failures))

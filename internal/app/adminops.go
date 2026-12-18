@@ -216,14 +216,14 @@ func (o adminOps) Retry(ctx context.Context, id int64) error {
 	return err
 }
 
-// CrawlActivity lists what the crawl, watch and discover queues run or hold and the progress of the runs under way (#755).
+// CrawlActivity lists what the crawl, watch, discover and slow queues run or hold and the progress of the runs under way (#755).
 // A run without an update for hours is left out: its worker stopped.
 func (o adminOps) CrawlActivity(ctx context.Context, now time.Time) (a web.CrawlActivity, err error) {
 	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT kind, state = 'running', coalesce(attempted_at, scheduled_at) FROM river_job
 			WHERE queue = ANY($1) AND (state IN ('running', 'available') OR (state = 'scheduled' AND scheduled_at <= $2))
 			ORDER BY state = 'running' DESC, priority, scheduled_at, id LIMIT 10`,
-			[]string{queue.Crawl, queue.Watch, queue.Discover}, now.Add(time.Minute))
+			[]string{queue.Crawl, queue.Watch, queue.Discover, queue.Slow}, now.Add(time.Minute))
 		if err != nil {
 			return err
 		}
