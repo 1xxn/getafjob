@@ -55,11 +55,12 @@ func workdayDC(host string) string {
 // After a bot check its host rests for HostPause, twice as long after each further one up to MaxHostPause (an answer
 // ends the record), and its lane rests for LanePause, twice as long when it checks again within LaneRepeat of the end
 // of a rest, up to MaxLanePause. The checks come in runs: within 30 seconds of one, every second request of the lane
-// was checked; five minutes after, 4 % on wd1 and none on wd3 (#802).
+// was checked; after a minute none on wd3, after two 11 % and after five 4 % on wd1 (#802). Requests wait out a
+// rest that ends within MaxSiteWait; the first one after it tells whether the lane rests again.
 const (
 	HostPause    = 30 * time.Minute
 	MaxHostPause = 6 * time.Hour
-	LanePause    = 5 * time.Minute
+	LanePause    = 2 * time.Minute
 	MaxLanePause = 30 * time.Minute
 	LaneRepeat   = 10 * time.Minute
 )
@@ -94,13 +95,22 @@ func (p *pacer) rest(key string, now time.Time, base, most, repeat time.Duration
 		d = min(2*r.length, most)
 	}
 	p.off[key] = rest{until: now.Add(d), length: d}
+	if t := now.Add(d); t.After(p.next[key]) && p.next != nil { // the lane's next slot comes after the rest
+		p.next[key] = t
+	}
 }
 
 // resting reports whether key rests at now.
 func (p *pacer) resting(key string, now time.Time) bool {
+	return p.restsBeyond(key, now, now)
+}
+
+// restsBeyond reports whether key rests at now and beyond end.
+func (p *pacer) restsBeyond(key string, now, end time.Time) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.off[key].until.After(now)
+	u := p.off[key].until
+	return u.After(now) && u.After(end)
 }
 
 // laneLog is when a Workday lane sent its recent requests and got its recent bot checks, oldest first.

@@ -1290,7 +1290,7 @@
   "admin.live.phase.close": "closing gone jobs",
   "admin.live.phase.done": "done",
   "admin.live.lanes": "Workday data centers",
-  "admin.live.lanes_intro": "Each data center has a request lane of its own and rests at least five minutes after a bot check.",
+  "admin.live.lanes_intro": "Each data center has a request lane of its own and rests at least two minutes after a bot check.",
   "admin.live.lane_meta": "{boards} boards with IT jobs, oldest read: {oldest}; {requests} requests in 10 min, {checks} bot checks in 1 h",
   "admin.live.lane_rest": "Rests until {time}",
   "admin.live.lane_never": "never",
