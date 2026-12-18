@@ -214,17 +214,55 @@ func TestLaneRest(t *testing.T) {
 	if rested() != LanePause {
 		t.Errorf("check during the rest: %v", rested())
 	}
-	at := now.Add(LanePause + time.Second)
-	for _, want := range []time.Duration{2 * LanePause, 4 * LanePause, MaxLanePause, MaxLanePause} {
+	at, want := now.Add(LanePause+time.Second), LanePause
+	for range 6 {
+		want = min(2*want, MaxLanePause)
 		p.rest(lane, at, LanePause, MaxLanePause, LaneRepeat)
 		if rested() != want {
 			t.Errorf("repeated check: rest %v, want %v", rested(), want)
 		}
 		at = p.off[lane].until.Add(time.Minute)
 	}
+	if rested() != MaxLanePause {
+		t.Errorf("rest after many checks: %v", rested())
+	}
 	p.rest(lane, p.off[lane].until.Add(LaneRepeat), LanePause, MaxLanePause, LaneRepeat)
 	if rested() != LanePause {
 		t.Errorf("check after a quiet while: rest %v", rested())
+	}
+}
+
+// A request to a lane that rests for less than MaxSiteWait waits out the rest in line and then goes out; a longer
+// rest sends nothing.
+func TestShortLaneRestWaited(t *testing.T) {
+	calls := 0
+	c := NewClient(&http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("x")), Request: r}, nil
+	})}).WithHostGap(time.Second)
+	var waited time.Duration
+	c.sleep = func(_ context.Context, d time.Duration) error { waited += d; return nil }
+	const lane = "wd3.workday"
+	c.pace.rest(lane, time.Now().Add(-LanePause+time.Second), LanePause, MaxLanePause, LaneRepeat) // a second left
+	time.Sleep(1100 * time.Millisecond)                                                           // over by now
+	if _, err := c.GetBytes(context.Background(), "workday", "https://a.wd3.myworkdayjobs.com/x", nil, "*/*"); err != nil || calls != 1 {
+		t.Fatalf("after a short rest: %v, %d calls", err, calls)
+	}
+	c.pace.rest(lane, time.Now().Add(-time.Hour), LanePause, MaxLanePause, LaneRepeat) // a fresh rest of LanePause
+	c.pace.rest(lane, time.Now(), LanePause, MaxLanePause, LaneRepeat)
+	waited, calls = 0, 0
+	_, err := c.GetBytes(context.Background(), "workday", "https://b.wd3.myworkdayjobs.com/x", nil, "*/*")
+	var se *discovery.SourceError
+	// the stubbed sleep does not pass the rest: the request finds the lane still resting after its wait
+	if !errors.As(err, &se) || se.Code != discovery.SitePaused || calls != 0 || waited < LanePause-time.Second {
+		t.Errorf("in a short rest: %v, %d calls, waited %v", err, calls, waited)
+	}
+	long := &pacer{}
+	long.rest(lane, time.Now(), MaxSiteWait+time.Minute, MaxLanePause, LaneRepeat)
+	c.pace.off[lane] = long.off[lane]
+	if _, err := c.GetBytes(context.Background(), "workday", "https://c.wd3.myworkdayjobs.com/x", nil, "*/*"); calls != 0 ||
+		!errors.As(err, &se) || se.Code != discovery.SitePaused {
+		t.Errorf("in a long rest: %v, %d calls", err, calls)
 	}
 }
 

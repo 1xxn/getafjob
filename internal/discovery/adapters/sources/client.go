@@ -392,8 +392,11 @@ func (c *Client) fetch(ctx context.Context, src string, r request) (answer, erro
 		host = strings.ToLower(u.Host)
 	}
 	lane := site(r.url)
-	if c.paused(host, lane) {
-		return answer{}, &discovery.SourceError{Source: src, Code: discovery.SitePaused}
+	if c.pace != nil { // a host's rest is long; a lane's short rest is waited out in line (waitSite)
+		now := time.Now()
+		if c.pace.resting(host, now) || c.pace.restsBeyond(lane, now, now.Add(MaxSiteWait)) {
+			return answer{}, &discovery.SourceError{Source: src, Code: discovery.SitePaused}
+		}
 	}
 	var last error
 	var wait time.Duration
@@ -406,7 +409,7 @@ func (c *Client) fetch(ctx context.Context, src string, r request) (answer, erro
 		if err := c.waitSite(ctx, lane); err != nil {
 			return answer{}, &discovery.SourceError{Source: src, Code: code(ctx, err)}
 		}
-		if c.paused(host, lane) { // the lane began to rest while this request waited for its slot
+		if c.paused(host, lane) { // the lane rests again: a request just before this one met a bot check
 			return answer{}, &discovery.SourceError{Source: src, Code: discovery.SitePaused}
 		}
 		a, err := c.once(ctx, r)

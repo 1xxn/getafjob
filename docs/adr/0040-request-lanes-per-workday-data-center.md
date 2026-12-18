@@ -36,12 +36,14 @@ Chosen option 2. The egress log of 18 December 2026 (2,399 Workday connections, 
 | wd12, wd108 and the smaller ones | none of about 480 |
 
 On wd1 the second request after eleven quiet hours was checked: going slower does not prevent the checks there.
-Within 30 seconds of a check every second request of the lane was checked, five minutes later 4 % (wd1) and none (wd3).
+Within 30 seconds of a check every second request of the lane was checked; after a minute none on wd3, after two
+minutes 11 % and after five 4 % on wd1.
 
 - Each data center is a lane with the 3 second gap (`sources.WorkdayGap`); a watch pass and the backlog read the data
   centers side by side.
-- A bot check rests the lane 5 minutes, twice as long when it checks again within 10 minutes of a rest, at most 30;
-  the host rests 30 minutes, twice as long after each further check up to 6 hours, an answer ends that.
+- A bot check rests the lane 2 minutes, twice as long when it checks again within 10 minutes of a rest, at most 30;
+  requests wait out a rest of up to 4 minutes. The host rests 30 minutes, twice as long after each further check up
+  to 6 hours; an answer ends that.
 - A request not sent (`site_busy`, `site_paused`) is no failure: a watch board comes first in the next pass, another
   board is due again after 20 minutes. A bot check is tried three times, 20 minutes apart, before a board waits a day.
 - Backlog requests are background requests: they take only slots nobody holds.
