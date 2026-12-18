@@ -1264,16 +1264,25 @@ WITH listed AS (
          coalesce(new_at > $2::timestamptz, false) AS busy
   FROM boards
   WHERE enabled AND it_state = 'it'
+), eligible AS (
+  SELECT id, ats, slug, company, config, etag, last_modified, watched_at, busy
+  FROM (
+    SELECT id, ats, slug, company, config, etag, last_modified, watched_at, busy,
+           row_number() OVER (PARTITION BY ats ORDER BY busy DESC, watched_at NULLS FIRST, id) AS nth
+    FROM listed
+    WHERE busy OR watched_at IS NULL OR watched_at <= $3::timestamptz
+  ) AS ranked
+  WHERE nth <= $4::bigint
 ), busy AS (
   SELECT 0 AS turn, id, ats, slug, company, config, etag, last_modified, watched_at
-  FROM listed
+  FROM eligible
   WHERE busy
   ORDER BY watched_at NULLS FIRST, id
-  LIMIT $3
+  LIMIT $5
 ), due AS (
   SELECT 1 AS turn, id, ats, slug, company, config, etag, last_modified, watched_at
-  FROM listed
-  WHERE NOT busy AND (watched_at IS NULL OR watched_at <= $4::timestamptz)
+  FROM eligible
+  WHERE NOT busy
   ORDER BY watched_at NULLS FIRST, id
   LIMIT $1
 )
@@ -1286,8 +1295,9 @@ LIMIT $1
 type WatchBoardsParams struct {
 	MaxRows   int32
 	BusySince time.Time
-	BusyRows  int32
 	DueBefore time.Time
+	PerSystem int64
+	BusyRows  int32
 }
 
 type WatchBoardsRow struct {
@@ -1301,13 +1311,15 @@ type WatchBoardsRow struct {
 }
 
 // Enabled boards with IT jobs a watch pass reads: busy ones (a new job since busy_since) first, at most busy_rows of
-// them, then those not read since due_before; longest unread first in each, so every board comes up in turn.
+// them, then those not read since due_before; longest unread first in each, so every board comes up in turn. At most
+// per_system boards of one system: their requests share one site and its request gap.
 func (q *Queries) WatchBoards(ctx context.Context, arg WatchBoardsParams) ([]WatchBoardsRow, error) {
 	rows, err := q.db.Query(ctx, watchBoards,
 		arg.MaxRows,
 		arg.BusySince,
-		arg.BusyRows,
 		arg.DueBefore,
+		arg.PerSystem,
+		arg.BusyRows,
 	)
 	if err != nil {
 		return nil, err
