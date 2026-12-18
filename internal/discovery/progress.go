@@ -32,6 +32,12 @@ type LaneState struct {
 	Requests  int       `json:"requests"`
 	Checks    int       `json:"checks"`
 	RestUntil time.Time `json:"rest_until,omitzero"`
+	// Workday searches of the last hour: their pages, and of those with more than one page how many listed their
+	// jobs newest first by the "Posted …" labels and how many did not.
+	Searches  int `json:"searches,omitempty"`
+	Pages     int `json:"pages,omitempty"`
+	Ordered   int `json:"ordered,omitempty"`
+	Unordered int `json:"unordered,omitempty"`
 }
 
 // Progress phases: sources are read and stored one by one, then the details they left are loaded, then gone jobs

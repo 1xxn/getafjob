@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -555,6 +556,14 @@ type Workday struct {
 type workdayMemo struct {
 	At      time.Time             `json:"at"`
 	Queries []map[string][]string `json:"queries,omitempty"`
+	Heads   []workdayHead         `json:"heads,omitempty"` // per query, from its last full read
+}
+
+// workdayHead is the first page of a search at its last full read, and whether the search listed its jobs newest
+// first. Such a search whose first page is unchanged has no new job: the read stops there (#802).
+type workdayHead struct {
+	Paths  []string `json:"paths,omitempty"`
+	Newest bool     `json:"newest,omitempty"`
 }
 
 // WorkdayMemoFor is how long a board's searches are used before its facets are read again: a job filed under a new
@@ -636,9 +645,16 @@ func (s *Workday) Fetch(ctx context.Context) (discovery.Batch, error) {
 		limit = workdayMax
 	}
 	if m := s.memo; len(m.Queries) > 0 && time.Since(m.At) < WorkdayMemoFor {
-		b, ok, err := s.searches(ctx, m.Queries, limit, nil)
-		if err != nil || ok {
+		b, heads, ok, err := s.searches(ctx, m.Queries, m.Heads, limit, false)
+		if err != nil {
 			return b, err
+		}
+		if ok {
+			if !slices.EqualFunc(heads, m.Heads, sameHead) {
+				m.Heads = heads
+				b.Memo = memoJSON(m)
+			}
+			return b, nil
 		}
 	}
 	first, err := s.page(ctx, nil, 0)
@@ -648,42 +664,67 @@ func (s *Workday) Fetch(ctx context.Context) (discovery.Batch, error) {
 	memo := workdayMemo{At: time.Now().UTC()}
 	queries, ok := workdayFilters(first)
 	if !ok || first.Total <= len(first.Postings) {
-		out, complete, err := s.all(ctx, nil, first, nil, map[string]bool{}, limit)
+		out, complete, _, err := s.all(ctx, nil, first, nil, map[string]bool{}, limit)
 		if err != nil {
 			return discovery.Batch{}, err
 		}
 		return discovery.Batch{Postings: out, Complete: complete, Memo: memoJSON(memo)}, nil
 	}
 	memo.Queries = queries
-	b, _, err := s.searches(ctx, queries, limit, &first)
+	b, heads, _, err := s.searches(ctx, queries, nil, limit, true)
+	memo.Heads = heads
 	b.Memo = memoJSON(memo)
 	return b, err
 }
 
-// searches lists the jobs of queries; ok is false when one of them found nothing although it had jobs when its facets
-// were read (first is nil: a search from the memo).
-func (s *Workday) searches(ctx context.Context, queries []map[string][]string, limit int, first *workdayPage) (
-	b discovery.Batch, ok bool, err error,
-) {
+// searches lists the jobs of queries. A search whose head (from the memo) lists its jobs newest first and whose first
+// page is unchanged stops there: no new job, and the batch is not complete, so nothing closes. ok is false when a
+// search from the memo found nothing although it had jobs when its facets were read (fresh: they were just read).
+func (s *Workday) searches(ctx context.Context, queries []map[string][]string, heads []workdayHead, limit int,
+	fresh bool,
+) (b discovery.Batch, next []workdayHead, ok bool, err error) {
 	var out []discovery.Posting
 	seen := map[string]bool{}
 	complete := true
-	for _, f := range queries {
+	next = make([]workdayHead, len(queries))
+	for i, f := range queries {
 		page, err := s.page(ctx, f, 0)
 		if err != nil {
-			return discovery.Batch{}, false, err
+			return discovery.Batch{}, nil, false, err
 		}
-		if first == nil && page.Total == 0 {
-			return discovery.Batch{}, false, nil
+		if !fresh && page.Total == 0 {
+			return discovery.Batch{}, nil, false, nil
+		}
+		if i < len(heads) && heads[i].Newest && headOf(page).same(heads[i]) {
+			next[i] = heads[i]
+			out = s.add(page, out, seen)
+			complete = false
+			continue
 		}
 		var done bool
-		if out, done, err = s.all(ctx, f, page, out, seen, limit); err != nil {
-			return discovery.Batch{}, false, err
+		if out, done, next[i], err = s.all(ctx, f, page, out, seen, limit); err != nil {
+			return discovery.Batch{}, nil, false, err
 		}
 		complete = complete && done
 	}
-	return discovery.Batch{Postings: out, Complete: complete}, true, nil
+	return discovery.Batch{Postings: out, Complete: complete}, next, true, nil
 }
+
+// headOf is the first page of a search as a head.
+func headOf(p workdayPage) workdayHead {
+	h := workdayHead{Paths: make([]string, 0, len(p.Postings))}
+	for _, j := range p.Postings {
+		h.Paths = append(h.Paths, j.Path)
+	}
+	return h
+}
+
+// same reports whether h lists the paths of o in the same order.
+func (h workdayHead) same(o workdayHead) bool {
+	return len(h.Paths) > 0 && slices.Equal(h.Paths, o.Paths)
+}
+
+func sameHead(a, b workdayHead) bool { return a.Newest == b.Newest && slices.Equal(a.Paths, b.Paths) }
 
 // memoJSON encodes a memo; nil (keep the old one) when it does not encode.
 func memoJSON(m workdayMemo) []byte {
@@ -757,35 +798,85 @@ func (s *Workday) page(ctx context.Context, facets map[string][]string, offset i
 }
 
 // all adds the jobs of a search from its first page on to out, each job once; complete is false when it stopped at
-// limit jobs.
+// limit jobs. head is its first page and whether it listed more than a page of jobs newest first.
 func (s *Workday) all(ctx context.Context, facets map[string][]string, page workdayPage, out []discovery.Posting,
-	seen map[string]bool, limit int) ([]discovery.Posting, bool, error) {
+	seen map[string]bool, limit int) ([]discovery.Posting, bool, workdayHead, error) {
 	total := page.Total // later pages report 0
+	head := headOf(page)
+	pages, order := 1, newestFirst{}
+	defer func() { s.c.noteSearch(s.host, pages, order) }()
 	for offset := 0; ; {
 		for _, j := range page.Postings {
-			if !strings.HasPrefix(j.Path, "/") || seen[j.Path] {
-				continue
-			}
-			seen[j.Path] = true
-			ext := j.Path[strings.LastIndex(j.Path, "_")+1:]
-			out = append(out, discovery.Posting{
-				Source: s.Name(), ExternalID: or(ext, j.Path), Company: s.company, Title: strings.TrimSpace(j.Title),
-				Location: j.Locations, URL: s.jobURL(j.Path),
-				Extra: map[string]string{"path": j.Path},
-			})
+			order.add(j.PostedOn)
 		}
+		out = s.add(page, out, seen)
 		offset += len(page.Postings)
 		if len(page.Postings) == 0 || offset >= total {
-			return out, true, nil
+			head.Newest = pages > 1 && order.seen > len(head.Paths) && order.against == 0
+			return out, true, head, nil
 		}
 		if offset >= limit {
-			return out, false, nil
+			return out, false, workdayHead{}, nil
 		}
 		var err error
 		if page, err = s.page(ctx, facets, offset); err != nil {
-			return nil, false, err
+			return nil, false, workdayHead{}, err
+		}
+		pages++
+	}
+}
+
+// add adds the jobs of one page to out, each job once.
+func (s *Workday) add(page workdayPage, out []discovery.Posting, seen map[string]bool) []discovery.Posting {
+	for _, j := range page.Postings {
+		if !strings.HasPrefix(j.Path, "/") || seen[j.Path] {
+			continue
+		}
+		seen[j.Path] = true
+		ext := j.Path[strings.LastIndex(j.Path, "_")+1:]
+		out = append(out, discovery.Posting{
+			Source: s.Name(), ExternalID: or(ext, j.Path), Company: s.company, Title: strings.TrimSpace(j.Title),
+			Location: j.Locations, URL: s.jobURL(j.Path),
+			Extra: map[string]string{"path": j.Path},
+		})
+	}
+	return out
+}
+
+// newestFirst checks whether a search lists its jobs newest first by their "Posted …" labels (#802).
+type newestFirst struct {
+	last          int // days of the last label read; -1 before the first
+	seen, against int // labels read, and labels older ones came before
+}
+
+// add takes the next label: "Posted Today", "Posted Yesterday", "Posted 3 Days Ago", "Posted 30+ Days Ago".
+func (o *newestFirst) add(label string) {
+	d, ok := postedDays(label)
+	if !ok {
+		return
+	}
+	if o.seen > 0 && d < o.last {
+		o.against++
+	}
+	o.seen++
+	o.last = d
+}
+
+func postedDays(label string) (int, bool) {
+	l := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(label), "Posted")))
+	switch l {
+	case "today":
+		return 0, true
+	case "yesterday":
+		return 1, true
+	}
+	f := strings.Fields(strings.TrimSuffix(l, "+"))
+	if len(f) > 0 {
+		if n, err := strconv.Atoi(strings.TrimSuffix(f[0], "+")); err == nil {
+			return n, true
 		}
 	}
+	return 0, false
 }
 
 // Details implements discovery.Detailer.
