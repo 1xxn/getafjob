@@ -192,9 +192,11 @@ const call = `async (path, method, body, max) => {
   return {status: r.status, bot_check: !!r.headers.get('cf-mitigated'), body: text.length > max ? text.slice(0, max + 1) : text};
 }`
 
-// challenged reports a challenge page instead of the career page.
+// challenged reports a challenge page instead of the career page. Normal pages of some tenants load Cloudflare's
+// detection script from /cdn-cgi/challenge-platform/scripts/jsd/; that alone is no challenge.
 func challenged(html string) bool {
-	return strings.Contains(html, "challenge-platform") || strings.Contains(html, "cf-chl-")
+	return strings.Contains(html, "_cf_chl_opt") || strings.Contains(html, "/challenge-platform/h/") ||
+		strings.Contains(html, "cf-chl-")
 }
 
 // tab returns the open page for pageURL, or a new one (fresh) after closing the least used when MaxTabs are open.
