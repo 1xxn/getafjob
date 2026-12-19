@@ -711,7 +711,10 @@ func sourceClient(cfg config.Config) *sources.Client {
 	hc := netguard.NewClient(netguard.ClientOptions{Proxy: cfg.EgressProxy, Timeout: 2 * time.Minute})
 	// Client spans only: no trace headers go to third-party sites; netguard still checks every connection.
 	hc.Transport = otelhttp.NewTransport(hc.Transport, otelhttp.WithPropagators(propagation.NewCompositeTextMapPropagator()))
-	c := sources.NewClient(hc).WithHostGap(sources.HostGap)
+	slow := netguard.NewClient(netguard.ClientOptions{Proxy: cfg.EgressProxy, Timeout: 4 * time.Minute,
+		HeaderTimeout: 3 * time.Minute})
+	slow.Transport = otelhttp.NewTransport(slow.Transport, otelhttp.WithPropagators(propagation.NewCompositeTextMapPropagator()))
+	c := sources.NewClient(hc).WithHostGap(sources.HostGap).WithSlowClient(slow)
 	if cfg.SourceCookies {
 		c = c.WithWorkdayCookies()
 	}

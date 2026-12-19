@@ -102,7 +102,7 @@ func TestAdminOpsPages(t *testing.T) {
 		"/admin/sources/live": `Reading now: greenhouse:acme`,
 		// the Workday data centers: a resting one marked, the backlog of the slow queue named apart (#802)
 		"/admin/sources/live?a": `data-lane="wd5"`,
-		"/admin/sources/live?b": `Rests until`,
+		"/admin/sources/live?b": `Crawler rests until`,
 		"/admin/sources/live?c": `Board backlog (Workday)`,
 		"/admin/sources/live?d": `150 boards with IT jobs, oldest read: never`,
 		// fixed sources with their open jobs, a failing one marked (#768)
