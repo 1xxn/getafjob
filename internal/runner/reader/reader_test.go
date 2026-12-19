@@ -69,3 +69,18 @@ func TestServeRejects(t *testing.T) {
 		t.Errorf("no secret: %d", rec.Code)
 	}
 }
+
+// A challenge page counts as a bot check; a career page that only loads Cloudflare's detection script does not.
+func TestChallenged(t *testing.T) {
+	for html, want := range map[string]bool{
+		`<title>Just a moment...</title><script>window._cf_chl_opt={cZone:'x'}</script>`:                      true,
+		`<script src="/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=1"></script>`:               true,
+		`<div id="cf-chl-widget-x"></div>`:                                                                    true,
+		`<div id="root"></div><script>var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=1'</script>`: false,
+		`<div id="root"></div>`: false,
+	} {
+		if got := challenged(html); got != want {
+			t.Errorf("challenged(%q) = %v, want %v", html, got, want)
+		}
+	}
+}
