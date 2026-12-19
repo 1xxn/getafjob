@@ -34,6 +34,7 @@ const MaxBody = 32 << 20
 // Client fetches source data.
 type Client struct {
 	http      *http.Client
+	slow      *http.Client // nil: slow sources use http
 	userAgent string
 	attempts  int
 	backoff   func(attempt int) time.Duration
@@ -231,6 +232,21 @@ func NewClient(hc *http.Client) *Client {
 func (c *Client) WithoutWaiting() *Client {
 	c.sleep = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
 	return c
+}
+
+// WithSlowClient sets the client of sources whose server takes long to start its answer (see Patient).
+func (c *Client) WithSlowClient(hc *http.Client) *Client {
+	c.slow = hc
+	return c
+}
+
+// Patient returns a client that waits longer for an answer to start: for exports a server builds on request.
+func (c *Client) Patient() *Client {
+	cp := *c
+	if c.slow != nil {
+		cp.http = c.slow
+	}
+	return &cp
 }
 
 // Once returns a client that does not retry (guessed addresses: a failure just means "not there").

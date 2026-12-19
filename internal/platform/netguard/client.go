@@ -22,6 +22,8 @@ type ClientOptions struct {
 	AllowPrivate bool
 	// Timeout bounds a whole request including the body; default 30s.
 	Timeout time.Duration
+	// HeaderTimeout bounds the wait for the answer's header; default 20s.
+	HeaderTimeout time.Duration
 	// MaxRedirects; default 5.
 	MaxRedirects int
 }
@@ -44,6 +46,9 @@ func NewClient(opts ClientOptions) *http.Client {
 	if opts.MaxRedirects == 0 {
 		opts.MaxRedirects = 5
 	}
+	if opts.HeaderTimeout == 0 {
+		opts.HeaderTimeout = 20 * time.Second
+	}
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	tr := &http.Transport{
 		Proxy:                 nil, // never from the environment: the check would apply to the proxy instead
@@ -52,7 +57,7 @@ func NewClient(opts ClientOptions) *http.Client {
 		MaxIdleConns:          50,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
-		ResponseHeaderTimeout: 20 * time.Second,
+		ResponseHeaderTimeout: opts.HeaderTimeout,
 	}
 	switch {
 	case opts.Proxy != nil:

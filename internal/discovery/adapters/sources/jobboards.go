@@ -391,8 +391,9 @@ func (s *ServiceBund) Fetch(ctx context.Context) (discovery.Batch, error) {
 	}
 	var out []discovery.Posting
 	seen := map[string]bool{}
-	// The export lists every federal job (51 MB in December 2026): read as it comes, keep the IT titles.
-	v, unchanged, err := s.c.StreamConditional(ctx, s.Name(), serviceBundFeed,
+	// The export lists every federal job (56 MB in December 2026): read as it comes, keep the IT titles. The server
+	// builds it on request and starts answering after about a minute.
+	v, unchanged, err := s.c.Patient().StreamConditional(ctx, s.Name(), serviceBundFeed,
 		"application/rss+xml, application/xml, text/xml", s.since, func(r io.Reader) error {
 			out, seen = out[:0], map[string]bool{} // a retry reads the feed again
 			return eachXML(r, "item", serviceBundItems, func(it item) bool {
