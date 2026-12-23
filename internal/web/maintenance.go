@@ -23,6 +23,7 @@ const maintenanceRetry = "300"
 var maintenanceOpen = map[string]bool{
 	"GET /login": true, "POST /login": true, "GET /login/link/{token}": true, "POST /login/link/{token}": true,
 	"POST /login/passkey/options": true, "POST /login/passkey": true, "POST /logout": true, "GET /privacy": true,
+	"GET /imprint": true, "GET /terms": true,
 }
 
 // maintenanceState returns the maintenance state; without a service, or when it cannot be read and was never

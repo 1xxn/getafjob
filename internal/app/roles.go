@@ -197,7 +197,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		PushStore: webpush.NewStore(pool), VAPIDPublicKey: vapidPub, Apps: apps, Tracking: trackingWeb, Notify: notifySvc, Assist: assistWeb, Portals: portalsSvc, Privacy: privacySvc, Shots: sealedFiles, Handoffs: gw, Events: liveEvents, StyleGuide: cfg.DevStyleGuide, TimeZone: cfg.TimeZone,
 		System: systemFacts{pool: pool, cfg: cfg}, Ops: adminOps{pool: pool, queue: inserter},
 		Features:    views.Features{Extension: cfg.ExtensionEnabled, HomeRunner: cfg.HomeRunnerEnabled, Ntfy: cfg.NtfyEnabled, Mailbox: cfg.MailboxEnabled},
-		Maintenance: newMaintenanceControl(pool, maint)}).Register(mux)
+		Maintenance: newMaintenanceControl(pool, maint),
+		Public:      web.Public{SignUp: cfg.SignUp, Operator: publicOperator(cfg.Operator)}}).Register(mux)
 
 	h := httpx.Instrument(httpx.RequestLog(httpx.Protect(maintenanceAPI(maint, httpx.Routes(mux)), maxBody, cfg.PublicURL.Scheme == "https",
 		httpx.Upload{Path: "/documents", Max: web.MaxUpload}, httpx.Upload{Path: "/setup/cv", Max: web.MaxUpload}), logger))

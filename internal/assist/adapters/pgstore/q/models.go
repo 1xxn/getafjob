@@ -432,6 +432,13 @@ type Session struct {
 	ReplacedAt *time.Time
 }
 
+type Signup struct {
+	ID        int64
+	Email     string
+	Client    []byte
+	CreatedAt time.Time
+}
+
 type SiteList struct {
 	List    string
 	Release string
@@ -518,6 +525,13 @@ type UserKey struct {
 	Wrapped     []byte
 	CreatedAt   time.Time
 	RotatedAt   *time.Time
+}
+
+type Waitlist struct {
+	Email     string
+	Locale    string
+	CreatedAt time.Time
+	InvitedAt *time.Time
 }
 
 type WebauthnChallenge struct {

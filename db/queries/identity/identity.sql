@@ -166,3 +166,22 @@ WHERE actor = 'admin' ORDER BY id DESC LIMIT $1;
 
 -- name: SetDockLayout :execrows
 UPDATE users SET dock_layout = $2 WHERE id = $1;
+
+-- name: CountSignUps :one
+SELECT count(*) FILTER (WHERE email = $1)::bigint AS by_email, count(*) FILTER (WHERE client = $2)::bigint AS by_client
+FROM signups WHERE created_at > sqlc.arg(since) AND (email = $1 OR client = $2);
+
+-- name: InsertSignUp :exec
+INSERT INTO signups (email, client, created_at) VALUES ($1, $2, $3);
+
+-- name: DeleteOldSignUps :exec
+DELETE FROM signups WHERE created_at < $1;
+
+-- name: JoinWaitlist :exec
+INSERT INTO waitlist (email, locale, created_at) VALUES ($1, $2, $3) ON CONFLICT (email) DO NOTHING;
+
+-- name: Waitlist :many
+SELECT email, locale, created_at, invited_at FROM waitlist ORDER BY created_at, email;
+
+-- name: MarkInvited :exec
+UPDATE waitlist SET invited_at = $2 WHERE email = $1;

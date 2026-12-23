@@ -57,7 +57,7 @@ templ ConfirmLink(action string) {
 
 // Invite creates the invited account; signedIn is the address of a session already open in this browser, which the
 // new account replaces.
-templ Invite(action, email, signedIn, name, nameError string) {
+templ Invite(action, email, signedIn, name, nameError string, terms bool) {
 	@Layout(Page{Title: T(ctx, "invite.title")}) {
 		@pubHead("user", T(ctx, "invite.title"), T(ctx, "invite.text", "email", email))
 		<form method="post" action={ templ.SafeURL(action) } class="pub-form">
@@ -70,6 +70,13 @@ templ Invite(action, email, signedIn, name, nameError string) {
 				Options: []ui.Option{{Value: "en", Label: T(ctx, "locale.en"), Selected: Locale(ctx) == "en"},
 					{Value: "de", Label: T(ctx, "locale.de"), Selected: Locale(ctx) == "de"}}})
 			@ui.Button(ui.ButtonProps{Label: T(ctx, "invite.submit"), Type: "submit", Variant: "primary", Icon: "check"})
+			if terms {
+				<p class="pub-text">{ T(ctx, "invite.terms") }</p>
+				<p class="pub-links">
+					<a href="/terms" target="_blank">{ T(ctx, "legal.terms.title") }</a>
+					<a href="/privacy" target="_blank">{ T(ctx, "legal.privacy.title") }</a>
+				</p>
+			}
 		</form>
 	}
 }

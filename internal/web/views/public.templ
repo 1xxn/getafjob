@@ -1,0 +1,244 @@
+package views
+
+import "github.com/1xxn/getafjob/internal/web/views/ui"
+
+// publicPage is the document of the pages for visitors: no app shell, no scripts, its own small style sheet.
+templ publicPage(d PublicData, title, description string) {
+	<!DOCTYPE html>
+	<html lang={ string(Locale(ctx)) }>
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="light dark"/>
+			<title>{ title }</title>
+			<meta name="description" content={ description }/>
+			<link rel="stylesheet" href={ Asset("ui.css") }/>
+			<link rel="stylesheet" href={ Asset("public.css") }/>
+			<link rel="icon" href={ Asset("icon.svg") } type="image/svg+xml"/>
+		</head>
+		<body class="site">
+			<a class="skip" href="#main">{ T(ctx, "nav.skip") }</a>
+			<header class="site-top">
+				<a class="site-brand" href="/">
+					<img src={ Asset("icon.svg") } alt="" width="28" height="28"/>
+					<span>getafjob</span>
+				</a>
+				<nav aria-label={ T(ctx, "public.nav") }>
+					<a href={ templ.SafeURL("?lang=" + otherLanguage(ctx)) } lang={ otherLanguage(ctx) }>{ T(ctx, "public.other_language") }</a>
+					<a href="/login">{ T(ctx, "login.title") }</a>
+				</nav>
+			</header>
+			<main id="main" tabindex="-1">
+				{ children... }
+			</main>
+			<footer class="site-foot">
+				<p>{ T(ctx, "public.foot", "name", d.Operator.Name) }</p>
+				<nav aria-label={ T(ctx, "public.legal") }>
+					<a href="/imprint">{ T(ctx, "legal.imprint.title") }</a>
+					<a href="/privacy">{ T(ctx, "legal.privacy.title") }</a>
+					<a href="/terms">{ T(ctx, "legal.terms.title") }</a>
+				</nav>
+			</footer>
+		</body>
+	</html>
+}
+
+templ signUpFields(d PublicData, id, email, problem string) {
+	<form method="post" action={ templ.SafeURL("/signup?lang=" + string(Locale(ctx))) } class="site-form">
+		<label class="site-label" for={ id }>{ T(ctx, "login.email_label") }</label>
+		<div class="site-field">
+			<input
+				id={ id }
+				class="ui-input"
+				type="email"
+				name="email"
+				value={ email }
+				required
+				maxlength="254"
+				autocomplete="email"
+				placeholder={ T(ctx, "signup.placeholder") }
+				if problem != "" {
+					aria-invalid="true"
+					aria-describedby={ id + "-error" }
+				}
+			/>
+			<button type="submit" class="ui-btn ui-btn-primary">{ T(ctx, d.signUpKey("submit")) }</button>
+		</div>
+		if problem != "" {
+			<p class="site-error" id={ id + "-error" } role="alert">{ problem }</p>
+		}
+		<p class="site-small">{ T(ctx, d.signUpKey("hint")) }</p>
+	</form>
+}
+
+// Landing says what getafjob does and lets a visitor start.
+templ Landing(d PublicData, email, problem string) {
+	@publicPage(d, T(ctx, "public.title"), T(ctx, "public.lead")) {
+		<section class="site-hero">
+			<div>
+				<h1>{ T(ctx, "public.headline") }</h1>
+				<p class="site-lead">{ T(ctx, "public.lead") }</p>
+				@signUpFields(d, "hero-email", email, problem)
+			</div>
+			@landingPreview()
+		</section>
+		<section class="site-section" aria-labelledby="how">
+			<h2 id="how">{ T(ctx, "public.how.title") }</h2>
+			<ol class="site-steps">
+				for _, k := range []string{"cv", "check", "start"} {
+					<li>
+						<h3>{ T(ctx, "public.how."+k+".title") }</h3>
+						<p>{ T(ctx, "public.how."+k+".text") }</p>
+					</li>
+				}
+			</ol>
+		</section>
+		<section class="site-section site-split" aria-labelledby="you">
+			<div>
+				<h2 id="you">{ T(ctx, "public.you.title") }</h2>
+				<p>{ T(ctx, "public.you.text") }</p>
+				<ul class="site-list">
+					for _, k := range []string{"question", "check", "look"} {
+						<li>
+							@ui.Icon("check")
+							<span>{ T(ctx, "public.you."+k) }</span>
+						</li>
+					}
+				</ul>
+			</div>
+			<div>
+				<h2>{ T(ctx, "public.never.title") }</h2>
+				<p>{ T(ctx, "public.never.text") }</p>
+				<ul class="site-list">
+					for _, k := range []string{"invent", "twice", "marketing", "sell"} {
+						<li>
+							@ui.Icon("ban")
+							<span>{ T(ctx, "public.never."+k) }</span>
+						</li>
+					}
+				</ul>
+			</div>
+		</section>
+		<section class="site-section" aria-labelledby="faq">
+			<h2 id="faq">{ T(ctx, "public.faq.title") }</h2>
+			<div class="site-faq">
+				for _, k := range []string{"where", "review", "captcha", "data", "stop"} {
+					<details>
+						<summary>{ T(ctx, "public.faq."+k+".q") }</summary>
+						<p>{ T(ctx, "public.faq."+k+".a") }</p>
+					</details>
+				}
+			</div>
+		</section>
+		<section class="site-section site-end">
+			<h2>{ T(ctx, "public.end.title") }</h2>
+			@signUpFields(d, "end-email", "", "")
+		</section>
+	}
+}
+
+// landingPreview shows an evening with the autopilot, drawn with invented jobs.
+templ landingPreview() {
+	<div class="site-shot" role="img" aria-label={ T(ctx, "public.shot.alt") }>
+		<p class="site-shot-line">
+			<span class="site-dot"></span>
+			<strong>{ T(ctx, "public.shot.on") }</strong>
+			<span>{ T(ctx, "public.shot.sent") }</span>
+		</p>
+		<ul>
+			for _, r := range []struct{ job, company, state, tone string }{
+				{"Platform Engineer", "Muster Cloud", "confirmed", "ok"},
+				{"Site Reliability Engineer", "Beispiel Systems", "sent_state", "ok"},
+				{"DevOps Engineer", "Probe Software", "filling", "busy"},
+				{"Cloud Engineer", "Nordlicht IT", "captcha", "you"},
+			} {
+				<li>
+					<span>
+						<strong>{ r.job }</strong>
+						<small>{ r.company }</small>
+					</span>
+					<span class={ "site-pill", "site-pill-" + r.tone }>{ T(ctx, "public.shot."+r.state) }</span>
+				</li>
+			}
+		</ul>
+	</div>
+}
+
+templ SignUpPage(d PublicData, email, problem string) {
+	@publicPage(d, T(ctx, d.signUpKey("title"))+" · getafjob", T(ctx, "public.lead")) {
+		<section class="site-section site-narrow">
+			<h1>{ T(ctx, d.signUpKey("title")) }</h1>
+			<p class="site-lead">{ T(ctx, d.signUpKey("text")) }</p>
+			@signUpFields(d, "email", email, problem)
+			<p class="site-small">{ T(ctx, "signup.have") } <a href="/login">{ T(ctx, "login.title") }</a></p>
+		</section>
+	}
+}
+
+templ SignUpSent(d PublicData) {
+	@publicPage(d, T(ctx, d.signUpKey("sent.title"))+" · getafjob", T(ctx, "public.lead")) {
+		<section class="site-section site-narrow">
+			<h1>{ T(ctx, d.signUpKey("sent.title")) }</h1>
+			<p class="site-lead">{ T(ctx, d.signUpKey("sent.text")) }</p>
+			<p class="site-small"><a href="/signup">{ T(ctx, "login.sent.again") }</a></p>
+		</section>
+	}
+}
+
+templ operatorBlock(o Operator) {
+	<address class="site-address">
+		<strong>{ o.Name }</strong>
+		for _, l := range o.Address {
+			<span>{ l }</span>
+		}
+		<span><a href={ templ.SafeURL("mailto:" + o.Email) }>{ o.Email }</a></span>
+		if o.Phone != "" {
+			<span>{ o.Phone }</span>
+		}
+		for _, l := range o.Details {
+			<span>{ l }</span>
+		}
+	</address>
+}
+
+templ Imprint(d PublicData) {
+	@publicPage(d, T(ctx, "legal.imprint.title")+" · getafjob", T(ctx, "legal.imprint.title")) {
+		<article class="site-section site-text">
+			<h1>{ T(ctx, "legal.imprint.title") }</h1>
+			<p>{ T(ctx, "legal.imprint.text") }</p>
+			@operatorBlock(d.Operator)
+		</article>
+	}
+}
+
+templ legalText(sections []string, params ...any) {
+	for _, k := range sections {
+		<h2>{ T(ctx, k+".title") }</h2>
+		for _, p := range paragraphs(T(ctx, k+".text", params...)) {
+			<p>{ p }</p>
+		}
+	}
+}
+
+templ Terms(d PublicData) {
+	@publicPage(d, T(ctx, "legal.terms.title")+" · getafjob", T(ctx, "legal.terms.title")) {
+		<article class="site-section site-text">
+			<h1>{ T(ctx, "legal.terms.title") }</h1>
+			<p>{ T(ctx, "legal.terms.intro", "name", d.Operator.Name) }</p>
+			@legalText(termsSections(), "name", d.Operator.Name)
+			@operatorBlock(d.Operator)
+		</article>
+	}
+}
+
+templ PrivacyPolicy(d PublicData) {
+	@publicPage(d, T(ctx, "legal.privacy.title")+" · getafjob", T(ctx, "legal.privacy.title")) {
+		<article class="site-section site-text">
+			<h1>{ T(ctx, "legal.privacy.title") }</h1>
+			<p>{ T(ctx, "legal.privacy.intro") }</p>
+			<h2>{ T(ctx, "legal.privacy.controller.title") }</h2>
+			@operatorBlock(d.Operator)
+			@legalText(privacySections(d.Model), "email", d.Operator.Email)
+		</article>
+	}
+}

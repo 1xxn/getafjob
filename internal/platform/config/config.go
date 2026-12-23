@@ -116,9 +116,33 @@ type Config struct {
 	// Without it matching uses the rules alone.
 	EmbedModel string
 
+	// SignUp says who may create an account: closed (by invitation), waitlist or open.
+	SignUp string
+	// Operator names who runs the instance, for the imprint, the privacy policy and the terms.
+	Operator Operator
+
 	// Unknown lists GETAFJOB_* variables that are set but read by nobody (typos); names only, never values.
 	Unknown []string
 }
+
+// Ways to create an account.
+const (
+	SignUpClosed   = "closed"
+	SignUpWaitlist = "waitlist"
+	SignUpOpen     = "open"
+)
+
+// Operator is who runs the instance.
+type Operator struct {
+	Name    string
+	Address string // lines separated by ;
+	Email   string
+	Phone   string
+	Details string // register, VAT ID and the like; lines separated by ;
+}
+
+// Known reports whether the operator can be named on the legal pages.
+func (o Operator) Known() bool { return o.Name != "" && o.Address != "" && o.Email != "" }
 
 // Source abstracts environment and file system (tests).
 type Source struct {
@@ -199,6 +223,12 @@ var specs = []spec{
 	{"DEV_FIXTURE_HOST", "", func(c *Config, v string) error { c.DevFixtureHost = strings.ToLower(strings.TrimSpace(v)); return nil }},
 	{"DEV_STYLEGUIDE", "false", func(c *Config, v string) error { return setBool(&c.DevStyleGuide, v) }},
 	{"TIMEZONE", "Europe/Berlin", setTimeZone},
+	{"SIGNUP", SignUpClosed, setSignUp},
+	{"OPERATOR_NAME", "", func(c *Config, v string) error { c.Operator.Name = strings.TrimSpace(v); return nil }},
+	{"OPERATOR_ADDRESS", "", func(c *Config, v string) error { c.Operator.Address = strings.TrimSpace(v); return nil }},
+	{"OPERATOR_EMAIL", "", func(c *Config, v string) error { c.Operator.Email = strings.TrimSpace(v); return nil }},
+	{"OPERATOR_PHONE", "", func(c *Config, v string) error { c.Operator.Phone = strings.TrimSpace(v); return nil }},
+	{"OPERATOR_DETAILS", "", func(c *Config, v string) error { c.Operator.Details = strings.TrimSpace(v); return nil }},
 	{"EMBED_MODEL", "/usr/share/getafjob/embed", func(c *Config, v string) error { c.EmbedModel = strings.TrimSpace(v); return nil }},
 }
 
@@ -240,7 +270,21 @@ func Load(src Source) (Config, error) {
 		}
 		slices.Sort(c.Unknown)
 	}
+	if c.SignUp != SignUpClosed && c.SignUp != "" && !c.Operator.Known() {
+		// Strangers must be able to see whom they give their data to.
+		errs = append(errs, fmt.Errorf("%sSIGNUP: %s needs %sOPERATOR_NAME, %sOPERATOR_ADDRESS and %sOPERATOR_EMAIL", Prefix, c.SignUp, Prefix, Prefix, Prefix))
+	}
 	return c, errors.Join(errs...)
+}
+
+func setSignUp(c *Config, v string) error {
+	switch v = strings.ToLower(strings.TrimSpace(v)); v {
+	case SignUpClosed, SignUpWaitlist, SignUpOpen:
+		c.SignUp = v
+		return nil
+	default:
+		return errors.New("must be closed, waitlist or open")
+	}
 }
 
 // lookup reads GETAFJOB_<name> or GETAFJOB_<name>_FILE.

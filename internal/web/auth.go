@@ -115,7 +115,7 @@ func (s *Server) inviteForm(w http.ResponseWriter, r *http.Request, u *identity.
 		s.problem(w, r, nil, http.StatusBadRequest, "invite.title", views.T(r.Context(), "msg.identity.invitation_invalid"))
 		return
 	}
-	s.render(w, r, http.StatusOK, views.Invite("/invite/"+token, inv.Email, sessionEmail(u), "", ""))
+	s.render(w, r, http.StatusOK, views.Invite("/invite/"+token, inv.Email, sessionEmail(u), "", "", s.Public.Operator.Known()))
 }
 
 // sessionEmail is the address of the open session, if any.
@@ -138,10 +138,10 @@ func (s *Server) inviteSubmit(w http.ResponseWriter, r *http.Request, u *identit
 			s.problem(w, r, nil, http.StatusBadRequest, "invite.title", views.T(ctx, "msg.identity.invitation_invalid"))
 			return
 		}
-		s.render(w, r, http.StatusUnprocessableEntity, views.Invite("/invite/"+token, inv.Email, sessionEmail(u), "", views.T(ctx, "invite.name_required")))
+		s.render(w, r, http.StatusUnprocessableEntity, views.Invite("/invite/"+token, inv.Email, sessionEmail(u), "", views.T(ctx, "invite.name_required"), s.Public.Operator.Known()))
 		return
 	}
-	_, session, err := s.Identity.AcceptInvitation(ctx, token, name, locale)
+	created, session, err := s.Identity.AcceptInvitation(ctx, token, name, locale)
 	if errors.Is(err, identity.ErrInvalidToken) {
 		s.problem(w, r, nil, http.StatusBadRequest, "invite.title", views.T(ctx, "msg.identity.invitation_invalid"))
 		return
@@ -149,6 +149,11 @@ func (s *Server) inviteSubmit(w http.ResponseWriter, r *http.Request, u *identit
 	if err != nil {
 		s.failed(w, r, nil, err)
 		return
+	}
+	if s.Public.Operator.Known() {
+		if err := s.Identity.Record(ctx, created.ID, "identity.terms_accepted", map[string]any{"version": TermsVersion}); err != nil {
+			s.Logger.WarnContext(ctx, "terms not recorded", "err", err)
+		}
 	}
 	setSession(w, session)
 	// A new account has nothing to show yet: the setup is the only useful next step (#628).
@@ -251,16 +256,6 @@ func (s *Server) cancelRecovery(w http.ResponseWriter, r *http.Request, u *ident
 		return
 	}
 	s.renderAccount(w, r, u, views.T(r.Context(), "account.recovery.canceled"))
-}
-
-func (s *Server) privacyPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	name := ""
-	passkeys := false
-	if u != nil {
-		name = u.DisplayName
-		passkeys = s.Identity.PasskeysEnabled()
-	}
-	s.render(w, r, http.StatusOK, views.Privacy(views.PrivacyData{UserName: name, Passkeys: passkeys}))
 }
 
 func (s *Server) accountExport(w http.ResponseWriter, r *http.Request, u *identity.User) {
