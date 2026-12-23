@@ -22,7 +22,9 @@ func TestNetwork(t *testing.T) {
 	if os.Getenv("GETAFJOB_NETWORK_TESTS") != "1" {
 		t.Skip("set GETAFJOB_NETWORK_TESTS=1 to read the real APIs")
 	}
-	c := sources.NewClient(netguard.NewClient(netguard.ClientOptions{Timeout: 60 * time.Second}))
+	// The same patience as the worker: service.bund starts answering after about a minute.
+	c := sources.NewClient(netguard.NewClient(netguard.ClientOptions{Timeout: 60 * time.Second})).
+		WithSlowClient(netguard.NewClient(netguard.ClientOptions{Timeout: 4 * time.Minute, HeaderTimeout: 3 * time.Minute}))
 	cases := map[string]func(*testing.T) discovery.Source{
 		"greenhouse": func(t *testing.T) discovery.Source { return board(t, c, "greenhouse", "gitlab", "", "") },
 		"ashby":      func(t *testing.T) discovery.Source { return board(t, c, "ashby", "linear", "", "") },
@@ -106,7 +108,7 @@ func TestNetwork(t *testing.T) {
 	}
 	for name, mk := range cases {
 		t.Run(name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
 			src := mk(t)
 			b, err := src.Fetch(ctx)

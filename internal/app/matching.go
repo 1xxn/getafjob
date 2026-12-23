@@ -124,10 +124,12 @@ type searchTerms struct {
 	Queries, Cities []string
 }
 
-// Limits keep one crawl's searches bounded however many users there are.
+// Limits keep the searches bounded however many users there are: a crawl asks for crawlQueries titles, the next one
+// for the next, and the watch passes go through all of them.
 const (
-	maxQueries = 25
-	maxCities  = 10
+	maxQueries   = 300
+	crawlQueries = 25
+	maxCities    = 10
 )
 
 func preferenceTerms(store *profilestore.Store, logger *slog.Logger) func(context.Context) (searchTerms, error) {

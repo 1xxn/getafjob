@@ -49,12 +49,20 @@ type CrawlDueArgs struct{}
 // Kind implements river.JobArgs.
 func (CrawlDueArgs) Kind() string { return "crawl_due" }
 
-// crawlDueWorker queues a scheduled crawl once interval has passed since the last crawl started. Before the first
-// crawl, which is started by hand, and while a crawl waits or runs it does nothing.
+// InsertOpts: at most one check waits or runs.
+func (CrawlDueArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{MaxAttempts: 3, UniqueOpts: river.UniqueOpts{ByState: []rivertype.JobState{
+		rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning, rivertype.JobStateRetryable,
+		rivertype.JobStateScheduled}}}
+}
+
+// crawlDueWorker queues a scheduled crawl once interval has passed since the last crawl started. The first crawl
+// starts as soon as a user says what they look for. While a crawl waits or runs it does nothing.
 type crawlDueWorker struct {
 	river.WorkerDefaults[CrawlDueArgs]
 	interval time.Duration
 	last     func(context.Context) (time.Time, bool, error)
+	wanted   func(context.Context) (bool, error) // whether a user looks for anything yet
 	busy     func(context.Context) (bool, error)
 	insert   func(context.Context, river.JobArgs) error // nil: the client of the job
 	now      func() time.Time
@@ -62,8 +70,15 @@ type crawlDueWorker struct {
 
 func (w *crawlDueWorker) Work(ctx context.Context, _ *river.Job[CrawlDueArgs]) error {
 	at, ok, err := w.last(ctx)
-	if err != nil || !ok || w.now().Sub(at) < w.interval {
+	if err != nil {
 		return err
+	}
+	if !ok {
+		if want, err := w.wanted(ctx); err != nil || !want {
+			return err
+		}
+	} else if w.now().Sub(at) < w.interval {
+		return nil
 	}
 	if busy, err := w.busy(ctx); err != nil || busy {
 		return err
@@ -93,8 +108,6 @@ type crawlWorker struct {
 	notify  notifier
 	// portals are the job portals whose public search the crawl reads (GETAFJOB_PORTAL_SEARCHES).
 	portals []string
-	// crawled reports whether a crawl has finished before; until then a scheduled crawl does nothing (#507).
-	crawled func(context.Context) (bool, error)
 	// catalog receives the built-in board catalog before the first crawl of the process (#694).
 	catalog discovery.Boards
 	// latest returns the newest job of the index: the jobs after it are new to the users (#717); nil: none.
@@ -117,18 +130,7 @@ func pageNotifier(pool *pgxpool.Pool, logger *slog.Logger) notifier {
 // Timeout bounds one crawl (a crawl with detail requests takes minutes, not hours).
 func (w *crawlWorker) Timeout(*river.Job[CrawlArgs]) time.Duration { return w.timeout }
 
-func (w *crawlWorker) Work(ctx context.Context, job *river.Job[CrawlArgs]) error {
-	if !job.Args.Manual && w.crawled != nil {
-		// getafjob never crawls on its own before someone starts the first crawl; that crawl arms the schedule.
-		done, err := w.crawled(ctx)
-		if err != nil {
-			return err
-		}
-		if !done {
-			w.logger.InfoContext(ctx, "scheduled crawl skipped: no crawl was started yet")
-			return nil
-		}
-	}
+func (w *crawlWorker) Work(ctx context.Context, _ *river.Job[CrawlArgs]) error {
 	start := time.Now()
 	if w.notify != nil {
 		w.notify(ctx, events.TopicCrawl, "started", uuid.Nil)
@@ -147,6 +149,7 @@ func (w *crawlWorker) Work(ctx context.Context, job *river.Job[CrawlArgs]) error
 	if err != nil {
 		return err
 	}
+	terms.Queries = inTurn(terms.Queries, crawlQueries, uint64(start.Unix()/int64(time.Hour/time.Second))) //nolint:gosec // after 1970
 	srcs, boards, err := crawlSources(ctx, w.client, w.boards, terms, w.portals, w.logger)
 	if err != nil {
 		return err
@@ -300,8 +303,8 @@ func stepAside(ctx context.Context, waiting func(context.Context) (bool, error),
 	return err
 }
 
-// afterFirstCrawl holds a background job back until the first crawl someone started has finished: getafjob reads
-// nothing on its own before that (#507), and that crawl must not wait for the job (#752).
+// afterFirstCrawl holds a background job back until the first crawl has finished: that crawl must not wait for the
+// job (#752).
 func afterFirstCrawl(ctx context.Context, crawled func(context.Context) (bool, error)) error {
 	if crawled == nil {
 		return nil
@@ -767,7 +770,7 @@ func periodicJobs(cfg config.Config) []*river.PeriodicJob {
 	}
 	if cfg.CrawlInterval > 0 {
 		// The crawl is due CrawlInterval after the last one started, checked every few minutes and on start; the
-		// first crawl is always started by hand.
+		// first one as soon as a user has a search.
 		jobs = append(jobs, river.NewPeriodicJob(river.PeriodicInterval(crawlDueEvery),
 			func() (river.JobArgs, *river.InsertOpts) { return CrawlDueArgs{}, nil }, start),
 			// On start too: it only reads the index when there is a new one, and restarts must not starve it.

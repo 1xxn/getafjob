@@ -17,16 +17,19 @@ import (
 	"github.com/1xxn/getafjob/internal/platform/queue"
 )
 
-// WatchArgs starts a watch pass (ADR 0039): between full crawls it looks for new postings only.
-type WatchArgs struct{}
+// WatchArgs starts a watch pass (ADR 0039): between full crawls it looks for new postings only. With Titles it
+// searches the portals for them at once: a user just said they look for these, and the next crawl may be hours away.
+type WatchArgs struct {
+	Titles []string `json:"titles,omitempty"`
+}
 
 // Kind implements river.JobArgs.
 func (WatchArgs) Kind() string { return "watch" }
 
-// InsertOpts puts passes on their own queue, beside the crawl; at most one waits or runs, and a failed pass is not
-// repeated: the next one comes within minutes.
+// InsertOpts puts passes on their own queue, beside the crawl; at most one waits or runs (one more per list of
+// titles), and a failed pass is not repeated: the next one comes within minutes.
 func (WatchArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: queue.Watch, MaxAttempts: 1, UniqueOpts: river.UniqueOpts{
+	return river.InsertOpts{Queue: queue.Watch, MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByArgs: true,
 		ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
 			rivertype.JobStateRetryable, rivertype.JobStateScheduled}}}
 }
@@ -43,7 +46,7 @@ type watchWorker struct {
 	client  *sources.Client
 	terms   func(context.Context) (searchTerms, error)
 	portals []string
-	// crawled reports whether a crawl has finished before; until then a pass does nothing (ADR 0028).
+	// crawled reports whether a crawl has started before; until then a pass does nothing, the crawl reads it all.
 	crawled func(context.Context) (bool, error)
 	logger  *slog.Logger
 	pass    atomic.Uint64
@@ -52,9 +55,12 @@ type watchWorker struct {
 // Timeout bounds one pass: reading and details have their budgets, the rest is the index.
 func (w *watchWorker) Timeout(*river.Job[WatchArgs]) time.Duration { return 15 * time.Minute }
 
-func (w *watchWorker) Work(ctx context.Context, _ *river.Job[WatchArgs]) error {
+func (w *watchWorker) Work(ctx context.Context, job *river.Job[WatchArgs]) error {
 	if done, err := w.crawled(ctx); err != nil || !done {
 		return err
+	}
+	if len(job.Args.Titles) > 0 {
+		return w.search(ctx, job.Args.Titles)
 	}
 	terms, err := w.terms(ctx)
 	if err != nil {
@@ -81,16 +87,73 @@ func (w *watchWorker) Work(ctx context.Context, _ *river.Job[WatchArgs]) error {
 	w.logger.InfoContext(ctx, "watch pass finished", "run", rep.RunID, "sources", len(srcs), "boards", len(boards),
 		"new", added, "not_modified", rep.Stats.NotModified, "closed", rep.Stats.Closed, "details", rep.Stats.Details,
 		"failed_sources", len(rep.Errors))
+	w.rate(ctx, added, latest)
+	return nil
+}
+
+// rate has the jobs after latest rated, so they reach the lists within seconds (ADR 0039).
+func (w *watchWorker) rate(ctx context.Context, added int, latest int64) {
 	if added == 0 {
-		return nil
+		return
 	}
-	// Only the new jobs are rated, so they reach the lists within seconds (ADR 0039).
 	if c, err := river.ClientFromContextSafely[pgx.Tx](ctx); err == nil {
 		if _, err := c.Insert(ctx, MatchArgs{AfterJob: latest}, nil); err != nil {
 			w.logger.WarnContext(ctx, "matching not queued", "err", err)
 		}
 	}
+}
+
+// Limits of a search for new titles: enough to fill a first list, small enough to stay a few dozen requests.
+const (
+	searchTitles = 5
+	searchDays   = 14
+	searchPages  = 4
+)
+
+// search asks the portals for new titles. The Bundesagentur is not asked: the crawl reads all its IT jobs, whatever
+// the titles.
+func (w *watchWorker) search(ctx context.Context, titles []string) error {
+	latest, err := w.boards.LatestJobID(ctx)
+	if err != nil {
+		return err
+	}
+	srcs := titleSearches(w.client, titles[:min(len(titles), searchTitles)], w.portals)
+	if len(srcs) == 0 {
+		return nil
+	}
+	rep, err := w.svc.Watch(ctx, srcs)
+	if err != nil {
+		return err
+	}
+	added := rep.Stats.Changes[discovery.ChangeNew]
+	w.logger.InfoContext(ctx, "new titles searched", "run", rep.RunID, "titles", len(titles), "new", added,
+		"failed_sources", len(rep.Errors))
+	w.rate(ctx, added, latest)
 	return nil
+}
+
+// titleSearches are the public searches for a few titles, a few pages each.
+func titleSearches(c *sources.Client, titles, portals []string) []discovery.Source {
+	var out []discovery.Source
+	for _, p := range portals {
+		switch p {
+		case "linkedin":
+			li := sources.NewLinkedIn(c, titles, "Germany")
+			li.Locations = []string{"Germany", "Austria", "Switzerland"}
+			li.Remote = []string{"European Union"}
+			li.Days, li.MaxPages, li.Budget = searchDays, searchPages, discovery.WatchBudget-time.Minute
+			out = append(out, li)
+		case "xing":
+			x := sources.NewXING(c, titles, []string{"Deutschland", "Österreich", "Schweiz"})
+			x.MaxPages, x.Budget = searchPages, discovery.WatchBudget-time.Minute
+			out = append(out, x)
+		case "stepstone":
+			s := sources.NewStepStone(c, titles, []string{"www.stepstone.de", "www.stepstone.at"})
+			s.MaxPages, s.Budget = searchPages, discovery.WatchBudget-time.Minute
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // watchSearches are the searches of a pass: the Bundesagentur's IT jobs of the last day, and the newest LinkedIn

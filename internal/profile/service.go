@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,6 +34,7 @@ type Service struct {
 	sealer   Sealer
 	now      func() time.Time
 	onChange func(ctx context.Context, userID uuid.UUID)
+	onTitles func(ctx context.Context, userID uuid.UUID, titles []string)
 }
 
 // NewService returns a profile service.
@@ -116,11 +118,37 @@ func (s *Service) SavePreferences(ctx context.Context, userID uuid.UUID, p Prefe
 	if err != nil {
 		return err
 	}
+	var before Preferences
+	if s.onTitles != nil {
+		if snap, err := s.Get(ctx, userID); err == nil {
+			before = snap.Preferences
+		}
+	}
 	if err := s.store.SavePreferences(ctx, userID, b, s.now()); err != nil {
 		return err
 	}
 	s.changed(ctx, userID)
+	if added := newTitles(before.Titles, p.Titles); len(added) > 0 && s.onTitles != nil {
+		s.onTitles(ctx, userID, added)
+	}
 	return nil
+}
+
+// newTitles are the titles that were not wanted before, whatever their case.
+func newTitles(before, after []string) []string {
+	var out []string
+	for _, t := range after {
+		if !slices.ContainsFunc(before, func(b string) bool { return strings.EqualFold(b, t) }) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// WithOnTitles registers fn to run when a user looks for titles they did not look for before.
+func (s *Service) WithOnTitles(fn func(ctx context.Context, userID uuid.UUID, titles []string)) *Service {
+	s.onTitles = fn
+	return s
 }
 
 // WithOnChange registers fn to run after every saved profile or preferences change (matching).

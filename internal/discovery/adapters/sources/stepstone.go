@@ -77,6 +77,14 @@ func (s *StepStone) Fetch(ctx context.Context) (discovery.Batch, error) {
 				if err != nil {
 					return discovery.Batch{}, err
 				}
+				if !reStepStoneState.Match(b) {
+					// Every result page carries its state, also one without results: this is a check page. Reading it as
+					// "no jobs" would hide that the source is down.
+					if len(out) > 0 {
+						return discovery.Batch{Postings: out}, nil
+					}
+					return discovery.Batch{}, &discovery.SourceError{Source: s.Name(), Code: BotCheck}
+				}
 				postings, pages := parseStepStone(b, s.Name(), stepStoneSiteCountry[site])
 				for _, p := range postings {
 					if i, dup := seen[p.ExternalID]; dup {
