@@ -48,7 +48,7 @@ var rules = []rule{
 	r("cv", "file", `resume|\bcv\b|lebenslauf|curriculum|vitae`),
 	r("other", "file", `^(other|others|andere|anderes|sonstige\w*|weitere\w*|additional|further|zusaetzliche\w*|attachments?|anhaenge?|anlagen?|documents?|dokumente?|unterlagen|bewerbungsunterlagen)\b`),
 
-	r("preferences.talent_pool", "optin", `talent ?pool|future (\w+ )?(openings|opportunities|positions)|zukuenftige (stellen|positionen|vakanzen)`).upTo(80).anywhere(),
+	r("preferences.talent_pool", "optin", `talent ?pool|future (\w+ )?(openings|opportunities|positions)|zukuenftige (stellen|positionen|vakanzen)`).upTo(80).anywhere().except(`e ?mail me|newsletter|job ?alert`),
 	r("preferences.diversity", "diversity", `\b(gender|geschlecht|ethnic\w*|race|veteran|veteranstatus|transgender|disabilit\w*|behinderung|schwerbehinderung|hispanic|latino|latina|latinx|sexual orientation)\b`).upTo(80).anywhere().
 		except(`race condition|equality|gender pay|accommodat|pronoun`),
 
@@ -67,15 +67,15 @@ var rules = []rule{
 	r("personal.linkedin", "typed", `linkedin`).upTo(40).anywhere().except(`\b(hear|heard|find|found|aufmerksam|erfahren|gefunden|review|how|bewerben|apply with)\b`),
 	r("personal.github", "typed", `\bgit ?(hub|lab)\b`).upTo(40).anywhere().except(`\b(how|often|copilot|actions|experience|proud|sentences?|contributions?|review|hear|heard|find|found|describe|tools?|worked|consulted|employ\w*)\b`),
 	r("personal.website", "typed", `\b(website|portfolio\w*|homepage|webseite|webpage|personal (web)?site|blog)\b`).upTo(20).anywhere().
-		except(`\b(how|hear|heard|find|found|aufmerksam|tool|tools|built|build|describe|relevant links|password|review|company website|unsere\w*)\b`),
+		except(`\b(how|hear|heard|find|found|aufmerksam|tool|tools|built|build|describe|relevant links|password$|review|company website|unsere\w*)\b`),
 	r("personal.pronouns", "", `\b(pronouns?|pronomen)\b`).upTo(60).anywhere().except(`not listed`),
 	r("personal.postal_code", "", ask+`((zip|zipcode|postal|post|postcode|postleitzahl|plz|code|codice postale|cep|cap|or) ?)+((city|ort)|of (your |primary |current )*residence)?$`).upTo(10).except(`00000`),
-	r("personal.street", "", ask+`((full|home|current|street|private|postal|mailing|residential|vollstaendige\w*|aktuelle\w*) )*(address|street|adresse|anschrift|wohnadresse|strasse|street name|house number|hausnummer|hausnr|house no|address line 1|address 1|indirizzo|direccion|adres|addres)( (line 1|1|name|and (house )?number|und hausnummer|hausnummer|und nummer|und hausnr|nr|hausnr))?$`).
+	r("personal.street", "", ask+`((full|home|current|street|private|postal|mailing|residential|vollstaendige\w*|aktuelle\w*) )*(address|street|adresse|anschrift|wohnadresse|strasse|street name|house number|hausnummer|hausnr|house no|address line 1|address 1|indirizzo|direccion|adres|addres)( (line 1|1|name|and (house )?number|und hausnummer|hausnummer|und nummer|und hausnr|nr|hausnr))?$|^what is the first line of your address$`).
 		upTo(9).with((*Planner).street),
 
 	// where the applicant lives
 	r("personal.city", "", ask+`((current|present|home|exact|actual|aktueller?|derzeitiger?) )*(location|city|town|residence|place of residence|city of residence|whereabouts|town city|city town|ort|stadt|wohnort|wohnsitz|ciudad|cidade|citta|ville|woonplaats|plaats|city (and|or|state|town)?( ?(state|country|town|region|province))*( of residence)?|location city)( (right )?now| today| currently)?$|`+
-		`^(where|in which city|which city|what city|from where|in what city) (are|do|will|would) you (currently |now |presently |usually |primarily |be )*(based|located|live|living|reside|residing|situated|work|working)( in| from| out of)*( right now| today| now| currently| at the moment)?( where will you work from)?$|`+
+		`^(where|in which city|which city|what city|from where|in what city) (are|do|will|would) you (currently |now |presently |usually |primarily |normally |be )*(based|located|live|living|reside|residing|situated|work|working)( in| from| out of)*( right now| today| now| currently| at the moment)?( where will you work from)?$|`+
 		`^(wo|von wo( aus)?|in welcher stadt|in welchem ort) (wohnst|lebst|wohnen|leben|arbeitest) (du|sie)( aktuell| derzeit| momentan| im moment| zurzeit| gerade)?$|^(what|which|in which|in what) city( state)?( region)?( or| and)* country\b.*\b(based|located|live|living|reside|working|work)\b.*|^(qual cidade voce esta localizado|var bor du|waar woon je|ou habitez vous|dove vivi)$`).
 		upTo(16).except(`relocat|umzu`).with((*Planner).location),
 	r("personal.country", "", ask+`((current|present|home) )*(country|land|wohnsitzland|wohnland|pais|pays|paese)( name| region)?( (place )?of (current |your )?residence)?$|\b(country|land)\b.* (live|living|based|located|reside|resides|residing|residence|wohnst|wohnen|lebst|leben|ansaessig|be working|plan to work)\b|`+
@@ -91,7 +91,7 @@ var rules = []rule{
 	r("work.notice_period", "", `\b(notice period|period of notice|kuendigungsfrist|preavviso|opzegtermijn|aviso previo)\b|^how much (notice|time) .*\b(start|give|need)\b`).upTo(22).except(`salary|gehalt|relocation|compensation`).with((*Planner).notice),
 	r("work.earliest_start", "", ask+`((ideal|earliest|preferred|desired|possible|available|expected|target|next|fruehest\w*|fruehst\w*|moeglich\w*|gewuenscht\w*) )*(start|starting|joining|entry|availability|start date|starting date|date available|start(datum|termin)|einstiegsdatum|eintritt\w*|arbeitsbeginn|beginn|verfuegbarkeit)( date| datum| termin)?( for this role)?$|`+
 		`^(when|from when|how soon|wann|ab wann|bis wann|zu wann|on what date|what date)\b.*\b(start\w*|join|begin|available|availability|ready|anfangen|beginnen|antreten|einsteigen|eintrittstermin|eintrittsdatum|arbeitsbeginn|startdatum|verfuegbar)\b|`+
-		`\b(earliest|fruehest\w*|fruehst\w*)\b.*\b(start\w*|join|begin|available|eintritt\w*|beginn\w*|anfangen)\b|^(available (from|to start)|verfuegbar ab|(your |what is your )?availability( (or|and|to) .{0,30})?|kann starten ab|periodo di disponibilita|disponibilita a partire dal|a partire da quale data saresti disponibile)$`).
+		`\b(earliest|fruehest\w*|fruehst\w*)\b.*\b(start\w*|join|begin|available|eintritt\w*|beginn\w*|anfangen)\b|^(available (from|to start)|verfuegbar ab|(your |what is your |whats your )?availability( (or|and|to) .{0,30})?|kann starten ab|periodo di disponibilita|disponibilita a partire dal|a partire da quale data saresti disponibile)$`).
 		upTo(18).except(`\b(internship program|high availability|interview|on call|shifts?|weekends?|hours|course|lessons?|training|salary|gehalt|degree|studium|graduat\w*|did you|hast du begonnen)\b`).with((*Planner).start),
 	r("work.salary_expectation", "", salaryWords).upTo(34).except(`comfortable|listed|within|aligned?|meet|negotiab|verhandelbar|on the table|current salary and|proof|history|additional (context|details|information)`).with((*Planner).salary),
 	r("work.drivers_license", "", `\bdriv\w* licen[cs]e|fuehrerschein`).upTo(14).with((*Planner).license),
@@ -191,7 +191,7 @@ func byAttributes(f browser.Field, q question) string {
 
 // ruleFor returns the rule that answers the question of a field.
 func ruleFor(f browser.Field, q question) (rule, bool) {
-	fact := !q.followUp() && !q.essay()
+	fact := !q.followUp() && !(q.essay() && !linkRx.MatchString(q.label))
 	for _, r := range rules {
 		limit := r.max
 		if limit == 0 {
@@ -219,6 +219,9 @@ func ruleFor(f browser.Field, q question) (rule, bool) {
 	}
 	return rule{}, false
 }
+
+// linkRx: "share a link" asks for an address, not for a text.
+var linkRx = regexp.MustCompile(`\b(share|provide|send|give us|tell us) (us |with us )?(a |the |your )*(link|url|profile|profil)\b`)
 
 // otherSectionRx names parts of a form about somebody else.
 var otherSectionRx = regexp.MustCompile(`(?i)\b(references?|referrals?|referred|emergency|notfallkontakt|referenzen|empfehlung)\b`)

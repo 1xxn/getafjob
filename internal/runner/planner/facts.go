@@ -1,7 +1,6 @@
 package planner
 
 import (
-	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -205,6 +204,8 @@ func (p *Planner) notice(f browser.Field, q question, _ page) (executor.Value, b
 	return p.from("work.notice_period", v)
 }
 
+var noticeRx = regexp.MustCompile(`notice period|kuendigungsfrist`)
+
 var nowWordsRx = regexp.MustCompile(`(?i)^(immediate(ly)?|none|no notice( period)?|sofort|ab sofort|keine|asap|0.*)$`)
 
 // noticeWords are other ways lists say that somebody can start at once.
@@ -224,6 +225,9 @@ func (p *Planner) start(f browser.Field, q question, _ page) (executor.Value, bo
 		t, isDate := readDate(v)
 		if isDate && len(f.Options) == 0 {
 			v = formatDate(t, f, q, p.K.Language, v)
+		}
+		if hasNotice && len(f.Options) == 0 && noticeRx.MatchString(q.label) { // asked for both
+			v += map[bool]string{true: ", Kündigungsfrist: ", false: ", notice period: "}[p.K.Language == "de"] + notice
 		}
 		return p.from("work.earliest_start", v, append([]string{notice}, noticeWords(notice)...)...)
 	case ok:
@@ -422,5 +426,3 @@ func (p *Planner) jobCountries() []string {
 	}
 	return out
 }
-
-var _ = fmt.Sprint

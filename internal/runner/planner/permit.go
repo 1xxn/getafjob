@@ -13,12 +13,12 @@ import (
 // country they are about, and whether the applicant may work there. A question where one of them is unclear stays open.
 
 var (
-	mayRx = regexp.MustCompile(`\b(authori[sz]ed|eligible|permitted|allowed|entitled|able|lawful\w*|legally|berechtigt)\b.*\b(work\w*|employ\w*|arbeiten)\b|\b(right|rights|permission|authori[sz]ation|eligibility|eligible|entitlement) to (live and )?(work|be employed)\b|` +
+	mayRx = regexp.MustCompile(`\b(authori[sz]ed|eligible|permitted|allowed|entitled|lawful\w*|legally|berechtigt)\b.*\b(work\w*|employ\w*|arbeiten)\b|\b(right|rights|permission|authori[sz]ation|eligibility|eligible|entitlement) to (live and )?(work|be employed)\b|` +
 		`\b(work|working|employment) (permit|permits|rights|authori[sz]ation|authori[sz]ations|visa|eligibility)\b|\bworking permit\b|\b(arbeits|beschaeftigungs)(erlaubnis|genehmigung|berechtigung|bewilligung)\b|\baufenthalts (und )?arbeitserlaubnis\b|\blegally (work|employed)\b|\bberechtigt\b.*\b(arbeiten|beschaeftigung)\b`)
 	needRx = regexp.MustCompile(`\b(need|needs|require|requires|requiring|required|benoetig\w*|brauch\w*|erforderlich)\b.*\b(sponsor\w*|visas?|visum|work permit|work authori[sz]ation|immigration|right to work support|support|arbeitserlaubnis|arbeitsgenehmigung|aufenthaltstitel|transfer)\b|` +
 		`\bsponsor(ship)? (you|required|needed|is required)\b|\b(immigration|visa|work permit) (case|sponsorship)\b`)
 	withoutRx = regexp.MustCompile(`\b(without|ohne|not (need|require)|do not require|dont (need|require))\b.*\b(sponsor\w*|visas?|visum|work permit|employment pass|permit|arbeitserlaubnis)\b`)
-	permitRx  = regexp.MustCompile(`sponsor|\bvisas?\b|\bvisum\b|permit|authori[sz]|right to|rights\b|legally|eligib|erlaubnis|genehmigung|berechtig|immigration|bewilligung`)
+	permitRx  = regexp.MustCompile(`sponsor|\b(allowed|entitled|permitted) to work\b|\bvisas?\b|\bvisum\b|permit|authori[sz]|right to|rights\b|legally|eligib|erlaubnis|genehmigung|berechtig|immigration|bewilligung`)
 	// eitherRx: one yes for two opposite things.
 	eitherRx = regexp.MustCompile(`\b(have|hold|on|got) (a |an )?(\w+ )?(or|and or|oder) (need|require\w*|benoetig\w*)\b|\b(authori[sz]ed|eligible|right to work)\b.*\bor (do|will|would) you\b`)
 	// passportRx asks for the citizenship itself.
@@ -33,12 +33,13 @@ var (
 	targetRx = regexp.MustCompile(`target relocation|or your target`)
 	allRx    = regexp.MustCompile(`\b(any|every|all) (country|countries)\b|\bworldwide\b`)
 	// chosenRx: the country is an answer elsewhere on the form, which its examples may name.
-	chosenRx = regexp.MustCompile(`\b(selected|desired|wish|choose|chosen|previous (question|response|answer))\b`)
-	usVisaRx = regexp.MustCompile(`\b(h ?1 ?b|opt|cpt|f ?1|j ?1|tn|green card)\b`)
-	ifYesRx  = regexp.MustCompile(`\b(if (yes|so|you do)|falls ja|wenn ja)\b`)
-	ifNoRx   = regexp.MustCompile(`\b(if (no|not)|falls nein|wenn nein)\b`)
-	andRx    = regexp.MustCompile(`\b(and|und)\b`)
-	orRx     = regexp.MustCompile(`\b(or|oder)\b`)
+	chosenRx   = regexp.MustCompile(`\b(selected|desired|wish|choose|chosen|previous (question|response|answer))\b`)
+	usVisaRx   = regexp.MustCompile(`\b(h ?1 ?b|opt|cpt|f ?1|j ?1|tn|green card)\b`)
+	notForMeRx = regexp.MustCompile(`(?i)^\W*(n/?a|not applicable|nicht zutreffend|entf[äa]llt)\b`)
+	ifYesRx    = regexp.MustCompile(`\b(if (yes|so|you do)|falls ja|wenn ja)\b`)
+	ifNoRx     = regexp.MustCompile(`\b(if (no|not)|falls nein|wenn nein)\b`)
+	andRx      = regexp.MustCompile(`\b(and|und)\b`)
+	orRx       = regexp.MustCompile(`\b(or|oder)\b`)
 )
 
 type tri int
@@ -170,6 +171,9 @@ func (p *Planner) permit(f browser.Field, q question) (v executor.Value, ok, ask
 	if answer == unknown {
 		return v, false, true
 	}
+	if slices.ContainsFunc(optionLabels(f), notForMeRx.MatchString) {
+		return v, false, true // "not applicable" may be the better answer
+	}
 	if len(f.Options) == 0 && (answer == yes && ifYesRx.MatchString(q.label) || answer == no && ifNoRx.MatchString(q.label)) {
 		return v, false, true // the form wants more than yes or no then
 	}
@@ -271,17 +275,17 @@ func (p *Planner) residence(f browser.Field, q question) (v executor.Value, ok b
 var (
 	relocateRx = regexp.MustCompile(`\brelocat\w*|\bumzug\w*|\bumzuziehen|\bumziehen|umzugsbereit\w*`)
 	willingRx  = regexp.MustCompile(`\b(willing\w*|open|ready|prepared|happy|able|comfortable|consider|bereit\w*|moeglich|can you|umzugsbereit\w*|would you relocate)\b`)
-	moreRx     = regexp.MustCompile(`\b(own (cost|expense)|independently|timeline|assistance|support|package|need to relocate|which|where|to which|eigene kosten|by (january|february|march|april|may|june|july|august|september|october|november|december|\d+))\b`)
+	moreRx     = regexp.MustCompile(`\b(own (cost|expense)|independently|timeline|assistance|support|package|need to relocate|to which|to where|which (country|city|location|of)|eigene kosten|by (january|february|march|april|may|june|july|august|september|october|november|december|\d+))\b`)
 )
 
 // relocation answers whether the user would move for the job.
 func (p *Planner) relocation(f browser.Field, q question) (v executor.Value, ok, asked bool) {
-	if !relocateRx.MatchString(q.core) {
+	if !relocateRx.MatchString(q.core) && !(liveRx.MatchString(q.core) && relocateRx.MatchString(q.label) && !q.others) {
 		return v, false, false
 	}
 	fact := p.K.Profile["work.willing_to_relocate"]
 	short := q.words <= 3 // "Relocation", "Umzugsbereitschaft"
-	if fact == "" || !short && !willingRx.MatchString(q.core) || moreRx.MatchString(q.core) || q.essay() || q.others || !fits("bool", f.Kind) ||
+	if fact == "" || !short && !willingRx.MatchString(q.label) || moreRx.MatchString(q.core) || q.essay() || q.others || !fits("bool", f.Kind) ||
 		len(f.Options) == 0 && !q.yesNo() || q.words > 32 {
 		return v, false, true
 	}

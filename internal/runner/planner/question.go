@@ -29,7 +29,7 @@ var (
 	abbrevRx   = regexp.MustCompile(`(?i)\b(e\.g\.|i\.e\.|z\.\s?b\.|u\.s\.a?\.?|u\.k\.|d\.h\.|bzw\.|ca\.|inkl\.|incl\.|etc\.|vs\.|no\.|nr\.|p\.a\.|jährl\.|str\.|st\.|d\.c\.|min\.|max\.|resp\.)`)
 	sentenceRx = regexp.MustCompile(`[?!]+|\.(?:\s|$)|:(?:\s|$)|\n|;|\s\|\s`)
 	// conditionRx is a condition every applicant meets: "if selected for this role, when can you start".
-	conditionRx = regexp.MustCompile(`(?i)(^|[.:]\s+)(?:if|should|once|falls|sollten)\b[^,?:]*\b(?:select|offer|hire|success|accept)\w*\b[^,?:]*?(?:,|\brole\b|\bposition\b),?\s*`)
+	conditionRx = regexp.MustCompile(`(?i)(^|[.:]\s+)(?:(?:if|once|falls|sollten?)\s+(?:you\s+(?:are|were|get|receive)\s+|du\s+|sie\s+|we\s+|wir\s+)?(?:an?\s+|dir\s+|ihnen\s+)?(?:selected|offered|offer|hired|successful|accepted|eingestellt)|should\s+we\s+offer)\b[^,?:]*?(?:,|\brole\b|\bposition\b),?\s*`)
 	numberedRx  = regexp.MustCompile(`^\s*\(?\d{1,2}[.)]\s+`)
 )
 
