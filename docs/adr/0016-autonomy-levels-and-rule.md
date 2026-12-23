@@ -1,6 +1,6 @@
 # 0016. Autonomy levels and the green rule
 
-- Status: accepted
+- Status: superseded by [0042](0042-autopilot.md)
 - Date: 2026-11-04
 - Deciders: maintainer
 
