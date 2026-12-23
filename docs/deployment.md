@@ -75,6 +75,24 @@ docker compose -f deploy/compose.yaml -f deploy/compose.prod.yaml exec -T serve 
   /usr/local/bin/getafjob admin invite -email you@example.com -role admin
 ```
 
+### Take users without an invitation
+
+`GETAFJOB_SIGNUP=waitlist` or `open` shows visitors the product page and lets them ask for an account by mail. Both need
+an SMTP server and an operator for the imprint:
+
+```bash
+export GETAFJOB_SIGNUP=open
+export GETAFJOB_OPERATOR_NAME="Muster GmbH"
+export GETAFJOB_OPERATOR_ADDRESS="Musterstraße 1; 10115 Berlin; Germany"
+export GETAFJOB_OPERATOR_EMAIL=kontakt@example.org
+export GETAFJOB_OPERATOR_DETAILS="Amtsgericht Musterstadt, HRB 12345; VAT ID DE123456789"
+export GETAFJOB_APPLICATIONS_PER_MONTH=100   # 0: no limit
+```
+
+Before you open it: have imprint, terms and privacy policy checked by a lawyer, sign contracts with the companies that
+process data for you (hosting, mail, backup), set up SPF, DKIM and DMARC for the sending domain, and keep backups in
+another place. `admin waitlist invite 20` lets the first twenty in, `admin user-plan` gives one user another limit.
+
 ## 4. Backup & Restore
 
 [deploy/backup.sh](deploy/backup.sh) and [deploy/restore.sh](deploy/restore.sh) create and restore encrypted `restic` snapshots of PostgreSQL (`pg_dump`) and the blob volume (using host `restic` if installed or the pinned `restic/restic` container):
