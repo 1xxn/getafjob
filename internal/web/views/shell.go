@@ -9,42 +9,22 @@ import (
 
 // NavCounts are the numbers next to navigation items.
 type NavCounts struct {
-	NeedsInput int
-	Approvals  int
-	NeedsYou   int // everything that waits for the user, the Start badge
-	Running    int
+	NeedsYou int // everything that waits for the user
+	Running  int
 }
 
 // Shell is what the app frame needs besides the page: who is signed in, the theme, the current path and the
 // counters. The page middleware stores it in the request context.
 type Shell struct {
-	UserName  string
-	Admin     bool
-	Theme     string            // light, dark or empty (system)
-	Path      string            // current path, for the active navigation item
-	Back      string            // current path and query, where the theme and language forms return to
-	Collapsed bool              // sidebar shows icons only
-	Flash     string            // catalog key of a one-time message, shown as a toast
-	Counts    func() *NavCounts // nil or returning nil: no counters
-	Dock      string            // live dock layout "<side>:<size>", empty for the default
+	UserName string
+	Admin    bool
+	Theme    string            // light, dark or empty (system)
+	Path     string            // current path, for the active navigation item
+	Back     string            // current path and query, where the theme and language forms return to
+	Flash    string            // catalog key of a one-time message, shown as a toast
+	Counts   func() *NavCounts // nil or returning nil: no counters
 	// Maintenance shows admins the banner that the instance is in maintenance, with the button to end it.
 	Maintenance bool
-	focus       bool // Page.Focus
-}
-
-// DockSide and DockSize split the dock layout; right and md by default.
-func (s Shell) DockSide() string {
-	if side, _, ok := strings.Cut(s.Dock, ":"); ok {
-		return side
-	}
-	return "right"
-}
-
-func (s Shell) DockSize() string {
-	if _, size, ok := strings.Cut(s.Dock, ":"); ok {
-		return size
-	}
-	return "md"
 }
 
 type shellKey struct{}
@@ -61,77 +41,23 @@ func ShellFrom(ctx context.Context) Shell {
 }
 
 type navItem struct {
-	Key   string // catalog key of the label
-	Href  string
-	Icon  string
-	Count string // data-count name; empty: no counter
+	Key  string // catalog key of the label
+	Href string
+	Icon string
 }
 
-type navGroup struct {
-	Key   string // catalog key of the heading; empty: no heading
-	Items []navItem
-	Admin bool // shown to admins only
-}
-
-// navGroups are the four sections of the app (ADR 0036); admins get one more.
-var navGroups = []navGroup{
-	{Items: []navItem{
-		{Key: "nav.home", Href: "/", Icon: "home", Count: "needs_you"},
-		{Key: "nav.jobs", Href: "/jobs", Icon: "briefcase"},
-		{Key: "nav.applications", Href: "/applications", Icon: "send"},
-		{Key: "nav.profile", Href: "/profile", Icon: "user"},
-	}},
-	{Admin: true, Items: []navItem{{Key: "nav.admin", Href: "/admin", Icon: "shield"}}},
-}
-
-// paletteItems are further pages the command palette jumps to.
-var paletteItems = []navItem{
-	{Key: "nav.searches", Href: "/searches", Icon: "bookmark"},
-	{Key: "nav.documents", Href: "/documents", Icon: "file"},
-	{Key: "nav.answers", Href: "/answers", Icon: "message"},
-	{Key: "nav.texts", Href: "/texts", Icon: "type"},
-	{Key: "nav.settings", Href: "/settings/search", Icon: "settings"},
-	{Key: "nav.account", Href: "/settings/account", Icon: "lock"},
-}
-
-// bottomNav are the items of the phone tab bar: the four sections.
-var bottomNav = navGroups[0].Items
-
-// navAliases are pages that belong to a section without being its address.
-var navAliases = map[string][]string{
-	"/jobs":         {"/searches"},
-	"/applications": {"/pipeline", "/tracker", "/activity"},
-	"/profile":      {"/documents", "/answers", "/texts"},
+// navItems are the five pages of the product; everything else is reached from them or from the user menu.
+var navItems = []navItem{
+	{Key: "nav.today", Href: "/", Icon: "home"},
+	{Key: "nav.jobs", Href: "/jobs", Icon: "briefcase"},
+	{Key: "nav.applications", Href: "/applications", Icon: "send"},
+	{Key: "nav.profile", Href: "/profile", Icon: "user"},
+	{Key: "nav.autopilot", Href: "/autopilot", Icon: "compass"},
 }
 
 // active reports whether the navigation item is the current page or one of its sub pages.
 func (n navItem) active(path string) bool {
-	if n.Href == "/" {
-		return path == "/"
-	}
-	for _, p := range append([]string{n.Href}, navAliases[n.Href]...) {
-		if path == p || strings.HasPrefix(path, p+"/") {
-			return true
-		}
-	}
-	return false
-}
-
-func (n navItem) count(c *NavCounts) int {
-	if c == nil {
-		return 0
-	}
-	switch n.Count {
-	case "needs_you":
-		return c.NeedsYou
-	case "approvals":
-		return c.Approvals
-	case "needs_input":
-		return c.NeedsInput
-	case "running":
-		return c.Running
-	}
-	return 0
+	return path == n.Href || n.Href != "/" && strings.HasPrefix(path, n.Href+"/")
 }
 
 // layoutTheme is the page's forced theme, else the reader's choice.
@@ -151,8 +77,6 @@ func themeIcon(t string) string {
 	}
 	return "monitor"
 }
-
-func themeOptions() []string { return []string{"", "light", "dark"} }
 
 func themeLabel(t string) string {
 	if t == "" {
@@ -177,13 +101,12 @@ func shellFor(ctx context.Context, p Page) Shell {
 	if s.Back == "" {
 		s.Back = "/"
 	}
-	s.focus = p.Focus
 	return s
 }
 
-// flashTone shows partial results as a warning.
+// flashTone shows what did not work out as a warning.
 func flashTone(key string) ui.Tone {
-	if strings.HasSuffix(key, "_partial") || strings.Contains(key, ".not_queued.") {
+	if strings.HasSuffix(key, "_failed") || strings.Contains(key, ".not_started.") {
 		return ui.Warning
 	}
 	return ui.Success

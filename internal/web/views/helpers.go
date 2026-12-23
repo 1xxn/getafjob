@@ -79,16 +79,6 @@ func Amount(ctx context.Context, digits string) string {
 	return b.String()
 }
 
-// anyWaiting reports whether one of the live runs waits for the user.
-func anyWaiting(runs []ActiveRunItem) bool {
-	for _, r := range runs {
-		if r.Waiting {
-			return true
-		}
-	}
-	return false
-}
-
 // DayLabel is a short date for the reader's locale, as the dashboard shows it.
 func DayLabel(ctx context.Context, t time.Time) string { return dayLabel(ctx, t) }
 

@@ -99,7 +99,7 @@ type Server struct {
 	Stations       *profile.Stations
 	Importer       *cvimport.Importer // nil: no CV import
 	Jobs           *matching.Listings
-	Searches       *matching.SavedSearchService // saved searches and their alerts; nil turns them off
+	Searches       *matching.SavedSearchService // saved searches of earlier versions, to end their alerts; nil: none
 	Discovery      DiscoveryService             // nil: no discovery controls
 	Apps           *application.Service
 	Tracking       TrackingService
@@ -187,14 +187,9 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /applications/{id}/reconcile", s.page(s.applicationReconcile))
 	mux.Handle("GET /applications/{id}/screenshots/{checkpoint}", s.page(s.applicationScreenshot))
 	mux.Handle("GET /applications/{id}/screen", s.page(s.screenWebSocket))
-	mux.Handle("GET /live/indicator", s.page(s.liveIndicator))
 	mux.Handle("GET /live", http.HandlerFunc(startRedirect))
-	mux.Handle("GET /searches", s.page(s.searchesPage))
-	mux.Handle("POST /searches", s.page(s.saveSearch))
-	mux.Handle("POST /searches/{id}/{action}", s.page(s.searchAction))
-	mux.Handle("GET /live/dock", s.page(s.liveDock))
+	mux.Handle("GET /searches", http.RedirectHandler("/settings/notifications", http.StatusMovedPermanently))
 	mux.Handle("POST /applications/{id}/plan/{action}", s.page(s.planAction))
-	mux.Handle("POST /live/dock/layout", s.page(s.liveDockLayout))
 	mux.Handle("GET /events", s.page(s.eventStream))
 	mux.Handle("POST /applications/{id}/answer", s.page(s.applicationAnswer))
 	mux.Handle("POST /applications/{id}/park", s.page(s.applicationPark))
@@ -217,14 +212,19 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /profile/educations/{id}/up", s.page(s.educationMove("up")))
 	mux.Handle("POST /profile/educations/{id}/down", s.page(s.educationMove("down")))
 	mux.Handle("POST /profile/educations/{id}/delete", s.page(s.educationDelete))
-	mux.Handle("GET /preferences", http.RedirectHandler("/settings/search", http.StatusPermanentRedirect))
-	mux.Handle("GET /settings", http.RedirectHandler("/settings/search", http.StatusSeeOther))
+	mux.Handle("GET /autopilot", s.page(s.autopilotPage))
+	mux.Handle("POST /autopilot", s.page(s.autopilotSave))
+	mux.Handle("POST /autopilot/pause", s.page(s.autopilotPause))
+	mux.Handle("GET /preferences", http.RedirectHandler("/autopilot", http.StatusMovedPermanently))
+	mux.Handle("GET /settings", http.RedirectHandler("/settings/notifications", http.StatusSeeOther))
 	mux.Handle("GET /settings/account", s.page(s.account))
-	mux.Handle("GET /settings/{section}", s.page(s.preferencesPage))
-	mux.Handle("POST /preferences", s.page(s.preferencesSave))
-	mux.Handle("POST /preferences/notify/test", s.page(s.notifyTest))
-	mux.Handle("POST /preferences/assist/pair", s.page(s.assistPair))
-	mux.Handle("POST /preferences/runner/token", s.page(s.runnerToken))
+	mux.Handle("GET /settings/{section}", s.page(s.settingsPage))
+	mux.Handle("POST /settings/notifications", s.page(s.notificationsSave))
+	mux.Handle("POST /settings/notifications/test", s.page(s.notifyTest))
+	mux.Handle("POST /settings/searches/{id}/delete", s.page(s.searchDelete))
+	mux.Handle("POST /settings/connections", s.page(s.connectionsSave))
+	mux.Handle("POST /settings/connections/extension", s.page(s.assistPair))
+	mux.Handle("POST /settings/connections/computer", s.page(s.runnerToken))
 	mux.Handle("GET /documents", s.page(s.documentsPage))
 	mux.Handle("POST /documents", s.page(s.documentUpload))
 	mux.Handle("GET /documents/{id}", s.page(s.documentDownload))
@@ -261,7 +261,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /admin/queue/{id}/retry", s.adminOnly(s.adminRetry))
 	mux.Handle("GET /notifications/bell", s.page(s.bell))
 	mux.Handle("POST /notifications/read", s.page(s.markRead))
-	mux.Handle("GET /activity", s.page(s.activityPage))
+	mux.Handle("GET /activity", http.RedirectHandler("/", http.StatusMovedPermanently))
 	mux.Handle("GET /setup", s.page(s.setupStart))
 	mux.Handle("GET /setup/{step}", s.page(s.setupPage))
 	mux.Handle("POST /setup/{step}", s.page(s.setupSave))

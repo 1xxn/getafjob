@@ -305,6 +305,11 @@ func (s *Service) Reach(ctx context.Context, userID uuid.UUID, minScore int) (in
 	return s.store.PlannerReach(ctx, userID, min(max(minScore, 0), 100))
 }
 
+// SentRecently counts the applications sent within QuotaWindow: what the daily limit counts.
+func (s *Service) SentRecently(ctx context.Context, userID uuid.UUID) (int, error) {
+	return s.store.SubmitsSince(ctx, userID, s.now().Add(-QuotaWindow))
+}
+
 // SaveSettings validates and stores the user's autonomy settings.
 func (s *Service) SaveSettings(ctx context.Context, userID uuid.UUID, st Settings) error {
 	if err := st.Validate(); err != nil {

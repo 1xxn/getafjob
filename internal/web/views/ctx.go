@@ -19,11 +19,13 @@ type (
 
 // Features are the optional features the operator switched on (ADR 0034); pages show nothing of the others.
 type Features struct {
-	Extension, HomeRunner, Ntfy, Mailbox bool
+	Extension, HomeRunner, Ntfy, Mailbox, EasyApply bool
 }
 
-// Integrations reports whether Settings > Integrations has anything to offer.
-func (f Features) Integrations() bool { return f.Extension || f.HomeRunner || f.Mailbox }
+// Connections reports whether Settings > Connections has anything to offer.
+func (f Features) Connections() bool {
+	return f.Extension || f.HomeRunner || f.Mailbox || f.EasyApply
+}
 
 // Runners are the places applications can be sent from: the server, and the home runner and the extension when on.
 func (f Features) Runners() []string {
@@ -97,29 +99,15 @@ type Page struct {
 	UserName string // empty: signed out
 	// Passkeys loads the passkey script (pages with passkey buttons).
 	Passkeys bool
-	// Handoff loads the remote browser screencast script.
-	Handoff bool
 	// Theme forces "light" or "dark"; empty follows the system setting.
 	Theme string
 	// StyleGuide loads the style guide styles (development builds only).
 	StyleGuide bool
-	// Width picks the page template's content width (docs/layout.md): WidthFull for lists, boards and detail pages,
-	// WidthForm for forms, feeds and setup steps. Empty: the reading column of signed out pages.
+	// Width WidthForm keeps the page in one column of form width; empty is the full page.
 	Width string
-	// Focus frames a task without the navigation: the brand and a way out (the setup, #641).
+	// Focus frames a task without the navigation: the brand and a way out (the setup).
 	Focus bool
 }
 
-// Page widths, see Page.Width.
-const (
-	WidthFull = "full"
-	WidthForm = "form"
-)
-
-// width is the content width of a signed in page; the live browser and the style guide always take the full width.
-func (p Page) width() string {
-	if p.Handoff || p.StyleGuide {
-		return WidthFull
-	}
-	return p.Width
-}
+// WidthForm is the width of forms, see Page.Width.
+const WidthForm = "form"

@@ -330,7 +330,7 @@ func (s *Server) jobApplyPreview(w http.ResponseWriter, r *http.Request, u *iden
 			d.Guard.Reason = views.T(r.Context(), "jobs.apply_preview.error_other")
 		}
 	}
-	if st := s.automation(r.Context(), u); !st.Saved {
+	if st := s.settings(r.Context(), u); !st.Saved {
 		d.First = &views.FirstApplyData{Level: string(st.Level), MinScore: max(st.MinScore, 1), Daily: st.DailyLimit,
 			Mail: s.Identity.MailEnabled()}
 		if n, err := s.Apps.Reach(r.Context(), u.ID, d.First.MinScore); err == nil {
@@ -409,7 +409,7 @@ func (s *Server) jobApplySubmit(w http.ResponseWriter, r *http.Request, u *ident
 // saveFirstChoice stores the answers of the first application: the level of the next ones and, when ticked, a mail
 // when an application needs the user (#667). From then on the settings count as chosen and the question stays away.
 func (s *Server) saveFirstChoice(ctx context.Context, u *identity.User, r *http.Request) error {
-	st := s.automation(ctx, u)
+	st := s.settings(ctx, u)
 	switch level := application.Level(r.PostFormValue("autonomy_level")); level {
 	case application.LevelSuggest, application.LevelApprove, application.LevelAutonomous:
 		st.Level = level

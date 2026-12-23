@@ -32,19 +32,17 @@ templ Layout(p Page) {
 				<script type="module" src={ Asset("js/shell.js") } nonce={ templ.GetNonce(ctx) }></script>
 				<script type="module" src={ Asset("js/events.js") } nonce={ templ.GetNonce(ctx) }></script>
 				<script type="module" src={ Asset("js/handoff.js") } nonce={ templ.GetNonce(ctx) }></script>
-				<script type="module" src={ Asset("js/jobs.js") } nonce={ templ.GetNonce(ctx) }></script>
-				<script type="module" src={ Asset("js/pipeline.js") } nonce={ templ.GetNonce(ctx) }></script>
 				<script type="module" src={ Asset("js/sortable.js") } nonce={ templ.GetNonce(ctx) }></script>
 				<script type="module" src={ Asset("js/tags.js") } nonce={ templ.GetNonce(ctx) }></script>
 			}
 		</head>
 		if p.UserName != "" {
 			<body
-				class={ "shell", templ.KV("nav-collapsed", ShellFrom(ctx).Collapsed) }
+				class={ templ.KV("shell", !p.Focus), templ.KV("shell-focus", p.Focus) }
 				data-events="1"
 				{ HX(ctx, "hx-boost:inherited", "true")... }
 			>
-				@AppShell(shellFor(ctx, p), p.width()) {
+				@shellPage(shellFor(ctx, p), p) {
 					{ children... }
 				}
 			</body>

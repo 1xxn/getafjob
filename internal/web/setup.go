@@ -8,13 +8,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/1xxn/getafjob/internal/application"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/matching"
-	"github.com/1xxn/getafjob/internal/notify"
 	"github.com/1xxn/getafjob/internal/profile"
 	"github.com/1xxn/getafjob/internal/profile/cvimport"
-	"github.com/1xxn/getafjob/internal/tracking"
 	"github.com/1xxn/getafjob/internal/web/views"
 )
 
@@ -81,16 +78,6 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request, u *identity.U
 	s.renderSetup(w, r, u, step, http.StatusOK, views.Form{})
 }
 
-func (s *Server) automation(ctx context.Context, u *identity.User) application.Settings {
-	st := application.DefaultSettings
-	if s.Apps != nil {
-		if cfg, err := s.Apps.Settings(ctx, u.ID); err == nil {
-			st = cfg
-		}
-	}
-	return st
-}
-
 func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, u *identity.User, step string, status int, override views.Form) {
 	snap, err := s.Profile.Get(r.Context(), u.ID)
 	if err != nil {
@@ -100,7 +87,7 @@ func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, u *identity
 	d := views.SetupData{Name: u.DisplayName, Step: step, Passkeys: true}
 	switch step {
 	case "search":
-		d.Form = preferencesForm(snap.Preferences, s.automation(r.Context(), u), tracking.MailboxAccount{}, notify.Preferences{}, nil, false)
+		d.Form = lookForForm(snap.Preferences)
 		// A first search starts from the profile: the current title and the city are the likeliest answers.
 		if first := firstSearch(snap); len(first.Titles)+len(first.Locations) > 0 {
 			d.Form.Values["titles"], d.Form.Values["locations"] = joinLines(first.Titles), joinLines(first.Locations)
@@ -149,7 +136,7 @@ func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, u *identity
 			s.failed(w, r, u, err)
 			return
 		}
-		if st := s.automation(r.Context(), u); st.AutoQueue() {
+		if st := s.settings(r.Context(), u); st.AutoQueue() {
 			d.AutoScore = max(st.MinScore, 1)
 		}
 		if s.Identity.PasskeysEnabled() {
@@ -280,7 +267,7 @@ func (s *Server) setupSaveSearch(w http.ResponseWriter, r *http.Request, u *iden
 	if serr == nil {
 		serr = s.Profile.SavePreferences(r.Context(), u.ID, keep)
 	}
-	f := preferencesForm(keep, s.automation(r.Context(), u), tracking.MailboxAccount{}, notify.Preferences{}, nil, false)
+	f := lookForForm(keep)
 	if serr != nil {
 		f.Values["min_salary"] = r.PostFormValue("min_salary")
 	}

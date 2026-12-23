@@ -28,7 +28,6 @@ import (
 // HandoffHub accesses active runner handoff sessions.
 type HandoffHub interface {
 	SessionFor(appID uuid.UUID) (*gateway.HandoffSession, bool)
-	ActiveRuns(userID uuid.UUID) []uuid.UUID
 }
 
 // Screenshots reads sealed run screenshots per user.
@@ -138,7 +137,6 @@ func (s *Server) screenWebSocket(w http.ResponseWriter, r *http.Request, u *iden
 
 	frames, unsubscribe := sess.Subscribe()
 	defer unsubscribe()
-	gate := newFrameGate(r.URL.Query().Get("fps"))
 	go func() {
 		defer cancel()
 		if last := sess.LastFrame(); len(last) > 0 {
@@ -156,7 +154,6 @@ func (s *Server) screenWebSocket(w http.ResponseWriter, r *http.Request, u *iden
 		}
 		statusTick := time.NewTicker(time.Second)
 		defer statusTick.Stop()
-		defer gate.stop()
 		for {
 			select {
 			case <-ctx.Done():
@@ -172,11 +169,7 @@ func (s *Server) screenWebSocket(w http.ResponseWriter, r *http.Request, u *iden
 					}
 				}
 			case f := <-frames:
-				if f = gate.offer(f, time.Now()); f != nil && ws.Write(ctx, websocket.MessageBinary, f) != nil {
-					return
-				}
-			case now := <-gate.tick():
-				if f := gate.flush(now); f != nil && ws.Write(ctx, websocket.MessageBinary, f) != nil {
+				if ws.Write(ctx, websocket.MessageBinary, f) != nil {
 					return
 				}
 			}
@@ -237,42 +230,6 @@ func wsJSON(ctx context.Context, ws *websocket.Conn, v any) error {
 		return err
 	}
 	return ws.Write(ctx, websocket.MessageText, b)
-}
-
-// activeRuns lists the user's runs that stream a live view, newest data from the job index.
-func (s *Server) activeRuns(ctx context.Context, userID, current uuid.UUID) []views.ActiveRunItem {
-	if s.Handoffs == nil || s.Apps == nil {
-		return nil
-	}
-	ids := s.Handoffs.ActiveRuns(userID)
-	briefs, err := s.Apps.Briefs(ctx, userID, ids)
-	if err != nil {
-		return nil
-	}
-	byID := make(map[uuid.UUID]application.Brief, len(briefs))
-	for _, b := range briefs {
-		byID[b.ID] = b
-	}
-	var out []views.ActiveRunItem
-	for _, id := range ids { // the order of the gateway: oldest run first
-		b, ok := byID[id]
-		if !ok || !liveStates[b.State] {
-			continue // a parked or finished run may hold its browser a moment longer; it is not live any more
-		}
-		out = append(out, views.ActiveRunItem{AppID: id.String(), JobID: b.JobID, Current: id == current,
-			Waiting: b.State == application.NeedsInput, StateKey: "apps.state." + string(b.State),
-			Tone: appTone(b.State, ""), Live: liveStates[b.State], JobTitle: b.Title, Company: b.Company})
-	}
-	return out
-}
-
-// liveIndicator renders the live runs pill of the top bar; pages poll it until the event stream exists (#166).
-func (s *Server) liveIndicator(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	s.render(w, r, http.StatusOK, views.LiveIndicator(s.activeRuns(r.Context(), u.ID, uuid.Nil)))
 }
 
 // formAnswer turns the posted values of one question into the answer text: a single checkbox posts "No" from a
@@ -703,59 +660,4 @@ func (s *Server) parkApplication(r *http.Request, u *identity.User, appID uuid.U
 		}
 	}
 	return err
-}
-
-// maxViewerFPS caps the frame rate a viewer may ask for; 0 (no fps parameter) sends every frame.
-const maxViewerFPS = 30
-
-// frameGate drops frames for a viewer that asked for a lower frame rate (grid thumbnails): at most one frame per
-// gap, and the newest frame held back is sent when the gap ends, so the picture never stays on an old state.
-type frameGate struct {
-	gap     time.Duration
-	last    time.Time
-	pending []byte
-	ticker  *time.Ticker
-}
-
-func newFrameGate(fps string) *frameGate {
-	n, err := strconv.Atoi(fps)
-	if err != nil || n <= 0 || n >= maxViewerFPS {
-		return &frameGate{}
-	}
-	gap := time.Second / time.Duration(n)
-	return &frameGate{gap: gap, ticker: time.NewTicker(gap)}
-}
-
-// offer returns the frame to send now, or nil when it is held back.
-func (g *frameGate) offer(f []byte, now time.Time) []byte {
-	if g.gap == 0 || now.Sub(g.last) >= g.gap {
-		g.last, g.pending = now, nil
-		return f
-	}
-	g.pending = f
-	return nil
-}
-
-// flush returns the frame held back once its gap has passed.
-func (g *frameGate) flush(now time.Time) []byte {
-	if g.pending == nil || now.Sub(g.last) < g.gap {
-		return nil
-	}
-	f := g.pending
-	g.last, g.pending = now, nil
-	return f
-}
-
-// tick fires while frames may be held back; nil (never fires) without a frame rate.
-func (g *frameGate) tick() <-chan time.Time {
-	if g.ticker == nil {
-		return nil
-	}
-	return g.ticker.C
-}
-
-func (g *frameGate) stop() {
-	if g.ticker != nil {
-		g.ticker.Stop()
-	}
 }

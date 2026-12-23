@@ -1,7 +1,5 @@
 package views
 
-import "github.com/1xxn/getafjob/internal/web/views/ui"
-
 // LiveScreenProps describe one live view of a run's browser. The handoff island connects every [data-live-view]
 // on the page and closes the ones that leave it, so a page can show several (grid, focus view, dock).
 type LiveScreenProps struct {
@@ -68,61 +66,6 @@ templ LiveScreen(p LiveScreenProps) {
 	</div>
 }
 
-func runLabel(r ActiveRunItem) string {
-	if r.JobTitle != "" {
-		return r.JobTitle
-	}
-	return r.AppID[:8]
-}
-
-// liveDock is the floating dock of every signed-in page; it lives in the preserved #live-dock slot, so its
-// picture keeps running while the user navigates. The run list refreshes itself on live events.
-templ liveDock() {
-	<section class="dock" data-dock aria-label={ T(ctx, "live.dock.label") }>
-		<header class="dock-head">
-			<button type="button" class="dock-toggle" data-dock-toggle aria-expanded="false" aria-controls="dock-body">
-				<span class="ui-pill-dot" aria-hidden="true"></span>
-				<span data-dock-count></span>
-				@ui.Icon("chevron-up")
-			</button>
-			<a href="/" class="ui-btn ui-btn-ghost ui-btn-icon" aria-label={ T(ctx, "live.dock.open") } title={ T(ctx, "live.dock.open") }>
-				@ui.Icon("external")
-			</a>
-		</header>
-		<div id="dock-body" class="dock-body" hidden>
-			<div class="dock-tools" role="toolbar" aria-label={ T(ctx, "live.dock.layout") }>
-				<div class="dock-sizes" role="group" aria-label={ T(ctx, "live.dock.size") }>
-					for _, size := range []string{"sm", "md", "lg"} {
-						<button type="button" class="ui-btn ui-btn-ghost ui-btn-sm" data-dock-size-set={ size } aria-pressed="false">{ T(ctx, "live.dock.size." + size) }</button>
-					}
-				</div>
-				@ui.IconButton(ui.IconButtonProps{Icon: "columns", Label: T(ctx, "live.dock.side"), Attrs: templ.Attributes{"data-dock-side-toggle": true}})
-				@ui.IconButton(ui.IconButtonProps{Icon: "monitor", Label: T(ctx, "live.dock.detach"), Attrs: templ.Attributes{"data-dock-detach": true}})
-			</div>
-			<div class="dock-screen" data-dock-screen></div>
-			<ul class="dock-runs" data-dock-runs { HX(ctx, "hx-get", "/live/dock", "hx-trigger", "load, getafjob:app from:body delay:700ms", "hx-swap", "innerHTML transition:false")... }></ul>
-		</div>
-		<template data-dock-template>
-			@LiveScreen(LiveScreenProps{Size: "dock", Controls: true, FPS: 10})
-		</template>
-		<span hidden data-t-count={ T(ctx, "live.indicator", "count", "{n}") }></span>
-	</section>
-}
-
-// LiveDockRuns are the entries of the dock's run list; a click shows that run in the dock.
-templ LiveDockRuns(runs []ActiveRunItem) {
-	for _, r := range runs {
-		<li>
-			<button type="button" class={ "dock-run", templ.KV("dock-run-waiting", r.Waiting) } data-dock-run={ r.AppID } aria-pressed="false">
-				<span class="dock-run-title">{ runLabel(r) }</span>
-				if r.Company != "" {
-					<span class="dock-run-company">{ r.Company }</span>
-				}
-			</button>
-		</li>
-	}
-}
-
 // QueueRow is one queued run of the queue panel.
 type QueueRow struct {
 	AppID   string
@@ -131,5 +74,3 @@ type QueueRow struct {
 	Company string
 	Paused  bool
 }
-
-// queueAction posts an action of the queue panel and morphs the panel with the answer.

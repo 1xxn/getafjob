@@ -138,29 +138,6 @@ type SuggestionData struct {
 	Subject        string
 }
 
-// ActiveRunItem holds a summary of an active runner session for switching (#157).
-type ActiveRunItem struct {
-	AppID    string
-	JobID    int64
-	JobTitle string
-	Company  string
-	Current  bool
-	Waiting  bool // the run waits for the user
-	StateKey string
-	Tone     ui.Tone
-	Live     bool
-}
-
-// LiveIndicator is the top bar pill with the user's live runs; empty when nothing runs.
-templ LiveIndicator(runs []ActiveRunItem) {
-	if len(runs) > 0 {
-		<a class={ "live-indicator", templ.KV("waiting", anyWaiting(runs)) } href="/">
-			<span class="live-dot pulse"></span>
-			{ T(ctx, "live.indicator", "count", len(runs)) }
-		</a>
-	}
-}
-
 // HandoffData fills the application evidence and remote browser page.
 type HandoffData struct {
 	Name                string
@@ -174,7 +151,6 @@ type HandoffData struct {
 	ApplyMode           string // form, portal or email (applymode)
 	ApplyHost           string
 	ExternalURL         string // where to apply outside getafjob
-	ActiveRuns          []ActiveRunItem
 	ApprovalAsked       bool
 	ApprovalReasons     []string
 	Suggestion          *SuggestionData

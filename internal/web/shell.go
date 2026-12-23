@@ -13,45 +13,28 @@ import (
 
 const (
 	themeCookie   = "theme"
-	navCookie     = "nav"
 	flashCookie   = "flash"
 	oneYearSecond = 365 * 24 * 3600
 )
 
-// flashKeys are the one-time messages a redirect may leave for the next page; anything else is ignored.
-var flashKeys = map[string]bool{"flash.language": true,
-	"flash.jobs.queue": true, "flash.jobs.save": true, "flash.jobs.skip": true, "flash.jobs.block": true,
-	"flash.jobs.queue_partial": true, "flash.jobs.save_partial": true, "flash.jobs.skip_partial": true,
-	"flash.jobs.block_partial": true, "flash.jobs.not_queued.mail": true, "flash.jobs.not_queued.duplicate": true,
-	"flash.jobs.not_queued.company": true, "flash.jobs.not_queued.excluded": true, "flash.jobs.not_queued.other": true,
-	"flash.apps.retry": true, "flash.apps.retry_partial": true, "flash.apps.retry_none": true, "flash.apps.park": true,
-	"flash.apps.park_partial": true, "flash.apps.park_none": true, "flash.apps.sent": true, "flash.apps.not_sent": true,
-	"flash.apps.unchanged": true, "flash.apps.notes": true,
-	"flash.approvals.approve": true, "flash.approvals.approve_partial": true, "flash.approvals.approve_none": true,
-	"flash.pl.external": true, "flash.pl.import_error": true,
-	"flash.import.known": true, "flash.import.hidden": true, "flash.import.new": true,
-	"flash.approvals.reject": true, "flash.approvals.reject_partial": true, "flash.approvals.reject_none": true}
-
-// flash leaves a one-time message (a key of flashKeys) for the page the redirect leads to.
+// flash leaves a one-time message (a catalog key "flash.") for the page the redirect leads to.
 func (s *Server) flash(w http.ResponseWriter, key string) {
 	http.SetCookie(w, &http.Cookie{Name: flashCookie, Value: key, Path: "/", MaxAge: 60, HttpOnly: true, Secure: true,
 		SameSite: http.SameSiteLaxMode})
 }
 
-// shell returns the app frame data of the request: theme and sidebar width from cookies for everyone, for
+// shell returns the app frame data of the request: the theme from its cookie for everyone, for
 // signed-in users also the counters (computed once, when the frame renders) and a one-time message.
 func (s *Server) shell(w http.ResponseWriter, r *http.Request, u *identity.User) views.Shell {
 	sh := views.Shell{Theme: cookieTheme(r), Path: r.URL.Path, Back: r.URL.RequestURI()}
 	if u == nil {
 		return sh
 	}
-	sh.UserName, sh.Admin, sh.Dock = u.DisplayName, u.Role == identity.RoleAdmin, u.DockLayout
-	if c, err := r.Cookie(navCookie); err == nil && c.Value == "collapsed" {
-		sh.Collapsed = true
-	}
+	sh.UserName, sh.Admin = u.DisplayName, u.Role == identity.RoleAdmin
 	if r.Method == http.MethodGet && !partial(r) && strings.Contains(r.Header.Get("Accept"), "text/html") {
 		if c, err := r.Cookie(flashCookie); err == nil {
-			if flashKeys[c.Value] {
+			// Only a text of the catalog's one-time messages is shown, whatever the cookie says.
+			if strings.HasPrefix(c.Value, "flash.") && views.T(r.Context(), c.Value) != c.Value {
 				sh.Flash = c.Value
 			}
 			http.SetCookie(w, &http.Cookie{Name: flashCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true,
@@ -68,7 +51,7 @@ func (s *Server) shell(w http.ResponseWriter, r *http.Request, u *identity.User)
 			s.Logger.WarnContext(ctx, "navigation counters", "err", err)
 			return nil
 		}
-		return &views.NavCounts{NeedsInput: c.NeedsInput, Approvals: c.Approvals, NeedsYou: c.NeedsYou(), Running: c.Running}
+		return &views.NavCounts{NeedsYou: c.NeedsYou(), Running: c.Running}
 	})
 	return sh
 }
@@ -114,8 +97,7 @@ func (s *Server) setLanguage(w http.ResponseWriter, r *http.Request, u *identity
 		s.failed(w, r, u, err)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: flashCookie, Value: "flash.language", Path: "/", MaxAge: 60, HttpOnly: true,
-		Secure: true, SameSite: http.SameSiteLaxMode})
+	s.flash(w, "flash.language")
 	http.Redirect(w, r, localBack(r.PostFormValue("back")), http.StatusSeeOther) //nolint:gosec // localBack keeps only paths on this site
 }
 
@@ -125,11 +107,10 @@ func (s *Server) shellCounts(w http.ResponseWriter, r *http.Request, u *identity
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	out := map[string]int{"needs_you": 0, "needs_input": 0, "approvals": 0, "running": 0}
+	out := map[string]int{"needs_you": 0, "running": 0}
 	if c := views.ShellFrom(r.Context()).Counts; c != nil {
 		if n := c(); n != nil {
-			out["needs_input"], out["approvals"], out["running"] = n.NeedsInput, n.Approvals, n.Running
-			out["needs_you"] = n.NeedsYou
+			out["needs_you"], out["running"] = n.NeedsYou, n.Running
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")

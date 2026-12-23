@@ -121,7 +121,7 @@ func (d JobsData) ExtraFilters() int {
 	return n
 }
 
-func modeOptions(ctx context.Context, cur string) []ui.Option {
+func applyModeOptions(ctx context.Context, cur string) []ui.Option {
 	return opts(cur, "", T(ctx, "jobs.filter.mode.all"), "form", T(ctx, "jobs.filter.mode.form"))
 }
 
@@ -341,7 +341,7 @@ templ jobsFilters(d JobsData) {
 					"70000", T(ctx, "jobs.min_salary.val", "val", Amount(ctx, "70000")), "90000", T(ctx, "jobs.min_salary.val", "val", Amount(ctx, "90000")),
 					"110000", T(ctx, "jobs.min_salary.val", "val", Amount(ctx, "110000")))})
 				@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "source", Label: T(ctx, "jobs.source_label")}, Options: sourceOptions(ctx, d.Source)})
-				@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "mode", Label: T(ctx, "jobs.filter.mode")}, Options: modeOptions(ctx, d.Mode)})
+				@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "mode", Label: T(ctx, "jobs.filter.mode")}, Options: applyModeOptions(ctx, d.Mode)})
 			</div>
 		</details>
 		<div class="jobs-sort">
@@ -357,7 +357,7 @@ templ jobsFilters(d JobsData) {
 
 // JobsPage is the job list: filters, results with bulk actions, and the job open beside them.
 templ JobsPage(d JobsData) {
-	@Layout(Page{Title: T(ctx, "jobs.title"), UserName: d.Name, Width: WidthFull}) {
+	@Layout(Page{Title: T(ctx, "jobs.title"), UserName: d.Name}) {
 		<div class="jobs-head">
 			<h1>{ T(ctx, "jobs.title") }</h1>
 			@jobsToolbar(d)

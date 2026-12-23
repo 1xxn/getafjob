@@ -89,55 +89,6 @@ document.body.addEventListener("getafjob:app", () => {
   window.clearTimeout(countTimer);
   countTimer = window.setTimeout(() => refreshCounts().catch(() => void 0), 400);
 });
-function paletteParts() {
-  const dialog = document.getElementById("palette");
-  const input = document.getElementById("palette-q");
-  const list = document.getElementById("palette-list");
-  return { dialog, input, list };
-}
-function visibleOptions(list) {
-  return [...list.querySelectorAll('[role="option"]')].filter((o) => !o.hidden);
-}
-function select(input, list, option) {
-  for (const o of list.querySelectorAll('[aria-selected="true"]')) o.setAttribute("aria-selected", "false");
-  if (!option) {
-    input.removeAttribute("aria-activedescendant");
-    return;
-  }
-  option.setAttribute("aria-selected", "true");
-  input.setAttribute("aria-activedescendant", option.id);
-  option.scrollIntoView({ block: "nearest" });
-}
-function filterPalette() {
-  const { input, list } = paletteParts();
-  if (!input || !list) return;
-  const q = input.value.trim().toLowerCase();
-  for (const o of list.querySelectorAll('[role="option"]')) {
-    if (o.id === "pal-jobs") {
-      o.hidden = q === "";
-      const a = o.querySelector("a");
-      const label = o.querySelector("span");
-      if (a && label) {
-        a.href = "/jobs?q=" + encodeURIComponent(input.value.trim());
-        label.textContent = (o.dataset.template ?? "").replace("{q}", input.value.trim());
-      }
-      continue;
-    }
-    o.hidden = q !== "" && !(o.textContent ?? "").toLowerCase().includes(q);
-  }
-  select(input, list, visibleOptions(list)[0]);
-}
-function openPalette() {
-  const { dialog, input } = paletteParts();
-  if (!dialog || !input || dialog.open) return;
-  dialog.showModal();
-  input.value = "";
-  filterPalette();
-  input.focus();
-}
-document.addEventListener("input", (e) => {
-  if (e.target.id === "palette-q") filterPalette();
-});
 document.addEventListener("change", (e) => {
   var _a;
   const input = e.target;
@@ -146,47 +97,9 @@ document.addEventListener("change", (e) => {
   if (!out) return;
   (_a = out.dataset).empty ?? (_a.empty = out.textContent ?? "");
   out.textContent = input.files?.[0]?.name ?? out.dataset.empty;
+  const form = input.form;
+  if (input.files?.length && form?.hasAttribute("data-autosubmit")) form.requestSubmit();
 });
-document.addEventListener("keydown", (e) => {
-  const { dialog, input, list } = paletteParts();
-  if (dialog?.open && input && list && e.target === input) {
-    const opts = visibleOptions(list);
-    const cur = opts.findIndex((o) => o.getAttribute("aria-selected") === "true");
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      const next = e.key === "ArrowDown" ? Math.min(cur + 1, opts.length - 1) : Math.max(cur - 1, 0);
-      select(input, list, opts[next]);
-    } else if (e.key === "Enter" && cur >= 0) {
-      e.preventDefault();
-      opts[cur].querySelector("a")?.click();
-      dialog.close();
-    }
-    return;
-  }
-  const typing = e.target.closest?.('input, textarea, select, [contenteditable="true"], canvas');
-  if ((e.key === "k" || e.key === "K") && (e.ctrlKey || e.metaKey) && !e.altKey) {
-    e.preventDefault();
-    openPalette();
-  } else if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    e.preventDefault();
-    openPalette();
-  }
-});
-document.addEventListener(
-  "toggle",
-  (e) => {
-    const t = e.target;
-    if (t.id === "palette" && e.newState === "open") {
-      const { input } = paletteParts();
-      if (input) {
-        input.value = "";
-        filterPalette();
-        input.focus();
-      }
-    }
-  },
-  true
-);
 document.addEventListener("click", (e) => {
   const btn = e.target.closest?.("[data-copy]");
   const field = btn && document.getElementById(btn.dataset.copy || "");
@@ -197,12 +110,12 @@ document.addEventListener("click", (e) => {
     if (announcer && btn.dataset.copied) announcer.textContent = btn.dataset.copied;
     if (label && btn.dataset.copied) label.textContent = btn.dataset.copied;
   };
-  const select2 = () => {
+  const select = () => {
     field.focus();
     field.select();
   };
-  if (!navigator.clipboard) return select2();
-  navigator.clipboard.writeText(field.value).then(done, select2);
+  if (!navigator.clipboard) return select();
+  navigator.clipboard.writeText(field.value).then(done, select);
 });
 var confirmed = null;
 document.addEventListener(
@@ -295,18 +208,23 @@ document.addEventListener(
   },
   true
 );
+document.addEventListener("htmx:before:request", (e) => {
+  const el = e.detail?.ctx?.sourceElement;
+  if (!el?.matches("[data-live]")) return;
+  const busy = el.contains(document.activeElement) && document.activeElement?.matches("input, textarea, select, canvas");
+  if (busy || el.querySelector("form[data-dirty], details[open]")) e.preventDefault();
+});
+document.addEventListener("input", (e) => {
+  const form = e.target.closest?.("[data-live] form");
+  if (form) form.dataset.dirty = "1";
+});
 document.addEventListener("click", (e) => {
-  const t = e.target;
-  const dismiss = t.closest("[data-dismiss]");
-  if (dismiss) {
-    dismiss.closest(".ui-toast")?.remove();
-    return;
-  }
-  const toggle = t.closest("[data-nav-toggle]");
-  if (toggle) {
-    const collapsed = document.body.classList.toggle("nav-collapsed");
-    toggle.setAttribute("aria-pressed", String(collapsed));
-    document.cookie = `nav=${collapsed ? "collapsed" : "wide"}; Path=/; Max-Age=31536000; SameSite=Lax; Secure`;
-  }
+  const link = e.target.closest?.("[data-panel-link]");
+  if (!link) return;
+  for (const a of document.querySelectorAll("[data-panel-link][aria-current]")) a.removeAttribute("aria-current");
+  link.setAttribute("aria-current", "true");
+});
+document.addEventListener("click", (e) => {
+  e.target.closest("[data-dismiss]")?.closest(".ui-toast")?.remove();
 });
 lastMain = document.getElementById("main");
