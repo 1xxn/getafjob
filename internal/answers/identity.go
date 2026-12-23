@@ -126,7 +126,7 @@ func (p *person) address(r *reading) (*Answer, bool) {
 
 var (
 	birthRx       = regexp.MustCompile(`\b(date of birth|birth ?date|birthday|geburtsdatum|geburtstag|dob|data di nascita|date de naissance|fecha de nacimiento)\b`)
-	adultRx       = regexp.MustCompile(`\b((at least|over|older than|minimum|above|mindestens|ueber) (1[68])\b|1[68] (years|or older|oder aelter)|legal(ly)? (working )?age|volljaehrig)`)
+	adultRx       = regexp.MustCompile(`\b((at least|over|older than|minimum|above|mindestens|ueber) (1[68])\b|1[68] (years|or older|oder aelter)|legal(ly)? (working )?age|volljaehrig|1[68] lebensjahr)`)
 	ageRx         = regexp.MustCompile(`^(your age|age|alter|dein alter|ihr alter|how old are you|wie alt (bist du|sind sie))$`)
 	nationalityRx = regexp.MustCompile(`\b(nationalit(y|ies|aet)\w*|citizenships?|staatsangehoerigkeit\w*|staatsbuergerschaft\w*|main passport country|nazionalita|nacionalidad)\b`)
 	pastRx        = regexp.MustCompile(`\b(past|previous|former|all (other|present)|additional|frueher\w*|first)\b`)
@@ -182,7 +182,7 @@ func ageAt(born, now time.Time) int {
 // adult answers "at least 18" from the birth date, else from a career that began long enough ago: nobody starts a
 // job or a degree before 14.
 func (p *person) adult(r *reading) (*Answer, bool) {
-	if !r.polar() && !r.box() || followUpRx.MatchString(r.label) {
+	if !r.polar() && !r.box() && len(r.opts) != 1 || followUpRx.MatchString(r.label) {
 		return nil, true
 	}
 	if born, ok := parseDay(p.fact("personal.birth_date")); ok {
