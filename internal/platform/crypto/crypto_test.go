@@ -250,8 +250,11 @@ func TestSystemSecret(t *testing.T) {
 	}
 	if err := db.InUserTx(ctx, pool, user(t, pool, "max@example.org"), func(tx pgx.Tx) error {
 		var n int
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM system_secrets").Scan(&n); err != nil || n != 0 {
-			return fmt.Errorf("%d rows visible to a user, %v", n, err)
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM system_secrets").Scan(&n); err != nil {
+			return err
+		}
+		if n != 0 {
+			return fmt.Errorf("%d rows visible to a user", n)
 		}
 		return nil
 	}); err != nil {

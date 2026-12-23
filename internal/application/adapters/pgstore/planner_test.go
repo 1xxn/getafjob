@@ -189,11 +189,11 @@ func TestPlannerPicksJobsWithAForm(t *testing.T) {
 	add := func(url, company string, age time.Duration) int64 {
 		t.Helper()
 		id := jobAt(t, pool, url, company, url)
-		if err := db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, "UPDATE jobs SET first_seen = $2 WHERE id = $1", id, now.Add(-age)); err != nil {
+		if err := db.InSystemTx(t.Context(), pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(t.Context(), "UPDATE jobs SET first_seen = $2 WHERE id = $1", id, now.Add(-age)); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, `INSERT INTO matches (user_id, job_id, score, decision, rules, computed_at)
+			_, err := tx.Exec(t.Context(), `INSERT INTO matches (user_id, job_id, score, decision, rules, computed_at)
 				VALUES ($1, $2, 90, 'match', 0, $3)`, u, id, *now)
 			return err
 		}); err != nil {

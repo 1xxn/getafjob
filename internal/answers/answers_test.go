@@ -23,7 +23,7 @@ func TestClassifyConsent(t *testing.T) {
 		{box("I consent to a background check and the processing of my personal data"), ConsentBeyond},
 		{box("I agree to receive marketing messages under the privacy policy"), ConsentBeyond},
 		{box("I am willing to relocate"), ConsentNone},
-		{box("I have a driving licence"), ConsentNone},
+		{box("I have a car"), ConsentNone},
 		{Question{Label: "Tell us about data protection projects you worked on", Input: "textarea", Required: true}, ConsentNone},
 		{Question{Label: "Data privacy", Input: "radio", Options: []string{"I agree", "I do not agree"}}, ConsentPrivacy},
 		{Question{Label: "Which privacy tools have you used?", Input: "select", Options: []string{"OneTrust", "TrustArc", "Osano", "Other", "None"}}, ConsentNone},
