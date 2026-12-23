@@ -680,6 +680,9 @@ func (s *Server) Submitted(ctx context.Context, req *runnerv1.SubmittedRequest) 
 	if err != nil {
 		return nil, code(err)
 	}
+	if req.GetUnclear() && s.Notify != nil {
+		s.Notify(ctx, ref.UserID, ref.AppID) // only the user can tell now whether it was sent
+	}
 	s.recordATSOutcome(ctx, ref, ats.OutcomeSubmitted)
 	s.finishStepDuration(ctx, ref, "submit")
 	s.ended(ctx, ref)

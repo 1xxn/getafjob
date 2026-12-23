@@ -61,9 +61,12 @@ FROM submit_attempts
 WHERE user_id = $1 AND started_at >= $2;
 
 -- name: CountNeedsInputApplications :one
+-- Applications with an open question, a check or a sign-in, also after the browser has closed.
 SELECT count(*)::bigint
-FROM applications
-WHERE user_id = $1 AND state = 'needs_input';
+FROM applications a
+WHERE a.user_id = $1 AND NOT (a.approval_asked_at IS NOT NULL AND a.approved_at IS NULL) AND (a.state = 'needs_input'
+  OR a.state = 'parked' AND (SELECT e.detail->>'reason' FROM application_events e
+    WHERE e.application_id = a.id AND e.to_state = 'parked' ORDER BY e.id DESC LIMIT 1) ~ '^(waiting for your answers|handoff window closed)');
 
 -- name: CountPendingSuggestions :one
 SELECT count(*)::bigint
@@ -73,7 +76,7 @@ WHERE user_id = $1 AND status = 'pending';
 -- name: CountPendingApprovals :one
 SELECT count(*)::bigint
 FROM applications
-WHERE user_id = $1 AND state = 'queued';
+WHERE user_id = $1 AND approval_asked_at IS NOT NULL AND approved_at IS NULL AND state IN ('needs_input', 'parked');
 
 -- name: CategoryCountsSince :many
 SELECT category, count(*)::bigint AS count
@@ -145,6 +148,12 @@ INSERT INTO notify_email_sent (user_id, kind, sent_at)
 VALUES ($1, $2, $3)
 ON CONFLICT (user_id, kind) DO UPDATE SET
     sent_at = GREATEST(notify_email_sent.sent_at, EXCLUDED.sent_at);
+
+-- name: ClaimEmail :execrows
+INSERT INTO notify_email_sent (user_id, kind, sent_at)
+SELECT sqlc.arg(user_id), sqlc.arg(kind), sqlc.arg(sent_at)
+WHERE NOT EXISTS (SELECT 1 FROM notify_email_pending p WHERE p.user_id = sqlc.arg(user_id) AND p.kind = sqlc.arg(kind))
+ON CONFLICT (user_id, kind) DO UPDATE SET sent_at = EXCLUDED.sent_at WHERE notify_email_sent.sent_at <= sqlc.arg(before);
 
 -- name: NewJobsThrough :one
 -- The newest job the user's alerts on new jobs covered (#717); 0: none yet.

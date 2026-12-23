@@ -169,6 +169,20 @@ func (f *fakeStore) MarkEmailBundleSent(_ context.Context, userID uuid.UUID, kin
 	return nil
 }
 
+func (f *fakeStore) ClaimEmail(_ context.Context, userID uuid.UUID, kind string, now time.Time, window time.Duration) (bool, error) {
+	for _, it := range f.pending {
+		if it.UserID == userID && it.Kind == kind {
+			return false, nil
+		}
+	}
+	k := userID.String() + "|" + kind
+	if last, ok := f.lastSent[k]; ok && now.Sub(last) < window {
+		return false, nil
+	}
+	f.lastSent[k] = now
+	return true, nil
+}
+
 type fakeNtfyClient struct {
 	sent []notify.Notification
 }
@@ -250,12 +264,9 @@ func TestNotifyDispatchAllChannels(t *testing.T) {
 		t.Errorf("webpush url = %v", wp.sentURLs)
 	}
 
-	// Non-urgent event email waits for the 15-minute bundle flush.
-	if len(em.sentTo) != 0 {
-		t.Fatalf("expected queued email before bundle window, got %v", em.sentTo)
-	}
+	// An application that waits for the user is mailed at once; nothing is left for the bundle.
 	now = now.Add(notify.BundleWindow)
-	if sent, err := svc.FlushEmailBundles(ctx); err != nil || sent != 1 {
+	if sent, err := svc.FlushEmailBundles(ctx); err != nil || sent != 0 {
 		t.Fatalf("FlushEmailBundles = %d, %v", sent, err)
 	}
 
@@ -442,7 +453,8 @@ func TestPreferencesInvalid(t *testing.T) {
 	}
 }
 
-func TestFreshAccountSendsNoNotificationMailByDefault(t *testing.T) {
+// A new user gets the mail about an application that waits for them, and nothing else.
+func TestFreshAccountMailsOnlyWhatWaits(t *testing.T) {
 	ctx := context.Background()
 	u := uuid.New()
 	st := newFakeStore()
@@ -462,12 +474,17 @@ func TestFreshAccountSendsNoNotificationMailByDefault(t *testing.T) {
 	if sent, err := svc.CheckAndSendDailySummaries(ctx); err != nil || sent != 0 {
 		t.Fatalf("CheckAndSendDailySummaries = %d, %v; want 0", sent, err)
 	}
-	if len(em.sentTo) != 0 {
-		t.Fatalf("fresh account sent emails = %v, want none", em.sentTo)
+	if err := svc.Notify(ctx, notify.Notification{UserID: u, Event: notify.EventNewJobs, Title: "New job"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(em.sentTo) != 1 || em.sentSubj[0] != "Approval needed" {
+		t.Fatalf("mails = %v, want only the one that waits for the user", em.sentSubj)
 	}
 }
 
-func TestNotifyBundlesFiveApprovalsIntoOneMail(t *testing.T) {
+// The first application that waits is mailed at once: its browser stays open for minutes. The next ones within the
+// window come as one mail.
+func TestNotifyMailsTheFirstAtOnceAndBundlesTheRest(t *testing.T) {
 	ctx := context.Background()
 	u := uuid.New()
 	st := newFakeStore()
@@ -496,20 +513,20 @@ func TestNotifyBundlesFiveApprovalsIntoOneMail(t *testing.T) {
 	}
 
 	now = t0.Add(5 * time.Minute)
-	if sent, err := svc.FlushEmailBundles(ctx); err != nil || sent != 0 || len(em.sentTo) != 0 {
+	if sent, err := svc.FlushEmailBundles(ctx); err != nil || sent != 0 || len(em.sentTo) != 1 || em.sentSubj[0] != "Role 1" {
 		t.Fatalf("before 15m window: sent=%d err=%v mails=%d", sent, err, len(em.sentTo))
 	}
 
-	now = t0.Add(15*time.Minute + 10*time.Second)
-	if sent, err := svc.FlushEmailBundles(ctx); err != nil || sent != 1 || len(em.sentTo) != 1 {
+	now = t0.Add(15*time.Minute + 20*time.Second)
+	if sent, err := svc.FlushEmailBundles(ctx); err != nil || sent != 1 || len(em.sentTo) != 2 {
 		t.Fatalf("at 15m window: sent=%d err=%v mails=%d", sent, err, len(em.sentTo))
 	}
-	if !strings.Contains(em.sentSubj[0], "5 applications wait for your review") {
-		t.Errorf("subject = %q", em.sentSubj[0])
+	if !strings.Contains(em.sentSubj[1], "4 applications wait for your review") {
+		t.Errorf("subject = %q", em.sentSubj[1])
 	}
-	for i := 1; i <= 5; i++ {
-		if !strings.Contains(em.sentBody[0], "Role "+string(rune('0'+i))) {
-			t.Errorf("bundled body missing item %d: %s", i, em.sentBody[0])
+	for i := 2; i <= 5; i++ {
+		if !strings.Contains(em.sentBody[1], "Role "+string(rune('0'+i))) {
+			t.Errorf("bundled body missing item %d: %s", i, em.sentBody[1])
 		}
 	}
 
@@ -521,11 +538,11 @@ func TestNotifyBundlesFiveApprovalsIntoOneMail(t *testing.T) {
 		t.Fatal(err)
 	}
 	now = now.Add(5 * time.Minute)
-	if sent, err := svc.FlushEmailBundles(ctx); err != nil || sent != 0 || len(em.sentTo) != 1 {
+	if sent, err := svc.FlushEmailBundles(ctx); err != nil || sent != 0 || len(em.sentTo) != 2 {
 		t.Fatalf("within cooldown: sent=%d err=%v mails=%d", sent, err, len(em.sentTo))
 	}
 	now = now.Add(15 * time.Minute)
-	if sent, err := svc.FlushEmailBundles(ctx); err != nil || sent != 1 || len(em.sentTo) != 2 {
+	if sent, err := svc.FlushEmailBundles(ctx); err != nil || sent != 1 || len(em.sentTo) != 3 {
 		t.Fatalf("after cooldown: sent=%d err=%v mails=%d", sent, err, len(em.sentTo))
 	}
 }
@@ -577,14 +594,14 @@ func TestNotifyPerEventEmailOptIn(t *testing.T) {
 	if err := svc.Notify(ctx, notify.Notification{UserID: u, Event: notify.EventApprovalQueued, Title: "ok", Body: "b"}); err != nil {
 		t.Fatal(err)
 	}
-	if len(st.pending) != 1 {
-		t.Fatalf("opted-in approval pending=%d, want 1", len(st.pending))
+	if len(st.pending) != 0 || len(em.sentTo) != 1 {
+		t.Fatalf("opted-in approval pending=%d sent=%d, want 0/1", len(st.pending), len(em.sentTo))
 	}
 	if sent, err := svc.CheckAndSendDailySummaries(ctx); err != nil || sent != 1 {
 		t.Fatalf("CheckAndSendDailySummaries = %d, %v", sent, err)
 	}
-	if len(em.sentTo) != 1 || len(wp.sentUsers) != 0 {
-		t.Fatalf("summary email=%d webpush=%d, want 1/0", len(em.sentTo), len(wp.sentUsers))
+	if len(em.sentTo) != 2 || len(wp.sentUsers) != 0 {
+		t.Fatalf("with the summary email=%d webpush=%d, want 2/0", len(em.sentTo), len(wp.sentUsers))
 	}
 }
 

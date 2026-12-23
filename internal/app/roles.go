@@ -126,11 +126,11 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	notifySvc, _, vapidPub := newNotifyService(pool, cfg, logger)
-	appNotifier := newNotifyAppNotifier(notifySvc, cfg.TimeZone)
+	notifySvc, _, vapidPub := newNotifyService(ctx, pool, env, cfg, logger)
 	astore := applicationstore.New(pool)
 	apps := application.NewService(astore).WithOnSettings(next.Answered)
 	items := profile.NewItems(pstore, env).WithOnChange(next.Answered)
+	appNotifier := newNotifyAppNotifier(notifySvc, apps, cfg.TimeZone)
 	portalsStore := portalsstore.New(pool)
 	portalsCipher := portalscrypto.NewCipher(env)
 	portalsSvc := portals.NewService(portalsStore, portalsCipher, newAutonomyAdapter(apps), cfg.EasyApplyEnabled)
@@ -292,8 +292,8 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	privacySvc := privacy.NewService(ids, profile.NewService(pstore, env), items, docs, apps, nil, env, sealed)
 	river.AddWorker(workers, &cleanupWorker{privacy: privacySvc})
 	river.AddWorker(workers, &recoverWorker{svc: apps, logger: logger})
-	notifySvc, _, _ := newNotifyService(pool, cfg, logger)
-	appNotifier := newNotifyAppNotifier(notifySvc, cfg.TimeZone)
+	notifySvc, _, _ := newNotifyService(ctx, pool, env, cfg, logger)
+	appNotifier := newNotifyAppNotifier(notifySvc, apps, cfg.TimeZone)
 	alerts := newJobAlert{settings: apps, jobs: matching.NewListings(mstore), progress: notifystore.New(pool),
 		notify: notifySvc, logger: logger}
 	river.AddWorker(workers, &matchWorker{logger: logger, notify: pageNotifier(pool, logger), alert: alerts.alert,

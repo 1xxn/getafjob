@@ -97,6 +97,10 @@ const (
 	EmailKindNewJobs      = "new_jobs"
 )
 
+// waitsForUser reports events that cost the user something when they come late: the first mail goes out at once, only
+// more of them within BundleWindow are bundled.
+func waitsForUser(ev Event) bool { return ev == EventNeedsInput || ev == EventApprovalQueued }
+
 // EmailBundleKind classifies an event into its email digest kind and whether it bypasses bundling.
 func EmailBundleKind(ev Event) (kind string, immediate bool) {
 	switch ev {
@@ -176,10 +180,13 @@ func (p Preferences) Invalid() []string {
 func DefaultPreferences(userID uuid.UUID, fallbackEmail string) Preferences {
 	now := time.Now()
 	return Preferences{
-		UserID:              userID,
-		EmailEnabled:        false,
-		EmailAddress:        fallbackEmail,
-		WebPushEnabled:      true,
+		UserID:         userID,
+		EmailEnabled:   false,
+		EmailAddress:   fallbackEmail,
+		WebPushEnabled: true,
+		// An application that needs the user stops without them, so these two mails are on until switched off.
+		EmailNeedsInput:     true,
+		EmailApprovals:      true,
 		NewJobs:             true,
 		NtfyEnabled:         false,
 		NtfyURL:             "https://ntfy.sh",

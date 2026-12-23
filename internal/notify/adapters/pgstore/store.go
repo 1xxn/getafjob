@@ -354,6 +354,16 @@ func (s *Store) MarkEmailBundleSent(ctx context.Context, userID uuid.UUID, kind 
 	})
 }
 
+// ClaimEmail records a mail of this kind as sent now, unless one went out within window or some wait for the bundle.
+func (s *Store) ClaimEmail(ctx context.Context, userID uuid.UUID, kind string, now time.Time, window time.Duration) (ok bool, err error) {
+	err = s.user(ctx, userID, func(qs *q.Queries) error {
+		n, err := qs.ClaimEmail(ctx, q.ClaimEmailParams{UserID: userID, Kind: kind, SentAt: now, Before: now.Add(-window)})
+		ok = n == 1
+		return err
+	})
+	return ok, err
+}
+
 // NewJobsThrough returns the newest job the user's alerts on new jobs covered (#717); 0: none yet.
 func (s *Store) NewJobsThrough(ctx context.Context, userID uuid.UUID) (through int64, err error) {
 	err = s.user(ctx, userID, func(qs *q.Queries) error {

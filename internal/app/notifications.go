@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,6 +20,7 @@ import (
 	notifystore "github.com/1xxn/getafjob/internal/notify/adapters/pgstore"
 	notifywebpush "github.com/1xxn/getafjob/internal/notify/adapters/webpush"
 	"github.com/1xxn/getafjob/internal/platform/config"
+	"github.com/1xxn/getafjob/internal/platform/crypto"
 	"github.com/1xxn/getafjob/internal/platform/db"
 	"github.com/1xxn/getafjob/internal/platform/mail"
 	"github.com/1xxn/getafjob/internal/platform/netguard"
@@ -26,8 +28,8 @@ import (
 	"github.com/1xxn/getafjob/internal/web"
 )
 
-func newNotifyService(pool *pgxpool.Pool, cfg config.Config, logger *slog.Logger) (*notify.Service, pushNotifier, string) {
-	notifier, vapidPub := newPushNotifier(pool, cfg, logger)
+func newNotifyService(ctx context.Context, pool *pgxpool.Pool, env *crypto.Envelope, cfg config.Config, logger *slog.Logger) (*notify.Service, pushNotifier, string) {
+	notifier, vapidPub := newPushNotifier(ctx, pool, env, cfg, logger)
 	nstore := notifystore.New(pool)
 	// The ntfy server is the user's choice: public targets only, through the egress proxy when there is one. ntfy is
 	// off unless the operator switches it on (ADR 0034).
@@ -100,23 +102,37 @@ func (w *dailySummaryWorker) Work(ctx context.Context, _ *river.Job[DailySummary
 
 // notifyAppNotifier adapts notify.Service to application.Notifier.
 type notifyAppNotifier struct {
-	svc *notify.Service
-	loc *time.Location // instance time zone for times in texts
+	svc  *notify.Service
+	apps *application.Service
+	loc  *time.Location // instance time zone for times in texts
 }
 
-func newNotifyAppNotifier(svc *notify.Service, loc *time.Location) *notifyAppNotifier {
+func newNotifyAppNotifier(svc *notify.Service, apps *application.Service, loc *time.Location) *notifyAppNotifier {
 	if loc == nil {
 		loc = time.UTC
 	}
-	return &notifyAppNotifier{svc: svc, loc: loc}
+	return &notifyAppNotifier{svc: svc, apps: apps, loc: loc}
+}
+
+// params names the application in a notice: company and job title.
+func (n *notifyAppNotifier) params(ctx context.Context, userID, appID uuid.UUID) (map[string]any, application.State) {
+	p := map[string]any{"company": "getafjob", "title": ""}
+	bs, err := n.apps.Briefs(ctx, userID, []uuid.UUID{appID})
+	if err != nil || len(bs) != 1 {
+		return p, ""
+	}
+	p["company"], p["title"] = bs[0].Company, bs[0].Title
+	return p, bs[0].State
 }
 
 func (n *notifyAppNotifier) HandoffClosing(ctx context.Context, r application.Ref, until time.Time) error {
+	params, _ := n.params(ctx, r.UserID, r.ID)
+	params["time"] = clock(until, n.loc)
 	return n.svc.Notify(ctx, notify.Notification{
 		UserID:    r.UserID,
 		Event:     notify.EventHandoffClosing,
 		Key:       "handoff_closing",
-		Params:    map[string]any{"time": clock(until, n.loc)},
+		Params:    params,
 		URL:       "/?app=" + r.ID.String(),
 		Priority:  notify.PriorityHigh,
 		Tags:      []string{"warning", "hourglass"},
@@ -127,11 +143,28 @@ func (n *notifyAppNotifier) HandoffClosing(ctx context.Context, r application.Re
 // clock formats t as a time of day in loc with the zone abbreviation, e.g. "14:30 CET".
 func clock(t time.Time, loc *time.Location) string { return t.In(loc).Format("15:04 MST") }
 
+// needKeys are the notices per kind of question; anything else needs a look at the page.
+var needKeys = map[string]string{"captcha": "need.captcha", "security_code": "need.code", "session_expired": "need.signin",
+	application.QuestionField: "need.answers"}
+
+// YourTurn tells the user what an application needs from them and until when its browser waits.
 func (n *notifyAppNotifier) YourTurn(ctx context.Context, userID, appID uuid.UUID) {
+	params, state := n.params(ctx, userID, appID)
+	key := "need.look"
+	if state == application.SubmitUnknown {
+		key = "need.unclear"
+	} else if qs, err := n.apps.Questions(ctx, userID, appID); err == nil && len(qs) > 0 {
+		if k, ok := needKeys[qs[0].Kind]; ok {
+			key = k
+		}
+		params["n"], params["question"] = len(qs), short(qs[0].Label, 120)
+		params["time"] = clock(time.Now().Add(application.HandoffWindow), n.loc)
+	}
 	_ = n.svc.Notify(ctx, notify.Notification{
 		UserID:    userID,
 		Event:     notify.EventNeedsInput,
-		Key:       "your_turn",
+		Key:       key,
+		Params:    params,
 		URL:       "/?app=" + appID.String(),
 		Priority:  notify.PriorityUrgent,
 		Tags:      []string{"question", "robot"},
@@ -140,16 +173,27 @@ func (n *notifyAppNotifier) YourTurn(ctx context.Context, userID, appID uuid.UUI
 }
 
 // ApprovalAsked tells the user that an application is filled out and waits for the approval before the submit.
-func (n *notifyAppNotifier) ApprovalAsked(ctx context.Context, userID, _ uuid.UUID) {
+func (n *notifyAppNotifier) ApprovalAsked(ctx context.Context, userID, appID uuid.UUID) {
+	params, _ := n.params(ctx, userID, appID)
 	_ = n.svc.Notify(ctx, notify.Notification{
 		UserID:    userID,
 		Event:     notify.EventApprovalQueued,
 		Key:       "approval",
-		URL:       "/",
+		Params:    params,
+		URL:       "/?app=" + appID.String(),
 		Priority:  notify.PriorityHigh,
 		Tags:      []string{"white_check_mark", "robot"},
 		CreatedAt: time.Now(),
 	})
+}
+
+// short cuts a text of a form page to at most n characters.
+func short(s string, n int) string {
+	r := []rune(strings.Join(strings.Fields(s), " "))
+	if len(r) <= n {
+		return string(r)
+	}
+	return strings.TrimSpace(string(r[:n-1])) + "…"
 }
 
 // adminNotifySummary queues a daily summary run now.
