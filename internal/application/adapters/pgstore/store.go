@@ -16,7 +16,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/1xxn/getafjob/internal/application"
@@ -69,6 +68,10 @@ func (s *Store) Get(ctx context.Context, userID, id uuid.UUID) (a application.Ap
 			Approved:        r.ApprovedAt,
 			CvDocumentID:    r.CvDocumentID,
 			Attempted:       r.Attempted,
+			HandedOver:      r.HandedOver,
+			Wanted:          r.WantedAt,
+			Retries:         int(r.Retries),
+			RetryAt:         r.RetryAt,
 		}
 		return err
 	})
@@ -100,6 +103,10 @@ func (s *Store) ByJob(ctx context.Context, userID uuid.UUID, jobID int64) (a app
 			Approved:        r.ApprovedAt,
 			CvDocumentID:    r.CvDocumentID,
 			Attempted:       r.Attempted,
+			HandedOver:      r.HandedOver,
+			Wanted:          r.WantedAt,
+			Retries:         int(r.Retries),
+			RetryAt:         r.RetryAt,
 		}
 		return nil
 	})
@@ -150,18 +157,57 @@ func (s *Store) Questions(ctx context.Context, userID, id uuid.UUID) (out []appl
 			if evs[i].Event != string(application.EvAsk) {
 				continue
 			}
-			var d struct {
-				Questions []application.Question `json:"questions"`
-			}
-			if err := json.Unmarshal(evs[i].Detail, &d); err != nil {
-				return err
-			}
-			out = d.Questions
-			return nil
+			out, err = questionsOf(evs[i].Detail)
+			return err
 		}
 		return nil
 	})
 	return out, err
+}
+
+// questionsOf reads the questions of an ask event.
+func questionsOf(detail []byte) ([]application.Question, error) {
+	var d struct {
+		Questions []application.Question `json:"questions"`
+	}
+	err := json.Unmarshal(detail, &d)
+	return d.Questions, err
+}
+
+// Waiting lists the user's applications whose last run asked something, oldest first.
+func (s *Store) Waiting(ctx context.Context, userID uuid.UUID) (out []application.Waiting, err error) {
+	err = s.user(ctx, userID, func(qs *q.Queries) error {
+		rows, err := qs.WaitingQuestions(ctx, userID)
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			questions, err := questionsOf(r.Asked)
+			if err != nil {
+				return err
+			}
+			w := application.Waiting{ID: r.ID, UserID: userID, JobID: r.JobID, State: application.State(r.State), Title: r.Title,
+				Company: r.Company, Since: r.UpdatedAt, HandoffUntil: r.HandoffUntil, Questions: questions}
+			if w.State == application.Parked {
+				w.Stop = application.StopOf(r.Reason)
+			}
+			out = append(out, w)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// RetryDue lists stopped applications whose next automatic try is due (system role).
+func (s *Store) RetryDue(ctx context.Context, now time.Time) (refs []application.Ref, err error) {
+	err = db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
+		rows, err := q.New(tx).RetryDue(ctx, now)
+		for _, r := range rows {
+			refs = append(refs, application.Ref{ID: r.ID, UserID: r.UserID})
+		}
+		return err
+	})
+	return refs, err
 }
 
 // Apply writes state, event and submit register in one transaction.
@@ -175,7 +221,8 @@ func (s *Store) Apply(ctx context.Context, userID uuid.UUID, a application.App, 
 	}
 	return s.user(ctx, userID, func(qs *q.Queries) error {
 		n, err := qs.SetState(ctx, q.SetStateParams{ToState: string(c.To), At: c.At, ID: a.ID, UserID: userID,
-			FromState: string(c.From), Version: a.Version, HandoffUntil: c.HandoffUntil})
+			FromState: string(c.From), Version: a.Version, HandoffUntil: c.HandoffUntil, Urgent: c.Urgent,
+			Retries: int16(min(max(c.Retries, 0), 100)), RetryAt: c.RetryAt, WantedAt: c.Wanted})
 		if err != nil {
 			return err
 		}
@@ -196,20 +243,20 @@ func (s *Store) Apply(ctx context.Context, userID uuid.UUID, a application.App, 
 			}
 		}
 		if c.BeginSubmit {
-			err := qs.InsertSubmitAttempt(ctx, q.InsertSubmitAttemptParams{ApplicationID: a.ID, UserID: userID, StartedAt: c.At})
-			var pe *pgconn.PgError
-			if errors.As(err, &pe) && pe.Code == "23505" {
-				return application.ErrAlreadySubmitted
-			}
+			n, err := qs.InsertSubmitAttempt(ctx, q.InsertSubmitAttemptParams{ApplicationID: a.ID, UserID: userID, StartedAt: c.At})
 			if err != nil {
 				return err
+			}
+			if n != 1 {
+				return application.ErrAlreadySubmitted
 			}
 		}
 		if c.From.InRun() && !c.To.InRun() && c.To != application.Submitting {
 			outcome := "parked"
 			if c.To == application.Submitted {
 				outcome = "submitted"
-			} else if c.From == application.NeedsInput && c.To == application.Parked && waitingForUserDetail(c.Detail) {
+			} else if c.From == application.NeedsInput && (c.To == application.Queued ||
+				c.To == application.Parked && waitingForUserDetail(c.Detail)) {
 				outcome = "asked"
 			}
 			if err := qs.FinishAppRuns(ctx, q.FinishAppRunsParams{ApplicationID: a.ID, UserID: userID,
@@ -243,6 +290,9 @@ func waitingForUserDetail(detail map[string]any) bool {
 func (s *Store) Candidate(ctx context.Context, userID uuid.UUID, jobID int64) (c application.Candidate, err error) {
 	err = s.user(ctx, userID, func(qs *q.Queries) error {
 		if c.Excluded, err = qs.HardSkipped(ctx, q.HardSkippedParams{UserID: userID, JobID: jobID}); err != nil {
+			return err
+		}
+		if c.Closed, err = qs.JobClosed(ctx, jobID); err != nil {
 			return err
 		}
 		states, err := qs.SameJobStates(ctx, q.SameJobStatesParams{UserID: userID, JobID: jobID})
@@ -456,15 +506,16 @@ var _ application.RunStore = (*Store)(nil)
 
 // LeaseNext leases the next application in the system role: one lease at a time (advisory lock), so the
 // per-host check holds across runners.
-func (s *Store) LeaseNext(ctx context.Context, runnerID string, tokenHash []byte, runnerChoice string, userID *uuid.UUID, now, expires, gapStart, portalGapStart time.Time, unlimited bool) (
-	l application.Lease, ok bool, err error,
-) {
+func (s *Store) LeaseNext(ctx context.Context, runnerID string, tokenHash []byte, runnerChoice string, userID *uuid.UUID,
+	lim application.LeaseLimits,
+) (l application.Lease, ok bool, err error) {
 	err = db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
 		qs := q.New(tx)
 		if err := qs.LockLeases(ctx); err != nil {
 			return err
 		}
-		c, err := qs.LeaseCandidate(ctx, q.LeaseCandidateParams{Now: now, GapStart: gapStart, PortalGapStart: portalGapStart, RunnerChoice: runnerChoice, UserID: userID, Unlimited: unlimited})
+		c, err := qs.LeaseCandidate(ctx, q.LeaseCandidateParams{Now: lim.Now, GapStart: lim.GapStart,
+			PortalGapStart: lim.PortalGapStart, HostParallel: int64(lim.HostParallel), RunnerChoice: runnerChoice, UserID: userID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -472,11 +523,11 @@ func (s *Store) LeaseNext(ctx context.Context, runnerID string, tokenHash []byte
 			return err
 		}
 		id, err := qs.InsertRun(ctx, q.InsertRunParams{ApplicationID: c.ID, UserID: c.UserID, RunnerID: runnerID,
-			Host: c.Host, TokenHash: tokenHash, LeasedAt: now, ExpiresAt: expires, Portal: c.Portal})
+			Host: c.Host, TokenHash: tokenHash, LeasedAt: lim.Now, ExpiresAt: lim.Expires, Portal: c.Portal})
 		if err != nil {
 			return err
 		}
-		l = application.Lease{RunID: id, AppID: c.ID, UserID: c.UserID, JobID: c.JobID, Host: c.Host, ExpiresAt: expires}
+		l = application.Lease{RunID: id, AppID: c.ID, UserID: c.UserID, JobID: c.JobID, Host: c.Host, ExpiresAt: lim.Expires}
 		ok = true
 		return nil
 	})
@@ -551,6 +602,8 @@ func (s *Store) Settings(ctx context.Context, userID uuid.UUID) (st application.
 			RunnerChoice:             choice,
 			EasyApplyEnabled:         r.EasyApplyEnabled,
 			EasyApplyTermsAcceptedAt: r.EasyApplyTermsAcceptedAt,
+			Mandate:                  r.MandateAt,
+			Paused:                   r.PausedAt,
 			Saved:                    true,
 		}
 		return nil
@@ -584,6 +637,8 @@ func (s *Store) SaveSettings(ctx context.Context, userID uuid.UUID, st applicati
 			RunnerChoice:             choice,
 			EasyApplyEnabled:         st.EasyApplyEnabled,
 			EasyApplyTermsAcceptedAt: st.EasyApplyTermsAcceptedAt,
+			MandateAt:                st.Mandate,
+			PausedAt:                 st.Paused,
 			UpdatedAt:                at,
 		})
 	})
@@ -648,6 +703,15 @@ func (s *Store) RuleInput(ctx context.Context, userID uuid.UUID, app application
 			return err
 		}
 		in.Adapter = adapter
+
+		ids, err := qs.ResolutionIDs(ctx, q.ResolutionIDsParams{ApplicationID: app.ID, UserID: userID})
+		if err != nil {
+			return err
+		}
+		in.Resolved = make(map[string]bool, len(ids))
+		for _, id := range ids {
+			in.Resolved[id.String()] = true
+		}
 
 		cps, err := qs.RunCheckpoints(ctx, q.RunCheckpointsParams{RunID: runID, UserID: userID})
 		if err != nil {
@@ -723,15 +787,11 @@ func (s *Store) RuleInput(ctx context.Context, userID uuid.UUID, app application
 	}
 
 	if in.Adapter != "" {
-		since := now.Add(-application.MaturityWindow)
 		err = db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
-			row, err := q.New(tx).AdapterRuns(ctx, q.AdapterRunsParams{Adapter: in.Adapter, FinishedAt: &since})
-			if err != nil {
-				return err
-			}
-			in.AdapterRuns = int(row.Runs)
-			in.AdapterSubmitted = int(row.Submitted)
-			return nil
+			row, err := q.New(tx).AdapterSubmits(ctx, q.AdapterSubmitsParams{Adapter: in.Adapter,
+				StartedAt: now.Add(-application.TroubleWindow)})
+			in.AdapterSubmits, in.AdapterFailed = int(row.Submits), int(row.Failed)
+			return err
 		})
 	}
 	return in, err
@@ -805,10 +865,10 @@ func (s *Store) SetAdapter(ctx context.Context, r application.RunRef, adapter st
 	})
 }
 
-// PlanUsers lists active users whose autonomy level enables auto-planning and who have daily quota > 0 (system role).
-func (s *Store) PlanUsers(ctx context.Context, unlimited bool) (ids []uuid.UUID, err error) {
+// PlanUsers lists active users whose autopilot applies on its own (system role).
+func (s *Store) PlanUsers(ctx context.Context) (ids []uuid.UUID, err error) {
 	err = db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
-		ids, err = q.New(tx).PlanUsers(ctx, unlimited)
+		ids, err = q.New(tx).PlanUsers(ctx)
 		return err
 	})
 	return ids, err
@@ -825,15 +885,6 @@ func (s *Store) ActiveApplicationsCount(ctx context.Context, userID uuid.UUID) (
 		return nil
 	})
 	return n, err
-}
-
-// UserLastPacedAt returns the most recent timestamp an application was queued, run leased, or submit started for pacing.
-func (s *Store) UserLastPacedAt(ctx context.Context, userID uuid.UUID) (at time.Time, err error) {
-	err = s.user(ctx, userID, func(qs *q.Queries) error {
-		at, err = qs.UserLastPacedAt(ctx, userID)
-		return err
-	})
-	return at, err
 }
 
 // PlannerCandidates returns open matching jobs for the user ordered by match score descending.
@@ -1046,6 +1097,8 @@ func (s *Store) PipelineApplications(ctx context.Context, userID uuid.UUID) (out
 				ApprovedAt:      r.ApprovedAt,
 				CvDocumentID:    r.CvDocumentID,
 				HandoffUntil:    r.HandoffUntil,
+				Wanted:          r.WantedAt,
+				RetryAt:         r.RetryAt,
 				Company:         r.Company,
 				Title:           r.Title,
 				Location:        r.Location,
@@ -1086,14 +1139,14 @@ func (s *Store) NavCounts(ctx context.Context, userID uuid.UUID) (c application.
 	err = s.user(ctx, userID, func(qs *q.Queries) error {
 		rows, err := qs.NavRows(ctx, userID)
 		for _, r := range rows {
-			c.Count(application.State(r.State), r.Review, r.Reason)
+			c.Count(application.State(r.State), r.Review, r.Reason, r.Retrying)
 		}
 		return err
 	})
 	return c, err
 }
 
-// ParkReasons returns the reason of the last park per parked application.
+// ParkReasons returns the reason of the last stop per parked or failed application.
 func (s *Store) ParkReasons(ctx context.Context, userID uuid.UUID) (map[uuid.UUID]string, error) {
 	out := map[uuid.UUID]string{}
 	err := s.user(ctx, userID, func(qs *q.Queries) error {

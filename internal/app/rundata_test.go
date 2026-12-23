@@ -14,7 +14,7 @@ import (
 
 func TestFacts(t *testing.T) {
 	p := profile.Profile{Personal: profile.Personal{FirstName: "Max", LastName: "Mustermann", City: "Berlin"},
-		Work: profile.Work{NoticePeriod: "3 months", NeedsSponsorship: false, WorkAuthorizedEU: true}}
+		Work: profile.Work{NoticePeriod: "3 months", NeedsSponsorship: profile.No, WorkAuthorizedEU: profile.Yes}}
 	f := facts(p, profile.Preferences{TalentPool: true, Diversity: "decline"})
 	want := map[string]string{"personal.first_name": "Max", "personal.full_name": "Max Mustermann", "personal.city": "Berlin",
 		"work.notice_period": "3 months", "work.needs_sponsorship": "false", "work.work_authorized_eu": "true",

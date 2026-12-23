@@ -33,18 +33,15 @@ const StuckAfter = 15 * time.Minute
 
 // Service changes application states.
 type Service struct {
-	store     Store
-	now       func() time.Time
-	unlimited bool
-	vetted    func(ctx context.Context, jobID int64, origin string) bool
+	store  Store
+	now    func() time.Time
+	vetted func(ctx context.Context, jobID int64, origin string) bool
+	// onSettings runs after saved settings, so a changed autopilot takes effect at once.
+	onSettings func(ctx context.Context, userID uuid.UUID)
 }
 
 // NewService returns an application service.
 func NewService(s Store) *Service { return &Service{store: s, now: time.Now} }
-
-// WithoutLimits turns off the throughput limits for a self-hosted instance: no daily quota and no per-host gap.
-// Guard rails (exclusions, duplicates, company window, approval rule, submit register) stay.
-func (s *Service) WithoutLimits() *Service { s.unlimited = true; return s }
 
 // WithOriginCheck sets how the rule tells whether a form origin belongs to the job. Without it every form origin
 // counts as foreign, so a submit always needs approval.
@@ -53,8 +50,11 @@ func (s *Service) WithOriginCheck(vetted func(ctx context.Context, jobID int64, 
 	return s
 }
 
-// Unlimited reports whether the throughput limits are off.
-func (s *Service) Unlimited() bool { return s.unlimited }
+// WithOnSettings registers fn to run after every saved change of the settings.
+func (s *Service) WithOnSettings(fn func(ctx context.Context, userID uuid.UUID)) *Service {
+	s.onSettings = fn
+	return s
+}
 
 // WithClock sets the clock (tests).
 func (s *Service) WithClock(now func() time.Time) *Service { s.now = now; return s }
@@ -141,8 +141,10 @@ func outcome(from State, ev Event) string {
 		return "submitted"
 	case from == Submitting && (ev == EvCrash || ev == EvFail):
 		return "unknown"
-	case from == Submitting && ev == EvPark, from == SubmitUnknown && ev == EvNotSent:
+	case from == Submitting && ev == EvPark: // no effect was seen, which is no proof: never sent again
 		return "not_sent"
+	case from == Submitting && ev == EvBounced, from == SubmitUnknown && ev == EvNotSent:
+		return "void" // the form refused it or the user says so: the next submit may replace it
 	}
 	return ""
 }
@@ -161,7 +163,16 @@ func (s *Service) apply(ctx context.Context, userID, id uuid.UUID, ev Event, act
 	return s.applyChange(ctx, userID, id, Change{Event: ev, Actor: actor, Detail: detail, BeginSubmit: submit})
 }
 
-// applyChange fills in the states, time, outcome and handoff window of c and writes it.
+// stopReason is the reason or guard a change gives for a stop.
+func stopReason(detail map[string]any) string {
+	r, _ := detail["reason"].(string)
+	if r == "" {
+		r, _ = detail["guard"].(string)
+	}
+	return r
+}
+
+// applyChange fills in the states, time, outcome, handoff window and next automatic try of c and writes it.
 func (s *Service) applyChange(ctx context.Context, userID, id uuid.UUID, c Change) (State, error) {
 	app, err := s.store.Get(ctx, userID, id)
 	if err != nil {
@@ -175,16 +186,37 @@ func (s *Service) applyChange(ctx context.Context, userID, id uuid.UUID, c Chang
 		return app.State, ErrAlreadySubmitted // a new run could fill the form but never send it
 	}
 	c.From, c.To, c.At, c.Outcome = app.State, to, s.now(), outcome(app.State, c.Event)
+	if c.BeginSubmit && c.Event == EvSubmitted {
+		c.Outcome = "submitted"
+	}
 	if c.Event == EvAsk {
 		until := c.At.Add(HandoffWindow)
 		c.HandoffUntil = &until
 	} else {
 		c.Approval = nil
 	}
+	c.plan(app)
 	if err := s.store.Apply(ctx, userID, app, c); err != nil {
 		return app.State, err
 	}
 	return to, nil
+}
+
+// plan sets the automatic tries of a change: a stop gets its next one, the user's own step starts the count anew.
+func (c *Change) plan(app App) {
+	switch {
+	case c.To == Parked || c.To == Failed:
+		c.Retries = app.Retries
+		if !app.HandedOver && app.State != NeedsInput && !app.Attempted {
+			c.RetryAt = retryAt(StopOf(stopReason(c.Detail)), app.Retries, c.At)
+		}
+	case c.Event == EvRequeue && c.Actor == ActorSystem:
+		c.Retries = app.Retries + 1
+	case c.Actor == ActorUser:
+		c.Retries = 0
+	default:
+		c.Retries = app.Retries
+	}
 }
 
 // parkWhileRunning parks the application with reason only while it is running or needs input; in any other state
@@ -199,10 +231,12 @@ func (s *Service) parkWhileRunning(ctx context.Context, userID, id uuid.UUID, re
 	}
 	c := Change{Event: EvPark, Actor: ActorSystem, Detail: map[string]any{"reason": reason}, From: app.State, To: Parked,
 		At: s.now()}
+	c.plan(app)
 	return s.store.Apply(ctx, userID, app, c)
 }
 
-// Start runs the guards and moves a queued application to running. A failing guard parks it with the reason.
+// Start runs the guards and moves a queued application to running. A failing guard parks it with the reason; one
+// whose posting is gone is skipped, there is nothing left to do.
 func (s *Service) Start(ctx context.Context, userID, id uuid.UUID, actor Actor) error {
 	app, err := s.store.Get(ctx, userID, id)
 	if err != nil {
@@ -216,13 +250,21 @@ func (s *Service) Start(ctx context.Context, userID, id uuid.UUID, actor Actor) 
 		return err
 	}
 	if gerr := Guard(c, s.now()); gerr != nil {
-		if _, err := s.apply(ctx, userID, id, EvPark, ActorSystem, map[string]any{"guard": gerr.Error()}, false); err != nil {
+		if _, err := s.apply(ctx, userID, id, stopFor(gerr), ActorSystem, map[string]any{"guard": gerr.Error()}, false); err != nil {
 			return err
 		}
 		return gerr
 	}
 	_, err = s.apply(ctx, userID, id, EvStart, actor, nil, false)
 	return err
+}
+
+// stopFor is how a failing guard ends an application that has not been sent.
+func stopFor(guard error) Event {
+	if errors.Is(guard, ErrClosed) {
+		return EvSkip
+	}
+	return EvPark
 }
 
 // BeginSubmit writes the submit attempt and the state submitting in one transaction, before the click. A second
@@ -235,9 +277,7 @@ func (s *Service) BeginSubmit(ctx context.Context, userID, id uuid.UUID) error {
 
 // Settings returns the user's autonomy settings.
 func (s *Service) Settings(ctx context.Context, userID uuid.UUID) (Settings, error) {
-	st, err := s.store.Settings(ctx, userID)
-	st.Unlimited = s.unlimited
-	return st, err
+	return s.store.Settings(ctx, userID)
 }
 
 // Reach counts the open jobs that reach minScore and have no application yet: what applications that start on
@@ -251,7 +291,13 @@ func (s *Service) SaveSettings(ctx context.Context, userID uuid.UUID, st Setting
 	if err := st.Validate(); err != nil {
 		return err
 	}
-	return s.store.SaveSettings(ctx, userID, st, s.now())
+	if err := s.store.SaveSettings(ctx, userID, st, s.now()); err != nil {
+		return err
+	}
+	if s.onSettings != nil {
+		s.onSettings(ctx, userID)
+	}
+	return nil
 }
 
 // GenerateHomeRunnerToken creates and records a new home runner token for the user, returning the plaintext token.
@@ -267,10 +313,21 @@ func (s *Service) GenerateHomeRunnerToken(ctx context.Context, userID uuid.UUID)
 	return plain, nil
 }
 
-// Queue queues the user's application for a job for the planner, creating it if needed: a new application is
+// Queue queues the user's application for a job for the autopilot, creating it if needed: a new application is
 // queued, a parked or failed one is queued again. Anything else (already queued, in a run, sent or skipped) stays
 // as it is. The events name the worker as actor, so the queue is not read as the user's own choice.
 func (s *Service) Queue(ctx context.Context, userID uuid.UUID, jobID int64) (uuid.UUID, State, error) {
+	return s.queue(ctx, userID, jobID, Change{Actor: ActorWorker})
+}
+
+// Choose queues the application for a job the user picked: it starts at once, and starting it is the user's yes, so
+// it needs no fit and no second confirmation unless they check every application before it goes out.
+func (s *Service) Choose(ctx context.Context, userID uuid.UUID, jobID int64) (uuid.UUID, State, error) {
+	now := s.now()
+	return s.queue(ctx, userID, jobID, Change{Actor: ActorUser, Wanted: &now, Urgent: true})
+}
+
+func (s *Service) queue(ctx context.Context, userID uuid.UUID, jobID int64, c Change) (uuid.UUID, State, error) {
 	id, err := s.Create(ctx, userID, jobID)
 	if err != nil {
 		return id, "", err
@@ -281,14 +338,55 @@ func (s *Service) Queue(ctx context.Context, userID uuid.UUID, jobID int64) (uui
 	}
 	switch app.State {
 	case Matched:
-		st, err := s.apply(ctx, userID, id, EvQueue, ActorWorker, nil, false)
-		return id, st, err
+		c.Event = EvQueue
 	case Parked, Failed:
-		st, err := s.apply(ctx, userID, id, EvRequeue, ActorWorker, nil, false)
-		return id, st, err
+		c.Event = EvRequeue
 	default:
 		return id, app.State, nil
 	}
+	st, err := s.applyChange(ctx, userID, id, c)
+	return id, st, err
+}
+
+// Resume starts a waiting application again after the user did their part (an answer, a check they are ready for now).
+// It starts at once; any run that still waits for it ends.
+func (s *Service) Resume(ctx context.Context, userID, id uuid.UUID) (State, error) {
+	return s.applyChange(ctx, userID, id, Change{Event: EvRequeue, Actor: ActorUser, Urgent: true,
+		Detail: map[string]any{"via": "answer"}})
+}
+
+// Continue queues a parked application whose questions have answers by now. Unlike Resume the user does not wait for
+// it, so it keeps its place and the pace.
+func (s *Service) Continue(ctx context.Context, userID, id uuid.UUID) (State, error) {
+	return s.applyChange(ctx, userID, id, Change{Event: EvRequeue, Actor: ActorWorker, Detail: map[string]any{"via": "answers"}})
+}
+
+// Waiting lists the user's applications whose last run asked something, oldest first.
+func (s *Service) Waiting(ctx context.Context, userID uuid.UUID) ([]Waiting, error) {
+	return s.store.Waiting(ctx, userID)
+}
+
+// RetryDue queues stopped applications whose next automatic try is due and returns how many.
+func (s *Service) RetryDue(ctx context.Context) (int, error) {
+	refs, err := s.store.RetryDue(ctx, s.now())
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	var errs []error
+	for _, r := range refs {
+		_, err := s.applyChange(ctx, r.UserID, r.ID, Change{Event: EvRequeue, Actor: ActorSystem,
+			Detail: map[string]any{"via": "retry"}})
+		switch {
+		case err == nil:
+			n++
+		case errors.Is(err, ErrConflict), errors.Is(err, ErrTransition), errors.Is(err, ErrAlreadySubmitted):
+			// it moved on meanwhile
+		default:
+			errs = append(errs, err)
+		}
+	}
+	return n, errors.Join(errs...)
 }
 
 // Approvals lists the user's approval list.
@@ -317,14 +415,16 @@ func (s *Service) Approve(ctx context.Context, userID, id uuid.UUID) (State, err
 	if err := s.store.Approve(ctx, userID, app, s.now()); err != nil {
 		return app.State, err
 	}
+	c := Change{Actor: ActorUser, Urgent: true, Detail: map[string]any{"via": "approval"}}
 	switch app.State {
 	case Parked, Failed:
-		return s.apply(ctx, userID, id, EvRequeue, ActorUser, map[string]any{"via": "approval"}, false)
+		c.Event = EvRequeue
 	case Matched:
-		return s.apply(ctx, userID, id, EvQueue, ActorUser, map[string]any{"via": "approval"}, false)
+		c.Event = EvQueue
 	default:
 		return app.State, nil
 	}
+	return s.applyChange(ctx, userID, id, c)
 }
 
 // RecoverCrashed turns applications stuck in submitting into submit_unknown; they are reconciled through the
@@ -572,7 +672,9 @@ func (s *Service) ParkReason(ctx context.Context, userID, id uuid.UUID) (string,
 // Retry queues a parked or failed application again by the user's decision; sent ones are refused by the state
 // machine and ones with a submit attempt by the register (ErrAlreadySubmitted), so nothing is ever sent twice.
 func (s *Service) Retry(ctx context.Context, userID, id uuid.UUID) (State, error) {
-	return s.Fire(ctx, userID, id, EvRequeue, ActorUser, map[string]any{"reason": "retried by user"})
+	now := s.now()
+	return s.applyChange(ctx, userID, id, Change{Event: EvRequeue, Actor: ActorUser, Wanted: &now, Urgent: true,
+		Detail: map[string]any{"reason": "retried by user"}})
 }
 
 // AnswerUsage counts per answer bank entry (by id) the applications that used it.

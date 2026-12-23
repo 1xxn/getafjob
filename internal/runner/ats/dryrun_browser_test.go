@@ -84,6 +84,14 @@ func (c *dryRunCoordinator) Submitted(_ context.Context, _ bool, _ browser.Effec
 	return nil
 }
 
+func (c *dryRunCoordinator) Bounced(_ context.Context, reason string) error {
+	return errors.New("bounced: " + reason)
+}
+
+func (c *dryRunCoordinator) Unclear(context.Context, browser.Effect) error {
+	return errors.New("unclear")
+}
+
 func (c *dryRunCoordinator) Park(_ context.Context, reason string, shot []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

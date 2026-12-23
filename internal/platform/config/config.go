@@ -108,9 +108,6 @@ type Config struct {
 	DevFixtureHost string
 	// DevStyleGuide serves the design system style guide at /dev/styleguide (development builds).
 	DevStyleGuide bool
-	// Limits keeps the throughput limits (daily quota, per-host gap). Default off: a self-hosted instance for a
-	// few people applies as fast as its runners allow; guard rails stay on either way.
-	Limits bool
 
 	// TimeZone is the instance time zone for daily summaries and quiet hours. Default: Europe/Berlin.
 	TimeZone *time.Location
@@ -201,7 +198,6 @@ var specs = []spec{
 	{"MAILBOX_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.MailboxEnabled, v) }},
 	{"DEV_FIXTURE_HOST", "", func(c *Config, v string) error { c.DevFixtureHost = strings.ToLower(strings.TrimSpace(v)); return nil }},
 	{"DEV_STYLEGUIDE", "false", func(c *Config, v string) error { return setBool(&c.DevStyleGuide, v) }},
-	{"LIMITS", "off", setLimits},
 	{"TIMEZONE", "Europe/Berlin", setTimeZone},
 	{"EMBED_MODEL", "/usr/share/getafjob/embed", func(c *Config, v string) error { c.EmbedModel = strings.TrimSpace(v); return nil }},
 }
@@ -466,7 +462,6 @@ func (c Config) LogValue() slog.Value {
 		slog.String("log_level", c.LogLevel.String()),
 		slog.String("log_format", c.LogFormat),
 		slog.Bool("egress_proxy_set", c.EgressProxy != nil),
-		slog.Bool("limits", c.Limits),
 		slog.String("otel_endpoint", urlString(c.OTelEndpoint)),
 		slog.Bool("smtp_configured", c.SMTPURL != ""),
 		slog.Bool("vapid_configured", c.VAPIDKey != ""),
@@ -536,19 +531,6 @@ func setBool(dst *bool, v string) error {
 		*dst = false
 	default:
 		return errors.New("must be a boolean (true or false)")
-	}
-	return nil
-}
-
-// setLimits reads GETAFJOB_LIMITS: on keeps the daily quota and the per-host gap, off removes them.
-func setLimits(c *Config, v string) error {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "on":
-		c.Limits = true
-	case "off":
-		c.Limits = false
-	default:
-		return errors.New("must be on or off")
 	}
 	return nil
 }

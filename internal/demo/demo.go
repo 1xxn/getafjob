@@ -32,7 +32,7 @@ func People() []Person {
 			Profile: profile.Profile{
 				Personal: profile.Personal{FirstName: "Max", LastName: "Mustermann", Email: "max.mustermann@example.org",
 					Phone: "+49 30 1234567", City: "Berlin", Country: "Germany"},
-				Work:      profile.Work{CurrentTitle: "Backend Engineer", YearsTotal: "7", WorkAuthorizedEU: true},
+				Work:      profile.Work{CurrentTitle: "Backend Engineer", YearsTotal: "7", WorkAuthorizedEU: profile.Yes},
 				Skills:    []string{"Go", "PostgreSQL", "Kubernetes", "Terraform", "gRPC", "Linux"},
 				Languages: []profile.Language{{Name: "German", Level: "native"}, {Name: "English", Level: "C1"}},
 			},
@@ -43,7 +43,7 @@ func People() []Person {
 			Profile: profile.Profile{
 				Personal: profile.Personal{FirstName: "Erika", LastName: "Mustermann", Email: "erika.mustermann@example.org",
 					Phone: "+49 40 7654321", City: "Hamburg", Country: "Germany"},
-				Work:      profile.Work{CurrentTitle: "Data Engineer", YearsTotal: "4", WorkAuthorizedEU: true},
+				Work:      profile.Work{CurrentTitle: "Data Engineer", YearsTotal: "4", WorkAuthorizedEU: profile.Yes},
 				Skills:    []string{"Python", "SQL", "Spark", "Kafka", "AWS"},
 				Languages: []profile.Language{{Name: "German", Level: "native"}, {Name: "English", Level: "C1"}},
 			},
@@ -54,7 +54,7 @@ func People() []Person {
 			Profile: profile.Profile{
 				Personal: profile.Personal{FirstName: "Jonas", LastName: "Beispiel", Email: "jonas.beispiel@example.org",
 					Phone: "+49 221 555123", City: "Köln", Country: "Germany"},
-				Work:      profile.Work{CurrentTitle: "IT-Supporter", YearsTotal: "2", WorkAuthorizedEU: true},
+				Work:      profile.Work{CurrentTitle: "IT-Supporter", YearsTotal: "2", WorkAuthorizedEU: profile.Yes},
 				Skills:    []string{"Windows Server", "Active Directory", "ITIL", "Networking", "PowerShell"},
 				Languages: []profile.Language{{Name: "Deutsch", Level: "Muttersprache"}, {Name: "Englisch", Level: "B1"}},
 			},

@@ -4,13 +4,25 @@ ON CONFLICT (user_id, job_id) DO UPDATE SET user_id = EXCLUDED.user_id
 RETURNING id;
 
 -- name: GetApplication :one
+-- attempted: a submit that went out or may have; one that certainly sent nothing (void) does not count.
+-- handed_over: the user had the browser of the last run.
 SELECT id, job_id, state, version, updated_at, approval_asked_at, approval_reasons, approved_at, cv_document_id,
-  EXISTS (SELECT 1 FROM submit_attempts s WHERE s.application_id = applications.id)::boolean AS attempted
+  wanted_at, urgent, retries, retry_at,
+  EXISTS (SELECT 1 FROM submit_attempts s WHERE s.application_id = applications.id
+    AND s.outcome IS DISTINCT FROM 'void')::boolean AS attempted,
+  EXISTS (SELECT 1 FROM application_events e WHERE e.application_id = applications.id AND e.event = 'answer'
+    AND e.id > coalesce((SELECT max(x.id) FROM application_events x WHERE x.application_id = applications.id
+      AND x.event = 'start'), 0))::boolean AS handed_over
 FROM applications WHERE applications.id = $1 AND applications.user_id = $2;
 
 -- name: GetApplicationByJob :one
 SELECT id, job_id, state, version, updated_at, approval_asked_at, approval_reasons, approved_at, cv_document_id,
-  EXISTS (SELECT 1 FROM submit_attempts s WHERE s.application_id = applications.id)::boolean AS attempted
+  wanted_at, urgent, retries, retry_at,
+  EXISTS (SELECT 1 FROM submit_attempts s WHERE s.application_id = applications.id
+    AND s.outcome IS DISTINCT FROM 'void')::boolean AS attempted,
+  EXISTS (SELECT 1 FROM application_events e WHERE e.application_id = applications.id AND e.event = 'answer'
+    AND e.id > coalesce((SELECT max(x.id) FROM application_events x WHERE x.application_id = applications.id
+      AND x.event = 'start'), 0))::boolean AS handed_over
 FROM applications WHERE applications.job_id = $1 AND applications.user_id = $2;
 
 -- name: SetCvDocument :execrows
@@ -25,15 +37,21 @@ RETURNING id;
 
 -- name: SetState :execrows
 UPDATE applications SET state = sqlc.arg(to_state), version = version + 1, updated_at = sqlc.arg(at),
-  handoff_until = sqlc.narg(handoff_until), handoff_warned = false
+  handoff_until = sqlc.narg(handoff_until), handoff_warned = false, urgent = sqlc.arg(urgent),
+  retries = sqlc.arg(retries), retry_at = sqlc.narg(retry_at),
+  wanted_at = coalesce(sqlc.narg(wanted_at)::timestamptz, wanted_at)
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND state = sqlc.arg(from_state) AND version = sqlc.arg(version);
 
 -- name: InsertEvent :exec
 INSERT INTO application_events (application_id, user_id, event, from_state, to_state, actor, detail, at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 
--- name: InsertSubmitAttempt :exec
-INSERT INTO submit_attempts (application_id, user_id, started_at) VALUES ($1, $2, $3);
+-- name: InsertSubmitAttempt :execrows
+-- One attempt per application. An attempt that certainly sent nothing (void) makes room for the next;
+-- any other makes this insert nothing.
+INSERT INTO submit_attempts (application_id, user_id, started_at) VALUES ($1, $2, $3)
+ON CONFLICT (application_id) DO UPDATE SET started_at = EXCLUDED.started_at, outcome = NULL, finished_at = NULL
+WHERE submit_attempts.outcome = 'void';
 
 -- name: FinishSubmitAttempt :exec
 UPDATE submit_attempts SET outcome = $3, finished_at = $4 WHERE application_id = $1 AND user_id = $2;
@@ -50,12 +68,34 @@ WHERE a.user_id = sqlc.arg(user_id) AND a.job_id <> sqlc.arg(job_id)
 
 -- name: CompanySubmits :many
 SELECT s.started_at FROM submit_attempts s JOIN applications a ON a.id = s.application_id JOIN jobs j ON j.id = a.job_id
-WHERE a.user_id = sqlc.arg(user_id) AND lower(j.company) = lower((SELECT x.company FROM jobs x WHERE x.id = sqlc.arg(job_id)));
+WHERE a.user_id = sqlc.arg(user_id) AND s.outcome IS DISTINCT FROM 'void' AND lower(j.company) = lower((SELECT x.company FROM jobs x WHERE x.id = sqlc.arg(job_id)));
 
 -- name: HardSkipped :one
 -- Whether matching filtered the job out for the user (a hard reason such as an excluded title).
 SELECT EXISTS (SELECT 1 FROM matches WHERE user_id = $1 AND job_id = $2 AND decision = 'skip'
   AND reasons @> '[{"hard": true}]')::boolean;
+
+-- name: JobClosed :one
+-- Whether the posting is gone, so a run would find no form.
+SELECT (status <> 'open')::boolean FROM jobs WHERE id = $1;
+
+-- name: RetryDue :many
+-- System role: stopped applications whose next automatic try is due.
+SELECT id, user_id FROM applications
+WHERE retry_at IS NOT NULL AND retry_at <= sqlc.arg(now)::timestamptz AND state IN ('parked', 'failed')
+ORDER BY retry_at LIMIT 500;
+
+-- name: WaitingQuestions :many
+-- The user's applications whose last run asked something, with the questions and, when parked, the reason.
+SELECT a.id, a.job_id, a.state, a.updated_at, a.handoff_until, j.title, j.company, e.detail AS asked,
+  coalesce((SELECT p.detail->>'reason' FROM application_events p
+    WHERE p.application_id = a.id AND p.to_state = 'parked' ORDER BY p.id DESC LIMIT 1), '')::text AS reason
+FROM applications a
+JOIN jobs j ON j.id = a.job_id
+CROSS JOIN LATERAL (SELECT x.detail FROM application_events x
+  WHERE x.application_id = a.id AND x.event = 'ask' ORDER BY x.id DESC LIMIT 1) e
+WHERE a.user_id = $1 AND a.state IN ('needs_input', 'parked')
+ORDER BY a.updated_at, a.id;
 
 -- name: StaleSubmitting :many
 -- System role: applications that have been submitting for too long (the run died).
@@ -70,10 +110,12 @@ WHERE state = 'needs_input' AND handoff_until IS NOT NULL AND handoff_until < $1
 UPDATE applications SET handoff_warned = true WHERE id = $1 AND user_id = $2 AND state = 'needs_input' AND NOT handoff_warned;
 
 -- name: LeaseCandidate :one
--- System role: the first queued application (queue order, not paused) whose host has no active run and no lease within the gap,
--- whose user has free daily quota (both skipped when unlimited), that has no unfinished run itself, and that
--- matches the runner's choice. A portal run (LinkedIn, Indeed: the user's session cookies) also waits while the same
--- user has an active run on that portal or leased one within the portal gap, limits or not.
+-- System role: the queued application whose run starts next. What a user waits for (urgent) goes first and at once;
+-- then the users take turns: fewest working runs, then the longest time since the last one, then their queue order.
+-- Automatic runs keep a pace: per user one run on a host at a time with a gap in between, over all users at most
+-- host_parallel working runs on one host, and the user's daily limit. An autopilot that is off or paused starts only
+-- what the user chose or approved. A portal run (LinkedIn, Indeed: the user's session cookies) always waits while the same user has an active
+-- run on that portal or leased one within the portal gap.
 SELECT a.id, a.user_id, a.job_id, h.host::text AS host, p.portal::text AS portal
 FROM applications a
 JOIN jobs j ON j.id = a.job_id
@@ -82,25 +124,29 @@ CROSS JOIN LATERAL (SELECT CASE
     WHEN lower(j.source) = 'linkedin' OR lower(j.source) LIKE 'linkedin:%' OR h.host ~ '(^|\.)linkedin\.com$' THEN 'linkedin'
     WHEN lower(j.source) = 'indeed' OR lower(j.source) LIKE 'indeed:%' OR h.host ~ '(^|\.)indeed\.com$' THEN 'indeed'
     ELSE '' END AS portal) p
+CROSS JOIN LATERAL (SELECT max(r.leased_at) AS last_at,
+    count(*) FILTER (WHERE r.finished_at IS NULL AND r.expires_at > sqlc.arg(now)::timestamptz) AS active
+  FROM runs r WHERE r.user_id = a.user_id AND r.leased_at > sqlc.arg(now)::timestamptz - interval '24 hours') u
 LEFT JOIN autonomy_settings s ON s.user_id = a.user_id
 WHERE a.state = 'queued'
+  AND NOT a.queue_paused
+  AND (a.urgent OR a.wanted_at IS NOT NULL OR a.approved_at IS NOT NULL
+    OR (s.paused_at IS NULL AND coalesce(s.level, 'suggest') <> 'suggest'))
   AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.application_id = a.id AND r.finished_at IS NULL AND r.expires_at > sqlc.arg(now)::timestamptz)
   AND (p.portal = '' OR NOT EXISTS (SELECT 1 FROM runs r WHERE r.user_id = a.user_id AND r.portal = p.portal
       AND ((r.finished_at IS NULL AND r.expires_at > sqlc.arg(now)::timestamptz) OR r.leased_at > sqlc.arg(portal_gap_start)::timestamptz)))
-  -- Without limits (self-host) neither the per-host gap nor the daily quota applies.
-  AND (sqlc.arg(unlimited)::bool OR (
-    NOT EXISTS (SELECT 1 FROM runs r WHERE r.host = h.host
+  AND (a.urgent OR (
+    NOT EXISTS (SELECT 1 FROM runs r WHERE r.host = h.host AND r.user_id = a.user_id
       AND ((r.finished_at IS NULL AND r.expires_at > sqlc.arg(now)::timestamptz) OR r.leased_at > sqlc.arg(gap_start)::timestamptz))
-    AND coalesce(s.daily_limit, 5) > 0
-    AND (
-      SELECT count(*) FROM submit_attempts sa
-      WHERE sa.user_id = a.user_id
-        AND sa.started_at >= sqlc.arg(now)::timestamptz - interval '24 hours'
-    ) < coalesce(s.daily_limit, 5)))
+    AND (SELECT count(*) FROM runs r JOIN applications x ON x.id = r.application_id
+      WHERE r.host = h.host AND r.finished_at IS NULL AND r.expires_at > sqlc.arg(now)::timestamptz
+        AND x.state IN ('running', 'submitting')) < sqlc.arg(host_parallel)::bigint
+    AND (a.wanted_at IS NOT NULL OR (SELECT count(*) FROM submit_attempts sa WHERE sa.user_id = a.user_id
+      AND sa.outcome IS DISTINCT FROM 'void'
+      AND sa.started_at >= sqlc.arg(now)::timestamptz - interval '24 hours') < coalesce(s.daily_limit, 10))))
   AND coalesce(s.runner_choice, 'server') = sqlc.arg(runner_choice)::text
   AND (sqlc.narg(user_id)::uuid IS NULL OR a.user_id = sqlc.narg(user_id)::uuid)
-  AND NOT a.queue_paused
-ORDER BY a.queue_pos NULLS LAST, a.id
+ORDER BY a.urgent DESC, u.active, u.last_at NULLS FIRST, a.queue_pos NULLS LAST, a.id
 LIMIT 1
 FOR UPDATE OF a SKIP LOCKED;
 
@@ -187,6 +233,7 @@ RETURNING id;
 -- name: UserApplicationsWithPipeline :many
 SELECT a.id, a.job_id, a.state, a.version, a.created_at, a.updated_at,
        a.approval_asked_at, a.approval_reasons, a.approved_at, a.cv_document_id, a.handoff_until,
+       a.wanted_at, a.retry_at,
        j.company, j.title, j.location, j.workplace, j.url, j.apply_url,
        COALESCE(m.score, 0)::integer AS score,
        COALESCE(n.notes, '')::text AS notes,
@@ -218,7 +265,7 @@ LIMIT 500;
 SELECT DISTINCT ON (e.application_id) e.application_id, coalesce(e.detail->>'reason', e.detail->>'guard', '')::text AS reason
 FROM application_events e
 JOIN applications a ON a.id = e.application_id
-WHERE a.user_id = $1 AND a.state = 'parked' AND e.to_state = 'parked'
+WHERE a.user_id = $1 AND a.state IN ('parked', 'failed') AND e.to_state = a.state
 ORDER BY e.application_id, e.id DESC;
 
 -- name: SubmitsPerDay :many

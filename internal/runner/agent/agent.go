@@ -330,9 +330,15 @@ func (a *Agent) RunOne(ctx context.Context, run *runnerv1.Run) error {
 				endState = "stopped"
 				return nil
 			}
+			// What the user just said wins over everything known before.
+			fresh := make([]planner.Answer, 0, len(ans)+len(k.Answers))
 			for _, an := range ans {
-				k.Answers = append(k.Answers, planner.Answer{ID: an.GetId(), Question: an.GetQuestion(), Answer: an.GetAnswer()})
+				fresh = append(fresh, planner.Answer{ID: an.GetId(), Question: an.GetQuestion(), Answer: an.GetAnswer()})
 			}
+			if pl, ok := e.Planner.(*planner.Planner); ok {
+				k = pl.K // with the values found on the pages before
+			}
+			k.Answers = append(fresh, k.Answers...)
 			e.Planner = &planner.Planner{K: k}
 		case err == nil:
 			endState = "submitted"
@@ -562,7 +568,10 @@ func formAnswerable(qs []engine.Question) bool {
 	return len(qs) > 0
 }
 
-var _ engine.Coordinator = (*coordinator)(nil)
+var (
+	_ engine.Coordinator = (*coordinator)(nil)
+	_ engine.Resolver    = (*coordinator)(nil)
+)
 
 func (c *coordinator) Checkpoint(ctx context.Context, cp engine.Checkpoint) error {
 	data, err := json.Marshal(cp)
@@ -598,13 +607,29 @@ func (c *coordinator) CheckpointWithCookies(ctx context.Context, cp engine.Check
 
 func (c *coordinator) Ask(ctx context.Context, qs []engine.Question) error {
 	c.asked = qs
-	req := &runnerv1.AskRequest{}
-	for _, q := range qs {
-		req.Questions = append(req.Questions, &runnerv1.Question{Kind: q.Kind, Label: q.Label,
-			Input: q.Input, Options: q.Options})
-	}
-	_, err := c.client.Ask(auth(ctx, c.token), req)
+	_, err := c.client.Ask(auth(ctx, c.token), &runnerv1.AskRequest{Questions: questions(qs)})
 	return err
+}
+
+func questions(qs []engine.Question) []*runnerv1.Question {
+	out := make([]*runnerv1.Question, len(qs))
+	for i, q := range qs {
+		out[i] = &runnerv1.Question{Kind: q.Kind, Label: q.Label, Input: q.Input, Options: q.Options, Hint: q.Hint,
+			Section: q.Section, Required: q.Required, MaxLength: int32(min(max(q.MaxLength, 0), 1<<20))}
+	}
+	return out
+}
+
+func (c *coordinator) Resolve(ctx context.Context, url string, qs []engine.Question) ([]engine.Resolution, error) {
+	res, err := c.client.Resolve(auth(ctx, c.token), &runnerv1.ResolveRequest{Url: url, Questions: questions(qs)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]engine.Resolution, len(res.GetResolutions()))
+	for i, r := range res.GetResolutions() {
+		out[i] = engine.Resolution{Index: int(r.GetQuestion()), ID: r.GetId(), Answer: r.GetAnswer()}
+	}
+	return out, nil
 }
 
 func (c *coordinator) BeginSubmit(ctx context.Context) error {
@@ -621,9 +646,25 @@ func (c *coordinator) BeginSubmit(ctx context.Context) error {
 	return nil
 }
 
+func (c *coordinator) Bounced(ctx context.Context, reason string) error {
+	_, err := c.client.Bounced(auth(ctx, c.token), &runnerv1.BouncedRequest{Reason: reason})
+	if err == nil {
+		c.submitting = false
+	}
+	return err
+}
+
 func (c *coordinator) Submitted(ctx context.Context, confirmed bool, eff browser.Effect) error {
-	b, _ := json.Marshal(eff)
-	_, err := c.client.Submitted(auth(ctx, c.token), &runnerv1.SubmittedRequest{Confirmed: confirmed, EffectJson: b})
+	return c.sent(ctx, &runnerv1.SubmittedRequest{Confirmed: confirmed}, eff)
+}
+
+func (c *coordinator) Unclear(ctx context.Context, eff browser.Effect) error {
+	return c.sent(ctx, &runnerv1.SubmittedRequest{Unclear: true}, eff)
+}
+
+func (c *coordinator) sent(ctx context.Context, req *runnerv1.SubmittedRequest, eff browser.Effect) error {
+	req.EffectJson, _ = json.Marshal(eff)
+	_, err := c.client.Submitted(auth(ctx, c.token), req)
 	if err == nil {
 		c.submitting = false
 	}

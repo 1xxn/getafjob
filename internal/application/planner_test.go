@@ -12,32 +12,12 @@ import (
 	"github.com/1xxn/getafjob/internal/application"
 )
 
-func TestPacingInterval(t *testing.T) {
-	cases := []struct {
-		limit int
-		want  time.Duration
-	}{
-		{limit: -1, want: 0},
-		{limit: 0, want: 0},
-		{limit: 1, want: 24 * time.Hour},
-		{limit: 5, want: 4*time.Hour + 48*time.Minute},
-		{limit: 24, want: time.Hour},
-		{limit: 48, want: 30 * time.Minute},
-	}
-	for _, tc := range cases {
-		got := application.PacingInterval(tc.limit)
-		if got != tc.want {
-			t.Errorf("PacingInterval(%d) = %v, want %v", tc.limit, got, tc.want)
-		}
-	}
-}
-
 type fakePlannerStore struct {
 	users      []uuid.UUID
 	settings   map[uuid.UUID]application.Settings
 	submits    map[uuid.UUID]int
 	active     map[uuid.UUID]int
-	lastPaced  map[uuid.UUID]time.Time
+	nav        application.NavCounts
 	candidates map[uuid.UUID][]application.PlannerCandidate
 	guard      map[int64]error
 	apps       map[int64]application.App
@@ -49,7 +29,6 @@ func newFakePlannerStore() *fakePlannerStore {
 		settings:   make(map[uuid.UUID]application.Settings),
 		submits:    make(map[uuid.UUID]int),
 		active:     make(map[uuid.UUID]int),
-		lastPaced:  make(map[uuid.UUID]time.Time),
 		candidates: make(map[uuid.UUID][]application.PlannerCandidate),
 		guard:      make(map[int64]error),
 		apps:       make(map[int64]application.App),
@@ -91,6 +70,10 @@ func (f *fakePlannerStore) Apply(_ context.Context, _ uuid.UUID, app application
 	a.State = c.To
 	a.Version++
 	a.UpdatedAt = c.At
+	a.Retries, a.RetryAt = c.Retries, c.RetryAt
+	if c.Wanted != nil {
+		a.Wanted = c.Wanted
+	}
 	f.apps[app.JobID] = a
 	if c.To == application.Queued {
 		f.queued = append(f.queued, app.JobID)
@@ -162,7 +145,7 @@ func (f *fakePlannerStore) Approvals(context.Context, uuid.UUID) ([]application.
 	return nil, nil
 }
 
-func (f *fakePlannerStore) PlanUsers(context.Context, bool) ([]uuid.UUID, error) {
+func (f *fakePlannerStore) PlanUsers(context.Context) ([]uuid.UUID, error) {
 	return f.users, nil
 }
 
@@ -170,8 +153,17 @@ func (f *fakePlannerStore) ActiveApplicationsCount(_ context.Context, userID uui
 	return f.active[userID], nil
 }
 
-func (f *fakePlannerStore) UserLastPacedAt(_ context.Context, userID uuid.UUID) (time.Time, error) {
-	return f.lastPaced[userID], nil
+func (f *fakePlannerStore) RetryDue(_ context.Context, now time.Time) (refs []application.Ref, err error) {
+	for _, a := range f.apps {
+		if a.RetryAt != nil && !now.Before(*a.RetryAt) && (a.State == application.Parked || a.State == application.Failed) {
+			refs = append(refs, application.Ref{ID: a.ID})
+		}
+	}
+	return refs, nil
+}
+
+func (f *fakePlannerStore) Waiting(context.Context, uuid.UUID) ([]application.Waiting, error) {
+	return nil, nil
 }
 
 func (f *fakePlannerStore) PlannerCandidates(_ context.Context, userID uuid.UUID, _ int) ([]application.PlannerCandidate, error) {
@@ -323,8 +315,78 @@ func TestPlanner(t *testing.T) {
 	})
 }
 
+// A pile of applications that wait for the user stops new ones; answering them starts the planner again.
+func TestPlannerWaitsForTheUser(t *testing.T) {
+	u := uuid.New()
+	store := newFakePlannerStore()
+	store.settings[u] = application.Settings{Level: application.LevelAutonomous, MinScore: 60, DailyLimit: 10}
+	store.candidates[u] = []application.PlannerCandidate{{JobID: 1, Score: 90}}
+	store.nav = application.NavCounts{NeedsInput: application.WaitingLimit}
+	svc := application.NewService(store)
+	if st, err := svc.PlanFor(t.Context(), u); err != nil || st.JobsPlanned != 0 {
+		t.Fatalf("planned %d, %v; want nothing while %d wait", st.JobsPlanned, err, application.WaitingLimit)
+	}
+	store.nav = application.NavCounts{Unfinished: 100}
+	paused := store.settings[u]
+	now := time.Now()
+	paused.Paused = &now
+	store.settings[u] = paused
+	if st, err := svc.PlanFor(t.Context(), u); err != nil || st.JobsPlanned != 0 {
+		t.Fatalf("planned %d, %v; want nothing while paused", st.JobsPlanned, err)
+	}
+	paused.Paused = nil
+	store.settings[u] = paused
+	if st, err := svc.PlanFor(t.Context(), u); err != nil || st.JobsPlanned != 1 {
+		t.Fatalf("planned %d, %v; want one", st.JobsPlanned, err)
+	}
+}
+
+// Technical stops are tried again after growing waits and then stay; a stop that waits for the user never is.
+func TestRetries(t *testing.T) {
+	u, now := uuid.New(), time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	store := newFakePlannerStore()
+	svc := application.NewService(store).WithClock(func() time.Time { return now })
+	id, _, err := svc.Queue(t.Context(), u, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := func(reason string) application.App {
+		t.Helper()
+		if err := svc.Start(t.Context(), u, id, application.ActorRunner); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Fire(t.Context(), u, id, application.EvPark, application.ActorRunner, map[string]any{"reason": reason}); err != nil {
+			t.Fatal(err)
+		}
+		a, _ := svc.Get(t.Context(), u, id)
+		return a
+	}
+	for i, wait := range []time.Duration{5 * time.Minute, time.Hour, 6 * time.Hour} {
+		a := stop(application.RunnerLost)
+		if a.RetryAt == nil || a.RetryAt.Sub(now) != wait || a.Retries != i {
+			t.Fatalf("stop %d: retry at %v after %d tries, want in %v", i, a.RetryAt, a.Retries, wait)
+		}
+		if n, err := svc.RetryDue(t.Context()); n != 0 || err != nil {
+			t.Fatalf("retried %d too early, %v", n, err)
+		}
+		now = now.Add(wait)
+		if n, err := svc.RetryDue(t.Context()); n != 1 || err != nil {
+			t.Fatalf("retried %d, %v; want 1", n, err)
+		}
+	}
+	if a := stop(application.RunnerLost); a.RetryAt != nil {
+		t.Fatalf("a fourth try at %v", a.RetryAt)
+	}
+	if _, err := svc.Retry(t.Context(), u, id); err != nil { // the user's own try starts the count anew
+		t.Fatal(err)
+	}
+	if a := stop("waiting for your answers; the browser was closed"); a.RetryAt != nil || a.Retries != 0 {
+		t.Fatalf("waiting for answers: retry %v after %d", a.RetryAt, a.Retries)
+	}
+}
+
 func (f *fakePlannerStore) NavCounts(context.Context, uuid.UUID) (application.NavCounts, error) {
-	return application.NavCounts{}, nil
+	return f.nav, nil
 }
 
 func (f *fakePlannerStore) ParkReasons(context.Context, uuid.UUID) (map[uuid.UUID]string, error) {

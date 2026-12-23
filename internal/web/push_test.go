@@ -484,7 +484,7 @@ func (f *fakeAppStore) Approvals(context.Context, uuid.UUID) ([]application.Appr
 	return nil, nil
 }
 
-func (f *fakeAppStore) PlanUsers(context.Context, bool) ([]uuid.UUID, error) {
+func (f *fakeAppStore) PlanUsers(context.Context) ([]uuid.UUID, error) {
 	return nil, nil
 }
 
@@ -492,8 +492,12 @@ func (f *fakeAppStore) ActiveApplicationsCount(context.Context, uuid.UUID) (int,
 	return 0, nil
 }
 
-func (f *fakeAppStore) UserLastPacedAt(context.Context, uuid.UUID) (time.Time, error) {
-	return time.Time{}, nil
+func (f *fakeAppStore) RetryDue(context.Context, time.Time) ([]application.Ref, error) {
+	return nil, nil
+}
+
+func (f *fakeAppStore) Waiting(context.Context, uuid.UUID) ([]application.Waiting, error) {
+	return nil, nil
 }
 
 func (f *fakeAppStore) PlannerCandidates(context.Context, uuid.UUID, int) ([]application.PlannerCandidate, error) {

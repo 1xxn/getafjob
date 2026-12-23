@@ -31,9 +31,28 @@ type Knowledge struct {
 	Educations      []EducationStation
 }
 
-// Answer is an answer bank entry.
+// Answer is an answer bank entry, or a value found or typed during the run.
 type Answer struct {
 	ID, Question, Answer string
+	// Source is the provenance of the value; empty: the bank entry ID, or input the user typed without keeping it.
+	Source string
+	// Kind and Section limit a value found for one field to that field; empty: every field with the question.
+	Kind, Section string
+}
+
+func (a Answer) fits(f browser.Field) bool {
+	return executor.Normalize(a.Question) == executor.Normalize(cmp.Or(f.Label, f.Name)) && (a.Kind == "" || a.Kind == f.Kind) &&
+		(a.Section == "" || executor.Normalize(a.Section) == executor.Normalize(f.Section))
+}
+
+func (a Answer) source() string {
+	switch {
+	case a.Source != "":
+		return a.Source
+	case a.ID != "":
+		return "answer#" + a.ID
+	}
+	return "input"
 }
 
 // Text is a rendered text block.
@@ -51,7 +70,16 @@ type Planner struct {
 	K Knowledge
 }
 
-var _ engine.Planner = (*Planner)(nil)
+var (
+	_ engine.Planner = (*Planner)(nil)
+	_ engine.Learner = (*Planner)(nil)
+)
+
+// Learn takes a value the server found for a question of this page; it wins over the rules.
+func (p *Planner) Learn(q engine.Question, r engine.Resolution) {
+	p.K.Answers = append([]Answer{{Question: q.Label, Answer: r.Answer, Source: "resolved#" + r.ID, Kind: q.Input,
+		Section: q.Section}}, p.K.Answers...)
+}
 
 // Plan returns values for the fields it can answer and questions for required fields it cannot.
 func (p *Planner) Plan(ctx context.Context, st *browser.State) (executor.Plan, []engine.Question, error) {
@@ -90,13 +118,7 @@ func (p *Planner) Plan(ctx context.Context, st *browser.State) (executor.Plan, [
 		if !f.Required {
 			continue
 		}
-		q := engine.Question{Kind: "field", FieldID: f.ID, Label: f.Label, Input: f.Kind}
-		for _, o := range f.Options {
-			if l := strings.TrimSpace(o.Label); l != "" {
-				q.Options = append(q.Options, l)
-			}
-		}
-		qs = append(qs, q)
+		qs = append(qs, engine.FieldQuestion(f))
 	}
 	return plan, qs, nil
 }
@@ -105,14 +127,10 @@ func (p *Planner) Plan(ctx context.Context, st *browser.State) (executor.Plan, [
 func (p *Planner) answer(f browser.Field) (executor.Value, bool) {
 	label := executor.Normalize(f.Label)
 	for _, a := range p.K.Answers {
-		if executor.Normalize(a.Question) != label {
+		if !a.fits(f) {
 			continue
 		}
-		source := "input" // typed during this run, not kept in the answer bank
-		if a.ID != "" {
-			source = "answer#" + a.ID
-		}
-		v := executor.Value{Text: a.Answer, Options: split(f, a.Answer), Source: source}
+		v := executor.Value{Text: a.Answer, Options: split(f, a.Answer), Source: a.source()}
 		if f.Kind == "checkbox" || f.Kind == "aria_checkbox" || f.Kind == "aria_radio" {
 			i, ok := executor.Match(a.Answer, []string{"Yes", "No"})
 			if !ok {

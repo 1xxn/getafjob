@@ -45,23 +45,23 @@ func TestParkReasonKey(t *testing.T) {
 func TestBadgeCountsWhatStartLists(t *testing.T) {
 	for reason, key := range parkReasons {
 		var c application.NavCounts
-		c.Count(application.Parked, false, reason)
+		c.Count(application.Parked, false, reason, false)
 		_, listed := needsKind(application.Parked, key)
 		listed = listed && key != "dash.park.approval" // reviewed meanwhile: the list skips it
 		if counted := c.NeedsYou() == 1; counted != listed {
 			t.Errorf("%q: counted %v, listed %v", reason, counted, listed)
 		}
 	}
-	for _, st := range []application.State{application.NeedsInput, application.Failed, application.SubmitUnknown} {
+	for _, st := range []application.State{application.NeedsInput, application.SubmitUnknown} {
 		var c application.NavCounts
-		c.Count(st, false, "")
+		c.Count(st, false, "", false)
 		if _, listed := needsKind(st, ""); c.NeedsYou() != 1 || !listed {
 			t.Errorf("%s: counted %d, listed %v", st, c.NeedsYou(), listed)
 		}
 	}
 	var c application.NavCounts
-	c.Count(application.Parked, true, "waiting for your approval")
-	c.Count(application.Running, false, "")
+	c.Count(application.Parked, true, "waiting for your approval", false)
+	c.Count(application.Running, false, "", false)
 	if c.Approvals != 1 || c.Running != 1 || c.NeedsYou() != 1 {
 		t.Errorf("review and running = %+v", c)
 	}
@@ -78,14 +78,14 @@ func TestNeedsKind(t *testing.T) {
 	}{
 		{application.NeedsInput, "", views.NeedQuestion, true},
 		{application.SubmitUnknown, "", views.NeedUnclear, true},
-		{application.Failed, "", views.NeedStopped, true},
+		{application.Failed, "", "", false},
 		{application.Running, "", views.NeedRunning, true},
 		{application.Submitting, "", views.NeedRunning, true},
 		{application.Parked, "dash.park.answers", views.NeedQuestion, true},
 		{application.Parked, "dash.park.approval", views.NeedReview, true},
 		{application.Parked, "dash.park.timeout", views.NeedStopped, true},
 		{application.Parked, "dash.park.check", views.NeedStopped, true},
-		{application.Parked, "dash.park.unreachable", views.NeedStopped, true},
+		{application.Parked, "dash.park.unreachable", "", false},
 		{application.Parked, "dash.park.user", "", false},
 		{application.Parked, "dash.park.external", "", false},
 		{application.Queued, "", "", false},
@@ -153,8 +153,9 @@ func TestAppToneFollowsNeedsYou(t *testing.T) {
 	}{
 		{application.Parked, "dash.park.user", ui.Neutral},
 		{application.Parked, "dash.park.excluded", ui.Neutral},
-		{application.Parked, "dash.park.runner_lost", ui.Warning},
-		{application.Failed, "", ui.Warning},
+		{application.Parked, "dash.park.runner_lost", ui.Neutral}, // tried again on its own
+		{application.Parked, "dash.park.timeout", ui.Warning},
+		{application.Failed, "", ui.Neutral},
 		{application.SubmitUnknown, "", ui.Warning},
 		{application.NeedsInput, "", ui.Warning},
 		{application.Running, "", ui.Info},

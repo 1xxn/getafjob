@@ -12,17 +12,16 @@ import (
 	"time"
 )
 
-// Level is how far a user lets getafjob go on its own (ADR 0016).
+// Level is the mode of a user's autopilot.
 type Level string
 
 // Levels.
 const (
-	// LevelSuggest only suggests jobs; nothing is queued on the user's behalf, and a run the user queues still
-	// waits for the approval before the submit (default, ADR 0028).
+	// LevelSuggest is off: getafjob finds and ranks jobs, the user starts each application (default).
 	LevelSuggest Level = "suggest"
-	// LevelApprove fills in the application and waits for the user's approval before the submit.
+	// LevelApprove finds jobs, fills in the applications and lets the user check each one before it goes out.
 	LevelApprove Level = "approve"
-	// LevelAutonomous submits when the rule is green; otherwise the application goes to the approval list.
+	// LevelAutonomous finds, fills in and sends; only what the rule does not clear goes to the user first.
 	LevelAutonomous Level = "autonomous"
 )
 
@@ -39,12 +38,16 @@ const (
 // Settings are a user's autonomy settings.
 type Settings struct {
 	Level                    Level
-	MinScore                 int          // the match score an application needs for the green rule
-	DailyLimit               int          // submits per 24 hours the green rule allows
-	Unlimited                bool         // instance runs without limits (not stored; GETAFJOB_LIMITS=off)
+	MinScore                 int          // the match score a job needs before the autopilot applies
+	DailyLimit               int          // applications per 24 hours the autopilot sends at most
 	RunnerChoice             RunnerChoice // server, home_runner, or extension
 	EasyApplyEnabled         bool         // opt-in to Easy Apply for portals (#43)
 	EasyApplyTermsAcceptedAt *time.Time   // when the user accepted terms of use and ban risk
+	// Mandate is when the user allowed getafjob to act for them in a form: accept the consents an application
+	// requires (never marketing) and confirm that their data is true. Without it these questions go to the user.
+	Mandate *time.Time
+	// Paused is when the user paused the autopilot; it then starts nothing the user did not ask for. Nil: running.
+	Paused *time.Time
 	// Saved: the user chose their settings once (not stored); false while the defaults apply, so the first
 	// application asks (#667).
 	Saved bool
@@ -52,7 +55,7 @@ type Settings struct {
 
 // DefaultSettings apply until the user saves their own.
 // MinScore 60 is where a job counts as a good fit (#618).
-var DefaultSettings = Settings{Level: LevelSuggest, MinScore: 60, DailyLimit: 5, RunnerChoice: RunnerServer}
+var DefaultSettings = Settings{Level: LevelSuggest, MinScore: 60, DailyLimit: 10, RunnerChoice: RunnerServer}
 
 // Limits of the settings.
 const (
@@ -96,15 +99,17 @@ func HashHomeRunnerToken(plain string) []byte {
 	return h[:]
 }
 
-// AutoQueue reports whether matching jobs may be queued on the user's behalf (the planner, #36).
-func (s Settings) AutoQueue() bool { return s.Level == LevelApprove || s.Level == LevelAutonomous }
+// On reports whether the autopilot is set to apply on its own, paused or not.
+func (s Settings) On() bool { return s.Level == LevelApprove || s.Level == LevelAutonomous }
 
-// Maturity: an ATS adapter is mature enough for the green rule when at least MaturityMinRuns of its runs finished
-// within MaturityWindow and at least MaturityMin of them were submitted.
+// AutoQueue reports whether matching jobs may be queued on the user's behalf now (the planner).
+func (s Settings) AutoQueue() bool { return s.On() && s.Paused == nil && s.DailyLimit > 0 }
+
+// Trouble: when at least TroubleMin submits through one application system failed within TroubleWindow and they are
+// more than half of all, applications there go to the user until it works again (over all users).
 const (
-	MaturityMinRuns = 5
-	MaturityMin     = 0.8
-	MaturityWindow  = 90 * 24 * time.Hour
+	TroubleMin    = 3
+	TroubleWindow = 24 * time.Hour
 )
 
 // QuotaWindow is the window of the daily limit.
@@ -131,7 +136,7 @@ const (
 	ReasonOpenQuestion Reason = "open_question" // a required field is still empty
 	ReasonFormErrors   Reason = "form_errors"   // the form shows errors
 	ReasonQuota        Reason = "quota"         // the daily limit is used up
-	ReasonMaturity     Reason = "maturity"      // the ATS adapter has not earned autonomy yet
+	ReasonTrouble      Reason = "trouble"       // submits through this application system keep failing right now
 	ReasonOrigin       Reason = "origin"        // a form page is on a host the job does not name
 )
 
@@ -144,6 +149,7 @@ type SubmitField struct {
 // RuleInput is everything the rule looks at before a submit.
 type RuleInput struct {
 	Settings  Settings
+	Wanted    bool // the user chose this job themselves
 	Score     int  // the match score of the job
 	Matched   bool // a match exists for the job
 	Candidate Candidate
@@ -155,21 +161,26 @@ type RuleInput struct {
 	FormErrors int
 	// Submits counts the user's submits within QuotaWindow.
 	Submits int
-	// Adapter is the ATS adapter of the run; AdapterRuns and AdapterSubmitted count its finished runs within
-	// MaturityWindow.
-	Adapter          string
-	AdapterRuns      int
-	AdapterSubmitted int
+	// Resolved are the values the server found for this application ("resolved#<id>"); no other may be used.
+	Resolved map[string]bool
+	// Adapter is the application system of the run; AdapterSubmits and AdapterFailed count its finished submits
+	// within TroubleWindow.
+	Adapter        string
+	AdapterSubmits int
+	AdapterFailed  int
 	// FormOrigins are the origins of the form pages the run filled or submits on; ForeignOrigins those of them the
 	// job does not name (the run followed links to another site).
 	FormOrigins    []string
 	ForeignOrigins []string
 }
 
-// sourceRx is the provenance of a value (ADR 0013): a profile field, an answer, a text block, a document or input the
-// user typed during the run without keeping it in the answer bank. It
+// sourceRx is the provenance of a value (ADR 0013): a profile field, an answer, a text block, a document, a value the
+// server found for the question, or input the user typed during the run without keeping it in the answer bank. It
 // mirrors the executor's check; the server does not trust the runner's report.
-var sourceRx = regexp.MustCompile(`^(profile\.[a-z][a-z0-9_.]{0,60}|(answer|textblock)#(` + idRx + `)|document#` + uuidRx + `|input)$`)
+var sourceRx = regexp.MustCompile(`^(profile\.[a-z][a-z0-9_.]{0,60}|(answer|textblock)#(` + idRx + `)|(document|resolved)#` + uuidRx + `|input)$`)
+
+// ResolvedSource starts the provenance of a value the server found (answer_resolutions).
+const ResolvedSource = "resolved#"
 
 const (
 	uuidRx = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
@@ -179,13 +190,16 @@ const (
 // freeText reports field kinds that take free text.
 func freeText(kind string) bool { return kind == "textarea" || kind == "richtext" }
 
-// userText reports sources of free text the user wrote: a text block, an answer or input typed during the run.
+// userText reports sources of free text the user wrote or allowed: a text block, an answer, input typed during the
+// run, or a value the server found under the user's settings.
 func userText(source string) bool {
-	return strings.HasPrefix(source, "textblock#") || strings.HasPrefix(source, "answer#") || source == "input"
+	return strings.HasPrefix(source, "textblock#") || strings.HasPrefix(source, "answer#") ||
+		strings.HasPrefix(source, ResolvedSource) || source == "input"
 }
 
-// Rule returns the parts of the green rule that fail; none means green. The level is part of the answer, so the
-// reasons explain an approval request at every level.
+// Rule returns what speaks against sending without a look by the user; nothing means send. A job the user chose
+// themselves needs no fit, no quota and, unless they check every application, no second yes: starting it was the yes.
+// What the form shows (sources, open fields, errors, a foreign site) counts for every application.
 func Rule(in RuleInput, now time.Time) []Reason {
 	var out []Reason
 	add := func(r Reason) {
@@ -193,10 +207,10 @@ func Rule(in RuleInput, now time.Time) []Reason {
 			out = append(out, r)
 		}
 	}
-	if in.Settings.Level != LevelAutonomous {
+	if in.Settings.Level == LevelApprove || (in.Settings.Level != LevelAutonomous && !in.Wanted) {
 		add(ReasonLevel)
 	}
-	if !in.Matched || in.Score < in.Settings.MinScore {
+	if !in.Wanted && (!in.Matched || in.Score < in.Settings.MinScore) {
 		add(ReasonScore)
 	}
 	switch err := Guard(in.Candidate, now); {
@@ -208,7 +222,7 @@ func Rule(in RuleInput, now time.Time) []Reason {
 		add(ReasonCompanyLimit)
 	}
 	for _, f := range in.Filled {
-		if !sourceRx.MatchString(f.Source) {
+		if id, ok := strings.CutPrefix(f.Source, ResolvedSource); !sourceRx.MatchString(f.Source) || ok && !in.Resolved[id] {
 			add(ReasonProvenance)
 			continue
 		}
@@ -222,12 +236,11 @@ func Rule(in RuleInput, now time.Time) []Reason {
 	if in.FormErrors > 0 {
 		add(ReasonFormErrors)
 	}
-	if !in.Settings.Unlimited && in.Submits >= in.Settings.DailyLimit {
+	if !in.Wanted && in.Submits >= in.Settings.DailyLimit {
 		add(ReasonQuota)
 	}
-	if in.Adapter == "" || in.AdapterRuns < MaturityMinRuns ||
-		float64(in.AdapterSubmitted) < MaturityMin*float64(in.AdapterRuns) {
-		add(ReasonMaturity)
+	if in.AdapterFailed >= TroubleMin && 2*in.AdapterFailed > in.AdapterSubmits {
+		add(ReasonTrouble)
 	}
 	if len(in.ForeignOrigins) > 0 {
 		add(ReasonOrigin)

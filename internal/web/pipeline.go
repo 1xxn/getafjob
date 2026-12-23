@@ -65,6 +65,8 @@ func appLine(ctx context.Context, id uuid.UUID, st application.State, reasonKey 
 	switch {
 	case st == application.Running || st == application.Submitting:
 		return "", "", views.T(ctx, "start.line."+string(st))
+	case st == application.Failed || (st == application.Parked && reasonKey != "dash.park.user" && !notSent[reasonKey]):
+		return "", "", views.T(ctx, "apps.line.unfinished")
 	case st == application.Queued || (st == application.Parked && !notSent[reasonKey]):
 		return "", "", views.T(ctx, "apps.line.paused")
 	case st == application.Confirmed:

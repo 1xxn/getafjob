@@ -33,6 +33,10 @@ func (c *coord) Submitted(context.Context, bool, browser.Effect) error {
 	c.submitted = true
 	return nil
 }
+func (c *coord) Bounced(_ context.Context, reason string) error {
+	return errors.New("bounced: " + reason)
+}
+func (c *coord) Unclear(context.Context, browser.Effect) error { return errors.New("unclear") }
 func (c *coord) Park(_ context.Context, reason string, _ []byte) error {
 	return errors.New("parked: " + reason)
 }

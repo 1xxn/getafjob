@@ -88,6 +88,11 @@ func (c *coord) Submitted(_ context.Context, confirmed bool, _ browser.Effect) e
 	c.log("submitted")
 	return nil
 }
+func (c *coord) Bounced(_ context.Context, reason string) error {
+	c.log("bounced:" + reason)
+	return nil
+}
+func (c *coord) Unclear(context.Context, browser.Effect) error { c.log("unclear"); return nil }
 func (c *coord) Park(_ context.Context, reason string, _ []byte) error {
 	c.log("park:" + reason)
 	return nil
@@ -393,7 +398,7 @@ func TestSilentAndDeadSubmits(t *testing.T) {
 		"Email":      {Text: "max.mustermann@example.org", Source: "profile.personal.email"},
 	}
 
-	t.Run("silent submit records network effect without confirmation", func(t *testing.T) {
+	t.Run("silent submit stays unclear", func(t *testing.T) {
 		r := start(t, "silent_submit.html")
 		e := r.engine(pl)
 		e.Wait = 2 * time.Second
@@ -403,7 +408,7 @@ func TestSilentAndDeadSubmits(t *testing.T) {
 		if subs := r.site.submissions(); len(subs) != 1 || subs[0]["form"] != "silent_submit" {
 			t.Fatalf("submissions = %v", subs)
 		}
-		if r.coord.confirmed || !slices.Contains(r.coord.calls, "submitted") {
+		if r.coord.confirmed || !slices.Contains(r.coord.calls, "unclear") {
 			t.Fatalf("confirmed=%v, calls=%v", r.coord.confirmed, r.coord.calls)
 		}
 	})
@@ -490,6 +495,74 @@ func TestCaptchaCountsAsSolvedOnlyWithToken(t *testing.T) {
 		}
 		if subs := r.site.submissions(); len(subs) != 1 || subs[0]["recaptcha"] != "03AGdBq24PBCbwiDRaS_test_token" {
 			t.Fatalf("submissions = %v", subs)
+		}
+	})
+}
+
+// What the page shows after the click decides: a refused form has sent nothing and the run goes on, a CAPTCHA script
+// without anything to solve never stops it.
+func TestAfterTheClick(t *testing.T) {
+	pl := planner{
+		"First Name": {Text: "Max", Source: "profile.personal.first_name"},
+		"Last Name":  {Text: "Mustermann", Source: "profile.personal.last_name"},
+		"Email":      {Text: "max.mustermann@example.org", Source: "profile.personal.email"},
+	}
+	run := func(t *testing.T, fixture string) (*run, *Engine, error) {
+		t.Helper()
+		r := start(t, fixture)
+		e := r.engine(pl)
+		e.Wait = 2 * time.Second
+		return r, e, e.Run(t.Context(), r.page)
+	}
+
+	t.Run("invisible CAPTCHA script", func(t *testing.T) {
+		r, _, err := run(t, "captcha_invisible.html")
+		if err != nil || !r.coord.confirmed || len(r.site.submissions()) != 1 {
+			t.Fatalf("run: %v, confirmed %v, asked %v, calls %v", err, r.coord.confirmed, r.coord.asked, r.coord.calls)
+		}
+	})
+
+	t.Run("challenge after the click, solved by the user", func(t *testing.T) {
+		r, e, err := run(t, "captcha_invisible.html?challenge")
+		if !errors.Is(err, ErrAsked) || len(r.coord.asked) != 1 || r.coord.asked[0].Kind != "captcha" {
+			t.Fatalf("run: %v, asked %v, calls %v", err, r.coord.asked, r.coord.calls)
+		}
+		if !slices.Contains(r.coord.calls, "bounced:it asks for a check that you are human") {
+			t.Fatalf("calls %v", r.coord.calls)
+		}
+		r.page.MustEval("() => window.solve()") // the page sends the form itself
+		if err := e.Run(t.Context(), r.page); err != nil || !r.coord.confirmed {
+			t.Fatalf("after solving: %v, confirmed %v, calls %v", err, r.coord.confirmed, r.coord.calls)
+		}
+		if n := len(r.site.submissions()); n != 1 {
+			t.Fatalf("%d submissions, want 1", n)
+		}
+	})
+
+	t.Run("CAPTCHA that checks by itself", func(t *testing.T) {
+		r, _, err := run(t, "captcha_self.html")
+		if err != nil && !errors.Is(err, ErrAsked) || len(r.coord.calls) == 0 {
+			t.Fatalf("run: %v, calls %v", err, r.coord.calls)
+		}
+	})
+
+	t.Run("code after the click", func(t *testing.T) {
+		r, _, err := run(t, "code_after_click.html")
+		if !errors.Is(err, ErrAsked) || len(r.coord.asked) != 1 || r.coord.asked[0].Kind != "security_code" {
+			t.Fatalf("run: %v, asked %v, calls %v", err, r.coord.asked, r.coord.calls)
+		}
+		if slices.Contains(r.coord.calls, "submitted") || slices.Contains(r.coord.calls, "unclear") {
+			t.Fatalf("a form that wants a code counts as sent: %v", r.coord.calls)
+		}
+	})
+
+	t.Run("message after the click", func(t *testing.T) {
+		r, _, err := run(t, "error_after_click.html")
+		if !errors.Is(err, ErrParked) || slices.Contains(r.coord.calls, "submitted") {
+			t.Fatalf("run: %v, calls %v", err, r.coord.calls)
+		}
+		if last := r.coord.calls[len(r.coord.calls)-1]; !strings.Contains(last, "upload your resume") {
+			t.Fatalf("the form's message is lost: %s", last)
 		}
 	})
 }

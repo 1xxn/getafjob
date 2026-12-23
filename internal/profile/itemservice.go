@@ -10,14 +10,27 @@ import (
 
 // Items manages the answer bank and the text blocks; each entry is sealed on its own.
 type Items struct {
-	store  ItemStore
-	sealer Sealer
-	now    func() time.Time
+	store    ItemStore
+	sealer   Sealer
+	now      func() time.Time
+	onChange func(ctx context.Context, userID uuid.UUID)
 }
 
 // NewItems returns the answer bank and text block service.
 func NewItems(store ItemStore, sealer Sealer) *Items {
 	return &Items{store: store, sealer: sealer, now: time.Now}
+}
+
+// WithOnChange registers fn to run after every saved answer or text block: waiting applications may go on.
+func (s *Items) WithOnChange(fn func(ctx context.Context, userID uuid.UUID)) *Items {
+	s.onChange = fn
+	return s
+}
+
+func (s *Items) changed(ctx context.Context, userID uuid.UUID) {
+	if s.onChange != nil {
+		s.onChange(ctx, userID)
+	}
 }
 
 func itemPurpose(kind string, id uuid.UUID) string { return "item:" + kind + ":" + id.String() }
@@ -67,13 +80,21 @@ func (s *Items) save(ctx context.Context, userID uuid.UUID, kind string, id uuid
 	}
 	it := StoredItem{ID: id, Sealed: sealed, UpdatedAt: s.now()}
 	if insert {
-		return id, s.store.InsertItem(ctx, userID, kind, it)
+		if err := s.store.InsertItem(ctx, userID, kind, it); err != nil {
+			return id, err
+		}
+		s.changed(ctx, userID)
+		return id, nil
 	}
 	ok, err := s.store.UpdateItem(ctx, userID, kind, it)
-	if err == nil && !ok {
+	if err != nil {
+		return id, err
+	}
+	if !ok {
 		return uuid.Nil, ErrNotFound
 	}
-	return id, err
+	s.changed(ctx, userID)
+	return id, nil
 }
 
 // Answers returns the user's answer bank.

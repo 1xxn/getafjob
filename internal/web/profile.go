@@ -40,11 +40,9 @@ func profileForm(snap profile.Snapshot) views.Form {
 			"years_relevant": w.YearsRelevant, "notice_period": w.NoticePeriod, "earliest_start": w.EarliestStart,
 			"salary_expectation": w.SalaryExpectation, "workplace_preferred": w.WorkplacePreferred,
 			"drivers_license": w.DriversLicense, "summary": p.Summary, "skills": joinLines(p.Skills),
-			"languages": joinLines(langs), "certifications": joinLines(p.Certifications),
-		},
-		Checks: map[string]bool{
-			"work_authorized_eu": w.WorkAuthorizedEU, "needs_sponsorship": w.NeedsSponsorship,
-			"willing_to_relocate": w.WillingToRelocate,
+			"work_authorized_eu": string(w.WorkAuthorizedEU), "needs_sponsorship": string(w.NeedsSponsorship),
+			"willing_to_relocate": string(w.WillingToRelocate),
+			"languages":           joinLines(langs), "certifications": joinLines(p.Certifications),
 		},
 	}
 }
@@ -52,15 +50,18 @@ func profileForm(snap profile.Snapshot) views.Form {
 // readProfile applies the form to p; experience and education are not on this form and stay as they are.
 func readProfile(r *http.Request, p profile.Profile) profile.Profile {
 	v := func(name string) string { return strings.TrimSpace(r.PostFormValue(name)) }
-	on := func(name string) bool { return r.PostFormValue(name) == "on" }
+	tri := func(name string) profile.Tri { return profile.ParseTri(r.PostFormValue(name)) }
+	pe, wk := p.Personal, p.Work // what this form does not show stays as it is
 	p.Personal = profile.Personal{FirstName: v("first_name"), LastName: v("last_name"), Email: v("email"), Phone: v("phone"),
 		Street: v("street"), PostalCode: v("postal_code"), City: v("city"), Country: v("country"), LinkedIn: v("linkedin"),
-		GitHub: v("github"), Website: v("website"), Pronouns: v("pronouns")}
+		GitHub: v("github"), Website: v("website"), Pronouns: v("pronouns"),
+		Salutation: pe.Salutation, BirthDate: pe.BirthDate, Nationality: pe.Nationality}
 	p.Work = profile.Work{CurrentTitle: v("current_title"), CurrentEmployer: v("current_employer"), YearsTotal: v("years_total"),
 		YearsRelevant: v("years_relevant"), NoticePeriod: v("notice_period"), EarliestStart: v("earliest_start"),
 		SalaryExpectation: v("salary_expectation"), WorkplacePreferred: v("workplace_preferred"),
-		DriversLicense: v("drivers_license"), WorkAuthorizedEU: on("work_authorized_eu"),
-		NeedsSponsorship: on("needs_sponsorship"), WillingToRelocate: on("willing_to_relocate")}
+		DriversLicense: v("drivers_license"), WorkAuthorizedEU: tri("work_authorized_eu"),
+		NeedsSponsorship: tri("needs_sponsorship"), WillingToRelocate: tri("willing_to_relocate"),
+		WorkCountries: wk.WorkCountries, OfficeDays: wk.OfficeDays, Travel: wk.Travel, HeardFrom: wk.HeardFrom}
 	p.Summary = strings.TrimSpace(r.PostFormValue("summary"))
 	p.Skills = profile.Lines(r.PostFormValue("skills"))
 	p.Certifications = profile.Lines(r.PostFormValue("certifications"))
@@ -449,7 +450,6 @@ func preferencesForm(p profile.Preferences, a application.Settings, mb tracking.
 		"runner_choice":             runnerChoice,
 		"min_score":                 strconv.Itoa(a.MinScore),
 		"daily_limit":               strconv.Itoa(a.DailyLimit),
-		"limits_on":                 strconv.FormatBool(!a.Unlimited),
 		"easy_apply_admin_enabled":  strconv.FormatBool(easyApplyAdmin),
 		"portal_status_linkedin":    "disconnected",
 		"portal_status_indeed":      "disconnected",
@@ -764,7 +764,6 @@ func (s *Server) preferencesSave(w http.ResponseWriter, r *http.Request, u *iden
 		f.Values["min_salary"] = r.PostFormValue("min_salary")
 		f.Values["min_score"] = r.PostFormValue("min_score")
 		f.Values["daily_limit"] = r.PostFormValue("daily_limit")
-		f.Values["limits_on"] = strconv.FormatBool(s.Apps == nil || !s.Apps.Unlimited())
 		f.Values["runner_choice"] = r.PostFormValue("runner_choice")
 		f.Checks["easy_apply_enabled"] = easyApplyEnabled
 		f.Checks["easy_apply_terms_accepted"] = termsAccepted

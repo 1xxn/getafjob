@@ -3,7 +3,10 @@ package pgstore_test
 import (
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/1xxn/getafjob/internal/application"
+	"github.com/1xxn/getafjob/internal/platform/db"
 )
 
 // The navigation counts a run parked to wait for answers as a question, like the questions page lists it.
@@ -12,6 +15,7 @@ func TestNavCountsWaitingAnswers(t *testing.T) {
 	ctx := t.Context()
 	runs := application.NewRuns(svc, st)
 	max := user(t, pool, "max@example.org")
+	autopilot(t, svc, max)
 	id := queued(t, svc, max, jobAt(t, pool, "https://a.example.org/1", "Muster", "muster|go"))
 	l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
 	if err != nil || !ok {
@@ -32,12 +36,14 @@ func TestNavCountsWaitingAnswers(t *testing.T) {
 	}
 }
 
-// A run whose browser stopped waits for the user like a question does; one paused by the user waits for nobody (#661).
+// A run whose browser stopped is tried again on its own and waits for nobody; after the last try it counts as
+// unfinished, still not as waiting for the user. One the user paused never counts (#661).
 func TestNavCountsStopped(t *testing.T) {
 	pool, st, svc, _ := setup(t)
 	ctx := t.Context()
 	runs := application.NewRuns(svc, st)
 	max := user(t, pool, "max@example.org")
+	autopilot(t, svc, max)
 	queued(t, svc, max, jobAt(t, pool, "https://a.example.org/1", "Muster", "muster|go"))
 	l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
 	if err != nil || !ok {
@@ -52,7 +58,16 @@ func TestNavCountsStopped(t *testing.T) {
 		map[string]any{"reason": "parked by user"}); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := svc.NavCounts(ctx, max); err != nil || n.Stopped != 1 || n.NeedsYou() != 1 {
-		t.Fatalf("nav counts = %+v, %v; want one stopped", n, err)
+	if n, err := svc.NavCounts(ctx, max); err != nil || n.Unfinished != 0 || n.NeedsYou() != 0 {
+		t.Fatalf("nav counts = %+v, %v; want nothing while it is tried again", n, err)
+	}
+	if err := db.InUserTx(ctx, pool, max, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE applications SET retry_at = NULL")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := svc.NavCounts(ctx, max); err != nil || n.Unfinished != 1 || n.NeedsYou() != 0 {
+		t.Fatalf("nav counts = %+v, %v; want one unfinished", n, err)
 	}
 }

@@ -391,7 +391,7 @@ func (s *Server) jobApplySubmit(w http.ResponseWriter, r *http.Request, u *ident
 		}
 	}
 
-	appID, _, err := s.Apps.Queue(r.Context(), u.ID, id)
+	appID, _, err := s.Apps.Choose(r.Context(), u.ID, id)
 	if err != nil {
 		s.failed(w, r, u, err)
 		return

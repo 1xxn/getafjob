@@ -472,7 +472,7 @@ func (s *Server) jobsBulk(w http.ResponseWriter, r *http.Request, u *identity.Us
 				why = guardFlash(gerr)
 				continue
 			}
-			_, _, err = s.Apps.Queue(r.Context(), u.ID, id)
+			_, _, err = s.Apps.Choose(r.Context(), u.ID, id)
 		case "save":
 			_, err = s.Apps.Bookmark(r.Context(), u.ID, id)
 		case "skip":

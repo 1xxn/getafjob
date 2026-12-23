@@ -384,9 +384,11 @@ func (s *Server) applicationAnswer(w http.ResponseWriter, r *http.Request, u *id
 			}
 		}
 		if s.Apps != nil {
-			// No live browser session (e.g. after a restart or hold timeout): park if still waiting and requeue.
-			_, _ = s.Apps.Fire(r.Context(), u.ID, appID, application.EvPark, application.ActorUser, map[string]any{"reason": "answered without active session"})
-			_, _ = s.Apps.Fire(r.Context(), u.ID, appID, application.EvRequeue, application.ActorUser, nil)
+			// No live browser session (e.g. after a restart or hold timeout): a new run uses the answers.
+			if _, err := s.Apps.Resume(r.Context(), u.ID, appID); err != nil && !errors.Is(err, application.ErrTransition) {
+				s.failed(w, r, u, err)
+				return
+			}
 		}
 	}
 

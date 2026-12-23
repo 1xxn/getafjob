@@ -13,14 +13,24 @@ import (
 	"github.com/google/uuid"
 )
 
-// Run limits: a lease is valid for RunTTL; one host gets no second run while one is active and at most one lease
-// per HostGap. A user's portal (LinkedIn, Indeed) gets one run at a time and at most one lease per PortalGap, also
-// without limits: every run there uses the same session cookies (#514). The gap is fixed, no random jitter.
+// Run limits: a lease is valid for RunTTL. A user's automatic runs go to one host one after the other with HostGap
+// between them, and at most HostParallel runs of all users work on one host. A user's portal (LinkedIn, Indeed) gets
+// one run at a time and at most one lease per PortalGap, always: every run there uses the same session cookies (#514).
+// The gaps are fixed, no random jitter.
 const (
-	RunTTL    = 60 * time.Minute
-	HostGap   = 5 * time.Minute
-	PortalGap = 10 * time.Minute
+	RunTTL       = 60 * time.Minute
+	HostGap      = 90 * time.Second
+	HostParallel = 3
+	PortalGap    = 10 * time.Minute
 )
+
+// LeaseLimits are the times and numbers a lease has to respect.
+type LeaseLimits struct {
+	Now, Expires   time.Time
+	GapStart       time.Time // no automatic run of the same user on the host since then
+	PortalGapStart time.Time // no run of the same user on the portal since then
+	HostParallel   int
+}
 
 // ErrNoRun reports a token that names no active run.
 var ErrNoRun = errors.New("no active run for this token")
@@ -53,8 +63,8 @@ type Checkpoint struct {
 type RunStore interface {
 	// UnfinishedRuns lists runs without a finish whose application still waits on its runner.
 	UnfinishedRuns(ctx context.Context) ([]UnfinishedRun, error)
-	// LeaseNext leases the oldest queued application that passes the per-host limits.
-	LeaseNext(ctx context.Context, runnerID string, tokenHash []byte, runnerChoice string, userID *uuid.UUID, now, expires, gapStart, portalGapStart time.Time, unlimited bool) (Lease, bool, error)
+	// LeaseNext leases the queued application whose turn it is and that passes the limits.
+	LeaseNext(ctx context.Context, runnerID string, tokenHash []byte, runnerChoice string, userID *uuid.UUID, l LeaseLimits) (Lease, bool, error)
 	RunByToken(ctx context.Context, tokenHash []byte) (RunRef, time.Time, *time.Time, error)
 	FinishRun(ctx context.Context, r RunRef, outcome string, at time.Time) error
 	AddCheckpoint(ctx context.Context, r RunRef, c Checkpoint) error
@@ -89,7 +99,8 @@ func (r *Runs) Lease(ctx context.Context, runnerID string, choice RunnerChoice, 
 		_, _ = rand.Read(b)
 		token := base64.RawURLEncoding.EncodeToString(b)
 		now := r.apps.now()
-		l, ok, err := r.store.LeaseNext(ctx, runnerID, tokenHash(token), runnerChoice, userID, now, now.Add(RunTTL), now.Add(-HostGap), now.Add(-PortalGap), r.apps.unlimited)
+		l, ok, err := r.store.LeaseNext(ctx, runnerID, tokenHash(token), runnerChoice, userID, LeaseLimits{Now: now,
+			Expires: now.Add(RunTTL), GapStart: now.Add(-HostGap), PortalGapStart: now.Add(-PortalGap), HostParallel: HostParallel})
 		if err != nil || !ok {
 			return Lease{}, false, err
 		}
@@ -97,7 +108,7 @@ func (r *Runs) Lease(ctx context.Context, runnerID string, choice RunnerChoice, 
 		if err := r.apps.Start(ctx, l.UserID, l.AppID, ActorRunner); err != nil {
 			_ = r.store.FinishRun(ctx, ref, "guard", now)
 			if errors.Is(err, ErrExcluded) || errors.Is(err, ErrDuplicate) || errors.Is(err, ErrCompanyWindow) ||
-				errors.Is(err, ErrConflict) || errors.Is(err, ErrTransition) {
+				errors.Is(err, ErrClosed) || errors.Is(err, ErrConflict) || errors.Is(err, ErrTransition) {
 				continue
 			}
 			return Lease{}, false, err
@@ -174,7 +185,7 @@ const ParkedForMaintenance = "maintenance: the instance went into maintenance"
 
 // ParkForMaintenance parks every application whose run is still going (running or needs_input) and ends the run,
 // so its runner stops at the next call. An application that moved on in the meantime (submitting) keeps its run
-// and finishes the attempt. Parked applications wait for the user; nothing re-queues them.
+// and finishes the attempt. Parked applications start again on their own after the maintenance.
 func (r *Runs) ParkForMaintenance(ctx context.Context) (int, error) {
 	runs, err := r.store.UnfinishedRuns(ctx)
 	if err != nil {
@@ -213,9 +224,9 @@ func (r *Runs) Ask(ctx context.Context, ref RunRef, questions any) error {
 	return err
 }
 
-// BeginSubmit checks the guards and the autonomy rule (ADR 0016), then registers the submit of the run's
-// application. A failing guard parks the application and returns the guard's error. Without the user's approval
-// and a green rule the run asks for the approval instead: the application waits on the approval list and an
+// BeginSubmit checks the guards and the rule, then registers the submit of the run's application. A failing guard
+// stops the application and returns the guard's error. When the rule finds something and the user has not approved
+// the submit yet, the run asks for the approval instead: the application waits on the approval list and an
 // *ApprovalError (ErrNeedsApproval) is returned. Only a nil answer allows the click.
 func (r *Runs) BeginSubmit(ctx context.Context, ref RunRef) error {
 	s := r.apps
@@ -232,7 +243,7 @@ func (r *Runs) BeginSubmit(ctx context.Context, ref RunRef) error {
 	}
 	now := s.now()
 	if gerr := Guard(c, now); gerr != nil {
-		if _, err := s.apply(ctx, ref.UserID, ref.AppID, EvPark, ActorSystem, map[string]any{"guard": gerr.Error()}, false); err != nil {
+		if _, err := s.apply(ctx, ref.UserID, ref.AppID, stopFor(gerr), ActorSystem, map[string]any{"guard": gerr.Error()}, false); err != nil {
 			return err
 		}
 		return gerr
@@ -243,7 +254,7 @@ func (r *Runs) BeginSubmit(ctx context.Context, ref RunRef) error {
 		if err != nil {
 			return err
 		}
-		in.Settings.Unlimited = s.unlimited
+		in.Wanted = app.Wanted != nil
 		for _, o := range in.FormOrigins {
 			if s.vetted == nil || !s.vetted(ctx, app.JobID, o) {
 				in.ForeignOrigins = append(in.ForeignOrigins, o)
@@ -264,14 +275,41 @@ func (r *Runs) BeginSubmit(ctx context.Context, ref RunRef) error {
 	return err
 }
 
-// SetAdapter records the ATS adapter of a run; finished runs per adapter measure its maturity.
+// Bounced reports that the form refused the submit (invalid fields, a code it wants first) and nothing was sent: the
+// attempt is closed and the run goes on with the same page. The next submit is registered anew.
+func (r *Runs) Bounced(ctx context.Context, ref RunRef, reason string) error {
+	_, err := r.apps.applyChange(ctx, ref.UserID, ref.AppID, Change{Event: EvBounced, Actor: ActorRunner,
+		Detail: map[string]any{"reason": reason}})
+	return err
+}
+
+// Unclear records a submit whose result the page did not show: it may have been sent, so it is never sent again.
+// A confirmation mail or the user settles it.
+func (r *Runs) Unclear(ctx context.Context, ref RunRef, effect any) error {
+	if _, err := r.apps.Fire(ctx, ref.UserID, ref.AppID, EvCrash, ActorRunner,
+		map[string]any{"reason": "the page did not show whether it was sent", "effect": effect}); err != nil {
+		return err
+	}
+	return r.store.FinishRun(ctx, ref, "submitted", r.apps.now())
+}
+
+// SetAdapter records the application system of a run; failing submits per system stop automatic ones there.
 func (r *Runs) SetAdapter(ctx context.Context, ref RunRef, adapter string) error {
 	return r.store.SetAdapter(ctx, ref, adapter)
 }
 
-// Submitted records the submit and, if the page confirmed it, the confirmation; the run ends.
+// Submitted records the submit and, if the page confirmed it, the confirmation; the run ends. An application that is
+// still running was sent while the user had the page; it enters the register now.
 func (r *Runs) Submitted(ctx context.Context, ref RunRef, confirmed bool, effect any) error {
-	if _, err := r.apps.Fire(ctx, ref.UserID, ref.AppID, EvSubmitted, ActorRunner, map[string]any{"effect": effect}); err != nil {
+	app, err := r.apps.store.Get(ctx, ref.UserID, ref.AppID)
+	if err != nil {
+		return err
+	}
+	c := Change{Event: EvSubmitted, Actor: ActorRunner, Detail: map[string]any{"effect": effect}}
+	if app.State == Running {
+		c.BeginSubmit, c.Detail = true, map[string]any{"via": "user"}
+	}
+	if _, err := r.apps.applyChange(ctx, ref.UserID, ref.AppID, c); err != nil {
 		return err
 	}
 	if confirmed {

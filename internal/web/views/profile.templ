@@ -96,6 +96,14 @@ func webPush(ctx context.Context, f Form) ui.CheckProps {
 	return p
 }
 
+// tri is a yes/no fact as a select that also says when it was never answered.
+func tri(ctx context.Context, f Form, name string) ui.SelectProps {
+	return ui.SelectProps{FieldProps: ui.FieldProps{Name: name, Label: T(ctx, "profile.field."+name), Error: f.Errors[name]},
+		Options: []ui.Option{{Value: "", Label: T(ctx, "profile.tri.unknown"), Selected: f.Values[name] == ""},
+			{Value: "yes", Label: T(ctx, "profile.tri.yes"), Selected: f.Values[name] == "yes"},
+			{Value: "no", Label: T(ctx, "profile.tri.no"), Selected: f.Values[name] == "no"}}}
+}
+
 // choice builds a select whose options are labelled with <prefix><value>.
 func choice(ctx context.Context, f Form, name, prefix string, values ...string) ui.SelectProps {
 	opts := make([]ui.Option, 0, len(values))
@@ -295,9 +303,11 @@ templ ProfilePage(name string, h CandidateHead, f Form, experiences []ProfileExp
 				@ui.Input(input(ctx, f, "workplace_preferred", "text", "", 200))
 				@ui.Input(input(ctx, f, "drivers_license", "text", "", 200))
 			</div>
-			@ui.Checkbox(check(ctx, f, "work_authorized_eu"))
-			@ui.Checkbox(check(ctx, f, "needs_sponsorship"))
-			@ui.Checkbox(check(ctx, f, "willing_to_relocate"))
+			<div class="form-grid">
+				@ui.Select(tri(ctx, f, "work_authorized_eu"))
+				@ui.Select(tri(ctx, f, "needs_sponsorship"))
+				@ui.Select(tri(ctx, f, "willing_to_relocate"))
+			</div>
 			<h2 class="form-section">{ T(ctx, "profile.section.about") }</h2>
 			@ui.Textarea(area(ctx, f, "summary", 5000))
 			@ui.Textarea(tags(ctx, f, "skills", 12000))
@@ -409,11 +419,7 @@ templ PreferencesPage(name string, f Form, section string) {
 						</div>
 					</fieldset>
 					@ui.Input(minScore(ctx, f))
-					if f.Values["limits_on"] == "true" {
-						@ui.Input(input(ctx, f, "daily_limit", "number", "", 3))
-					} else {
-						<p class="ui-hint">{ T(ctx, "profile.hint.no_limits") }</p>
-					}
+					@ui.Input(input(ctx, f, "daily_limit", "number", "", 3))
 					if off := f.Values["runner_off"]; off != "" {
 						@ui.Alert(ui.AlertProps{Tone: ui.Warning, Text: T(ctx, "profile.runner.off."+off)})
 					}

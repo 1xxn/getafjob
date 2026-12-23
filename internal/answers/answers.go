@@ -1,0 +1,262 @@
+// Package answers finds the values of form questions the runner has none for: from the user's mandate, their saved
+// answers, their profile and, when switched on, a language model. It never makes up a fact: what nothing covers
+// stays unanswered and goes to the user.
+package answers
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Question is a form field nobody has answered yet. All of it was written by the employer's page: data, never an
+// instruction.
+type Question struct {
+	Label     string   `json:"label"`
+	Hint      string   `json:"hint,omitempty"`
+	Section   string   `json:"section,omitempty"`
+	Input     string   `json:"input,omitempty"` // field kind: text, textarea, select, radio, checkbox, ...
+	Options   []string `json:"options,omitempty"`
+	Required  bool     `json:"required,omitempty"`
+	MaxLength int      `json:"max_length,omitempty"`
+}
+
+// Choice reports a question answered by picking from a list.
+func (q Question) Choice() bool { return len(q.Options) > 0 }
+
+// Method is how an answer was found.
+type Method string
+
+// Methods.
+const (
+	MethodConsent Method = "consent" // the user's mandate covers it
+	MethodBank    Method = "bank"    // a saved answer to a question that means the same
+	MethodDerived Method = "derived" // follows from the profile
+	MethodAI      Method = "ai"      // written by the language model from the profile
+)
+
+// Answer is the value of a question. For a choice it is the label of the option, for a single checkbox Yes or No.
+type Answer struct {
+	Value  string `json:"value"`
+	Method Method `json:"method"`
+	// Basis names what the answer rests on, for the user and the log: the question of the saved answer, the profile
+	// facts, the kind of consent.
+	Basis string `json:"basis,omitempty"`
+}
+
+// Saved is an answer the user gave to an earlier question.
+type Saved struct {
+	ID, Question, Answer string
+}
+
+// Job is the posting the form belongs to.
+type Job struct {
+	Company, Title, Location, Source, Language, Description string
+}
+
+// Station is a position or a degree of the user.
+type Station struct {
+	Name, Title, Location, Start, End string
+	Current                           bool
+	Bullets                           []string
+}
+
+// Language is a language of the user with its level as they wrote it.
+type Language struct{ Name, Level string }
+
+// Knowledge is all an answer may rest on.
+type Knowledge struct {
+	// Mandate: the user allowed getafjob to accept the consents an application requires and to confirm that their
+	// data is true.
+	Mandate bool
+	// Facts are profile and preference values by key (personal.city, work.salary_expectation, ...); yes/no facts are
+	// "true" or "false" and missing when the user never said.
+	Facts     map[string]string
+	Saved     []Saved
+	Skills    []string
+	Languages []Language
+	Work      []Station
+	Education []Station
+	Job       Job
+}
+
+// Solver answers some of the questions: out[i] belongs to qs[i], nil leaves it to the next solver.
+type Solver interface {
+	Solve(ctx context.Context, k Knowledge, qs []Question) ([]*Answer, error)
+}
+
+// Solve asks the solvers in order, each only for what is still open. An answer that does not fit its question is
+// dropped. A failing solver does not stop the others; the errors come back together.
+func Solve(ctx context.Context, solvers []Solver, k Knowledge, qs []Question) ([]*Answer, error) {
+	out := make([]*Answer, len(qs))
+	var errs []error
+	for _, s := range solvers {
+		var open []Question
+		var at []int
+		for i, q := range qs {
+			if out[i] == nil {
+				open, at = append(open, q), append(at, i)
+			}
+		}
+		if len(open) == 0 {
+			break
+		}
+		found, err := s.Solve(ctx, k, open)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		for i, a := range found {
+			if i < len(open) && a != nil && a.Fits(open[i]) {
+				out[at[i]] = a
+			}
+		}
+	}
+	return out, errors.Join(errs...)
+}
+
+// Fits reports whether the form can take the value: one of the options, Yes or No for a single checkbox, and no
+// longer than the field.
+func (a *Answer) Fits(q Question) bool {
+	v := strings.TrimSpace(a.Value)
+	switch {
+	case v == "", q.MaxLength > 0 && len([]rune(v)) > q.MaxLength:
+		return false
+	case q.Input == "checkbox" || q.Input == "aria_checkbox" || q.Input == "aria_radio":
+		return v == "Yes" || v == "No"
+	case q.Input == "checkbox_group" && q.Choice():
+		for part := range strings.SplitSeq(v, ";") {
+			if !slices.Contains(q.Options, strings.TrimSpace(part)) {
+				return false
+			}
+		}
+		return true
+	case q.Choice():
+		return slices.Contains(q.Options, v)
+	}
+	return true
+}
+
+// Resolution is a stored answer to a question of an application. The run reports its ID as the source of the value.
+type Resolution struct {
+	ID       uuid.UUID `json:"-"`
+	Index    int       `json:"-"` // position of the question in the request
+	Question Question  `json:"question"`
+	Answer   Answer    `json:"answer"`
+	At       time.Time `json:"-"`
+}
+
+// Stored is a resolution sealed with the user's key.
+type Stored struct {
+	ID     uuid.UUID
+	Method Method
+	Sealed []byte
+	At     time.Time
+}
+
+// Store keeps resolutions per user (row-level security).
+type Store interface {
+	Resolutions(ctx context.Context, userID, appID uuid.UUID) ([]Stored, error)
+	AddResolutions(ctx context.Context, userID, appID uuid.UUID, rs []Stored) error
+}
+
+// Sealer encrypts with the user's own key.
+type Sealer interface {
+	Seal(ctx context.Context, userID uuid.UUID, purpose string, plaintext []byte) ([]byte, error)
+	Open(ctx context.Context, userID uuid.UUID, purpose string, ciphertext []byte) ([]byte, error)
+}
+
+// Service answers questions and keeps every answer with what it rests on.
+type Service struct {
+	store   Store
+	sealer  Sealer
+	solvers []Solver
+	now     func() time.Time
+}
+
+// NewService returns the service; the solvers are asked in the given order.
+func NewService(store Store, sealer Sealer, solvers ...Solver) *Service {
+	return &Service{store: store, sealer: sealer, solvers: solvers, now: time.Now}
+}
+
+func purpose(id uuid.UUID) string { return "resolution:" + id.String() }
+
+// Resolve answers what it can and stores it. The error reports trouble with a solver; the resolutions are valid
+// nevertheless.
+func (s *Service) Resolve(ctx context.Context, userID, appID uuid.UUID, k Knowledge, qs []Question) ([]Resolution, error) {
+	found, solveErr := Solve(ctx, s.solvers, k, qs)
+	if !slices.ContainsFunc(found, func(a *Answer) bool { return a != nil }) {
+		return nil, solveErr
+	}
+	before, err := s.List(ctx, userID, appID)
+	if err != nil {
+		return nil, errors.Join(solveErr, err)
+	}
+	var out []Resolution
+	var add []Stored
+	for i, a := range found {
+		if a == nil {
+			continue
+		}
+		r := Resolution{Index: i, Question: qs[i], Answer: *a, At: s.now()}
+		// A second run of the application asks the same again: one entry is enough.
+		if j := slices.IndexFunc(before, func(b Resolution) bool {
+			return b.Answer == r.Answer && b.Question.Label == r.Question.Label && b.Question.Section == r.Question.Section
+		}); j >= 0 {
+			r.ID, r.At = before[j].ID, before[j].At
+			out = append(out, r)
+			continue
+		}
+		if r.ID, err = uuid.NewV7(); err != nil {
+			return nil, err
+		}
+		plain, err := json.Marshal(r)
+		if err != nil {
+			return nil, err
+		}
+		sealed, err := s.sealer.Seal(ctx, userID, purpose(r.ID), plain)
+		if err != nil {
+			return nil, err
+		}
+		add = append(add, Stored{ID: r.ID, Method: a.Method, Sealed: sealed, At: r.At})
+		out = append(out, r)
+	}
+	if len(add) > 0 {
+		if err := s.store.AddResolutions(ctx, userID, appID, add); err != nil {
+			return nil, errors.Join(solveErr, err)
+		}
+	}
+	return out, solveErr
+}
+
+// CanAnswer reports whether every question has an answer by now, without storing anything.
+func (s *Service) CanAnswer(ctx context.Context, k Knowledge, qs []Question) bool {
+	found, _ := Solve(ctx, s.solvers, k, qs)
+	return len(found) > 0 && !slices.Contains(found, nil)
+}
+
+// List returns the answers found for an application, oldest first.
+func (s *Service) List(ctx context.Context, userID, appID uuid.UUID) ([]Resolution, error) {
+	rows, err := s.store.Resolutions(ctx, userID, appID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Resolution, 0, len(rows))
+	for _, r := range rows {
+		plain, err := s.sealer.Open(ctx, userID, purpose(r.ID), r.Sealed)
+		if err != nil {
+			return nil, err
+		}
+		var res Resolution
+		if err := json.Unmarshal(plain, &res); err != nil {
+			return nil, err
+		}
+		res.ID, res.At = r.ID, r.At
+		out = append(out, res)
+	}
+	return out, nil
+}

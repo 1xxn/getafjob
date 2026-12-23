@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Backend Engineer</title></head><body>
+<h1>Backend Engineer</h1>
+<form id="app" novalidate>
+<label for="f">First Name *</label><input id="f" name="f" required>
+<label for="l">Last Name *</label><input id="l" name="l" required>
+<label for="e">Email *</label><input id="e" name="e" type="email" required>
+<div class="cf-turnstile" data-sitekey="test" style="width:300px;height:65px">Checking your browser<input type="hidden" name="cf-turnstile-response" id="tok" value=""></div>
+<button type="submit">Submit application</button></form>
+<script>setTimeout(()=>{document.getElementById("tok").value="TOKEN";},2500);
+document.getElementById("app").addEventListener("submit",(ev)=>{ev.preventDefault();document.body.innerHTML="<h1>Thank you for applying!</h1>";});</script>
+</body></html>

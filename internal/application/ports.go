@@ -28,8 +28,17 @@ type App struct {
 	// Approved is when the user approved the submit; the next submit of the application needs no green rule.
 	Approved     *time.Time
 	CvDocumentID *uuid.UUID
-	// Attempted reports a submit attempt in the register: getafjob never sends this application again (ADR 0014).
+	// Attempted reports a submit that went out or may have: getafjob never sends this application again (ADR 0014).
+	// A submit the form refused does not count.
 	Attempted bool
+	// HandedOver: the user had the browser of the last run and may have sent the form themselves, so it is not tried
+	// again on its own.
+	HandedOver bool
+	// Wanted is when the user chose this job themselves; nil: the autopilot did.
+	Wanted *time.Time
+	// Retries counts the automatic tries after a stop, RetryAt is when the next one is due (nil: none).
+	Retries int
+	RetryAt *time.Time
 }
 
 // AwaitingApproval reports an application on the approval list: a run asked for the approval, the user has not
@@ -92,6 +101,25 @@ type Change struct {
 	HandoffUntil *time.Time
 	// Approval, when not nil, puts the application on the approval list with these reasons (set with EvAsk).
 	Approval []Reason
+	// Wanted marks the job as the user's own choice (nil keeps what is stored). Urgent starts the run at once: the
+	// user is waiting for it. Retries and RetryAt are the automatic tries after a stop.
+	Wanted  *time.Time
+	Urgent  bool
+	Retries int
+	RetryAt *time.Time
+}
+
+// Waiting is an application whose last run asked something.
+type Waiting struct {
+	ID, UserID   uuid.UUID
+	JobID        int64
+	State        State
+	Title        string
+	Company      string
+	Since        time.Time
+	HandoffUntil *time.Time
+	Questions    []Question
+	Stop         Stop // why it is parked; StopNone while its run still waits
 }
 
 // Handoff is an application waiting for the user.
@@ -118,7 +146,8 @@ type Ref struct {
 	ID, UserID uuid.UUID
 }
 
-// Question is an open question or checkpoint asked during a run.
+// Question is an open question or checkpoint asked during a run. Hint, Section, Required and MaxLength describe the
+// field for whoever answers it; Field is the runner's name for it, valid only during the run.
 type Question struct {
 	// Kind is QuestionField for a form field the user answers in the web form (the answer may go to the bank);
 	// other kinds (captcha, security_code, session_expired, approval) are handled in the live view or the
@@ -127,6 +156,12 @@ type Question struct {
 	Label   string   `json:"label"`
 	Input   string   `json:"input,omitempty"`   // field kind, so the form shows a matching control
 	Options []string `json:"options,omitempty"` // choices of radio, select and checkbox groups
+
+	Hint      string `json:"hint,omitempty"`
+	Section   string `json:"section,omitempty"`
+	Required  bool   `json:"required,omitempty"`
+	MaxLength int    `json:"max_length,omitempty"`
+	Field     string `json:"-"`
 }
 
 // ScreenshotRetention is how long encrypted run screenshots are kept in the blob store.
@@ -240,12 +275,15 @@ type Store interface {
 	// NavCounts counts what the navigation shows: applications waiting for an answer or for approval, and runs.
 	NavCounts(ctx context.Context, userID uuid.UUID) (NavCounts, error)
 
-	// PlanUsers lists active users whose autonomy level enables auto-planning and who have daily quota > 0 (system role).
-	PlanUsers(ctx context.Context, unlimited bool) ([]uuid.UUID, error)
+	// RetryDue lists stopped applications whose next automatic try is due (system role).
+	RetryDue(ctx context.Context, now time.Time) ([]Ref, error)
+	// Waiting lists the user's applications whose last run asked something, oldest first.
+	Waiting(ctx context.Context, userID uuid.UUID) ([]Waiting, error)
+
+	// PlanUsers lists active users whose autopilot applies on its own (system role).
+	PlanUsers(ctx context.Context) ([]uuid.UUID, error)
 	// ActiveApplicationsCount counts applications in queued, running, or submitting for the user.
 	ActiveApplicationsCount(ctx context.Context, userID uuid.UUID) (int, error)
-	// UserLastPacedAt returns the most recent timestamp an application was queued, run leased, or submit started for pacing.
-	UserLastPacedAt(ctx context.Context, userID uuid.UUID) (time.Time, error)
 	// PlannerCandidates returns open matching jobs for the user ordered by match score descending.
 	PlannerCandidates(ctx context.Context, userID uuid.UUID, minScore int) ([]PlannerCandidate, error)
 	// PlannerReach counts the jobs PlannerCandidates could choose from at minScore, without its limit.
@@ -306,6 +344,8 @@ type PipelineApplication struct {
 	ApprovedAt      *time.Time
 	CvDocumentID    *uuid.UUID
 	HandoffUntil    *time.Time // when a waiting run gives up on the user
+	Wanted          *time.Time // when the user chose the job themselves
+	RetryAt         *time.Time // when a stopped one is tried again on its own
 	Company         string
 	Title           string
 	Location        string

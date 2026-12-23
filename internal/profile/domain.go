@@ -5,7 +5,9 @@ package profile
 import (
 	"net/mail"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -33,6 +35,10 @@ type Personal struct {
 	GitHub     string `json:"github,omitempty"`
 	Website    string `json:"website,omitempty"`
 	Pronouns   string `json:"pronouns,omitempty"`
+	// Asked by some forms, never needed to apply: empty until the user gives them.
+	Salutation  string `json:"salutation,omitempty"` // mr or ms
+	BirthDate   string `json:"birth_date,omitempty"` // YYYY-MM-DD
+	Nationality string `json:"nationality,omitempty"`
 }
 
 // Work holds the facts application forms ask about.
@@ -44,11 +50,28 @@ type Work struct {
 	NoticePeriod       string `json:"notice_period,omitempty"`
 	EarliestStart      string `json:"earliest_start,omitempty"`
 	SalaryExpectation  string `json:"salary_expectation,omitempty"` // yearly gross in EUR, as typed
-	WorkAuthorizedEU   bool   `json:"work_authorized_eu"`
-	NeedsSponsorship   bool   `json:"needs_sponsorship"`
-	WillingToRelocate  bool   `json:"willing_to_relocate"`
+	WorkAuthorizedEU   Tri    `json:"work_authorized_eu"`
+	NeedsSponsorship   Tri    `json:"needs_sponsorship"`
+	WillingToRelocate  Tri    `json:"willing_to_relocate"`
 	DriversLicense     string `json:"drivers_license,omitempty"`
 	WorkplacePreferred string `json:"workplace_preferred,omitempty"` // free text, e.g. "Remote in Germany"
+	// WorkCountries are where the user may work without a visa: "EU" (with EEA and Switzerland) or country names. Once
+	// given, every other country means no; empty means never answered.
+	WorkCountries []string `json:"work_countries,omitempty"`
+	OfficeDays    string   `json:"office_days,omitempty"` // most days a week in an office, 0 to 5
+	Travel        string   `json:"travel,omitempty"`      // most travel in percent: 0, 25, 50, 75 or 100
+	HeardFrom     string   `json:"heard_from,omitempty"`  // answer to "how did you hear about us"
+}
+
+// MayWork returns where the user may work without a visa and whether they said so.
+func (w Work) MayWork() (places []string, known bool) {
+	switch {
+	case len(w.WorkCountries) > 0:
+		return w.WorkCountries, true
+	case w.WorkAuthorizedEU == Yes:
+		return []string{"EU"}, true
+	}
+	return nil, false
 }
 
 // Language is a language with a level (e.g. "German", "native" or "C1").
@@ -107,6 +130,13 @@ func (c *checker) text(field, v string, limit int) {
 	}
 }
 
+// oneOf accepts an empty value or one of the given.
+func (c *checker) oneOf(field, v string, values ...string) {
+	if v != "" && !slices.Contains(values, v) {
+		c.add(field, "profile.error.invalid")
+	}
+}
+
 func (c *checker) list(field string, vs []string) {
 	if len(vs) > maxItems {
 		c.add(field, "profile.error.too_many")
@@ -154,10 +184,19 @@ func (p Profile) Validate() []FieldError {
 		"current_title": w.CurrentTitle, "current_employer": w.CurrentEmployer, "years_total": w.YearsTotal,
 		"years_relevant": w.YearsRelevant, "notice_period": w.NoticePeriod, "earliest_start": w.EarliestStart,
 		"salary_expectation": w.SalaryExpectation, "drivers_license": w.DriversLicense,
-		"workplace_preferred": w.WorkplacePreferred,
+		"workplace_preferred": w.WorkplacePreferred, "heard_from": w.HeardFrom, "nationality": pe.Nationality,
 	} {
 		c.text(f, v, maxShort)
 	}
+	c.oneOf("salutation", pe.Salutation, "mr", "ms")
+	c.oneOf("office_days", w.OfficeDays, "0", "1", "2", "3", "4", "5")
+	c.oneOf("travel", w.Travel, "0", "25", "50", "75", "100")
+	if pe.BirthDate != "" {
+		if d, err := time.Parse(time.DateOnly, pe.BirthDate); err != nil || d.Year() < 1900 || d.After(time.Now()) {
+			c.add("birth_date", "profile.error.invalid")
+		}
+	}
+	c.list("work_countries", w.WorkCountries)
 	c.text("summary", p.Summary, maxLong)
 	c.list("skills", p.Skills)
 	c.list("certifications", p.Certifications)
@@ -237,7 +276,7 @@ func WebURL(v string) string {
 
 // fields addresses the profile's text and yes/no facts by the keys the planner uses ("personal.city",
 // "work.years_total"); a yes/no fact has b set.
-func (p *Profile) fields(key string) (s *string, b *bool) {
+func (p *Profile) fields(key string) (s *string, b *Tri) {
 	pe, w := &p.Personal, &p.Work
 	switch key {
 	case "personal.first_name":
@@ -282,6 +321,18 @@ func (p *Profile) fields(key string) (s *string, b *bool) {
 		return &w.DriversLicense, nil
 	case "work.workplace_preferred":
 		return &w.WorkplacePreferred, nil
+	case "personal.salutation":
+		return &pe.Salutation, nil
+	case "personal.birth_date":
+		return &pe.BirthDate, nil
+	case "personal.nationality":
+		return &pe.Nationality, nil
+	case "work.office_days":
+		return &w.OfficeDays, nil
+	case "work.travel":
+		return &w.Travel, nil
+	case "work.heard_from":
+		return &w.HeardFrom, nil
 	case "work.work_authorized_eu":
 		return nil, &w.WorkAuthorizedEU
 	case "work.needs_sponsorship":
@@ -292,15 +343,15 @@ func (p *Profile) fields(key string) (s *string, b *bool) {
 	return nil, nil
 }
 
-// Fact returns a text or yes/no fact ("true" or "false") by its planner key; yesNo reports a yes/no fact and ok
-// a known key.
+// Fact returns a text or yes/no fact ("true", "false" or "" when not answered) by its planner key; yesNo reports a
+// yes/no fact and ok a known key.
 func (p Profile) Fact(key string) (v string, yesNo, ok bool) {
 	s, b := p.fields(key)
 	switch {
 	case s != nil:
 		return *s, false, true
 	case b != nil:
-		return map[bool]string{true: "true", false: "false"}[*b], true, true
+		return b.Fact(), true, true
 	}
 	return "", false, false
 }
@@ -314,7 +365,7 @@ func (p *Profile) SetFact(key, value string) bool {
 		*s = strings.TrimSpace(value)
 		return true
 	case b != nil && (value == "true" || value == "false"):
-		*b = value == "true"
+		*b = map[string]Tri{"true": Yes, "false": No}[value]
 		return true
 	}
 	return false
