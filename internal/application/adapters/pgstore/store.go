@@ -20,6 +20,7 @@ import (
 
 	"github.com/1xxn/getafjob/internal/application"
 	"github.com/1xxn/getafjob/internal/application/adapters/pgstore/q"
+	"github.com/1xxn/getafjob/internal/platform/applymode"
 	"github.com/1xxn/getafjob/internal/platform/db"
 )
 
@@ -302,7 +303,11 @@ func (s *Store) Candidate(ctx context.Context, userID uuid.UUID, jobID int64) (c
 		for _, st := range states {
 			c.SameJob = append(c.SameJob, application.State(st))
 		}
-		c.CompanyApplied, err = qs.CompanySubmits(ctx, q.CompanySubmitsParams{UserID: userID, JobID: jobID})
+		if c.CompanyApplied, err = qs.CompanySubmits(ctx, q.CompanySubmitsParams{UserID: userID, JobID: jobID}); err != nil {
+			return err
+		}
+		n, err := qs.CompanyOpen(ctx, q.CompanyOpenParams{UserID: userID, JobID: jobID})
+		c.CompanyOpen = int(n)
 		return err
 	})
 	return c, err
@@ -894,7 +899,7 @@ func (s *Store) PlannerCandidates(ctx context.Context, userID uuid.UUID, minScor
 	}
 	score := int16(minScore)
 	err = s.user(ctx, userID, func(qs *q.Queries) error {
-		rows, err := qs.PlannerCandidates(ctx, q.PlannerCandidatesParams{UserID: userID, MinScore: score})
+		rows, err := qs.PlannerCandidates(ctx, q.PlannerCandidatesParams{UserID: userID, MinScore: score, Portals: applymode.Portals()})
 		if err != nil {
 			return err
 		}
@@ -914,7 +919,7 @@ func (s *Store) PlannerReach(ctx context.Context, userID uuid.UUID, minScore int
 	}
 	score := int16(minScore)
 	err = s.user(ctx, userID, func(qs *q.Queries) error {
-		c, err := qs.PlannerReach(ctx, q.PlannerReachParams{UserID: userID, MinScore: score})
+		c, err := qs.PlannerReach(ctx, q.PlannerReachParams{UserID: userID, MinScore: score, Portals: applymode.Portals()})
 		n = int(c)
 		return err
 	})

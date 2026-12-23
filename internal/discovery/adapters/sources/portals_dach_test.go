@@ -2,6 +2,7 @@ package sources_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -138,6 +139,29 @@ func TestStepStone(t *testing.T) {
 		p.URL != "https://www.stepstone.de/stellenangebote--Platform-Engineer-Muster-GmbH--100-inline.html" ||
 		p.Workplace != discovery.WorkplaceHybrid || p.Description != "Kubernetes betreiben." || !discovery.ValidPosting(p) {
 		t.Errorf("posting = %+v", p)
+	}
+}
+
+// A page without the result state is a check page, not an empty result: the source is down and says so. A result page
+// without jobs is no error.
+func TestStepStoneCheckPage(t *testing.T) {
+	for page, want := range map[string]string{
+		"<html><body>One moment, please</body></html>": sources.BotCheck,
+		`<html><script>window.__PRELOADED_STATE__["app-unifiedResultlist"] = {"searchResults":{"items":[]}};</script></html>`: "",
+	} {
+		rc := &recorder{page: func(*http.Request) (int, string) { return http.StatusOK, page }}
+		s := sources.NewStepStone(rc.client(), []string{"Platform Engineer"}, []string{"www.stepstone.de"})
+		s.Pause = 0
+		_, err := s.Fetch(context.Background())
+		var se *discovery.SourceError
+		if got := ""; errors.As(err, &se) {
+			got = se.Code
+			if got != want {
+				t.Errorf("code %q, want %q", got, want)
+			}
+		} else if err != nil || want != "" {
+			t.Errorf("err = %v, want code %q", err, want)
+		}
 	}
 }
 

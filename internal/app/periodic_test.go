@@ -40,41 +40,30 @@ func TestWatchWaitsForTheFirstCrawl(t *testing.T) {
 	}
 }
 
-// A scheduled crawl does nothing before the first crawl someone started has finished (#507).
-func TestScheduledCrawlWaitsForTheFirstOne(t *testing.T) {
-	done, readErr := false, error(nil)
-	w := &crawlWorker{logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		crawled: func(context.Context) (bool, error) { return done, readErr }}
-	// svc is nil: touching it would panic, so a nil error shows the crawl was skipped.
-	if err := w.Work(t.Context(), &river.Job[CrawlArgs]{Args: CrawlArgs{}}); err != nil {
-		t.Fatalf("scheduled crawl before the first: %v", err)
-	}
-	readErr = errors.New("db down")
-	if err := w.Work(t.Context(), &river.Job[CrawlArgs]{Args: CrawlArgs{}}); !errors.Is(err, readErr) {
-		t.Fatalf("read error = %v", err)
-	}
-}
-
-// The scheduled crawl is due an interval after the last crawl started, whenever the worker came up (#800): never
-// before the first crawl, and not while one waits or runs.
+// The scheduled crawl is due an interval after the last crawl started, whenever the worker came up (#800), and not
+// while one waits or runs. The first one starts as soon as a user looks for something, without a button.
 func TestCrawlDue(t *testing.T) {
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
 	cases := []struct {
 		name       string
 		last       time.Time
 		ok, busy   bool
+		wanted     bool
 		wantInsert bool
 	}{
-		{"no crawl yet", time.Time{}, false, false, false},
-		{"started recently", now.Add(-5 * time.Hour), true, false, false},
-		{"due", now.Add(-6 * time.Hour), true, false, true},
-		{"overdue after a restart", now.Add(-17 * time.Hour), true, false, true},
-		{"crawl waits or runs", now.Add(-7 * time.Hour), true, true, false},
+		{"nobody looks for anything", time.Time{}, false, false, false, false},
+		{"first titles", time.Time{}, false, false, true, true},
+		{"first crawl waits or runs", time.Time{}, false, true, true, false},
+		{"started recently", now.Add(-5 * time.Hour), true, false, true, false},
+		{"due", now.Add(-6 * time.Hour), true, false, true, true},
+		{"overdue after a restart", now.Add(-17 * time.Hour), true, false, true, true},
+		{"crawl waits or runs", now.Add(-7 * time.Hour), true, true, true, false},
 	}
 	for _, c := range cases {
 		var inserted []river.JobArgs
 		w := &crawlDueWorker{interval: 6 * time.Hour, now: func() time.Time { return now },
 			last:   func(context.Context) (time.Time, bool, error) { return c.last, c.ok, nil },
+			wanted: func(context.Context) (bool, error) { return c.wanted, nil },
 			busy:   func(context.Context) (bool, error) { return c.busy, nil },
 			insert: func(_ context.Context, a river.JobArgs) error { inserted = append(inserted, a); return nil }}
 		if err := w.Work(t.Context(), &river.Job[CrawlDueArgs]{}); err != nil {

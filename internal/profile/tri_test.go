@@ -2,8 +2,15 @@ package profile
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 )
+
+func TestNewTitles(t *testing.T) {
+	if got := newTitles([]string{"DevOps Engineer", "SRE"}, []string{"devops engineer", "Platform Engineer"}); !slices.Equal(got, []string{"Platform Engineer"}) {
+		t.Errorf("new titles = %v", got)
+	}
+}
 
 // Profiles stored before a yes/no fact could be unanswered hold booleans; their false was never an answer.
 func TestTriReadsOldProfiles(t *testing.T) {

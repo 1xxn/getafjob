@@ -107,6 +107,18 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			logger.WarnContext(ctx, "matching not queued", "err", err)
 		}
 		next.Answered(ctx, userID)
+	}).WithOnTitles(func(ctx context.Context, _ uuid.UUID, titles []string) {
+		// The first titles start the first crawl, new ones a search of their own. Both follow the schedule's switch.
+		if cfg.CrawlInterval > 0 {
+			if _, err := inserter.Insert(context.WithoutCancel(ctx), CrawlDueArgs{}, nil); err != nil {
+				logger.WarnContext(ctx, "crawl check not queued", "err", err)
+			}
+		}
+		if cfg.WatchInterval > 0 {
+			if _, err := inserter.Insert(context.WithoutCancel(ctx), WatchArgs{Titles: titles}, nil); err != nil {
+				logger.WarnContext(ctx, "search for new titles not queued", "err", err)
+			}
+		}
 	})
 	sealedFiles := blob.NewSealed(files, env)
 	docs := profile.NewDocuments(pstore, sealedFiles, env)
@@ -251,7 +263,7 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	go progress.run(ctx, progressEvery)
 	river.AddWorker(workers, &crawlWorker{svc: discovery.NewService(store).WithImportChecker(recheck).WithProgress(progress.report), boards: store, states: store, catalog: store, client: client, portals: cfg.PortalSearches,
 		terms: preferenceTerms(pstore, logger), logger: logger, timeout: 90 * time.Minute, metrics: metrics,
-		notify: pageNotifier(pool, logger), crawled: crawled, latest: store.LatestJobID})
+		notify: pageNotifier(pool, logger), latest: store.LatestJobID})
 	river.AddWorker(workers, &watchWorker{svc: discovery.NewService(store).WithProgress(progress.report), boards: store, client: client,
 		terms: preferenceTerms(pstore, logger), portals: cfg.PortalSearches, crawled: crawled, logger: logger})
 	waiting := crawlWaiting(pool)
@@ -260,8 +272,10 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		waiting: waiting})
 	busy := crawlBusy(pool)
 	if cfg.CrawlInterval > 0 {
+		terms := preferenceTerms(pstore, logger)
 		river.AddWorker(workers, &crawlDueWorker{interval: cfg.CrawlInterval, last: store.LatestCrawlStart, busy: busy,
-			now: time.Now})
+			wanted: func(ctx context.Context) (bool, error) { t, err := terms(ctx); return len(t.Queries) > 0, err },
+			now:    time.Now})
 	}
 	river.AddWorker(workers, &tenantsWorker{index: sources.NewCommonCrawl(client), store: store, logger: logger,
 		crawled: crawled, waiting: busy})

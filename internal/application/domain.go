@@ -135,6 +135,8 @@ type Candidate struct {
 	SameJob []State
 	// CompanyApplied are the times the user's applications to the company were sent.
 	CompanyApplied []time.Time
+	// CompanyOpen counts the user's other applications to the company that are still on their way.
+	CompanyOpen int
 }
 
 // Guard returns nil when an application may start.
@@ -160,6 +162,15 @@ func Guard(c Candidate, now time.Time) error {
 		return ErrCompanyWindow
 	}
 	return nil
+}
+
+// GuardQueue is Guard for the autopilot's choice: what is already on its way to a company counts, so it does not
+// queue more than the limit lets out later.
+func GuardQueue(c Candidate, now time.Time) error {
+	for range c.CompanyOpen {
+		c.CompanyApplied = append(c.CompanyApplied, now)
+	}
+	return Guard(c, now)
 }
 
 // NavCounts are the numbers the navigation shows next to its items.

@@ -81,7 +81,7 @@ func (s *Service) planUser(ctx context.Context, u uuid.UUID) (int, error) {
 			errs = append(errs, err)
 			continue
 		}
-		if Guard(cand, now) != nil {
+		if GuardQueue(cand, now) != nil {
 			continue
 		}
 		if _, _, err := s.Queue(ctx, u, c.JobID); err != nil {

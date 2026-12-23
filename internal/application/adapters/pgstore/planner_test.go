@@ -178,3 +178,57 @@ func TestPgstorePlannerAndPacing(t *testing.T) {
 		t.Errorf("Lease got job %d, want j2 (%d)", l2.JobID, j2)
 	}
 }
+
+// The autopilot picks only jobs a run can finish: no job boards without a form, no LinkedIn without Easy Apply. Of
+// equally good ones the newest goes first, and one company gets no more than it may get in the window.
+func TestPlannerPicksJobsWithAForm(t *testing.T) {
+	pool, st, svc, now := setup(t)
+	ctx := t.Context()
+	u := user(t, pool, "max@example.org")
+	autopilot(t, svc, u)
+	add := func(url, company string, age time.Duration) int64 {
+		t.Helper()
+		id := jobAt(t, pool, url, company, url)
+		if err := db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, "UPDATE jobs SET first_seen = $2 WHERE id = $1", id, now.Add(-age)); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `INSERT INTO matches (user_id, job_id, score, decision, rules, computed_at)
+				VALUES ($1, $2, 90, 'match', 0, $3)`, u, id, *now)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	older := add("https://jobs.example.org/1", "Acme", 48*time.Hour)
+	newer := add("https://jobs.example.org/2", "Muster", time.Hour)
+	add("https://www.stepstone.de/stellenangebote--3", "Beispiel", time.Hour)
+	add("https://de.linkedin.com/jobs/view/4", "Probe", time.Hour)
+	cands, err := st.PlannerCandidates(ctx, u, 60)
+	if err != nil || len(cands) != 2 || cands[0].JobID != newer || cands[1].JobID != older {
+		t.Fatalf("candidates = %+v, %v; want the newer, then the older form", cands, err)
+	}
+	if n, err := st.PlannerReach(ctx, u, 60); err != nil || n != 2 {
+		t.Fatalf("reach = %d, %v", n, err)
+	}
+	for _, url := range []string{"5", "6", "7"} {
+		add("https://jobs.example.org/"+url, "Acme", 24*time.Hour)
+	}
+	if _, err := svc.PlanFor(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	items, err := svc.QueueItems(ctx, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acme := 0
+	for _, it := range items {
+		if it.Company == "Acme" {
+			acme++
+		}
+	}
+	if acme != application.CompanyLimit || len(items) != application.CompanyLimit+1 {
+		t.Fatalf("%d queued, %d at Acme; want %d there", len(items), acme, application.CompanyLimit)
+	}
+}

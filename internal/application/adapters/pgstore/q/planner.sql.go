@@ -24,6 +24,25 @@ func (q *Queries) ActiveApplicationsCount(ctx context.Context, userID uuid.UUID)
 	return count, err
 }
 
+const companyOpen = `-- name: CompanyOpen :one
+SELECT count(*) FROM applications a JOIN jobs j ON j.id = a.job_id
+WHERE a.user_id = $1 AND a.job_id <> $2 AND a.state IN ('queued', 'running', 'needs_input')
+  AND lower(j.company) = lower((SELECT x.company FROM jobs x WHERE x.id = $2))
+`
+
+type CompanyOpenParams struct {
+	UserID uuid.UUID
+	JobID  int64
+}
+
+// The user's other applications to the same company that are still on their way.
+func (q *Queries) CompanyOpen(ctx context.Context, arg CompanyOpenParams) (int64, error) {
+	row := q.db.QueryRow(ctx, companyOpen, arg.UserID, arg.JobID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const planUsers = `-- name: PlanUsers :many
 
 SELECT u.id
@@ -59,25 +78,31 @@ const plannerCandidates = `-- name: PlannerCandidates :many
 SELECT j.id, m.score
 FROM matches m
 JOIN jobs j ON j.id = m.job_id
+LEFT JOIN autonomy_settings s ON s.user_id = m.user_id
+CROSS JOIN LATERAL (SELECT lower(coalesce(substring(coalesce(nullif(j.apply_url, ''), j.url) from '^[a-zA-Z]+://([^/:?#]+)'), '')) AS host) h
 WHERE m.user_id = $1
   AND m.score >= $2::smallint
   AND m.decision = 'match'
   AND j.status = 'open'
-  -- Email applications are never run (#159); the user applies by mail and marks the job.
+  -- Applications by mail are never run (#159). Pages of job boards show the posting without a form, LinkedIn and
+  -- Indeed take one only through Easy Apply: a run there would end without an application.
   AND coalesce(j.apply_url, '') NOT ILIKE 'mailto:%'
+  AND NOT EXISTS (SELECT 1 FROM unnest($3::text[]) p WHERE h.host = p OR h.host LIKE '%.' || p)
+  AND (coalesce(s.easy_apply_enabled, false) OR h.host !~ '(^|\.)(linkedin|indeed)\.com$')
   AND NOT EXISTS (
     SELECT 1 FROM applications a
     WHERE a.user_id = $1
       AND a.job_id = j.id
       AND a.state NOT IN ('discovered', 'matched')
   )
-ORDER BY m.score DESC, j.id ASC
+ORDER BY m.score DESC, j.first_seen DESC, j.id
 LIMIT 50
 `
 
 type PlannerCandidatesParams struct {
 	UserID   uuid.UUID
 	MinScore int16
+	Portals  []string
 }
 
 type PlannerCandidatesRow struct {
@@ -85,9 +110,9 @@ type PlannerCandidatesRow struct {
 	Score int16
 }
 
-// Jobs matching the user's criteria, ordered by score descending.
+// Jobs the autopilot can apply to on its own: best fit first, of equal ones the newest.
 func (q *Queries) PlannerCandidates(ctx context.Context, arg PlannerCandidatesParams) ([]PlannerCandidatesRow, error) {
-	rows, err := q.db.Query(ctx, plannerCandidates, arg.UserID, arg.MinScore)
+	rows, err := q.db.Query(ctx, plannerCandidates, arg.UserID, arg.MinScore, arg.Portals)
 	if err != nil {
 		return nil, err
 	}
@@ -110,11 +135,17 @@ const plannerReach = `-- name: PlannerReach :one
 SELECT count(*)
 FROM matches m
 JOIN jobs j ON j.id = m.job_id
+LEFT JOIN autonomy_settings s ON s.user_id = m.user_id
+CROSS JOIN LATERAL (SELECT lower(coalesce(substring(coalesce(nullif(j.apply_url, ''), j.url) from '^[a-zA-Z]+://([^/:?#]+)'), '')) AS host) h
 WHERE m.user_id = $1
   AND m.score >= $2::smallint
   AND m.decision = 'match'
   AND j.status = 'open'
+  -- Applications by mail are never run (#159). Pages of job boards show the posting without a form, LinkedIn and
+  -- Indeed take one only through Easy Apply: a run there would end without an application.
   AND coalesce(j.apply_url, '') NOT ILIKE 'mailto:%'
+  AND NOT EXISTS (SELECT 1 FROM unnest($3::text[]) p WHERE h.host = p OR h.host LIKE '%.' || p)
+  AND (coalesce(s.easy_apply_enabled, false) OR h.host !~ '(^|\.)(linkedin|indeed)\.com$')
   AND NOT EXISTS (
     SELECT 1 FROM applications a
     WHERE a.user_id = $1
@@ -126,11 +157,12 @@ WHERE m.user_id = $1
 type PlannerReachParams struct {
 	UserID   uuid.UUID
 	MinScore int16
+	Portals  []string
 }
 
 // How many jobs PlannerCandidates could choose from at this score, without its limit (#618).
 func (q *Queries) PlannerReach(ctx context.Context, arg PlannerReachParams) (int64, error) {
-	row := q.db.QueryRow(ctx, plannerReach, arg.UserID, arg.MinScore)
+	row := q.db.QueryRow(ctx, plannerReach, arg.UserID, arg.MinScore, arg.Portals)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
