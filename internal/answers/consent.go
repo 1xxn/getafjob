@@ -102,7 +102,7 @@ func (Mandate) Solve(_ context.Context, k Knowledge, qs []Question) ([]*Answer, 
 			continue
 		}
 		if v, ok := accept(q); ok {
-			out[i] = &Answer{Value: v, Method: MethodConsent, Basis: string(c)}
+			out[i] = &Answer{Value: v, Method: MethodConsent, Basis: Basis("consent:" + string(c))}
 		}
 	}
 	return out, nil

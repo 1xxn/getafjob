@@ -18,7 +18,7 @@ func (Same) Solve(_ context.Context, k Knowledge, qs []Question) ([]*Answer, err
 				continue
 			}
 			if v, ok := pick(q, s.Answer); ok {
-				out[i] = &Answer{Value: v, Method: MethodBank, Basis: s.Question}
+				out[i] = &Answer{Value: v, Method: MethodBank, Basis: savedPrefix + s.Question}
 			}
 			break
 		}

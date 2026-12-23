@@ -1,0 +1,395 @@
+package answers
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+)
+
+var (
+	employerRx = regexp.MustCompile(`^((what|who) is )?((the )?name of )?(your )?((current|present|most recent|last|latest|currently|aktueller?|derzeitiger?|letzter?)( (or|and|oder|bzw))? ?)+(or most recent |or last |or previous |previous |most recent )?(your )?(employer|company|company name|organi[sz]ation|arbeitgeber|firma|unternehmen)( name)?$|^where (have|do) you (most recently worked|currently work)$`)
+	jobTitleRx = regexp.MustCompile(`^(what is )?(your )?((current|present|most recent|last|latest|aktuelle\w*|derzeitige\w*|letzte\w*)( (or|and|oder|bzw))? ?)+(or most recent |or previous |previous |most recent )?(job title|title|position|role|job|jobtitel|berufsbezeichnung|stellenbezeichnung|rolle)$|^(headline|job title|aktuelle position|current position)$`)
+)
+
+// currentJob answers the present or last employer and title.
+func currentJob(p *person, r *reading) (*Answer, bool) {
+	label := strings.TrimSpace(match("( required| optional)$").ReplaceAllString(r.ask, ""))
+	label = strings.ReplaceAll(label, "current most recent", "current or most recent")
+	label = match(`^what is the name of your `).ReplaceAllString(label, "")
+	employer, title := employerRx.MatchString(label), jobTitleRx.MatchString(label)
+	if !employer && !title {
+		return nil, false
+	}
+	if !r.free() || r.q.Input == "date" || notOwnRx.MatchString(words(r.q.Section)) {
+		return nil, true
+	}
+	s, ok := p.current()
+	if !ok && has(label, `\b(recent|last|latest|previous|letzte\w*)\b`) || !ok && label == "headline" {
+		s, ok = p.latest()
+	}
+	switch {
+	case ok && employer:
+		return derived(s.Name, true, "work")
+	case ok:
+		return derived(s.Title, true, "work")
+	case len(p.work) > 0:
+		return nil, true // no job at the moment
+	case employer:
+		return derived(p.fact("work.current_employer"), true, "fact:work.current_employer")
+	}
+	return derived(p.fact("work.current_title"), true, "fact:work.current_title")
+}
+
+var (
+	workedRx   = regexp.MustCompile(`\b(worked|work|working|employed|employee|employment|intern(ed)?|contract(ed|or)|consult(ed|ant)|provided services|beschaeftigt|gearbeitet|angestellt|taetig|associate)\b`)
+	pastWorkRx = regexp.MustCompile(`\b(ever|before|previous(ly)?|past|former(ly)?|currently|current|in the last|over the last|within the|bereits|schon|frueher|jemals|are you (an|a))\b`)
+	// aroundRx: about others, about using the company's product, or about a kind of company.
+	aroundRx  = regexp.MustCompile(`\b(experience|used|using|product|customers?|partners?|suppliers?|vendors?|competitors?|friends?|anyone|someone|know|start ?ups?|scale ?ups?|authori[sz]\w*|authori[sz]ation|sponsor\w*|legally|remotely|office|days|willing|when|why|what|where|how many|how long|permit|government|union|references?|reason for leaving)\b`)
+	appliedRx = regexp.MustCompile(`\b(applied|apply|interview\w*|hiring process|application|beworben|considered|bewerbung)\b`)
+	hereRx    = regexp.MustCompile(`\b(with us|for us|at us|here|our (company|organi[sz]ation|firm|group)|this (company|organi[sz]ation|employer)|the company|bei uns|fuer uns|unserem unternehmen|unserer firma)\b`)
+	legalRx   = regexp.MustCompile(`\b(gmbh|ag|se|kg|co|ug|inc|ltd|llc|plc|corp|corporation|limited|holding|group|gruppe|bv|b v|nv|n v|sa|s a|ab|oy|as|mbh|ev|e v|the|international|deutschland|germany|technologies|technology|software|labs|company)\b`)
+)
+
+// companyKey is the name of a company without its legal form.
+func companyKey(name string) string {
+	w := words(name)
+	if k := strings.Join(strings.Fields(legalRx.ReplaceAllString(w, " ")), " "); k != "" {
+		return k
+	}
+	return w
+}
+
+// names reports whether a normalized text names the company.
+func namesCompany(text, name string) bool {
+	k := companyKey(name)
+	if k == "" {
+		return false
+	}
+	return strings.Contains(" "+text+" ", " "+k+" ") || len(k) >= 5 && strings.Contains(strings.ReplaceAll(text, " ", ""), strings.ReplaceAll(k, " ", ""))
+}
+
+// employedHere answers whether the user worked for the employer before, from their positions.
+func employedHere(p *person, r *reading) (*Answer, bool) {
+	company := p.k.Job.Company
+	ours := hereRx.MatchString(r.ask) || namesCompany(r.ask, company)
+	worked, applied := workedRx.MatchString(r.ask), appliedRx.MatchString(r.ask)
+	if !ours || !pastWorkRx.MatchString(r.ask) || !worked && !applied || aroundRx.MatchString(withoutCompany(r.ask, company)) {
+		return nil, false
+	}
+	if !r.q.Choice() && !r.free() || !r.q.Choice() && !has(r.ask, `^(have|has|are|were|do|did|hast|haben|warst|waren|bist|sind)\b`) {
+		return nil, true
+	}
+	before := slices.ContainsFunc(p.k.Applied, func(c string) bool { return companyKey(c) == companyKey(company) })
+	var here []stint
+	for _, s := range p.work {
+		if k := companyKey(s.Name); k != "" && (k == companyKey(company) || len(k) >= 3 && strings.Contains(" "+r.label+" ", " "+k+" ")) {
+			here = append(here, s)
+		}
+	}
+	switch {
+	case worked && len(here) > 0:
+		v, ok := r.yesNo(true, true)
+		return derived(v, ok, "work:"+here[0].Name)
+	case applied && before:
+		v, ok := r.yesNo(true, true)
+		return derived(v, ok, "applied")
+	case applied || len(p.work) == 0 || companyKey(company) == "":
+		return nil, true // only the user knows
+	}
+	if r.q.Choice() {
+		v, ok := r.only(func(_ int, o string) bool { return stance(o) < 0 })
+		return derived(v, ok, "work")
+	}
+	v, ok := r.yesNo(false, true)
+	return derived(v, ok, "work")
+}
+
+func withoutCompany(text, company string) string {
+	if k := companyKey(company); k != "" {
+		return strings.ReplaceAll(text, k, " ")
+	}
+	return text
+}
+
+// channel is a way to find a job, with the words that name it.
+type channel struct {
+	name string
+	rx   *regexp.Regexp
+}
+
+var channels = []channel{
+	{"linkedin", regexp.MustCompile(`\blinked ?in\b`)},
+	{"xing", regexp.MustCompile(`\bxing\b`)},
+	{"stepstone", regexp.MustCompile(`\bstep ?stone\b`)},
+	{"indeed", regexp.MustCompile(`\bindeed\b`)},
+	{"glassdoor", regexp.MustCompile(`\bglassdoor\b`)},
+	{"agency", regexp.MustCompile(`\b(agentur fuer arbeit|arbeitsagentur|arbeitsamt|bundesagentur\w*|federal employment agency)\b`)},
+	{"employee", regexp.MustCompile(`\b(employee|mitarbeiter\w*|referral|referred|team ?member|empfehlung eines|refer\w*|cooptation)\b`)},
+	{"friend", regexp.MustCompile(`\b(friends?|freund\w*|bekannte\w*|word of mouth|family|persoenliche empfehlung|empfehlung|recommendation|colleague|network|netzwerk)\b`)},
+	{"website", regexp.MustCompile(`\b((career|careers|karriere|company|our|unsere|unternehmens?|corporate|jobs) ?(web)?(page|pages|site|sites|website|websites|webseite|seite|seiten|portal)|website|web ?site|webseite|homepage|karriereseite|karriereportal|careers?)\b`)},
+	{"board", regexp.MustCompile(`\b(job ?(board|boards|portal|portals|boerse|boersen|search|site|sites|websites?|listing|ad)|jobboerse\w*|jobportal\w*|online ?jobportal\w*|stellen(portal|portale|boerse|boersen|anzeige)\w*|online job\w*|other job \w+)\b`)},
+	{"search", regexp.MustCompile(`\b(google|search engine|suchmaschine|suchergebnis\w*|online (research|search))\b`)},
+	{"event", regexp.MustCompile(`\b(events?|fair|messe|conference|konferenz|meetup|karrieremesse|jobmesse)\b`)},
+	{"social", regexp.MustCompile(`\b(social media|soziale\w* (medien|netzwerk\w*)|instagram|facebook|twitter|tiktok|youtube)\b`)},
+}
+
+func channelsOf(text string) []string {
+	var out []string
+	for _, c := range channels {
+		if c.rx.MatchString(text) {
+			out = append(out, c.name)
+		}
+	}
+	return out
+}
+
+// jobBoards are the sources that are no employer's own page, with their names in English and German.
+var jobBoards = map[string][2]string{
+	"linkedin": {"LinkedIn", "LinkedIn"}, "xing": {"XING", "XING"}, "stepstone": {"StepStone", "StepStone"}, "indeed": {"Indeed", "Indeed"},
+	"glassdoor": {"Glassdoor", "Glassdoor"}, "arbeitsagentur": {"Job board of the Federal Employment Agency (Germany)", "Jobbörse der Agentur für Arbeit"},
+	"arbeitnow": {"Job board (Arbeitnow)", "Jobbörse (Arbeitnow)"}, "himalayas": {"Job board (Himalayas)", "Jobbörse (Himalayas)"},
+	"berlinstartupjobs": {"Job board (Berlin Startup Jobs)", "Jobbörse (Berlin Startup Jobs)"}, "servicebund": {"Job board (service.bund.de)", "Stellenbörse (service.bund.de)"},
+	"jobposting": {"Internet search", "Internetsuche"},
+}
+
+// jobChannel is how the job was found: the board it was listed on, else the employer's own page.
+func (p *person) jobChannel() (names [2]string, order []string) {
+	src, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(p.k.Job.Source)), ":")
+	if src == "" {
+		return names, nil
+	}
+	if b, ok := jobBoards[src]; ok {
+		switch src {
+		case "linkedin", "xing", "stepstone", "indeed", "glassdoor":
+			return b, []string{src, "board"}
+		case "arbeitsagentur":
+			return b, []string{"agency", "board"}
+		case "jobposting":
+			return b, []string{"search"}
+		}
+		return b, []string{"board"}
+	}
+	return [2]string{"Company website", "Karriereseite des Unternehmens"}, []string{"website"}
+}
+
+var (
+	heardRx = regexp.MustCompile(`\b(how (did|have) you (first )?(hear|heard|learn|learned|find|found|come across|discover|become aware|get to know)|how you (first )?(heard|found|learned)|where (did|have) you (first )?(hear|heard|find|found|see|seen|learn|learned|come across)|(wie|wodurch|woher|wo) .{0,60}(aufmerksam|erfahren|gefunden|gehoert|gestossen|entdeckt|kennst du|kennen sie)|aufmerksam geworden|(source|origin|quelle) of (your )?(the )?application|source of application|vacancy advertised|hear about us|referral source|bewerbungsquelle|how did you first hear)\b`)
+	referRx = regexp.MustCompile(`\b(refer(red)?|referral|empfohlen|angeworben|geworben)\b`)
+)
+
+func heardFrom(p *person, r *reading) (*Answer, bool) {
+	if !heardRx.MatchString(r.label) {
+		return nil, false
+	}
+	if has(r.label, `\b(who|wer|name of|von wem)\b`) || r.box() || r.q.Input == "date" {
+		return nil, true
+	}
+	said := p.fact("work.heard_from")
+	names, order := p.jobChannel()
+	basis := "job:source"
+	if said != "" {
+		basis, order = "fact:work.heard_from", channelsOf(words(said))
+	}
+	if !r.q.Choice() {
+		if said != "" {
+			return derived(said, true, basis)
+		}
+		return derived(r.say(names[0], names[1]), names[0] != "", basis)
+	}
+	if said != "" {
+		if v, ok := r.only(func(_ int, o string) bool { return o == words(said) }); ok {
+			return derived(v, true, basis)
+		}
+	}
+	for _, want := range order {
+		var hits []int
+		for i, o := range r.opts {
+			if slices.Contains(p.optionChannels(o), want) {
+				hits = append(hits, i)
+			}
+		}
+		if len(hits) > 1 { // "LinkedIn Jobs" before "LinkedIn InMail"
+			hits = slices.DeleteFunc(hits, func(i int) bool {
+				return !has(r.opts[i], `\b(jobs?|boards?|postings?|listings?|stellenanzeige|jobboerse\w*|advertisement|anzeige|careers? ?(page|site|website)?|karriereseite)\b`)
+			})
+		}
+		if len(hits) == 1 {
+			return derived(r.q.Options[hits[0]], true, basis)
+		}
+		if len(hits) > 1 {
+			return nil, true
+		}
+	}
+	if len(order) == 0 && said == "" {
+		return nil, true
+	}
+	v, ok := r.other()
+	return derived(v, ok, basis)
+}
+
+// optionChannels are the channels an option names; the employer's own name with "site" or "page" is its website.
+func (p *person) optionChannels(o string) []string {
+	out := channelsOf(o)
+	if namesCompany(o, p.k.Job.Company) && has(o, `\b(site|page|website|webseite|blog)\b`) && !slices.Contains(out, "website") && !strings.Contains(o, "linkedin") {
+		out = append(out, "website")
+	}
+	if slices.Contains(out, "board") && slices.Contains(out, "website") && has(o, `\bjob (sites?|websites?)\b|\bother\b`) {
+		out = slices.DeleteFunc(out, func(c string) bool { return c == "website" })
+	}
+	return out
+}
+
+// referral answers "were you referred": the autopilot found the job itself, so nobody did, unless the user says so.
+func referral(p *person, r *reading) (*Answer, bool) {
+	if !referRx.MatchString(r.ask) || heardRx.MatchString(r.label) || rightsRx.MatchString(r.ask) {
+		return nil, false
+	}
+	asksYesNo := has(r.ask, `^(were|was|are|did|have|has|is|wurde\w*|bist|hat|haben)\b`)
+	if !asksYesNo || has(r.ask, `\b(senior leader|decision|client|vendor|refer (you|me) to (a|your))\b`) {
+		return nil, true
+	}
+	via := channelsOf(words(p.fact("work.heard_from")))
+	if slices.Contains(via, "employee") || slices.Contains(via, "friend") || p.fact("work.heard_from") == "" && p.k.Job.Source == "" {
+		return nil, true
+	}
+	basis := "job:source"
+	if len(via) > 0 {
+		basis = "fact:work.heard_from"
+	}
+	v, ok := r.yesNo(false, false)
+	return derived(v, ok, basis)
+}
+
+// Education.
+
+// Ranks of degrees.
+const (
+	degreeSchool = iota + 1
+	degreeVocational
+	degreeBachelor
+	degreeMaster
+	degreeDoctor
+)
+
+var degreeRxs = []struct {
+	rank int
+	rx   *regexp.Regexp
+}{
+	{degreeDoctor, regexp.MustCompile(`\b(ph ?d|doctor\w*|doktor\w*|promotion|dr( rer| ing| phil)?|dphil)\b`)},
+	{degreeMaster, regexp.MustCompile(`\b(master\w*|m ?sc|msc|m a|ma|m eng|meng|mba|m ed|magister|diplom(?:informatik\w*|ingenieur\w*)?|dipl( \w+)?|staatsexamen|post ?grad\w*|laurea magistrale)\b`)},
+	{degreeBachelor, regexp.MustCompile(`\b(bachelor\w*|b ?sc|bsc|b a|ba|b eng|beng|undergraduate|licenciatura|laurea)\b`)},
+	{degreeVocational, regexp.MustCompile(`\b(ausbildung|berufsausbildung|fachinformatik\w*|ihk|apprenticeship|vocational|associate\w*|techniker|meister|higher national|lehre|geselle\w*)\b`)},
+	{degreeSchool, regexp.MustCompile(`\b(abitur|\w*hochschulreife|high ?school|secondary|a levels?|gcse|realschul\w*|mittlere reife|hauptschul\w*|fachabitur|matura|schulabschluss)\b`)},
+}
+
+func degreeRank(text string) int {
+	for _, d := range degreeRxs {
+		if d.rx.MatchString(text) {
+			return d.rank
+		}
+	}
+	return 0
+}
+
+// finished returns the highest completed degree.
+func (p *person) finished() (Station, int, bool) {
+	var best Station
+	rank := 0
+	for _, e := range p.k.Education {
+		if e.Current {
+			continue
+		}
+		if end, ok := month(e.End); ok && end.After(p.now) {
+			continue
+		}
+		if n := degreeRank(words(e.degree())); n > rank {
+			best, rank = e, n
+		}
+	}
+	return best, rank, rank > 0
+}
+
+func (s Station) degree() string {
+	if s.Degree != "" {
+		return s.Degree
+	}
+	return s.Title
+}
+
+var (
+	highestRx = regexp.MustCompile(`\b((highest|hoechste\w*|hoogst\w*) .{0,30}(education|degree|qualification|abschluss|bildungsabschluss|opleiding|bildungsgrad)|(current )?level of education|education level|bildungsabschluss|hoechster abschluss|^degree$|^abschluss$|akademischer grad)\b`)
+	fieldRx   = regexp.MustCompile(`^(what (is|was) your )?(field of study|major|studiengang|studienfach|fachrichtung|corso di laurea|course of study|degree subject|area of study)$`)
+	schoolRx  = regexp.MustCompile(`^((what|which) (is|was) (the name of )?your )?(university|universitaet|hochschule|school|universita|alma mater|name of (your )?(university|school)|institution)$`)
+	studentRx = regexp.MustCompile(`\b(enrolled|student|studierst|studieren|immatrikuliert|eingeschrieben|currently studying)\b`)
+	haveRx    = regexp.MustCompile(`^(do you (have|hold|possess)|have you (completed|obtained)|hast du|haben sie|verfuegst du|besitzt du) .{0,40}\b(degree|abschluss|studium|bachelor|master|phd|promotion)\b`)
+)
+
+func education(p *person, r *reading) (*Answer, bool) {
+	switch {
+	case highestRx.MatchString(r.ask) && !has(r.ask, `\b(grade|gpa|note)\b`):
+		best, rank, ok := p.finished()
+		if !ok {
+			return nil, true
+		}
+		basis := "education:" + best.Name
+		if !r.q.Choice() {
+			v := best.degree()
+			if best.Field != "" {
+				v += ", " + best.Field
+			}
+			return derived(v, r.free(), basis)
+		}
+		diploma := has(words(best.degree()), `\bdipl`)
+		if diploma {
+			if v, ok := r.only(func(_ int, o string) bool { return has(o, `^dipl`) }); ok {
+				return derived(v, true, basis)
+			}
+		}
+		v, ok := r.only(func(_ int, o string) bool {
+			return degreeRank(o) == rank && !has(o, `\b(student|ongoing|current\w*|pursuing|studying|laufend\w*|some)\b`) && (diploma || !has(o, `^dipl`))
+		})
+		return derived(v, ok, basis)
+	case fieldRx.MatchString(r.ask), schoolRx.MatchString(r.ask):
+		best, _, ok := p.finished()
+		if !ok || !r.free() || r.q.Input == "date" {
+			return nil, true
+		}
+		if fieldRx.MatchString(r.ask) {
+			return derived(best.Field, true, "education:"+best.Name)
+		}
+		return derived(best.Name, true, "education:"+best.Name)
+	case studentRx.MatchString(r.ask) && r.simplePolar() && has(r.ask, `^(are|bist|sind) .{0,40}\b(enrolled|student|studying|immatrikuliert|eingeschrieben)\b`) && !has(r.ask, `\b(or|oder|internship|duration)\b.*\b(looking|internship|semester)\b`):
+		if len(p.k.Education) == 0 {
+			return nil, true
+		}
+		now := slices.ContainsFunc(p.k.Education, func(e Station) bool { return e.Current })
+		if !now && slices.ContainsFunc(p.k.Education, func(e Station) bool { _, ok := month(e.End); return !ok }) {
+			return nil, true
+		}
+		v, ok := r.yesNo(now, false)
+		return derived(v, ok, "education")
+	case haveRx.MatchString(r.ask):
+		best, rank, ok := p.finished()
+		want := 0
+		if r.simplePolar() {
+			want = degreeRank(r.ask)
+			if want == 0 && has(r.ask, `\b(university|college|academic|hochschul\w*|universitaets\w*|abgeschlossenes studium)\b`) {
+				want = degreeBachelor
+			}
+		}
+		if !ok || want == 0 || rank < want || has(r.ask, `\b(law|medicine|related|relevant|in (?:a )?\w+)\b`) && !p.degreeIn(best, r.ask) {
+			return nil, true
+		}
+		v, okV := r.yesNo(true, false)
+		return derived(v, okV, "education:"+best.Name)
+	}
+	return nil, false
+}
+
+// degreeIn reports whether a question that wants a field names the user's.
+func (p *person) degreeIn(s Station, ask string) bool {
+	if f := words(s.Field); f != "" && strings.Contains(" "+ask+" ", " "+f+" ") {
+		return true
+	}
+	return !has(ask, `\b(law|medicine|related|relevant)\b|\bin (a )?(\w+)`) || has(ask, `\bin (the )?process\b`)
+}
