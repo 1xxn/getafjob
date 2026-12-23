@@ -133,7 +133,7 @@ templ SetupPage(d SetupData) {
 							@ui.Input(input(ctx, d.Form, "earliest_start", "text", "", 200))
 							@ui.Input(input(ctx, d.Form, "salary_expectation", "text", "", 200))
 						</div>
-						@ui.Checkbox(check(ctx, d.Form, "work_authorized_eu"))
+						@ui.Select(tri(ctx, d.Form, "work_authorized_eu"))
 						@ui.Textarea(tags(ctx, d.Form, "skills", 12000))
 						<h2>{ T(ctx, "setup.profile.stations") }</h2>
 						if len(d.Stations) == 0 {

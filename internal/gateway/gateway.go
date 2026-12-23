@@ -47,6 +47,18 @@ type Data interface {
 	Document(ctx context.Context, userID uuid.UUID, documentID string) ([]byte, error)
 }
 
+// Resolution is a value the server found for the question at Index; ID names what is stored about it.
+type Resolution struct {
+	Index  int
+	ID     uuid.UUID
+	Answer string
+}
+
+// Resolver finds the values of form questions the runner has none for. Questions it leaves out go to the user.
+type Resolver interface {
+	Resolve(ctx context.Context, userID, appID uuid.UUID, page string, qs []application.Question) ([]Resolution, error)
+}
+
 // Screenshots keeps run screenshots sealed per user (blob store).
 type Screenshots interface {
 	Put(ctx context.Context, userID uuid.UUID, key string, data []byte) error
@@ -59,11 +71,13 @@ type PortalSessionSaver interface {
 
 // Server implements the runner service.
 type Server struct {
-	Runs   *application.Runs
-	Apps   *application.Service
-	Data   Data
-	Shots  Screenshots
-	Secret string // shared by the server's runners; empty: no runner can register
+	Runs *application.Runs
+	Apps *application.Service
+	Data Data
+	// Answers answers form questions on the server (nil: all go to the user).
+	Answers Resolver
+	Shots   Screenshots
+	Secret  string // shared by the server's runners; empty: no runner can register
 	// HomeRunners accepts the keys of users' home runners (operator switch, ADR 0034); off, only the server's
 	// runners lease.
 	HomeRunners bool
@@ -71,9 +85,11 @@ type Server struct {
 	Notify      func(ctx context.Context, userID, appID uuid.UUID)
 	// NotifyApproval tells the user that a filled application waits for the approval (nil: no notice).
 	NotifyApproval func(ctx context.Context, userID, appID uuid.UUID)
-	ATSMetrics     *ats.Tracker
-	Portals        PortalSessionSaver
-	StepDuration   metric.Float64Histogram
+	// Ended is called when a run no longer works on an application, so the user's next ones can be planned.
+	Ended        func(ctx context.Context, userID uuid.UUID)
+	ATSMetrics   *ats.Tracker
+	Portals      PortalSessionSaver
+	StepDuration metric.Float64Histogram
 	// Paused, when set and true, hands out no run (maintenance mode, #518); runs already going are parked elsewhere.
 	Paused    func(ctx context.Context) bool
 	handoffs  sync.Map // map[uuid.UUID]*HandoffSession
@@ -370,7 +386,7 @@ func code(err error) error {
 	case errors.Is(err, application.ErrNeedsApproval):
 		return connect.NewError(connect.CodeAborted, err.Error())
 	case errors.Is(err, application.ErrExcluded), errors.Is(err, application.ErrDuplicate),
-		errors.Is(err, application.ErrCompanyWindow):
+		errors.Is(err, application.ErrCompanyWindow), errors.Is(err, application.ErrClosed):
 		return connect.NewError(connect.CodePermissionDenied, err.Error())
 	default:
 		return err
@@ -553,9 +569,24 @@ func (s *Server) Ask(ctx context.Context, req *runnerv1.AskRequest) (*runnerv1.A
 	}
 	defer s.runSteps.Delete(ref.RunID)
 	qs := req.GetQuestions()
-	if len(qs) == 0 || len(qs) > 50 {
+	if len(qs) == 0 || len(qs) > maxQuestions {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "between 1 and 50 questions")
 	}
+	if err := s.Runs.Ask(ctx, ref, questions(qs, 300)); err != nil {
+		return nil, code(err)
+	}
+	s.recordATSOutcome(ctx, ref, ats.OutcomeAsked)
+	if s.Notify != nil {
+		s.Notify(ctx, ref.UserID, ref.AppID)
+	}
+	s.ended(ctx, ref)
+	return &runnerv1.AskResponse{}, nil
+}
+
+const maxQuestions = 50
+
+// questions reads the runner's questions with everything the page wrote cut to a length; labels up to label bytes.
+func questions(qs []*runnerv1.Question, label int) []application.Question {
 	out := make([]application.Question, len(qs))
 	for i, q := range qs {
 		var opts []string
@@ -565,17 +596,54 @@ func (s *Server) Ask(ctx context.Context, req *runnerv1.AskRequest) (*runnerv1.A
 			}
 			opts = append(opts, clip(o, 200))
 		}
-		out[i] = application.Question{Kind: clip(q.GetKind(), 20), Label: clip(q.GetLabel(), 300),
-			Input: clip(q.GetInput(), 20), Options: opts}
+		out[i] = application.Question{Kind: clip(q.GetKind(), 20), Label: clip(q.GetLabel(), label), Input: clip(q.GetInput(), 20),
+			Options: opts, Hint: clip(q.GetHint(), 300), Section: clip(q.GetSection(), 100), Required: q.GetRequired(),
+			MaxLength: int(max(q.GetMaxLength(), 0))}
 	}
-	if err := s.Runs.Ask(ctx, ref, out); err != nil {
-		return nil, code(err)
+	return out
+}
+
+func (s *Server) ended(ctx context.Context, ref application.RunRef) {
+	if s.Ended != nil {
+		s.Ended(ctx, ref.UserID)
 	}
-	s.recordATSOutcome(ctx, ref, ats.OutcomeAsked)
-	if s.Notify != nil {
-		s.Notify(ctx, ref.UserID, ref.AppID)
+}
+
+// Resolve answers form questions from what the user gave and allowed. Whatever it cannot answer stays out of the
+// response; the runner then asks the user.
+func (s *Server) Resolve(ctx context.Context, req *runnerv1.ResolveRequest) (*runnerv1.ResolveResponse, error) {
+	ref, err := s.run(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return &runnerv1.AskResponse{}, nil
+	res := &runnerv1.ResolveResponse{}
+	qs := req.GetQuestions()
+	if s.Answers == nil || len(qs) == 0 {
+		return res, nil
+	}
+	if len(qs) > maxQuestions {
+		qs = qs[:maxQuestions]
+	}
+	found, err := s.Answers.Resolve(ctx, ref.UserID, ref.AppID, clip(req.GetUrl(), 2000), questions(qs, 2000))
+	if err != nil {
+		s.Logger.WarnContext(ctx, "resolve form questions", "run", ref.RunID, "questions", len(qs), "err", err)
+	}
+	for _, r := range found {
+		if r.Index >= 0 && r.Index < len(qs) {
+			res.Resolutions = append(res.Resolutions, &runnerv1.Resolution{Question: int32(r.Index), Id: r.ID.String(), Answer: r.Answer}) //nolint:gosec // below maxQuestions
+		}
+	}
+	s.Logger.InfoContext(ctx, "form questions resolved", "run", ref.RunID, "questions", len(qs), "resolved", len(res.Resolutions))
+	return res, nil
+}
+
+// Bounced records that the form refused the submit.
+func (s *Server) Bounced(ctx context.Context, req *runnerv1.BouncedRequest) (*runnerv1.BouncedResponse, error) {
+	ref, err := s.run(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &runnerv1.BouncedResponse{}, code(s.Runs.Bounced(ctx, ref, clip(req.GetReason(), 1000)))
 }
 
 // BeginSubmit registers the submit.
@@ -587,6 +655,9 @@ func (s *Server) BeginSubmit(ctx context.Context, req *runnerv1.BeginSubmitReque
 	err = s.Runs.BeginSubmit(ctx, ref)
 	if errors.Is(err, application.ErrNeedsApproval) && s.NotifyApproval != nil {
 		s.NotifyApproval(ctx, ref.UserID, ref.AppID)
+	}
+	if err != nil {
+		s.ended(ctx, ref)
 	}
 	return &runnerv1.BeginSubmitResponse{}, code(err)
 }
@@ -601,11 +672,17 @@ func (s *Server) Submitted(ctx context.Context, req *runnerv1.SubmittedRequest) 
 	if e := req.GetEffectJson(); len(e) > 0 && len(e) <= maxData && json.Valid(e) {
 		effect = json.RawMessage(e)
 	}
-	if err := s.Runs.Submitted(ctx, ref, req.GetConfirmed(), effect); err != nil {
+	if req.GetUnclear() {
+		err = s.Runs.Unclear(ctx, ref, effect)
+	} else {
+		err = s.Runs.Submitted(ctx, ref, req.GetConfirmed(), effect)
+	}
+	if err != nil {
 		return nil, code(err)
 	}
 	s.recordATSOutcome(ctx, ref, ats.OutcomeSubmitted)
 	s.finishStepDuration(ctx, ref, "submit")
+	s.ended(ctx, ref)
 	return &runnerv1.SubmittedResponse{}, nil
 }
 
@@ -627,6 +704,7 @@ func (s *Server) Park(ctx context.Context, req *runnerv1.ParkRequest) (*runnerv1
 	if !application.IsWaitingForUserPark(reason) {
 		s.recordATSOutcome(ctx, ref, ats.OutcomeParked)
 	}
+	s.ended(ctx, ref)
 	return &runnerv1.ParkResponse{}, nil
 }
 
@@ -653,7 +731,7 @@ func (s *Server) recordATSOutcome(ctx context.Context, ref application.RunRef, o
 
 func clip(s string, n int) string {
 	if len(s) > n {
-		return s[:n]
+		return strings.ToValidUTF8(s[:n], "")
 	}
 	return s
 }

@@ -79,7 +79,7 @@ func TestApprovalFieldChangesTheSource(t *testing.T) {
 
 	profiles := profile.NewService(&fakeProfileStore{}, plainSealer{})
 	if err := profiles.SaveProfile(ctx, u.ID, profile.Profile{Personal: profile.Personal{City: "Hamburg"},
-		Work: profile.Work{WorkAuthorizedEU: true}}, 0); err != nil {
+		Work: profile.Work{WorkAuthorizedEU: profile.Yes}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	items := profile.NewItems(&fakeItemStore{items: map[string][]profile.StoredItem{}}, plainSealer{})
@@ -155,7 +155,7 @@ func TestApprovalFieldChangesTheSource(t *testing.T) {
 		rec.Header().Get("Location") != "/?app="+appID.String() {
 		t.Fatalf("yes/no: %d %q", rec.Code, rec.Header().Get("Location"))
 	}
-	if snap, _ := profiles.Get(ctx, u.ID); snap.Profile.Work.WorkAuthorizedEU {
+	if snap, _ := profiles.Get(ctx, u.ID); snap.Profile.Work.WorkAuthorizedEU != profile.No {
 		t.Error("work authorization still yes")
 	}
 

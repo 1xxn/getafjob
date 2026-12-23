@@ -113,11 +113,23 @@ func (g *gateway) Submitted(ctx context.Context, r *runnerv1.SubmittedRequest) (
 		return nil, err
 	}
 	state := "unconfirmed"
-	if r.GetConfirmed() {
+	switch {
+	case r.GetConfirmed():
 		state = "confirmed"
+	case r.GetUnclear():
+		state = "unclear"
 	}
 	g.log("submitted:" + state)
 	return &runnerv1.SubmittedResponse{}, nil
+}
+
+func (g *gateway) Resolve(ctx context.Context, _ *runnerv1.ResolveRequest) (*runnerv1.ResolveResponse, error) {
+	return &runnerv1.ResolveResponse{}, check(ctx)
+}
+
+func (g *gateway) Bounced(ctx context.Context, r *runnerv1.BouncedRequest) (*runnerv1.BouncedResponse, error) {
+	g.log("bounced:" + r.GetReason())
+	return &runnerv1.BouncedResponse{}, check(ctx)
 }
 
 func (g *gateway) Park(ctx context.Context, r *runnerv1.ParkRequest) (*runnerv1.ParkResponse, error) {

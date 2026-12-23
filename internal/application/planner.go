@@ -4,28 +4,27 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 )
 
-// PacingInterval returns the target gap between two applications so that dailyLimit applications
-// are spread evenly across QuotaWindow (ADR 0016).
-func PacingInterval(dailyLimit int) time.Duration {
-	if dailyLimit <= 0 {
-		return 0
-	}
-	return QuotaWindow / time.Duration(dailyLimit)
-}
+// WaitingLimit is how many applications may wait for a user before the autopilot starts no more: a pile nobody works
+// through helps no one, and one answer often clears many of them.
+const WaitingLimit = 20
 
-// Plan queues matching applications for users whose autonomy settings allow it: up to the daily quota (submits in
-// QuotaWindow plus applications in flight), or all of them without limits. Candidates come by score, and those
-// that fail a guard are left out. A failing user does not stop the others; their errors are returned together.
+// Plan queues matching applications for every user whose autopilot applies on its own, up to their daily limit
+// (submits in QuotaWindow plus applications on their way). Candidates come by score, and those that fail a guard are
+// left out. A failing user does not stop the others; their errors are returned together.
 func (s *Service) Plan(ctx context.Context) (PlanStats, error) {
-	users, err := s.store.PlanUsers(ctx, s.unlimited)
+	users, err := s.store.PlanUsers(ctx)
 	if err != nil {
 		return PlanStats{}, err
 	}
+	return s.PlanFor(ctx, users...)
+}
+
+// PlanFor plans for the given users only, as after a finished run or a changed setting.
+func (s *Service) PlanFor(ctx context.Context, users ...uuid.UUID) (PlanStats, error) {
 	st := PlanStats{UsersEligible: len(users)}
 	var errs []error
 	for _, u := range users {
@@ -44,7 +43,14 @@ func (s *Service) planUser(ctx context.Context, u uuid.UUID) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if !cfg.AutoQueue() || (!cfg.Unlimited && cfg.DailyLimit <= 0) {
+	if !cfg.AutoQueue() {
+		return 0, nil
+	}
+	counts, err := s.store.NavCounts(ctx, u)
+	if err != nil {
+		return 0, err
+	}
+	if counts.NeedsInput+counts.Approvals >= WaitingLimit {
 		return 0, nil
 	}
 	now := s.now()
@@ -56,7 +62,7 @@ func (s *Service) planUser(ctx context.Context, u uuid.UUID) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	full := func() bool { return !cfg.Unlimited && submits+active >= cfg.DailyLimit }
+	full := func() bool { return submits+active >= cfg.DailyLimit }
 	if full() {
 		return 0, nil
 	}

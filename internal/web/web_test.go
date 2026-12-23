@@ -592,13 +592,13 @@ func TestProfilePages(t *testing.T) {
 	}
 	form := url.Values{"version": {"0"}, "first_name": {"Max"}, "last_name": {"Mustermann"}, "email": {"max.mustermann@example.org"},
 		"phone": {"+49 30 1234567"}, "github": {"github.com/maxmustermann"}, "skills": {"Go, PostgreSQL\nKubernetes"},
-		"languages": {"German: native\nEnglish: C1"}, "work_authorized_eu": {"on"}}
+		"languages": {"German: native\nEnglish: C1"}, "work_authorized_eu": {"yes"}}
 	if rec := a.do(http.MethodPost, "/profile", form, session, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/profile?saved=1" {
 		t.Fatalf("save %d", rec.Code)
 	}
 	body := a.do(http.MethodGet, "/profile?saved=1", nil, session, nil).Body.String()
 	for _, want := range []string{`value="Mustermann"`, `value="https://github.com/maxmustermann"`, "Go\nPostgreSQL\nKubernetes",
-		"German: native\nEnglish: C1", `type="checkbox" id="f-work_authorized_eu" name="work_authorized_eu" value="on" checked`, `name="version" value="1"`, "Saved."} {
+		"German: native\nEnglish: C1", `<option value="yes" selected>Yes</option>`, `name="version" value="1"`, "Saved."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("profile page lacks %q", want)
 		}

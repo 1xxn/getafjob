@@ -5,7 +5,6 @@ package application
 import (
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -56,6 +55,7 @@ const (
 	EvCrash       Event = "crash"   // the run died while submitting
 	EvReconciled  Event = "reconciled"
 	EvNotSent     Event = "not_sent" // reconciliation found no submission; a human decides what follows
+	EvBounced     Event = "bounced"  // the form refused the submit (invalid fields, a code): nothing was sent, the run goes on
 )
 
 // transitions is the complete state machine; anything not listed is refused.
@@ -65,8 +65,9 @@ var transitions = map[State]map[Event]State{
 	Queued:     {EvStart: Running, EvSkip: Skipped, EvPark: Parked},
 	Running: {EvAsk: NeedsInput, EvBeginSubmit: Submitting, EvPark: Parked, EvFail: Failed, EvSkip: Skipped,
 		EvSubmitted: Submitted}, // EvSubmitted only for flows whose last step is not ours (e.g. a portal)
-	NeedsInput:    {EvAnswer: Running, EvPark: Parked, EvSkip: Skipped, EvFail: Failed, EvSubmitted: Submitted},
-	Submitting:    {EvSubmitted: Submitted, EvCrash: SubmitUnknown, EvPark: Parked, EvFail: SubmitUnknown},
+	NeedsInput: {EvAnswer: Running, EvRequeue: Queued, EvPark: Parked, EvSkip: Skipped, EvFail: Failed, EvSubmitted: Submitted},
+	Submitting: {EvSubmitted: Submitted, EvCrash: SubmitUnknown, EvPark: Parked, EvFail: SubmitUnknown,
+		EvBounced: Running},
 	Submitted:     {EvConfirm: Confirmed, EvReject: Rejected, EvInterview: Interview, EvOffer: Offer, EvWithdraw: Withdrawn},
 	Confirmed:     {EvInterview: Interview, EvReject: Rejected, EvOffer: Offer, EvWithdraw: Withdrawn},
 	Interview:     {EvReject: Rejected, EvOffer: Offer, EvWithdraw: Withdrawn, EvInterview: Interview, EvSubmitted: Submitted},
@@ -117,6 +118,7 @@ var (
 	ErrExcluded      = errors.New("excluded by the user's filters")
 	ErrDuplicate     = errors.New("the same job is already applied for through another source")
 	ErrCompanyWindow = errors.New("too many applications to this company in the window")
+	ErrClosed        = errors.New("the posting is closed")
 )
 
 // CompanyWindow limits applications to one company: at most CompanyLimit within CompanyDays.
@@ -128,6 +130,7 @@ const (
 // Candidate is what the guards look at before an application starts.
 type Candidate struct {
 	Excluded bool // the user's filters reject the job (matching decision skip with a hard filter)
+	Closed   bool // the posting is gone
 	// SameJob are the states of the user's applications for the same job from other sources (same match key).
 	SameJob []State
 	// CompanyApplied are the times the user's applications to the company were sent.
@@ -136,6 +139,9 @@ type Candidate struct {
 
 // Guard returns nil when an application may start.
 func Guard(c Candidate, now time.Time) error {
+	if c.Closed {
+		return ErrClosed
+	}
 	if c.Excluded {
 		return ErrExcluded
 	}
@@ -158,18 +164,24 @@ func Guard(c Candidate, now time.Time) error {
 
 // NavCounts are the numbers the navigation shows next to its items.
 type NavCounts struct {
-	NeedsInput int // waiting for an answer to a form question
+	NeedsInput int // waiting for an answer, a CAPTCHA, a code or a sign-in
 	Approvals  int // waiting for the user's approval before the submit
-	Stopped    int // stopped, failed or unclear whether sent: the user decides what happens next
+	Unclear    int // maybe sent: the user says what happened
+	Unfinished int // getafjob could not complete it and has stopped trying; the user may apply by hand
 	Running    int // running or submitting right now
 }
 
-// NeedsYou is everything that waits for the user: the Start badge and the "Needs you" list (ADR 0036).
-func (c NavCounts) NeedsYou() int { return c.NeedsInput + c.Approvals + c.Stopped }
+// NeedsYou is everything that waits for the user: the badge and the "Needs you" list. Applications getafjob could not
+// finish are not in it: nothing is waiting, the user may still apply by hand.
+func (c NavCounts) NeedsYou() int { return c.NeedsInput + c.Approvals + c.Unclear }
 
-// Count adds one application by its state, whether a review waits and the reason of its last park. The Start list
-// sorts applications by the same rule, so the badge and the list agree (#661).
-func (c *NavCounts) Count(st State, review bool, parkReason string) {
+// Count adds one application by its state, whether a review waits, the reason of its last stop and whether getafjob
+// tries it again on its own. The start page sorts applications by the same rule, so the badge and the list agree.
+func (c *NavCounts) Count(st State, review bool, reason string, retrying bool) {
+	stop := StopOf(reason)
+	if st == Failed && stop == StopNone {
+		stop = StopForm
+	}
 	switch {
 	case review && (st == NeedsInput || st == Parked):
 		c.Approvals++
@@ -177,27 +189,12 @@ func (c *NavCounts) Count(st State, review bool, parkReason string) {
 		c.Running++
 	case st == NeedsInput:
 		c.NeedsInput++
-	case st == Failed || st == SubmitUnknown:
-		c.Stopped++
-	case st == Parked && strings.Contains(strings.ToLower(parkReason), "waiting for your answers"):
+	case st == SubmitUnknown:
+		c.Unclear++
+	case st != Parked && st != Failed, retrying:
+	case stop == StopAnswers || stop == StopCheck:
 		c.NeedsInput++
-	case st == Parked && !ParkedWithoutYou(parkReason):
-		c.Stopped++
+	case stop.Unfinished():
+		c.Unfinished++
 	}
-}
-
-// ParkedWithoutYou reports a park reason nobody has to act on: paused by the user, reviewed meanwhile, or not sent
-// on purpose (excluded, duplicate, company limit, applied elsewhere).
-func ParkedWithoutYou(reason string) bool {
-	r := strings.ToLower(reason)
-	switch {
-	case strings.Contains(r, "parked by user"), strings.Contains(r, "waiting for your approval"):
-		return true
-	case r == strings.ToLower(ErrExcluded.Error()), r == strings.ToLower(ErrDuplicate.Error()),
-		r == strings.ToLower(ErrCompanyWindow.Error()):
-		return true
-	case strings.HasPrefix(r, "external:"), strings.Contains(r, "no application form"):
-		return true
-	}
-	return false
 }

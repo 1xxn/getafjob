@@ -77,12 +77,12 @@ func TestGreenRule(t *testing.T) {
 				{Kind: "richtext", Source: "answer#" + validID},
 				{Kind: "textarea", Source: "input"},
 			},
-			OpenFields:       0,
-			FormErrors:       0,
-			Submits:          2,
-			Adapter:          "greenhouse",
-			AdapterRuns:      10,
-			AdapterSubmitted: 9,
+			OpenFields:     0,
+			FormErrors:     0,
+			Submits:        2,
+			Adapter:        "greenhouse",
+			AdapterSubmits: 10,
+			AdapterFailed:  1,
 		}
 	}
 
@@ -91,18 +91,6 @@ func TestGreenRule(t *testing.T) {
 		reasons := Rule(in, now)
 		if len(reasons) > 0 {
 			t.Fatalf("Rule() = %v, want empty (green)", reasons)
-		}
-	})
-
-	t.Run("quota off without limits", func(t *testing.T) {
-		in := greenInput()
-		in.Submits = 50
-		if !slices.Contains(Rule(in, now), ReasonQuota) {
-			t.Fatal("quota must count with limits on")
-		}
-		in.Settings.Unlimited = true
-		if reasons := Rule(in, now); len(reasons) > 0 {
-			t.Fatalf("Rule() without limits = %v, want green", reasons)
 		}
 	})
 
@@ -205,23 +193,46 @@ func TestGreenRule(t *testing.T) {
 		}
 	})
 
-	t.Run("adapter maturity runs too low", func(t *testing.T) {
-		in := greenInput()
-		in.AdapterRuns = 4
-		in.AdapterSubmitted = 4
-		reasons := Rule(in, now)
-		if !slices.Contains(reasons, ReasonMaturity) {
-			t.Fatalf("Rule() = %v, missing ReasonMaturity", reasons)
+	t.Run("submits through the application system keep failing", func(t *testing.T) {
+		for _, c := range []struct {
+			submits, failed int
+			trouble         bool
+		}{{0, 0, false}, {2, 2, false}, {3, 3, true}, {5, 3, true}, {6, 3, false}, {40, 5, false}} {
+			in := greenInput()
+			in.AdapterSubmits, in.AdapterFailed = c.submits, c.failed
+			if got := slices.Contains(Rule(in, now), ReasonTrouble); got != c.trouble {
+				t.Errorf("%d of %d failed: trouble %v, want %v", c.failed, c.submits, got, c.trouble)
+			}
 		}
 	})
 
-	t.Run("adapter maturity rate too low", func(t *testing.T) {
+	t.Run("a value the server found counts only when it is stored for the application", func(t *testing.T) {
 		in := greenInput()
-		in.AdapterRuns = 10
-		in.AdapterSubmitted = 7 // 70% < 80%
-		reasons := Rule(in, now)
-		if !slices.Contains(reasons, ReasonMaturity) {
-			t.Fatalf("Rule() = %v, missing ReasonMaturity", reasons)
+		in.Filled = append(in.Filled, SubmitField{Kind: "textarea", Source: ResolvedSource + validID})
+		if !slices.Contains(Rule(in, now), ReasonProvenance) {
+			t.Fatal("an unknown resolution passed")
+		}
+		in.Resolved = map[string]bool{validID: true}
+		if reasons := Rule(in, now); len(reasons) > 0 {
+			t.Fatalf("Rule() = %v, want green", reasons)
+		}
+	})
+
+	// Starting the application was the user's yes: fit, quota and an autopilot that is off do not matter. What the
+	// form shows still does.
+	t.Run("a job the user chose", func(t *testing.T) {
+		in := greenInput()
+		in.Wanted, in.Matched, in.Score, in.Submits, in.Settings.Level = true, false, 0, 99, LevelSuggest
+		if reasons := Rule(in, now); len(reasons) > 0 {
+			t.Fatalf("Rule() = %v, want green", reasons)
+		}
+		in.OpenFields = 1
+		if !slices.Contains(Rule(in, now), ReasonOpenQuestion) {
+			t.Fatal("an open field passed")
+		}
+		in.Settings.Level = LevelApprove
+		if !slices.Contains(Rule(in, now), ReasonLevel) {
+			t.Fatal("a user who checks every application was not asked")
 		}
 	})
 }

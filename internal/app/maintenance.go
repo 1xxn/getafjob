@@ -23,9 +23,9 @@ type maintenanceControl struct {
 	runs *application.Runs
 }
 
-func newMaintenanceControl(pool *pgxpool.Pool, sw *maintenance.Switch, cfg config.Config) maintenanceControl {
+func newMaintenanceControl(pool *pgxpool.Pool, sw *maintenance.Switch) maintenanceControl {
 	st := applicationstore.New(pool)
-	return maintenanceControl{sw: sw, runs: application.NewRuns(newApplications(st, cfg), st)}
+	return maintenanceControl{sw: sw, runs: application.NewRuns(application.NewService(st), st)}
 }
 
 func (m maintenanceControl) State(ctx context.Context) (maintenance.State, error) {
@@ -85,7 +85,7 @@ func adminMaintenance(ctx context.Context, args []string, env Env) int {
 	defer pool.Close()
 	sw := maintenance.New(pool)
 	if cmd != "status" {
-		if err := newMaintenanceControl(pool, sw, cfg).Set(ctx, cmd == "on", *message); err != nil {
+		if err := newMaintenanceControl(pool, sw).Set(ctx, cmd == "on", *message); err != nil {
 			_, _ = fmt.Fprintln(env.Stderr, "maintenance:", err)
 			return ExitError
 		}

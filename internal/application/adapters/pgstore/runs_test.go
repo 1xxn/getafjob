@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -42,11 +43,23 @@ func queued(t *testing.T, svc *application.Service, u uuid.UUID, jobID int64) uu
 	return id
 }
 
+// autopilot switches a user's autopilot on, so queued applications start on their own.
+func autopilot(t *testing.T, svc *application.Service, users ...uuid.UUID) {
+	t.Helper()
+	for _, u := range users {
+		if err := svc.SaveSettings(t.Context(), u, application.Settings{Level: application.LevelAutonomous, MinScore: 60,
+			DailyLimit: 50, RunnerChoice: application.RunnerServer}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestLeaseHonorsHostLimits(t *testing.T) {
 	pool, st, svc, now := setup(t)
 	ctx := t.Context()
 	runs := application.NewRuns(svc, st)
 	max := user(t, pool, "max@example.org")
+	autopilot(t, svc, max)
 	if _, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil); ok || err != nil {
 		t.Fatalf("empty queue: %v, %v", ok, err)
 	}
@@ -95,22 +108,177 @@ func TestLeaseHonorsHostLimits(t *testing.T) {
 	}
 }
 
-// Without limits (self-host) runs on the same host lease at once and no gap applies (#164).
-func TestLeaseWithoutLimitsIgnoresHostAndQuota(t *testing.T) {
+// Users take turns: the one with fewer working runs goes first, whoever queued more. One host works on at most
+// HostParallel automatic runs; an application a user waits for starts at once.
+func TestLeaseIsFairAndUrgentGoesFirst(t *testing.T) {
 	pool, st, svc, _ := setup(t)
 	ctx := t.Context()
-	runs := application.NewRuns(svc.WithoutLimits(), st)
-	max := user(t, pool, "max@example.org")
-	for i := range 8 {
-		queued(t, svc, max, jobAt(t, pool, "https://jobs.ashbyhq.com/acme/"+string(rune('a'+i)), "Acme"+string(rune('a'+i)), "acme|"+string(rune('a'+i))))
+	runs := application.NewRuns(svc, st)
+	users := []uuid.UUID{user(t, pool, "a@example.org"), user(t, pool, "b@example.org"), user(t, pool, "c@example.org"),
+		user(t, pool, "d@example.org")}
+	autopilot(t, svc, users...)
+	n := 0
+	at := func(host string) int64 {
+		n++
+		return jobAt(t, pool, "https://"+host+"/"+strconv.Itoa(n), "Company "+strconv.Itoa(n), "job|"+strconv.Itoa(n))
 	}
-	for i := range 8 {
-		if _, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil); !ok || err != nil {
-			t.Fatalf("lease %d on the same host: %v, %v", i, ok, err)
+	for i := range 4 { // the first user fills the queue before anyone else
+		queued(t, svc, users[0], at("h"+strconv.Itoa(i)+".example.org"))
+	}
+	queued(t, svc, users[1], at("x.example.org"))
+	lease := func() (application.Lease, bool) {
+		t.Helper()
+		l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l, ok
+	}
+	var order []uuid.UUID
+	for range 3 {
+		l, ok := lease()
+		if !ok {
+			t.Fatal("nothing leased")
+		}
+		order = append(order, l.UserID)
+	}
+	if order[0] != users[0] || order[1] != users[1] || order[2] != users[0] {
+		t.Fatalf("order = %v, want a, b, a", order)
+	}
+	for range 2 {
+		lease()
+	}
+	for _, u := range users {
+		queued(t, svc, u, at("busy.example.org"))
+	}
+	for i := range application.HostParallel {
+		if l, ok := lease(); !ok || l.Host != "busy.example.org" {
+			t.Fatalf("lease %d on the shared host: %+v, %v", i, l, ok)
 		}
 	}
-	if _, ok, _ := runs.Lease(ctx, "r1", application.RunnerServer, nil); ok {
-		t.Fatal("lease from an empty queue")
+	if l, ok := lease(); ok {
+		t.Fatalf("one run too many on the host: %+v", l)
+	}
+	mine := at("busy.example.org")
+	if _, _, err := svc.Choose(ctx, users[3], mine); err != nil {
+		t.Fatal(err)
+	}
+	if l, ok := lease(); !ok || l.JobID != mine {
+		t.Fatalf("the user waits for this one: %+v, %v", l, ok)
+	}
+}
+
+// With the autopilot off or paused only what the user chose or approved starts.
+func TestLeaseHonorsThePause(t *testing.T) {
+	pool, st, svc, now := setup(t)
+	ctx := t.Context()
+	runs := application.NewRuns(svc, st)
+	max := user(t, pool, "max@example.org")
+	auto := queued(t, svc, max, jobAt(t, pool, "https://a.example.org/1", "Muster", "muster|1"))
+	if _, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil); ok || err != nil {
+		t.Fatalf("autopilot off: leased %v, %v", ok, err)
+	}
+	autopilot(t, svc, max)
+	cfg, _ := svc.Settings(ctx, max)
+	cfg.Paused = now
+	if err := svc.SaveSettings(ctx, max, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil); ok || err != nil {
+		t.Fatalf("paused: leased %v, %v", ok, err)
+	}
+	chosen, _, err := svc.Choose(ctx, max, jobAt(t, pool, "https://b.example.org/2", "Beispiel", "beispiel|2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, ok, _ := runs.Lease(ctx, "r1", application.RunnerServer, nil); !ok || l.AppID != chosen {
+		t.Fatalf("chosen while paused: %+v, %v", l, ok)
+	}
+	cfg.Paused = nil
+	if err := svc.SaveSettings(ctx, max, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if l, ok, _ := runs.Lease(ctx, "r1", application.RunnerServer, nil); !ok || l.AppID != auto {
+		t.Fatalf("after the pause: %+v, %v", l, ok)
+	}
+}
+
+// A form that refuses the submit has sent nothing: the run goes on and the next submit replaces the attempt. One the
+// page left unclear is never sent again.
+func TestRefusedSubmitMayFollowAnother(t *testing.T) {
+	pool, st, svc, _ := setup(t)
+	ctx := t.Context()
+	runs := application.NewRuns(svc, st)
+	max := user(t, pool, "max@example.org")
+	id, _, err := svc.Choose(ctx, max, jobAt(t, pool, "https://a.example.org/1", "Muster", "muster|1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	if err != nil || !ok {
+		t.Fatalf("lease: %v, %v", ok, err)
+	}
+	ref, _ := runs.Authorize(ctx, l.Token)
+	if _, err := svc.Approve(ctx, max, id); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := runs.BeginSubmit(ctx, ref); err != nil {
+			t.Fatal(err)
+		}
+		if err := runs.Bounced(ctx, ref, "it asks for a code"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a, _ := svc.Get(ctx, max, id); a.State != application.Running || a.Attempted {
+		t.Fatalf("after a refused submit: %s, attempted %v", a.State, a.Attempted)
+	}
+	if n, err := st.SubmitsSince(ctx, max, time.Time{}); n != 0 || err != nil {
+		t.Fatalf("a refused submit counts: %d, %v", n, err)
+	}
+	if err := runs.BeginSubmit(ctx, ref); err != nil {
+		t.Fatal(err)
+	}
+	if err := runs.Unclear(ctx, ref, nil); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := svc.Get(ctx, max, id); a.State != application.SubmitUnknown || !a.Attempted {
+		t.Fatalf("after an unclear submit: %s, attempted %v", a.State, a.Attempted)
+	}
+	if _, err := svc.Retry(ctx, max, id); err == nil {
+		t.Fatal("an application that may have been sent was queued again")
+	}
+}
+
+// The user finished the form in the live view: the application enters the register and is never sent again.
+func TestSentByTheUserInTheLiveView(t *testing.T) {
+	pool, st, svc, _ := setup(t)
+	ctx := t.Context()
+	runs := application.NewRuns(svc, st)
+	max := user(t, pool, "max@example.org")
+	id, _, _ := svc.Choose(ctx, max, jobAt(t, pool, "https://a.example.org/1", "Muster", "muster|1"))
+	l, _, _ := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	ref, err := runs.Authorize(ctx, l.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runs.Ask(ctx, ref, []application.Question{{Kind: "captcha", Label: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Fire(ctx, max, id, application.EvAnswer, application.ActorUser, nil); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := svc.Get(ctx, max, id); !a.HandedOver {
+		t.Fatal("the user had the browser")
+	}
+	if err := runs.Submitted(ctx, ref, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := svc.Get(ctx, max, id); a.State != application.Confirmed || !a.Attempted {
+		t.Fatalf("state %s, attempted %v", a.State, a.Attempted)
+	}
+	if n, err := st.SubmitsSince(ctx, max, time.Time{}); n != 1 || err != nil {
+		t.Fatalf("submits = %d, %v", n, err)
 	}
 }
 
@@ -119,6 +287,7 @@ func TestConcurrentLeasesRespectTheHost(t *testing.T) {
 	ctx := t.Context()
 	runs := application.NewRuns(svc, st)
 	max := user(t, pool, "max@example.org")
+	autopilot(t, svc, max)
 	for i := range 4 {
 		queued(t, svc, max, jobAt(t, pool, "https://jobs.ashbyhq.com/acme/"+string(rune('a'+i)), "Acme", "acme|"+string(rune('a'+i))))
 	}
@@ -147,6 +316,7 @@ func TestRunFlowAndGuardAtLease(t *testing.T) {
 	ctx := t.Context()
 	runs := application.NewRuns(svc, st)
 	max := user(t, pool, "max@example.org")
+	autopilot(t, svc, max)
 	excluded := queued(t, svc, max, jobAt(t, pool, "https://a.example.org/1", "Beispiel", "beispiel|sales"))
 	if err := db.InUserTx(ctx, pool, max, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO matches (user_id, job_id, score, decision, reasons, rules, computed_at)
@@ -193,10 +363,11 @@ func TestRunFlowAndGuardAtLease(t *testing.T) {
 func TestReapLostParksSilentRuns(t *testing.T) {
 	pool, st, svc, now := setup(t)
 	ctx := t.Context()
-	runs := application.NewRuns(svc.WithoutLimits(), st)
+	runs := application.NewRuns(svc, st)
 	max := user(t, pool, "max@example.org")
+	autopilot(t, svc, max)
 	silent := queued(t, svc, max, jobAt(t, pool, "https://jobs.lever.co/acme/1", "Acme", "acme|1"))
-	alive := queued(t, svc, max, jobAt(t, pool, "https://jobs.lever.co/muster/2", "Muster", "muster|2"))
+	alive := queued(t, svc, max, jobAt(t, pool, "https://b.example.org/2", "Muster", "muster|2"))
 	l1, ok1, err1 := runs.Lease(ctx, "r1", application.RunnerServer, nil)
 	l2, ok2, err2 := runs.Lease(ctx, "r1", application.RunnerServer, nil)
 	if !ok1 || !ok2 || err1 != nil || err2 != nil {
@@ -226,11 +397,12 @@ func TestReapLostParksSilentRuns(t *testing.T) {
 func TestParkForMaintenance(t *testing.T) {
 	pool, st, svc, _ := setup(t)
 	ctx := t.Context()
-	runs := application.NewRuns(svc.WithoutLimits(), st)
+	runs := application.NewRuns(svc, st)
 	max := user(t, pool, "max@example.org")
+	autopilot(t, svc, max)
 	running := queued(t, svc, max, jobAt(t, pool, "https://jobs.lever.co/acme/1", "Acme", "acme|1"))
-	submitting := queued(t, svc, max, jobAt(t, pool, "https://jobs.lever.co/muster/2", "Muster", "muster|2"))
-	waiting := queued(t, svc, max, jobAt(t, pool, "https://jobs.lever.co/beispiel/3", "Beispiel", "beispiel|3"))
+	submitting := queued(t, svc, max, jobAt(t, pool, "https://b.example.org/2", "Muster", "muster|2"))
+	waiting := queued(t, svc, max, jobAt(t, pool, "https://c.example.org/3", "Beispiel", "beispiel|3"))
 	leases := map[uuid.UUID]application.Lease{}
 	for range 3 {
 		l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
@@ -278,6 +450,7 @@ func TestUserParkEndsTheRun(t *testing.T) {
 	ctx := t.Context()
 	runs := application.NewRuns(svc, st)
 	max := user(t, pool, "max@example.org")
+	autopilot(t, svc, max)
 	id := queued(t, svc, max, jobAt(t, pool, "https://a.example.org/1", "Muster", "muster|go"))
 	l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
 	if err != nil || !ok || l.AppID != id {
@@ -302,9 +475,10 @@ func TestUserParkEndsTheRun(t *testing.T) {
 func TestPortalRunsOneAtATime(t *testing.T) {
 	pool, st, svc, now := setup(t)
 	ctx := t.Context()
-	runs := application.NewRuns(svc.WithoutLimits(), st)
+	runs := application.NewRuns(svc, st)
 	max := user(t, pool, "max@example.org")
 	erika := user(t, pool, "erika@example.org")
+	autopilot(t, svc, max, erika)
 	first := queued(t, svc, max, jobAt(t, pool, "https://www.linkedin.com/jobs/view/1", "Acme", "acme|1"))
 	second := queued(t, svc, max, jobAt(t, pool, "https://www.linkedin.com/jobs/view/2", "Muster", "muster|2"))
 	other := queued(t, svc, max, jobAt(t, pool, "https://jobs.lever.co/beispiel/3", "Beispiel", "beispiel|3"))
@@ -356,6 +530,7 @@ func TestSubmitOnAForeignOriginNeedsApproval(t *testing.T) {
 	svc.WithOriginCheck(func(_ context.Context, _ int64, o string) bool { return o == "https://b.example.org" })
 	runs := application.NewRuns(svc, st)
 	max := user(t, pool, "max@example.org")
+	autopilot(t, svc, max)
 	queued(t, svc, max, jobAt(t, pool, "https://b.example.org/2", "Muster", "muster|go"))
 	l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
 	if err != nil || !ok {

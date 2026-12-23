@@ -1,10 +1,11 @@
 -- name: GetSettings :one
-SELECT level, min_score, daily_limit, runner_choice, easy_apply_enabled, easy_apply_terms_accepted_at
+SELECT level, min_score, daily_limit, runner_choice, easy_apply_enabled, easy_apply_terms_accepted_at, mandate_at, paused_at
 FROM autonomy_settings WHERE user_id = $1;
 
 -- name: SaveSettings :exec
-INSERT INTO autonomy_settings (user_id, level, min_score, daily_limit, runner_choice, easy_apply_enabled, easy_apply_terms_accepted_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO autonomy_settings (user_id, level, min_score, daily_limit, runner_choice, easy_apply_enabled,
+  easy_apply_terms_accepted_at, mandate_at, paused_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (user_id) DO UPDATE SET
   level = EXCLUDED.level,
   min_score = EXCLUDED.min_score,
@@ -12,6 +13,8 @@ ON CONFLICT (user_id) DO UPDATE SET
   runner_choice = EXCLUDED.runner_choice,
   easy_apply_enabled = EXCLUDED.easy_apply_enabled,
   easy_apply_terms_accepted_at = EXCLUDED.easy_apply_terms_accepted_at,
+  mandate_at = EXCLUDED.mandate_at,
+  paused_at = EXCLUDED.paused_at,
   updated_at = EXCLUDED.updated_at;
 
 -- name: SaveHomeRunnerToken :exec
@@ -47,7 +50,7 @@ SELECT score FROM matches WHERE user_id = $1 AND job_id = $2;
 SELECT step, page, url, data FROM run_checkpoints WHERE run_id = $1 AND user_id = $2 ORDER BY id;
 
 -- name: SubmitsSince :one
-SELECT count(*) FROM submit_attempts WHERE user_id = $1 AND started_at >= $2;
+SELECT count(*) FROM submit_attempts WHERE user_id = $1 AND started_at >= $2 AND outcome IS DISTINCT FROM 'void';
 
 -- name: RunAdapter :one
 SELECT adapter FROM runs WHERE id = $1 AND user_id = $2;
@@ -55,17 +58,24 @@ SELECT adapter FROM runs WHERE id = $1 AND user_id = $2;
 -- name: SetRunAdapter :exec
 UPDATE runs SET adapter = $3 WHERE id = $1 AND user_id = $2;
 
--- name: AdapterRuns :one
--- System role: finished runs of an adapter since a time (all users), and how many of them were submitted. Runs that
--- a guard stopped before the form or that paused to wait for user answers/approval say nothing about the adapter.
-SELECT count(*) AS runs, count(*) FILTER (WHERE outcome = 'submitted') AS submitted
-FROM runs WHERE adapter = $1 AND finished_at IS NOT NULL AND finished_at >= $2 AND outcome NOT IN ('guard', 'asked');
+-- name: AdapterSubmits :one
+-- System role: finished submits through an ATS adapter since a time (all users), and how many of them the form did
+-- not take or left unclear.
+SELECT count(*) AS submits, count(*) FILTER (WHERE s.outcome IN ('unknown', 'not_sent')) AS failed
+FROM submit_attempts s
+WHERE s.started_at >= $2 AND s.finished_at IS NOT NULL AND s.outcome <> 'void'
+  AND EXISTS (SELECT 1 FROM runs r WHERE r.application_id = s.application_id AND r.adapter = $1);
+
+-- name: ResolutionIDs :many
+-- The values the server found for questions of an application; a run may only use these as "resolved#<id>".
+SELECT id FROM answer_resolutions WHERE application_id = $1 AND user_id = $2;
 
 -- name: NavRows :many
--- The applications the navigation counts, with a pending review and the reason of the last park; the counting rule
--- lives in application.NavCounts.Count.
+-- The applications the navigation counts, with a pending review, the reason of the last stop and whether it is tried
+-- again on its own; the counting rule lives in application.NavCounts.Count.
 SELECT a.state, (a.approval_asked_at IS NOT NULL AND a.approved_at IS NULL)::bool AS review,
-  COALESCE(CASE WHEN a.state = 'parked' THEN (SELECT e.detail->>'reason' FROM application_events e
-    WHERE e.application_id = a.id AND e.to_state = 'parked' ORDER BY e.id DESC LIMIT 1) END, '')::text AS reason
+  (a.retry_at IS NOT NULL)::bool AS retrying,
+  COALESCE(CASE WHEN a.state IN ('parked', 'failed') THEN (SELECT coalesce(e.detail->>'reason', e.detail->>'guard')
+    FROM application_events e WHERE e.application_id = a.id AND e.to_state = a.state ORDER BY e.id DESC LIMIT 1) END, '')::text AS reason
 FROM applications a
 WHERE a.user_id = $1 AND a.state IN ('needs_input', 'parked', 'failed', 'submit_unknown', 'running', 'submitting');

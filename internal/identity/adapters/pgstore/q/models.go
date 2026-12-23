@@ -11,6 +11,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AnswerResolution struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	ApplicationID uuid.UUID
+	Method        string
+	Sealed        []byte
+	CreatedAt     time.Time
+}
+
 type Application struct {
 	ID              uuid.UUID
 	UserID          uuid.UUID
@@ -27,6 +36,10 @@ type Application struct {
 	CvDocumentID    *uuid.UUID
 	QueuePos        *int64
 	QueuePaused     bool
+	WantedAt        *time.Time
+	Urgent          bool
+	Retries         int16
+	RetryAt         *time.Time
 }
 
 type ApplicationEvent struct {
@@ -98,6 +111,8 @@ type AutonomySetting struct {
 	HomeRunnerTokenHash      []byte
 	EasyApplyEnabled         bool
 	EasyApplyTermsAcceptedAt *time.Time
+	MandateAt                *time.Time
+	PausedAt                 *time.Time
 }
 
 type Backup struct {

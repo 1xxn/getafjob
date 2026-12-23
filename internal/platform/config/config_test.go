@@ -57,9 +57,6 @@ func TestLoadDefaults(t *testing.T) {
 	if c.TimeZone == nil || c.TimeZone.String() != "Europe/Berlin" {
 		t.Errorf("TimeZone default = %v, want Europe/Berlin", c.TimeZone)
 	}
-	if c.Limits {
-		t.Errorf("Limits default = on, want off")
-	}
 }
 
 func TestLoadValuesAndFiles(t *testing.T) {
@@ -70,7 +67,6 @@ func TestLoadValuesAndFiles(t *testing.T) {
 		"GETAFJOB_LOG_LEVEL":              "debug",
 		"GETAFJOB_LOG_FORMAT":             "text",
 		"GETAFJOB_EGRESS_PROXY":           "http://egress:4750",
-		"GETAFJOB_LIMITS":                 "ON",
 		"GETAFJOB_EASY_APPLY_ENABLED":     "true",
 		"GETAFJOB_EXTENSION_ENABLED":      "true",
 		"GETAFJOB_HOME_RUNNER_ENABLED":    "true",
@@ -100,9 +96,6 @@ func TestLoadValuesAndFiles(t *testing.T) {
 	if !c.EasyApplyEnabled || !c.ExtensionEnabled || !c.HomeRunnerEnabled || !c.NtfyEnabled || !c.MailboxEnabled {
 		t.Errorf("an operator switch stayed off")
 	}
-	if !c.Limits {
-		t.Errorf("Limits = off, want on")
-	}
 	if len(c.Unknown) != 1 || c.Unknown[0] != "GETAFJOB_HTTP_ADRR" {
 		t.Errorf("Unknown = %v", c.Unknown)
 	}
@@ -126,7 +119,6 @@ func TestLoadErrors(t *testing.T) {
 		{"bad level", map[string]string{"GETAFJOB_LOG_LEVEL": "loud"}, nil, "GETAFJOB_LOG_LEVEL"},
 		{"bad format", map[string]string{"GETAFJOB_LOG_FORMAT": "xml"}, nil, "json or text"},
 		{"bad proxy", map[string]string{"GETAFJOB_EGRESS_PROXY": "socks5://x:1"}, nil, "http(s) URL"},
-		{"bad limits", map[string]string{"GETAFJOB_LIMITS": "maybe"}, nil, "on or off"},
 		{"bad runner parallel", map[string]string{"GETAFJOB_RUNNER_PARALLEL": "0"}, nil, "1 to 16"},
 		{"bad question hold", map[string]string{"GETAFJOB_QUESTION_HOLD": "1h"}, nil, "between 30s and 15m"},
 		{"bad timeout", map[string]string{"GETAFJOB_SHUTDOWN_TIMEOUT": "10m"}, nil, "between 1s and 5m"},

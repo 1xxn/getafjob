@@ -3,7 +3,6 @@ package pgstore_test
 import (
 	"context"
 	"errors"
-	"slices"
 	"testing"
 	"time"
 
@@ -21,7 +20,10 @@ func TestPgstorePlannerAndPacing(t *testing.T) {
 	u2 := user(t, pool, "planner2@example.org")
 	u3 := user(t, pool, "planner3@example.org")
 
-	// u1: default settings (approve, daily_limit=5) -> eligible for PlanUsers
+	// u1: checks every application, limit 5 -> eligible for PlanUsers
+	if err := svc.SaveSettings(ctx, u1, application.Settings{Level: application.LevelApprove, MinScore: 80, DailyLimit: 5}); err != nil {
+		t.Fatalf("SaveSettings(u1): %v", err)
+	}
 	// u2: suggest level -> not eligible
 	if err := svc.SaveSettings(ctx, u2, application.Settings{
 		Level:      application.LevelSuggest,
@@ -41,7 +43,7 @@ func TestPgstorePlannerAndPacing(t *testing.T) {
 	}
 
 	// 1. PlanUsers
-	users, err := st.PlanUsers(ctx, false)
+	users, err := st.PlanUsers(ctx)
 	if err != nil {
 		t.Fatalf("PlanUsers() err = %v", err)
 	}
@@ -66,9 +68,6 @@ func TestPgstorePlannerAndPacing(t *testing.T) {
 	if hasU3 {
 		t.Errorf("PlanUsers should not include u3 (daily_limit 0)")
 	}
-	if all, err := st.PlanUsers(ctx, true); err != nil || !slices.Contains(all, u3) || slices.Contains(all, u2) {
-		t.Errorf("unlimited PlanUsers = %v, %v; want u3 in, u2 (suggest) out", all, err)
-	}
 
 	// 2. ActiveApplicationsCount
 	j1 := jobAt(t, pool, "https://boards.greenhouse.io/corp/1", "Corp", "corp|1")
@@ -85,15 +84,6 @@ func TestPgstorePlannerAndPacing(t *testing.T) {
 	}
 	if count != 2 {
 		t.Errorf("ActiveApplicationsCount = %d, want 2", count)
-	}
-
-	// 3. UserLastPacedAt
-	lastPaced, err := st.UserLastPacedAt(ctx, u1)
-	if err != nil {
-		t.Fatalf("UserLastPacedAt() err = %v", err)
-	}
-	if lastPaced.IsZero() {
-		t.Errorf("UserLastPacedAt should not be zero after queueing applications")
 	}
 
 	// 4. PlannerCandidates

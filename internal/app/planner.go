@@ -2,10 +2,13 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
@@ -15,13 +18,18 @@ import (
 	"github.com/1xxn/getafjob/internal/platform/queue"
 )
 
-// PlanArgs runs the planner to queue matching applications according to user quotas and pacing.
-type PlanArgs struct{}
+// PlanArgs starts the next applications: due retries and new matches of every user whose autopilot is on, or of one
+// user after something changed for them.
+type PlanArgs struct {
+	UserID uuid.UUID `json:"user_id,omitzero"`
+	// Answered: the user gave an answer or changed what answers rest on, so waiting applications may go on.
+	Answered bool `json:"answered,omitempty"`
+}
 
 // Kind implements river.JobArgs.
 func (PlanArgs) Kind() string { return "application_plan" }
 
-// InsertOpts: at most one planner run waits or runs.
+// InsertOpts: at most one planner run waits or runs, per user one more.
 func (PlanArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{Queue: queue.Apply, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{ByArgs: true,
 		ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
@@ -31,20 +39,51 @@ func (PlanArgs) InsertOpts() river.InsertOpts {
 type planWorker struct {
 	river.WorkerDefaults[PlanArgs]
 	svc    *application.Service
+	desk   *answerDesk
 	logger *slog.Logger
 }
 
 func (w *planWorker) Timeout(*river.Job[PlanArgs]) time.Duration { return 15 * time.Minute }
 
-func (w *planWorker) Work(ctx context.Context, _ *river.Job[PlanArgs]) error {
-	st, err := w.svc.Plan(ctx)
-	if err != nil {
-		return err
+func (w *planWorker) Work(ctx context.Context, job *river.Job[PlanArgs]) error {
+	var st application.PlanStats
+	var again int
+	var err, planErr error
+	if u := job.Args.UserID; u != uuid.Nil {
+		if job.Args.Answered && w.desk != nil {
+			again, err = w.desk.Continue(ctx, u)
+		}
+		st, planErr = w.svc.PlanFor(ctx, u)
+	} else {
+		again, err = w.svc.RetryDue(ctx)
+		st, planErr = w.svc.Plan(ctx)
 	}
-	if st.JobsPlanned > 0 {
-		w.logger.InfoContext(ctx, "planner finished", "users_eligible", st.UsersEligible, "jobs_planned", st.JobsPlanned)
+	if st.JobsPlanned > 0 || again > 0 {
+		w.logger.InfoContext(ctx, "planner finished", "users", st.UsersEligible, "planned", st.JobsPlanned, "continued", again)
 	}
-	return nil
+	return errors.Join(err, planErr)
+}
+
+// planNext queues planner runs for one user. A failed insert is only logged: the periodic run catches up.
+type planNext struct {
+	ins    *river.Client[pgx.Tx]
+	logger *slog.Logger
+}
+
+// Ended plans the user's next applications after a run.
+func (p planNext) Ended(ctx context.Context, userID uuid.UUID) {
+	p.insert(ctx, PlanArgs{UserID: userID})
+}
+
+// Answered also continues applications that waited for an answer.
+func (p planNext) Answered(ctx context.Context, userID uuid.UUID) {
+	p.insert(ctx, PlanArgs{UserID: userID, Answered: true})
+}
+
+func (p planNext) insert(ctx context.Context, args PlanArgs) {
+	if _, err := p.ins.Insert(context.WithoutCancel(ctx), args, nil); err != nil {
+		p.logger.WarnContext(ctx, "planner not queued", "err", err)
+	}
 }
 
 // adminPlan queues a plan run now; the worker runs it.

@@ -151,8 +151,6 @@ func needsKind(st application.State, reasonKey string) (views.NeedKind, bool) {
 		return views.NeedQuestion, true // a take over when it has no open question
 	case application.SubmitUnknown:
 		return views.NeedUnclear, true
-	case application.Failed:
-		return views.NeedStopped, true
 	case application.Running, application.Submitting:
 		return views.NeedRunning, true
 	case application.Parked:
@@ -161,11 +159,10 @@ func needsKind(st application.State, reasonKey string) (views.NeedKind, bool) {
 			return views.NeedQuestion, true
 		case "dash.park.approval":
 			return views.NeedReview, true
-		case "dash.park.user", "dash.park.excluded", "dash.park.duplicate", "dash.park.company", "dash.park.email",
-			"dash.park.external":
-			return "", false // paused by the user or not sent on purpose: nothing waits for them
-		default:
+		case "dash.park.timeout", "dash.park.check":
 			return views.NeedStopped, true
+		default: // paused by the user, not sent on purpose, or tried again on its own: nothing waits for them
+			return "", false
 		}
 	default:
 		return "", false

@@ -301,7 +301,7 @@ func (s *Server) setupSaveProfile(w http.ResponseWriter, r *http.Request, u *ide
 	pe.PostalCode, pe.City, pe.Country = v("postal_code"), v("city"), v("country")
 	wk.CurrentTitle, wk.YearsTotal, wk.NoticePeriod = v("current_title"), v("years_total"), v("notice_period")
 	wk.EarliestStart, wk.SalaryExpectation = v("earliest_start"), v("salary_expectation")
-	wk.WorkAuthorizedEU = r.PostFormValue("work_authorized_eu") == "on"
+	wk.WorkAuthorizedEU = profile.ParseTri(r.PostFormValue("work_authorized_eu"))
 	p.Skills = profile.Lines(r.PostFormValue("skills"))
 	err = s.Profile.SaveProfile(r.Context(), u.ID, p, version)
 	s.setupSaved(w, r, u, "profile", next, err, profileForm(profile.Snapshot{Profile: p, Version: version}))

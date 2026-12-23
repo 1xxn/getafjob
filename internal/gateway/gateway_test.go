@@ -107,6 +107,9 @@ func queueApp(t *testing.T, pool *pgxpool.Pool, apps *application.Service, appro
 		t.Fatal(err)
 	}
 	if !approved {
+		if err := apps.SaveSettings(ctx, u, application.Settings{Level: application.LevelApprove, MinScore: 60, DailyLimit: 5}); err != nil {
+			t.Fatal(err)
+		}
 		if _, _, err := apps.Queue(ctx, u, job); err != nil {
 			t.Fatal(err)
 		}

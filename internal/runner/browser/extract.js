@@ -247,7 +247,12 @@
   };
 
   const PLACEHOLDER_RX = /^(|-+|select.*|choose.*|please select.*|bitte (wählen|auswählen).*|auswählen.*|wählen.*|keine auswahl|\.\.\.)$/i;
-  const inCaptcha = (el) => !!(el.closest && el.closest(".g-recaptcha, .h-captcha, .cf-turnstile, .frc-captcha, [data-sitekey]"));
+  // Inside a CAPTCHA widget. The send button or the form itself may carry the site key of an invisible check; they are
+  // none.
+  const inCaptcha = (el) => {
+    const box = el.closest && el.closest(".g-recaptcha, .h-captcha, .cf-turnstile, .frc-captcha, [data-sitekey]");
+    return !!box && !/^(BUTTON|INPUT|FORM|BODY)$/.test(box.tagName);
+  };
   const fields = [];
   const seenGroups = new Set();
   const TEXT_TYPES = new Set(["", "text", "email", "tel", "url", "number", "search", "date", "month", "week", "time", "datetime-local"]);
@@ -421,8 +426,12 @@
     if (!hit) continue;
     const r = el.getBoundingClientRect();
     if (/size=invisible/.test(src) || (el.getAttribute && el.getAttribute("data-size") === "invisible")) continue;
+    // A widget is a frame or the box around it. The form's own button can carry the site key of an invisible check,
+    // and a challenge waits hidden or far off the page until it is needed.
+    const box = el.tagName === "IFRAME" || el.tagName === "DIV" || el.tagName === "SPAN" || el.tagName.includes("-");
+    const onPage = r.bottom + scrollY > 0 && r.right + scrollX > 0;
     const challenge = /bframe|challenge|api2\/anchor|hcaptcha|turnstile/.test(src) || /h-captcha|cf-turnstile|g-recaptcha/.test(cls);
-    captcha.push({ src: src.slice(0, 120), cls: cls.slice(0, 60), visible: visible(el) && r.width > 40 && r.height > 40, challenge });
+    captcha.push({ src: src.slice(0, 120), cls: cls.slice(0, 60), visible: box && onPage && visible(el) && r.width > 40 && r.height > 40, challenge });
   }
 
   for (const f of fields) {

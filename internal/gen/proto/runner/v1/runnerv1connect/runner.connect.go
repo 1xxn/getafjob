@@ -37,10 +37,14 @@ const (
 	RunnerServiceFetchDocumentProcedure = "/runner.v1.RunnerService/FetchDocument"
 	// RunnerServiceCheckpointProcedure is the procedure name of the RunnerService's Checkpoint RPC.
 	RunnerServiceCheckpointProcedure = "/runner.v1.RunnerService/Checkpoint"
+	// RunnerServiceResolveProcedure is the procedure name of the RunnerService's Resolve RPC.
+	RunnerServiceResolveProcedure = "/runner.v1.RunnerService/Resolve"
 	// RunnerServiceAskProcedure is the procedure name of the RunnerService's Ask RPC.
 	RunnerServiceAskProcedure = "/runner.v1.RunnerService/Ask"
 	// RunnerServiceBeginSubmitProcedure is the procedure name of the RunnerService's BeginSubmit RPC.
 	RunnerServiceBeginSubmitProcedure = "/runner.v1.RunnerService/BeginSubmit"
+	// RunnerServiceBouncedProcedure is the procedure name of the RunnerService's Bounced RPC.
+	RunnerServiceBouncedProcedure = "/runner.v1.RunnerService/Bounced"
 	// RunnerServiceSubmittedProcedure is the procedure name of the RunnerService's Submitted RPC.
 	RunnerServiceSubmittedProcedure = "/runner.v1.RunnerService/Submitted"
 	// RunnerServiceParkProcedure is the procedure name of the RunnerService's Park RPC.
@@ -85,6 +89,13 @@ var (
 			Procedure:  RunnerServiceCheckpointProcedure,
 		}
 	})
+	runnerServiceResolveSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_runner_v1_runner_proto.Services().ByName("RunnerService").Methods().ByName("Resolve"),
+			Procedure:  RunnerServiceResolveProcedure,
+		}
+	})
 	runnerServiceAskSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -97,6 +108,13 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_runner_v1_runner_proto.Services().ByName("RunnerService").Methods().ByName("BeginSubmit"),
 			Procedure:  RunnerServiceBeginSubmitProcedure,
+		}
+	})
+	runnerServiceBouncedSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_runner_v1_runner_proto.Services().ByName("RunnerService").Methods().ByName("Bounced"),
+			Procedure:  RunnerServiceBouncedProcedure,
 		}
 	})
 	runnerServiceSubmittedSpec = sync.OnceValue(func() connect.Spec {
@@ -134,10 +152,14 @@ type RunnerServiceClient interface {
 	FetchDocument(context.Context, *v1.FetchDocumentRequest) (*v1.FetchDocumentResponse, error)
 	// Checkpoint records a step of the run with a screenshot.
 	Checkpoint(context.Context, *v1.CheckpointRequest) (*v1.CheckpointResponse, error)
+	// Resolve asks the server for the values of fields the runner has none for; what stays open goes to the user.
+	Resolve(context.Context, *v1.ResolveRequest) (*v1.ResolveResponse, error)
 	// Ask hands the run to the user.
 	Ask(context.Context, *v1.AskRequest) (*v1.AskResponse, error)
 	// BeginSubmit registers the submit; the runner clicks only after a successful answer.
 	BeginSubmit(context.Context, *v1.BeginSubmitRequest) (*v1.BeginSubmitResponse, error)
+	// Bounced reports that the form refused the submit and nothing was sent; the run goes on with the same page.
+	Bounced(context.Context, *v1.BouncedRequest) (*v1.BouncedResponse, error)
 	// Submitted reports a submit click with an effect.
 	Submitted(context.Context, *v1.SubmittedRequest) (*v1.SubmittedResponse, error)
 	// Park stops the run for a human look.
@@ -164,10 +186,14 @@ type RunnerServiceHandler interface {
 	FetchDocument(context.Context, *v1.FetchDocumentRequest) (*v1.FetchDocumentResponse, error)
 	// Checkpoint records a step of the run with a screenshot.
 	Checkpoint(context.Context, *v1.CheckpointRequest) (*v1.CheckpointResponse, error)
+	// Resolve asks the server for the values of fields the runner has none for; what stays open goes to the user.
+	Resolve(context.Context, *v1.ResolveRequest) (*v1.ResolveResponse, error)
 	// Ask hands the run to the user.
 	Ask(context.Context, *v1.AskRequest) (*v1.AskResponse, error)
 	// BeginSubmit registers the submit; the runner clicks only after a successful answer.
 	BeginSubmit(context.Context, *v1.BeginSubmitRequest) (*v1.BeginSubmitResponse, error)
+	// Bounced reports that the form refused the submit and nothing was sent; the run goes on with the same page.
+	Bounced(context.Context, *v1.BouncedRequest) (*v1.BouncedResponse, error)
 	// Submitted reports a submit click with an effect.
 	Submitted(context.Context, *v1.SubmittedRequest) (*v1.SubmittedResponse, error)
 	// Park stops the run for a human look.
@@ -186,8 +212,10 @@ func RegisterRunnerServiceHandler(server *connect.Server, svc RunnerServiceHandl
 		connect.Method{Spec: runnerServiceLeaseSpec(), Handler: adapter.lease},
 		connect.Method{Spec: runnerServiceFetchDocumentSpec(), Handler: adapter.fetchDocument},
 		connect.Method{Spec: runnerServiceCheckpointSpec(), Handler: adapter.checkpoint},
+		connect.Method{Spec: runnerServiceResolveSpec(), Handler: adapter.resolve},
 		connect.Method{Spec: runnerServiceAskSpec(), Handler: adapter.ask},
 		connect.Method{Spec: runnerServiceBeginSubmitSpec(), Handler: adapter.beginSubmit},
+		connect.Method{Spec: runnerServiceBouncedSpec(), Handler: adapter.bounced},
 		connect.Method{Spec: runnerServiceSubmittedSpec(), Handler: adapter.submitted},
 		connect.Method{Spec: runnerServiceParkSpec(), Handler: adapter.park},
 		connect.Method{Spec: runnerServiceHandoffSpec(), Handler: adapter.handoff},
@@ -217,12 +245,20 @@ func (UnimplementedRunnerServiceHandler) Checkpoint(context.Context, *v1.Checkpo
 	return nil, connect.NewError(connect.CodeUnimplemented, "runner.v1.RunnerService.Checkpoint is not implemented")
 }
 
+func (UnimplementedRunnerServiceHandler) Resolve(context.Context, *v1.ResolveRequest) (*v1.ResolveResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "runner.v1.RunnerService.Resolve is not implemented")
+}
+
 func (UnimplementedRunnerServiceHandler) Ask(context.Context, *v1.AskRequest) (*v1.AskResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "runner.v1.RunnerService.Ask is not implemented")
 }
 
 func (UnimplementedRunnerServiceHandler) BeginSubmit(context.Context, *v1.BeginSubmitRequest) (*v1.BeginSubmitResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "runner.v1.RunnerService.BeginSubmit is not implemented")
+}
+
+func (UnimplementedRunnerServiceHandler) Bounced(context.Context, *v1.BouncedRequest) (*v1.BouncedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "runner.v1.RunnerService.Bounced is not implemented")
 }
 
 func (UnimplementedRunnerServiceHandler) Submitted(context.Context, *v1.SubmittedRequest) (*v1.SubmittedResponse, error) {
@@ -281,6 +317,14 @@ func (c *runnerServiceClient) Checkpoint(ctx context.Context, req *v1.Checkpoint
 	return &res, nil
 }
 
+func (c *runnerServiceClient) Resolve(ctx context.Context, req *v1.ResolveRequest) (*v1.ResolveResponse, error) {
+	var res v1.ResolveResponse
+	if err := c.client.CallUnary(ctx, runnerServiceResolveSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
 func (c *runnerServiceClient) Ask(ctx context.Context, req *v1.AskRequest) (*v1.AskResponse, error) {
 	var res v1.AskResponse
 	if err := c.client.CallUnary(ctx, runnerServiceAskSpec(), req, &res); err != nil {
@@ -292,6 +336,14 @@ func (c *runnerServiceClient) Ask(ctx context.Context, req *v1.AskRequest) (*v1.
 func (c *runnerServiceClient) BeginSubmit(ctx context.Context, req *v1.BeginSubmitRequest) (*v1.BeginSubmitResponse, error) {
 	var res v1.BeginSubmitResponse
 	if err := c.client.CallUnary(ctx, runnerServiceBeginSubmitSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *runnerServiceClient) Bounced(ctx context.Context, req *v1.BouncedRequest) (*v1.BouncedResponse, error) {
+	var res v1.BouncedResponse
+	if err := c.client.CallUnary(ctx, runnerServiceBouncedSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -383,6 +435,18 @@ func (h runnerServiceHandler) checkpoint(ctx context.Context, _ connect.Spec, st
 	return stream.Send(res)
 }
 
+func (h runnerServiceHandler) resolve(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ResolveRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Resolve(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
 func (h runnerServiceHandler) ask(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
 	var req v1.AskRequest
 	if err := stream.Receive(&req); err != nil {
@@ -401,6 +465,18 @@ func (h runnerServiceHandler) beginSubmit(ctx context.Context, _ connect.Spec, s
 		return err
 	}
 	res, err := h.svc.BeginSubmit(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h runnerServiceHandler) bounced(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BouncedRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Bounced(ctx, &req)
 	if err != nil {
 		return err
 	}

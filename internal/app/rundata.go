@@ -192,13 +192,32 @@ func facts(p profile.Profile, prefs profile.Preferences) map[string]string {
 				if strings.TrimSpace(t) != "" {
 					out[prefix+k] = t
 				}
-			case bool:
-				out[prefix+k] = map[bool]string{true: "true", false: "false"}[t]
+			case []any:
+				var vs []string
+				for _, e := range t {
+					if s, ok := e.(string); ok && strings.TrimSpace(s) != "" {
+						vs = append(vs, s)
+					}
+				}
+				if len(vs) > 0 {
+					out[prefix+k] = strings.Join(vs, "; ")
+				}
 			}
 		}
 	}
 	flatten("personal.", p.Personal)
 	flatten("work.", p.Work)
+	// Yes/no facts are "true" or "false" and missing until the user answers them, so no form gets a No nobody gave.
+	for key, t := range map[string]profile.Tri{"work.work_authorized_eu": p.Work.WorkAuthorizedEU,
+		"work.needs_sponsorship": p.Work.NeedsSponsorship, "work.willing_to_relocate": p.Work.WillingToRelocate} {
+		delete(out, key)
+		if t != profile.Unknown {
+			out[key] = t.Fact()
+		}
+	}
+	if places, ok := p.Work.MayWork(); ok {
+		out["work.work_countries"] = strings.Join(places, "; ")
+	}
 	if full := strings.TrimSpace(p.Personal.FirstName + " " + p.Personal.LastName); full != "" {
 		out["personal.full_name"] = full
 	}

@@ -279,6 +279,7 @@ func TestEvidenceAndScreenshotRetention(t *testing.T) {
 	ctx := t.Context()
 	max := user(t, pool, "max@example.org")
 	other := user(t, pool, "erika@example.org")
+	autopilot(t, svc, max)
 	runs := application.NewRuns(svc, st)
 
 	appID, err := svc.Create(ctx, max, job(t, pool, "greenhouse:acme", "Acme GmbH", "acme|go"))

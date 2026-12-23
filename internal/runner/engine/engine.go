@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,6 +56,23 @@ type Question struct {
 	// answers with a matching control instead of free text (#158).
 	Input   string   `json:"input,omitempty"`
 	Options []string `json:"options,omitempty"`
+	// What the form says about the field, for whoever answers.
+	Hint      string `json:"hint,omitempty"`
+	Section   string `json:"section,omitempty"`
+	Required  bool   `json:"required,omitempty"`
+	MaxLength int    `json:"max_length,omitempty"`
+}
+
+// FieldQuestion asks for the value of a form field.
+func FieldQuestion(f browser.Field) Question {
+	q := Question{Kind: "field", FieldID: f.ID, Label: cmp.Or(f.Label, f.Name), Input: f.Kind, Hint: f.Hint, Section: f.Section,
+		Required: f.Required, MaxLength: f.MaxLength}
+	for _, o := range f.Options {
+		if l := strings.TrimSpace(o.Label); l != "" {
+			q.Options = append(q.Options, l)
+		}
+	}
+	return q
 }
 
 // Coordinator is the server side of a run (through the gateway).
@@ -64,8 +82,12 @@ type Coordinator interface {
 	Ask(ctx context.Context, qs []Question) error
 	// BeginSubmit registers the submit; only a nil answer allows the click.
 	BeginSubmit(ctx context.Context) error
+	// Bounced reports that the form refused the submit and nothing was sent; BeginSubmit registers the next one.
+	Bounced(ctx context.Context, reason string) error
 	// Submitted reports a submit click with an effect; confirmed when the page confirms the application.
 	Submitted(ctx context.Context, confirmed bool, effect browser.Effect) error
+	// Unclear reports a submit click after which the page did not show whether the application was sent.
+	Unclear(ctx context.Context, effect browser.Effect) error
 	// Park stops the run for a human look.
 	Park(ctx context.Context, reason string, screenshot []byte) error
 }
@@ -73,6 +95,22 @@ type Coordinator interface {
 // Planner decides the values for a form page; questions stop the run (no guessing).
 type Planner interface {
 	Plan(ctx context.Context, st *browser.State) (executor.Plan, []Question, error)
+}
+
+// Resolution is a value the server found for the question at Index.
+type Resolution struct {
+	Index      int
+	ID, Answer string
+}
+
+// Resolver is optionally implemented by coordinators whose server can answer questions the planner leaves open.
+type Resolver interface {
+	Resolve(ctx context.Context, url string, qs []Question) ([]Resolution, error)
+}
+
+// Learner is optionally implemented by planners that take values found during the run.
+type Learner interface {
+	Learn(q Question, r Resolution)
 }
 
 // StationExpander is optionally implemented by planners that can trigger repeating station groups.
@@ -92,8 +130,11 @@ var (
 // queues the application again.
 const ParkApproval = "waiting for your approval"
 
-// maxPages bounds a multi-page flow (hostile pages can loop).
-const maxPages = 12
+// maxPages bounds a multi-page flow (hostile pages can loop), maxBounces the submits a form may refuse in one run.
+const (
+	maxPages   = 12
+	maxBounces = 3
+)
 
 // Engine runs applications.
 type Engine struct {
@@ -107,7 +148,18 @@ type Engine struct {
 	// application leaves no data with the employer.
 	FillBeforeAsk bool
 	now           func() time.Time
-	page          int // form page of the last Run; Run continues there after the user answers
+	page          int             // form page of the last Run; Run continues there after the user answers
+	asked         string          // kind of the question the last Run ended with; the user may have moved the page on
+	bounces       int             // submits the form refused
+	refused       map[string]bool // fields whose value the form refused in the last submit, by fieldKey
+}
+
+// errBounced sends the loop back to the page after the form refused the submit.
+var errBounced = errors.New("the form refused the submit")
+
+// fieldKey names a field across extractions of the same page, whose IDs change.
+func fieldKey(f browser.Field) string {
+	return f.Kind + "|" + executor.Normalize(f.Section) + "|" + executor.Normalize(cmp.Or(f.Label, f.Name))
 }
 
 func (e *Engine) log() *slog.Logger {
@@ -193,13 +245,20 @@ func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
 		if err := e.checkpoint(ctx, p, page, StepExtract, st, nil, nil, dialogs); err != nil {
 			return err
 		}
-		if qs := captcha(st); len(qs) > 0 {
+		if e.asked != "" {
+			check := e.asked == "captcha"
+			e.asked = ""
+			if sent, confirmed := e.sentMeanwhile(p, st, check); sent {
+				return e.Coord.Submitted(ctx, confirmed, browser.Effect{})
+			}
+		}
+		if qs := captcha(st); len(qs) > 0 && len(st.Fields()) == 0 { // a check in front of the form
 			return e.ask(ctx, qs)
 		}
 		if qs := securityCode(st); len(qs) > 0 {
 			return e.ask(ctx, qs)
 		}
-		plan, qs, err := e.Planner.Plan(ctx, st)
+		plan, qs, err := e.plan(ctx, st)
 		if err != nil {
 			return err
 		}
@@ -225,12 +284,20 @@ func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
 		if err := e.checkpoint(ctx, p, page, StepExecute, st, filled, nil, dialogs); err != nil {
 			return err
 		}
+		// The CAPTCHA comes last: everything else is filled in, and its token is only good for a short time.
+		if qs := e.humanCheck(p, st); len(qs) > 0 {
+			return e.ask(ctx, qs)
+		}
 		btn, final, err := formButton(st, plan)
 		if err != nil {
 			return e.park(ctx, p, err.Error())
 		}
 		if final {
-			return e.submit(ctx, p, page, st, btn, dialogs)
+			if err := e.submit(ctx, p, page, st, btn, dialogs); !errors.Is(err, errBounced) {
+				return err
+			}
+			page-- // the same page again, with what the form said about it
+			continue
 		}
 		eff, err := st.Click(btn.ID, e.wait()) //nolint:contextcheck // the page carries ctx (bound in Run)
 		if err != nil {
@@ -246,6 +313,87 @@ func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
 		time.Sleep(150 * time.Millisecond)
 	}
 	return e.park(ctx, p, fmt.Sprintf("more than %d form pages", maxPages))
+}
+
+// plan asks the planner and, for what it leaves open, the server. Fields the form refused in the last submit count as
+// open; a value of ours it refused goes straight to the user with the form's own message.
+func (e *Engine) plan(ctx context.Context, st *browser.State) (executor.Plan, []Question, error) {
+	plan, qs, err := e.Planner.Plan(ctx, st)
+	if err != nil {
+		return plan, qs, err
+	}
+	refused := e.refused
+	e.refused = nil
+	tried := map[string]bool{} // refused fields we had a value for
+	for _, v := range plan.Values {
+		if f, ok := st.Field(v.FieldID); ok && refused[fieldKey(f)] {
+			tried[fieldKey(f)] = true
+		}
+	}
+	var extra, mine []Question
+	for _, f := range st.Fields() {
+		k := fieldKey(f)
+		if !refused[k] || slices.ContainsFunc(qs, func(q Question) bool { return q.FieldID == f.ID }) {
+			continue
+		}
+		if tried[k] {
+			mine = append(mine, FieldQuestion(f))
+		} else {
+			extra = append(extra, FieldQuestion(f))
+		}
+	}
+	if e.resolve(ctx, st, append(slices.Clone(qs), extra...)) {
+		if plan, qs, err = e.Planner.Plan(ctx, st); err != nil {
+			return plan, qs, err
+		}
+	}
+	plan.Values = slices.DeleteFunc(plan.Values, func(v executor.Value) bool {
+		f, ok := st.Field(v.FieldID)
+		return ok && tried[fieldKey(f)]
+	})
+	for _, q := range extra {
+		if !slices.ContainsFunc(plan.Values, func(v executor.Value) bool { return v.FieldID == q.FieldID }) &&
+			!slices.ContainsFunc(qs, func(o Question) bool { return o.FieldID == q.FieldID }) {
+			qs = append(qs, q)
+		}
+	}
+	return plan, append(qs, mine...), nil
+}
+
+// resolve lets the server answer the open field questions and reports whether the planner learned something. A
+// server that cannot answer right now is no reason to stop: the user gets the questions.
+func (e *Engine) resolve(ctx context.Context, st *browser.State, qs []Question) bool {
+	rv, ok := e.Coord.(Resolver)
+	ln, learns := e.Planner.(Learner)
+	if !ok || !learns {
+		return false
+	}
+	var open []Question
+	for _, q := range qs {
+		if q.Kind == "field" {
+			open = append(open, q)
+		}
+	}
+	if len(open) == 0 {
+		return false
+	}
+	url := ""
+	if len(st.Frames) > 0 {
+		url = st.Frames[0].URL
+	}
+	found, err := rv.Resolve(ctx, url, open)
+	if err != nil {
+		e.log().WarnContext(ctx, "resolve failed", "questions", len(open), "err", err)
+	}
+	learned := 0
+	for _, r := range found {
+		if r.Index >= 0 && r.Index < len(open) && r.ID != "" && r.Answer != "" {
+			ln.Learn(open[r.Index], r)
+			learned++
+		}
+	}
+	e.log().InfoContext(ctx, "run step", "step", "resolve", "questions", len(open), "resolved", learned)
+	return learned > 0
 }
 
 // formButton picks the button that continues the form the plan filled: a submit button inside that form. A
@@ -303,7 +451,7 @@ func (e *Engine) submit(ctx context.Context, p *rod.Page, page int, st *browser.
 	}
 	e.log().InfoContext(ctx, "run step", "step", StepSubmit, "page", page)
 	if err := e.Coord.BeginSubmit(ctx); err != nil {
-		switch {
+		switch { // nothing was clicked
 		case errors.Is(err, ErrNeedsApproval):
 			return e.park(ctx, p, ParkApproval)
 		case errors.Is(err, ErrParked):
@@ -321,28 +469,170 @@ func (e *Engine) submit(ctx context.Context, p *rod.Page, page int, st *browser.
 	if err != nil {
 		return err // the server turns a submit that never reports into submit_unknown
 	}
-	if len(eff.Invalid) > 0 {
-		e.log().WarnContext(ctx, "run parked", "step", "park", "reason_code", "submit")
-		shot, _ := p.Screenshot(false, nil)
-		_ = e.Coord.Park(ctx, fmt.Sprintf("the form rejected the submit: %v", eff.Invalid), shot)
-		return ErrParked
+	stopped := map[string]string{} // fields the browser's own validation rejected, by fieldKey
+	for _, id := range eff.Invalid {
+		for _, f := range st.Fields() {
+			if id != "" && (id == f.ID || id == f.Name) {
+				stopped[fieldKey(f)] = cmp.Or(f.Label, f.Name, f.Kind)
+			}
+		}
 	}
-	confirmed := false
+	after, res, detail := e.settle(p, st, btn, stopped, len(eff.Invalid) > 0)
+	e.log().InfoContext(ctx, "run step", "step", StepVerify, "page", page, "result", res,
+		"navigated", eff.Navigated, "dom_changed", eff.DOM, "request", eff.Request, "invalid_count", len(eff.Invalid))
+	_ = e.checkpoint(ctx, p, page, StepVerify, after, nil, &eff, dialogs)
+	switch res {
+	case resultRefused:
+		if err := e.Coord.Bounced(ctx, detail); err != nil {
+			return err
+		}
+		if e.bounces++; e.bounces >= maxBounces || len(e.refused) == 0 && len(securityCode(after)) == 0 && len(captcha(after)) == 0 {
+			return e.park(ctx, p, "the form rejected the submit: "+detail) // nothing anyone could answer
+		}
+		return errBounced
+	case resultUnclear:
+		return e.Coord.Unclear(ctx, eff)
+	default:
+		return e.Coord.Submitted(ctx, res == resultConfirmed, eff)
+	}
+}
+
+// sentMeanwhile reports whether the application went out while the user had the page: they pressed the button
+// themselves, or the CAPTCHA they solved after our click sent the form, which takes a moment. Without a confirmation
+// the form must be gone after a submit of ours.
+func (e *Engine) sentMeanwhile(p *rod.Page, st *browser.State, check bool) (sent, confirmed bool) {
+	if confirmation(st) {
+		return true, true
+	}
+	if e.bounces == 0 || !check && len(st.Fields()) > 0 {
+		return false, false
+	}
+	gone := len(st.Fields()) == 0
+	for deadline := e.clock().Add(e.wait()); e.clock().Before(deadline); {
+		time.Sleep(250 * time.Millisecond)
+		now, err := browser.Extract(p)
+		if err != nil {
+			continue // the page is changing
+		}
+		if confirmation(now) {
+			return true, true
+		}
+		gone = len(now.Fields()) == 0
+	}
+	return gone, false
+}
+
+// Results of a submit click with an effect.
+type result string
+
+const (
+	resultConfirmed result = "confirmed" // the page confirms the application
+	resultSent      result = "sent"      // the form is gone, without a confirmation text
+	resultRefused   result = "refused"   // the form is still there and says what is wrong or wants a code
+	resultUnclear   result = "unclear"   // the form is still there and says nothing
+)
+
+// settle watches the page after the submit click until it confirms the application or the wait is over. A form that
+// marks fields as wrong, asks for a code or shows a CAPTCHA has not taken the application: these checks run before
+// the server accepts it. Only what the page shows after the click counts.
+func (e *Engine) settle(p *rod.Page, before *browser.State, btn browser.Button, stopped map[string]string, native bool) (*browser.State, result, string) {
 	var after *browser.State
 	deadline := e.clock().Add(e.wait())
-	for !confirmed && e.clock().Before(deadline) {
-		if stAfter, err := browser.Extract(p); err == nil {
-			after = stAfter
-			confirmed = confirmation(stAfter)
+	for first := true; first || e.clock().Before(deadline); first = false {
+		st, err := browser.Extract(p)
+		if err == nil {
+			after = st
+			if confirmation(st) {
+				return after, resultConfirmed, ""
+			}
+			if refusal := e.refusal(before, st, btn, stopped); refusal != "" {
+				return after, resultRefused, refusal
+			}
+			if native && formThere(st, btn) {
+				return after, resultRefused, "a field it did not name"
+			}
 		}
-		if !confirmed {
-			time.Sleep(250 * time.Millisecond)
+		time.Sleep(250 * time.Millisecond)
+	}
+	switch {
+	case after == nil:
+		return after, resultUnclear, ""
+	case formThere(after, btn):
+		return after, resultUnclear, ""
+	}
+	return after, resultSent, ""
+}
+
+// refusal says why the form in st did not take the submit, "" if it does not show that. The fields it marks as
+// wrong are remembered for the next plan; stopped are those the browser's own validation rejected. A message that
+// appeared with the click counts too, for the empty fields it names.
+func (e *Engine) refusal(before, st *browser.State, btn browser.Button, stopped map[string]string) string {
+	if !formThere(st, btn) {
+		return ""
+	}
+	if len(securityCode(st)) > 0 {
+		return "it asks for a code"
+	}
+	if len(captcha(st)) > 0 {
+		return "it asks for a check that you are human"
+	}
+	refused := map[string]bool{}
+	var labels []string
+	message := strings.Join(newErrors(before, st), " ")
+	for _, f := range st.Fields() {
+		if _, ok := stopped[fieldKey(f)]; ok || f.Invalid || strings.TrimSpace(f.Value) == "" && names(message, f) {
+			refused[fieldKey(f)] = true
+			labels = append(labels, cmp.Or(f.Label, f.Name, f.Kind))
 		}
 	}
-	e.log().InfoContext(ctx, "run step", "step", StepVerify, "page", page,
-		"confirmed", confirmed, "navigated", eff.Navigated, "dom_changed", eff.DOM, "request", eff.Request, "invalid_count", len(eff.Invalid))
-	_ = e.checkpoint(ctx, p, page, StepVerify, after, nil, &eff, dialogs)
-	return e.Coord.Submitted(ctx, confirmed, eff)
+	if len(labels) == 0 {
+		return message
+	}
+	e.refused = refused
+	return strings.Join(labels[:min(len(labels), 10)], ", ")
+}
+
+// refusalRx finds messages that say something is missing or wrong; other alerts are no refusal.
+var refusalRx = regexp.MustCompile(`(?i)error|fehler|required|erforderlich|pflicht|invalid|ungültig|please|bitte|not (been )?(sent|submitted)|nicht (gesendet|übermittelt)|fail|must|muss|missing|fehlt|try again|erneut`)
+
+// newErrors are the messages of the page that were not there before the click and say something is wrong.
+func newErrors(before, after *browser.State) []string {
+	old := map[string]bool{}
+	for _, f := range before.Frames {
+		for _, m := range f.Errors {
+			old[m] = true
+		}
+	}
+	var out []string
+	for _, f := range after.Frames {
+		for _, m := range f.Errors {
+			if !old[m] && refusalRx.MatchString(m) {
+				out = append(out, m)
+			}
+		}
+	}
+	return out
+}
+
+// names reports whether a message is about the field: it contains one of the words of a short label.
+func names(message string, f browser.Field) bool {
+	msg := " " + executor.Normalize(message) + " "
+	for _, w := range strings.FieldsFunc(executor.Normalize(f.Label), func(r rune) bool { return r == ' ' || r == '/' }) {
+		if len(w) >= 4 && len(f.Label) <= 60 && strings.Contains(msg, " "+w+" ") {
+			return true
+		}
+	}
+	return false
+}
+
+// formThere reports whether the page still shows the form the button belongs to.
+func formThere(st *browser.State, btn browser.Button) bool {
+	for _, b := range st.Buttons() {
+		if !b.Cookie && b.Text == btn.Text && b.Kind == btn.Kind {
+			return len(st.Fields()) > 0
+		}
+	}
+	return false
 }
 
 // confirmation reports a page that confirms the application in any frame.
@@ -357,6 +647,23 @@ func confirmation(st *browser.State) bool {
 	return false
 }
 
+// humanCheck returns a CAPTCHA the user has to solve on a filled page. Many check by themselves within seconds, so it
+// waits for the token before it asks.
+func (e *Engine) humanCheck(p *rod.Page, st *browser.State) []Question {
+	qs := captcha(st)
+	for deadline := e.clock().Add(e.wait()); len(qs) > 0 && e.clock().Before(deadline); {
+		time.Sleep(300 * time.Millisecond)
+		now, err := browser.Extract(p)
+		if err != nil {
+			break
+		}
+		qs = captcha(now)
+	}
+	return qs
+}
+
+// captcha returns a CAPTCHA that shows the user something to solve and has no token yet. A script that only watches
+// in the background is none: it says after the submit whether it wants more.
 func captcha(st *browser.State) []Question {
 	for _, f := range st.Frames {
 		if f.CaptchaToken {
@@ -365,7 +672,7 @@ func captcha(st *browser.State) []Question {
 	}
 	for _, f := range st.Frames {
 		for _, c := range f.Captcha {
-			if c.Visible || c.Challenge {
+			if c.Visible {
 				return []Question{{Kind: "captcha", Label: cmp.Or(c.Src, c.Cls, "captcha")}}
 			}
 		}
@@ -403,6 +710,10 @@ func (e *Engine) ask(ctx context.Context, qs []Question) error {
 	e.log().InfoContext(ctx, "run step", "step", "ask", "questions", len(qs))
 	if err := e.Coord.Ask(ctx, qs); err != nil {
 		return err
+	}
+	e.asked = "field"
+	if len(qs) > 0 {
+		e.asked = qs[0].Kind
 	}
 	return ErrAsked
 }

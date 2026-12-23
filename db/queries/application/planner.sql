@@ -1,29 +1,17 @@
 -- Planner queries (#36, ADR 0016).
 
 -- name: PlanUsers :many
--- System role: active users whose autonomy level enables auto-queueing and who have daily quota > 0.
+-- System role: active users whose autopilot applies on its own (not off, not paused, with a daily limit).
 SELECT u.id
 FROM users u
-LEFT JOIN autonomy_settings s ON s.user_id = u.id
-WHERE u.disabled_at IS NULL
-  AND coalesce(s.level, 'approve') IN ('approve', 'autonomous')
-  AND (sqlc.arg(unlimited)::bool OR coalesce(s.daily_limit, 5) > 0)
+JOIN autonomy_settings s ON s.user_id = u.id
+WHERE u.disabled_at IS NULL AND s.level IN ('approve', 'autonomous') AND s.paused_at IS NULL AND s.daily_limit > 0
 ORDER BY u.created_at, u.id;
 
 -- name: ActiveApplicationsCount :one
 SELECT count(*)
 FROM applications
 WHERE user_id = $1 AND state IN ('queued', 'running', 'submitting');
-
--- name: UserLastPacedAt :one
-SELECT coalesce(max(at_time), '1970-01-01'::timestamptz)::timestamptz AS last_at
-FROM (
-  SELECT a.updated_at AS at_time FROM applications a WHERE a.user_id = $1 AND a.state IN ('queued', 'running', 'submitting')
-  UNION ALL
-  SELECT r.leased_at AS at_time FROM runs r WHERE r.user_id = $1
-  UNION ALL
-  SELECT sa.started_at AS at_time FROM submit_attempts sa WHERE sa.user_id = $1
-) t;
 
 -- name: PlannerCandidates :many
 -- Jobs matching the user's criteria, ordered by score descending.

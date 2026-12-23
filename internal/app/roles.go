@@ -101,10 +101,12 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	next := planNext{ins: inserter, logger: logger}
 	profiles := profile.NewService(pstore, env).WithOnChange(func(ctx context.Context, userID uuid.UUID) {
 		if _, err := inserter.Insert(context.WithoutCancel(ctx), MatchArgs{UserID: userID}, nil); err != nil {
 			logger.WarnContext(ctx, "matching not queued", "err", err)
 		}
+		next.Answered(ctx, userID)
 	})
 	sealedFiles := blob.NewSealed(files, env)
 	docs := profile.NewDocuments(pstore, sealedFiles, env)
@@ -115,7 +117,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	notifySvc, _, vapidPub := newNotifyService(pool, cfg, logger)
 	appNotifier := newNotifyAppNotifier(notifySvc, cfg.TimeZone)
 	astore := applicationstore.New(pool)
-	apps := newApplications(astore, cfg)
+	apps := application.NewService(astore).WithOnSettings(next.Answered)
+	items := profile.NewItems(pstore, env).WithOnChange(next.Answered)
 	portalsStore := portalsstore.New(pool)
 	portalsCipher := portalscrypto.NewCipher(env)
 	portalsSvc := portals.NewService(portalsStore, portalsCipher, newAutonomyAdapter(apps), cfg.EasyApplyEnabled)
@@ -128,13 +131,13 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		data := runData{profiles: profiles, items: profile.NewItems(pstore, env), docs: docs, stations: profile.NewStations(pstore, env), jobs: astore, apps: astore, portals: portalsSvc, now: time.Now,
+		data := runData{profiles: profiles, items: items, docs: docs, stations: profile.NewStations(pstore, env), jobs: astore, apps: astore, portals: portalsSvc, now: time.Now,
 			fixture: devFixtureHost(cfg, logger)}
 		apps.WithOriginCheck(data.VettedOrigin)
 		gw = &gateway.Server{Runs: application.NewRuns(apps, astore), Apps: apps, Shots: sealedFiles,
 			Secret: cfg.RunnerSecret.Reveal(), HomeRunners: cfg.HomeRunnerEnabled, Logger: logger, Notify: appNotifier.YourTurn, NotifyApproval: appNotifier.ApprovalAsked, ATSMetrics: atsMetrics,
-			Portals: portalsSvc, Paused: paused(maint),
-			Data: data}
+			Portals: portalsSvc, Paused: paused(maint), Ended: next.Ended,
+			Data: data, Answers: newAnswerDesk(pool, env, data, apps)}
 		go gw.ReapLost(ctx)
 	}
 
@@ -147,7 +150,6 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if cfg.MailboxEnabled {
 		trackingWeb = trackingSvc
 	}
-	items := profile.NewItems(pstore, env)
 	// The extension is off unless the operator switches it on (ADR 0034): no pairing, its API answers 404.
 	var assistAPI apiv1.AssistService
 	var assistWeb web.AssistService
@@ -183,7 +185,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		PushStore: webpush.NewStore(pool), VAPIDPublicKey: vapidPub, Apps: apps, Tracking: trackingWeb, Notify: notifySvc, Assist: assistWeb, Portals: portalsSvc, Privacy: privacySvc, Shots: sealedFiles, Handoffs: gw, Events: liveEvents, StyleGuide: cfg.DevStyleGuide, TimeZone: cfg.TimeZone,
 		System: systemFacts{pool: pool, cfg: cfg}, Ops: adminOps{pool: pool, queue: inserter},
 		Features:    views.Features{Extension: cfg.ExtensionEnabled, HomeRunner: cfg.HomeRunnerEnabled, Ntfy: cfg.NtfyEnabled, Mailbox: cfg.MailboxEnabled},
-		Maintenance: newMaintenanceControl(pool, maint, cfg)}).Register(mux)
+		Maintenance: newMaintenanceControl(pool, maint)}).Register(mux)
 
 	h := httpx.Instrument(httpx.RequestLog(httpx.Protect(maintenanceAPI(maint, httpx.Routes(mux)), maxBody, cfg.PublicURL.Scheme == "https",
 		httpx.Upload{Path: "/documents", Max: web.MaxUpload}, httpx.Upload{Path: "/setup/cv", Max: web.MaxUpload}), logger))
@@ -268,7 +270,8 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	river.AddWorker(workers, &careerSitesWorker{logger: logger, sites: discovery.NewSiteDiscovery(store,
 		sources.NewSiteFinder(client), sources.NewWebDataCommons(client), sources.NewWikidata(client)),
 		crawled: crawled, waiting: busy})
-	apps := newApplications(applicationstore.New(pool), cfg)
+	astore := applicationstore.New(pool)
+	apps := application.NewService(astore)
 	ids := identity.NewService(pgstore.New(pool), nil, cfg.PublicURL)
 	docs := profile.NewDocuments(pstore, sealed, env)
 	items := profile.NewItems(pstore, env)
@@ -287,7 +290,9 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	river.AddWorker(workers, &searchAlertWorker{searches: matching.NewSavedSearches(mstore, matching.NewListings(mstore)),
 		notify: notifySvc, logger: logger})
 	river.AddWorker(workers, &emailBundleWorker{svc: notifySvc, logger: logger})
-	river.AddWorker(workers, &planWorker{svc: apps, logger: logger})
+	desk := newAnswerDesk(pool, env, runData{profiles: profile.NewService(pstore, env), items: items, docs: docs,
+		stations: profile.NewStations(pstore, env), jobs: astore, apps: astore, now: time.Now}, apps)
+	river.AddWorker(workers, &planWorker{svc: apps, desk: desk, logger: logger})
 	tstore := trackingstore.New(pool)
 	tcipher := trackingcrypto.NewCipher(env)
 	trackingSvc := tracking.NewService(tstore, trackingimap.NewClient(cfg.EgressProxy), tcipher, newAppTransitionAdapter(apps))
@@ -453,13 +458,4 @@ func devFixtureHost(cfg config.Config, logger *slog.Logger) string {
 		return ""
 	}
 	return cfg.DevFixtureHost
-}
-
-// newApplications builds the application service; GETAFJOB_LIMITS=off (the default) removes the throughput limits.
-func newApplications(st application.Store, cfg config.Config) *application.Service {
-	svc := application.NewService(st)
-	if !cfg.Limits {
-		svc.WithoutLimits()
-	}
-	return svc
 }

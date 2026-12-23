@@ -1,0 +1,54 @@
+package answers
+
+import (
+	"context"
+	"strings"
+)
+
+// Same takes the saved answer to the same question.
+type Same struct{}
+
+// Solve implements Solver.
+func (Same) Solve(_ context.Context, k Knowledge, qs []Question) ([]*Answer, error) {
+	out := make([]*Answer, len(qs))
+	for i, q := range qs {
+		label := folded(q.Label)
+		for _, s := range k.Saved {
+			if label == "" || folded(s.Question) != label {
+				continue
+			}
+			if v, ok := pick(q, s.Answer); ok {
+				out[i] = &Answer{Value: v, Method: MethodBank, Basis: s.Question}
+			}
+			break
+		}
+	}
+	return out, nil
+}
+
+// pick writes a saved answer the way the question takes it; ok is false when none of its options says the same.
+func pick(q Question, answer string) (string, bool) {
+	if !q.Choice() {
+		return strings.TrimSpace(answer), true
+	}
+	one := func(want string) (string, bool) {
+		for _, o := range q.Options {
+			if folded(o) == folded(want) {
+				return o, true
+			}
+		}
+		return "", false
+	}
+	if q.Input != "checkbox_group" {
+		return one(answer)
+	}
+	var vs []string
+	for part := range strings.SplitSeq(answer, ";") {
+		v, ok := one(part)
+		if !ok {
+			return "", false
+		}
+		vs = append(vs, v)
+	}
+	return strings.Join(vs, "; "), len(vs) > 0
+}

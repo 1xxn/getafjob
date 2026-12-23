@@ -142,6 +142,8 @@ func (noopCoord) Checkpoint(context.Context, Checkpoint) error          { return
 func (noopCoord) Ask(context.Context, []Question) error                 { return nil }
 func (noopCoord) BeginSubmit(context.Context) error                     { return nil }
 func (noopCoord) Submitted(context.Context, bool, browser.Effect) error { return nil }
+func (noopCoord) Bounced(context.Context, string) error                 { return nil }
+func (noopCoord) Unclear(context.Context, browser.Effect) error         { return nil }
 func (noopCoord) Park(context.Context, string, []byte) error            { return nil }
 
 func TestRunLogsContainNoPII(t *testing.T) {

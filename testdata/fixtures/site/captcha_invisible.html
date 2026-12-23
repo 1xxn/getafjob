@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply - invisible CAPTCHA</title></head>
+<body>
+<!-- What Greenhouse, Ashby, Lever and Recruitee load: an empty response field, a badge and a hidden challenge frame.
+     Nobody has anything to solve. With ?challenge the first submit shows a challenge, as the real script may. -->
+<h1>Backend Engineer</h1>
+<form id="app" novalidate>
+  <label for="f">First Name *</label><input id="f" name="first_name" required>
+  <label for="l">Last Name *</label><input id="l" name="last_name" required>
+  <label for="e">Email *</label><input id="e" name="email" type="email" required>
+  <textarea name="g-recaptcha-response" id="token" style="display:none"></textarea>
+  <button type="submit" class="g-recaptcha" data-sitekey="test" data-size="invisible" style="width:200px;height:48px">Submit application</button>
+</form>
+<div class="grecaptcha-badge" style="position:fixed;right:0;bottom:0;width:256px;height:60px">
+  <iframe title="reCAPTCHA" src="about:blank?recaptcha/api2/anchor&size=invisible" width="256" height="60"></iframe></div>
+<div id="challenge" style="visibility:hidden;position:absolute;top:-10000px">
+  <iframe title="recaptcha challenge" src="about:blank?recaptcha/api2/bframe" width="400" height="580"></iframe></div>
+<script>
+  const send = async () => {
+    const f = document.getElementById("app");
+    await fetch("/submit", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ first_name: f.first_name.value, email: f.email.value, token: document.getElementById("token").value }) });
+    document.body.innerHTML = "<h1>Thank you for applying!</h1>";
+  };
+  // The user solves the challenge: the script sends the form itself.
+  window.solve = () => { document.getElementById("token").value = "TOKEN"; send(); };
+  document.getElementById("app").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!location.search.includes("challenge")) return send();
+    const c = document.getElementById("challenge");
+    c.style.cssText = "visibility:visible;position:absolute;top:20px;left:20px";
+  });
+</script>
+</body>
+</html>

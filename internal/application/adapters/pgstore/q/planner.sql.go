@@ -7,7 +7,6 @@ package q
 
 import (
 	"context"
-	"time"
 
 	"github.com/google/uuid"
 )
@@ -29,17 +28,15 @@ const planUsers = `-- name: PlanUsers :many
 
 SELECT u.id
 FROM users u
-LEFT JOIN autonomy_settings s ON s.user_id = u.id
-WHERE u.disabled_at IS NULL
-  AND coalesce(s.level, 'approve') IN ('approve', 'autonomous')
-  AND ($1::bool OR coalesce(s.daily_limit, 5) > 0)
+JOIN autonomy_settings s ON s.user_id = u.id
+WHERE u.disabled_at IS NULL AND s.level IN ('approve', 'autonomous') AND s.paused_at IS NULL AND s.daily_limit > 0
 ORDER BY u.created_at, u.id
 `
 
 // Planner queries (#36, ADR 0016).
-// System role: active users whose autonomy level enables auto-queueing and who have daily quota > 0.
-func (q *Queries) PlanUsers(ctx context.Context, unlimited bool) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, planUsers, unlimited)
+// System role: active users whose autopilot applies on its own (not off, not paused, with a daily limit).
+func (q *Queries) PlanUsers(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, planUsers)
 	if err != nil {
 		return nil, err
 	}
@@ -137,22 +134,4 @@ func (q *Queries) PlannerReach(ctx context.Context, arg PlannerReachParams) (int
 	var count int64
 	err := row.Scan(&count)
 	return count, err
-}
-
-const userLastPacedAt = `-- name: UserLastPacedAt :one
-SELECT coalesce(max(at_time), '1970-01-01'::timestamptz)::timestamptz AS last_at
-FROM (
-  SELECT a.updated_at AS at_time FROM applications a WHERE a.user_id = $1 AND a.state IN ('queued', 'running', 'submitting')
-  UNION ALL
-  SELECT r.leased_at AS at_time FROM runs r WHERE r.user_id = $1
-  UNION ALL
-  SELECT sa.started_at AS at_time FROM submit_attempts sa WHERE sa.user_id = $1
-) t
-`
-
-func (q *Queries) UserLastPacedAt(ctx context.Context, userID uuid.UUID) (time.Time, error) {
-	row := q.db.QueryRow(ctx, userLastPacedAt, userID)
-	var last_at time.Time
-	err := row.Scan(&last_at)
-	return last_at, err
 }

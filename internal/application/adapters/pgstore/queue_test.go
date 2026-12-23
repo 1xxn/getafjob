@@ -15,6 +15,7 @@ func TestQueueOrderAndPause(t *testing.T) {
 	ctx := t.Context()
 	runs := application.NewRuns(svc, st)
 	max := user(t, pool, "max@example.org")
+	autopilot(t, svc, max)
 	a1 := queued(t, svc, max, jobAt(t, pool, "https://jobs.lever.co/acme/1", "Acme", "acme|1"))
 	a2 := queued(t, svc, max, jobAt(t, pool, "https://jobs.lever.co/beispiel/2", "Beispiel", "beispiel|2"))
 	a3 := queued(t, svc, max, jobAt(t, pool, "https://jobs.lever.co/muster/3", "Muster", "muster|3"))
