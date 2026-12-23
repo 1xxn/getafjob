@@ -7,6 +7,7 @@ package q
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -166,4 +167,42 @@ func (q *Queries) PlannerReach(ctx context.Context, arg PlannerReachParams) (int
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const setUserPlan = `-- name: SetUserPlan :exec
+INSERT INTO user_plans (user_id, per_month, until, updated_at) VALUES ($1, $2, $3, $4)
+ON CONFLICT (user_id) DO UPDATE SET per_month = EXCLUDED.per_month, until = EXCLUDED.until, updated_at = EXCLUDED.updated_at
+`
+
+type SetUserPlanParams struct {
+	UserID    uuid.UUID
+	PerMonth  int32
+	Until     *time.Time
+	UpdatedAt time.Time
+}
+
+func (q *Queries) SetUserPlan(ctx context.Context, arg SetUserPlanParams) error {
+	_, err := q.db.Exec(ctx, setUserPlan,
+		arg.UserID,
+		arg.PerMonth,
+		arg.Until,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
+const userPlan = `-- name: UserPlan :one
+SELECT per_month, until FROM user_plans WHERE user_id = $1
+`
+
+type UserPlanRow struct {
+	PerMonth int32
+	Until    *time.Time
+}
+
+func (q *Queries) UserPlan(ctx context.Context, userID uuid.UUID) (UserPlanRow, error) {
+	row := q.db.QueryRow(ctx, userPlan, userID)
+	var i UserPlanRow
+	err := row.Scan(&i.PerMonth, &i.Until)
+	return i, err
 }

@@ -40,6 +40,7 @@ Commands:
   sign-out       end all sessions of one account (admin sign-out -email …)
   disable        disable one account and end its sessions (admin disable -email …)
   enable         let a disabled account sign in again (admin enable -email …)
+  user-plan      how many applications a user may send in 30 days (admin user-plan -email … [-per-month 100 [-until …]])
   waitlist       list the waitlist or invite the oldest (admin waitlist [invite <count>])
   rotate-master-key  re-wrap all data keys with GETAFJOB_MASTER_KEY (the previous key in GETAFJOB_MASTER_KEY_OLD)
 `
@@ -68,6 +69,8 @@ func admin(ctx context.Context, args []string, env Env) int {
 			_, _ = fmt.Fprintln(env.Stdout, n)
 		}
 		return ExitOK
+	case "user-plan":
+		return adminUserPlan(ctx, rest, env)
 	case "waitlist":
 		return adminWaitlist(ctx, rest, env)
 	case "invite":

@@ -25,6 +25,9 @@ const (
 	LevelAutonomous Level = "autonomous"
 )
 
+// MandateVersion names the text of the mandate the user agrees to; change it with the text.
+const MandateVersion = "2026-12-24"
+
 // RunnerChoice is where a user wants their applications to be executed (ADR 0007, #40).
 type RunnerChoice string
 

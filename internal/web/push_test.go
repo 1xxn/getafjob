@@ -492,6 +492,14 @@ func (f *fakeAppStore) ActiveApplicationsCount(context.Context, uuid.UUID) (int,
 	return 0, nil
 }
 
+func (f *fakeAppStore) Plan(context.Context, uuid.UUID) (application.Plan, bool, error) {
+	return application.Plan{}, false, nil
+}
+
+func (f *fakeAppStore) SetPlan(context.Context, uuid.UUID, application.Plan, time.Time) error {
+	return nil
+}
+
 func (f *fakeAppStore) RetryDue(context.Context, time.Time) ([]application.Ref, error) {
 	return nil, nil
 }

@@ -275,6 +275,9 @@ type Store interface {
 	// NavCounts counts what the navigation shows: applications waiting for an answer or for approval, and runs.
 	NavCounts(ctx context.Context, userID uuid.UUID) (NavCounts, error)
 
+	// Plan returns the user's own plan, false without one; SetPlan stores it (system role).
+	Plan(ctx context.Context, userID uuid.UUID) (Plan, bool, error)
+	SetPlan(ctx context.Context, userID uuid.UUID, p Plan, at time.Time) error
 	// RetryDue lists stopped applications whose next automatic try is due (system role).
 	RetryDue(ctx context.Context, now time.Time) ([]Ref, error)
 	// Waiting lists the user's applications whose last run asked something, oldest first.

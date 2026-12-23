@@ -116,6 +116,8 @@ type Config struct {
 	// Without it matching uses the rules alone.
 	EmbedModel string
 
+	// PerMonth is how many applications a user without a plan of their own may send in 30 days; 0: no limit.
+	PerMonth int
 	// SignUp says who may create an account: closed (by invitation), waitlist or open.
 	SignUp string
 	// Operator names who runs the instance, for the imprint, the privacy policy and the terms.
@@ -223,6 +225,14 @@ var specs = []spec{
 	{"DEV_FIXTURE_HOST", "", func(c *Config, v string) error { c.DevFixtureHost = strings.ToLower(strings.TrimSpace(v)); return nil }},
 	{"DEV_STYLEGUIDE", "false", func(c *Config, v string) error { return setBool(&c.DevStyleGuide, v) }},
 	{"TIMEZONE", "Europe/Berlin", setTimeZone},
+	{"APPLICATIONS_PER_MONTH", "0", func(c *Config, v string) error {
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil || n < 0 || n > 100000 {
+			return errors.New("must be a number from 0 (no limit) to 100000")
+		}
+		c.PerMonth = n
+		return nil
+	}},
 	{"SIGNUP", SignUpClosed, setSignUp},
 	{"OPERATOR_NAME", "", func(c *Config, v string) error { c.Operator.Name = strings.TrimSpace(v); return nil }},
 	{"OPERATOR_ADDRESS", "", func(c *Config, v string) error { c.Operator.Address = strings.TrimSpace(v); return nil }},

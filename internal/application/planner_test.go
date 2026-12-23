@@ -18,6 +18,7 @@ type fakePlannerStore struct {
 	submits    map[uuid.UUID]int
 	active     map[uuid.UUID]int
 	nav        application.NavCounts
+	plans      map[uuid.UUID]application.Plan
 	candidates map[uuid.UUID][]application.PlannerCandidate
 	guard      map[int64]error
 	apps       map[int64]application.App
@@ -29,6 +30,7 @@ func newFakePlannerStore() *fakePlannerStore {
 		settings:   make(map[uuid.UUID]application.Settings),
 		submits:    make(map[uuid.UUID]int),
 		active:     make(map[uuid.UUID]int),
+		plans:      make(map[uuid.UUID]application.Plan),
 		candidates: make(map[uuid.UUID][]application.PlannerCandidate),
 		guard:      make(map[int64]error),
 		apps:       make(map[int64]application.App),
@@ -151,6 +153,16 @@ func (f *fakePlannerStore) PlanUsers(context.Context) ([]uuid.UUID, error) {
 
 func (f *fakePlannerStore) ActiveApplicationsCount(_ context.Context, userID uuid.UUID) (int, error) {
 	return f.active[userID], nil
+}
+
+func (f *fakePlannerStore) Plan(_ context.Context, u uuid.UUID) (application.Plan, bool, error) {
+	p, ok := f.plans[u]
+	return p, ok, nil
+}
+
+func (f *fakePlannerStore) SetPlan(_ context.Context, u uuid.UUID, p application.Plan, _ time.Time) error {
+	f.plans[u] = p
+	return nil
 }
 
 func (f *fakePlannerStore) RetryDue(_ context.Context, now time.Time) (refs []application.Ref, err error) {
@@ -338,6 +350,55 @@ func TestPlannerWaitsForTheUser(t *testing.T) {
 	store.settings[u] = paused
 	if st, err := svc.PlanFor(t.Context(), u); err != nil || st.JobsPlanned != 1 {
 		t.Fatalf("planned %d, %v; want one", st.JobsPlanned, err)
+	}
+}
+
+// The plan limits what goes out in 30 days, whatever the daily limit; a plan that ended leaves the instance's number.
+func TestPlannerHonorsThePlan(t *testing.T) {
+	u, now := uuid.New(), time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	store := newFakePlannerStore()
+	store.settings[u] = application.Settings{Level: application.LevelAutonomous, MinScore: 60, DailyLimit: 50}
+	for i := range 10 {
+		store.candidates[u] = append(store.candidates[u], application.PlannerCandidate{JobID: int64(i + 1), Score: 90})
+	}
+	store.submits[u] = 3
+	svc := application.NewService(store).WithClock(func() time.Time { return now }).WithPlanLimit(3)
+	if st, err := svc.PlanFor(t.Context(), u); err != nil || st.JobsPlanned != 0 {
+		t.Fatalf("planned %d, %v; the free applications are used up", st.JobsPlanned, err)
+	}
+	if err := svc.CheckGuard(t.Context(), u, 1); !errors.Is(err, application.ErrPlan) {
+		t.Fatalf("guard = %v, want ErrPlan", err)
+	}
+	end := now.Add(time.Hour)
+	if err := svc.SetPlan(t.Context(), u, application.Plan{PerMonth: 5, Until: &end}); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := svc.PlanFor(t.Context(), u); err != nil || st.JobsPlanned != 2 {
+		t.Fatalf("planned %d, %v; want the 2 that are left", st.JobsPlanned, err)
+	}
+	now = end
+	if use, err := svc.Usage(t.Context(), u); err != nil || use.PerMonth != 3 {
+		t.Fatalf("after the plan ended: %+v, %v", use, err)
+	}
+}
+
+// Giving and withdrawing the mandate is recorded, other changes of the settings are not.
+func TestMandateIsRecorded(t *testing.T) {
+	u, now := uuid.New(), time.Now()
+	var got []bool
+	svc := application.NewService(newFakePlannerStore()).WithOnMandate(func(_ context.Context, _ uuid.UUID, given bool) error {
+		got = append(got, given)
+		return nil
+	})
+	st := application.Settings{Level: application.LevelAutonomous, MinScore: 60, DailyLimit: 5, RunnerChoice: application.RunnerServer}
+	for _, m := range []*time.Time{nil, &now, &now, nil} {
+		st.Mandate = m
+		if err := svc.SaveSettings(t.Context(), u, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(got, []bool{true, false}) {
+		t.Fatalf("recorded %v, want given, then withdrawn", got)
 	}
 }
 

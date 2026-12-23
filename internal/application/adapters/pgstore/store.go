@@ -243,6 +243,26 @@ func (s *Store) Waiting(ctx context.Context, userID uuid.UUID) (out []applicatio
 	return out, err
 }
 
+// Plan returns the user's own plan, false without one.
+func (s *Store) Plan(ctx context.Context, userID uuid.UUID) (p application.Plan, ok bool, err error) {
+	err = s.user(ctx, userID, func(qs *q.Queries) error {
+		r, err := qs.UserPlan(ctx, userID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		p, ok = application.Plan{PerMonth: int(r.PerMonth), Until: r.Until}, err == nil
+		return err
+	})
+	return p, ok, err
+}
+
+// SetPlan stores a user's plan (system role: users cannot change their own).
+func (s *Store) SetPlan(ctx context.Context, userID uuid.UUID, p application.Plan, at time.Time) error {
+	return db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
+		return q.New(tx).SetUserPlan(ctx, q.SetUserPlanParams{UserID: userID, PerMonth: int32(p.PerMonth), Until: p.Until, UpdatedAt: at}) //nolint:gosec // checked by the service
+	})
+}
+
 // RetryDue lists stopped applications whose next automatic try is due (system role).
 func (s *Store) RetryDue(ctx context.Context, now time.Time) (refs []application.Ref, err error) {
 	err = db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
