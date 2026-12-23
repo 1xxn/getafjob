@@ -27,8 +27,8 @@ func (s *Server) publicRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /{$}", s.page(s.front))
 	mux.Handle("GET /signup", s.page(s.signUpForm))
 	mux.Handle("POST /signup", s.limited(s.page(s.signUpSubmit)))
-	mux.Handle("GET /imprint", s.page(s.legalPage("imprint")))
-	mux.Handle("GET /terms", s.page(s.legalPage("terms")))
+	mux.Handle("GET /imprint", s.page(s.imprintPage))
+	mux.Handle("GET /terms", s.page(s.termsPage))
 	mux.Handle("GET /privacy", s.page(s.privacyPage))
 }
 
@@ -92,20 +92,21 @@ func (s *Server) signUpSubmit(w http.ResponseWriter, r *http.Request, u *identit
 	}
 }
 
-// legalPage shows the imprint or the terms; an instance without a named operator has none.
-func (s *Server) legalPage(kind string) func(http.ResponseWriter, *http.Request, *identity.User) {
-	return func(w http.ResponseWriter, r *http.Request, u *identity.User) {
-		if !s.Public.Operator.Known() {
-			s.notFound(w, r, u)
-			return
-		}
-		r = inLanguage(r)
-		if kind == "imprint" {
-			s.render(w, r, http.StatusOK, views.Imprint(s.publicData()))
-			return
-		}
-		s.render(w, r, http.StatusOK, views.Terms(s.publicData()))
+// imprintPage names the operator; an instance without one has no imprint and no terms.
+func (s *Server) imprintPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	if !s.Public.Operator.Known() {
+		s.notFound(w, r, u)
+		return
 	}
+	s.render(w, inLanguage(r), http.StatusOK, views.Imprint(s.publicData()))
+}
+
+func (s *Server) termsPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	if !s.Public.Operator.Known() {
+		s.notFound(w, r, u)
+		return
+	}
+	s.render(w, inLanguage(r), http.StatusOK, views.Terms(s.publicData()))
 }
 
 func (s *Server) privacyPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
