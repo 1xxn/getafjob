@@ -2,7 +2,6 @@ package answers
 
 import (
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/1xxn/getafjob/internal/platform/vocab"
@@ -140,10 +139,20 @@ func (p *person) subjectOf(text string, filler map[string]bool) subject {
 	return out
 }
 
+// techs are the names and spellings of the shared skill dictionary.
+var techs = func() map[string]bool {
+	out := map[string]bool{}
+	for _, s := range vocab.Skills {
+		out[words(s.Name)] = true
+		for _, a := range s.Aliases {
+			out[a] = true
+		}
+	}
+	return out
+}()
+
 // isTech reports whether a key is exactly one entry of the shared skill dictionary.
-func isTech(key string) bool {
-	return slices.ContainsFunc(vocab.Skills, func(s vocab.Skill) bool { return words(s.Name) == key || slices.Contains(s.Aliases, key) })
-}
+func isTech(key string) bool { return techs[key] }
 
 var (
 	yearsRx      = regexp.MustCompile(`\b(how many years|years of .{0,60}\bexperience|years .{0,40}experience|wie viele jahre|jahre\w* .{0,30}erfahrung|(berufs|arbeits)erfahrung in jahren|arbeitserfahrung in jahren|number of .{0,30}experience|how much .{0,30}experience|years have you|years (worked|working))\b`)
@@ -281,7 +290,7 @@ func (p *person) whichSkills(r *reading) (*Answer, bool) {
 		return nil, true
 	}
 	strong := has(r.label, `\b(professional\w*|production|commercial\w*|personally|customer project|beruflich)\b`)
-	techs := 0
+	named := 0
 	var vs, bs []string
 	for i, o := range r.q.Options {
 		key := techKey(match(`\([^)]*\)`).ReplaceAllString(o, ""))
@@ -290,13 +299,13 @@ func (p *person) whichSkills(r *reading) (*Answer, bool) {
 		}
 		sk, mine := p.knows(key)
 		if mine || isTech(key) {
-			techs++
+			named++
 		}
 		if mine && (!strong || len(p.usedAt(key)) > 0) && !strings.Contains(o, ";") {
 			vs, bs = append(vs, r.q.Options[i]), append(bs, "skill:"+sk.name)
 		}
 	}
-	if techs*2 < len(r.opts)-1 {
+	if named*2 < len(r.opts)-1 {
 		return nil, true
 	}
 	return derived(strings.Join(vs, "; "), len(vs) > 0, bs...)
