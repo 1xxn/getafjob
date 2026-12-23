@@ -7,8 +7,10 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/1xxn/getafjob/internal/runner/browser"
 	"github.com/1xxn/getafjob/internal/runner/engine"
@@ -24,6 +26,7 @@ type Knowledge struct {
 	Texts     []Text     // text blocks with the placeholders already filled for this job
 	Documents []Document // files in the run's document directory
 	CV        string     // ID of the CV chosen for this job
+	Code      string     // one-time code the user just typed; good for the next submit only
 	Language  string     // en or de: the form's language
 	Origins   []string   // origins the values may go to
 
@@ -41,7 +44,7 @@ type Answer struct {
 }
 
 func (a Answer) fits(f browser.Field) bool {
-	return executor.Normalize(a.Question) == executor.Normalize(cmp.Or(f.Label, f.Name)) && (a.Kind == "" || a.Kind == f.Kind) &&
+	return sameQuestion(a.Question, cmp.Or(f.Label, f.Name)) && (a.Kind == "" || a.Kind == f.Kind) &&
 		(a.Section == "" || executor.Normalize(a.Section) == executor.Normalize(f.Section))
 }
 
@@ -63,6 +66,7 @@ type Text struct {
 // Document is a file of the user for this run.
 type Document struct {
 	ID, File, Kind, Language string // Kind: cv, cover_letter, certificate
+	Source                   string // provenance; empty: the document ID
 }
 
 // Planner is the deterministic planner.
@@ -86,46 +90,95 @@ func (p *Planner) Plan(ctx context.Context, st *browser.State) (executor.Plan, [
 	plan := executor.Plan{Origins: p.K.Origins}
 	var qs []engine.Question
 
-	stationValues, handled := p.planStations(st)
-	plan.Values = append(plan.Values, stationValues...)
-
-	for _, f := range st.Fields() {
-		if handled[f.ID] {
+	stationValues, handled, settled := p.planStations(st)
+	fields := st.Fields()
+	pg := readPage(fields)
+	code := p.K.Code
+	for i, f := range fields {
+		v, ok := executor.Value{}, false
+		switch {
+		case f.Kind == "password" || (f.Kind == "file" && strings.Contains(executor.Normalize(f.Label), "autofill")):
 			continue
-		}
-		if f.Kind == "password" || (f.Kind == "file" && strings.Contains(executor.Normalize(f.Label), "autofill")) {
-			continue
-		}
-		if engine.IsSecurityCode(f) {
-			if strings.TrimSpace(f.Value) == "" {
-				qs = append(qs, engine.Question{
-					Kind:    "security_code",
-					FieldID: f.ID,
-					Label:   cmp.Or(f.Label, f.Name, "security_code"),
-				})
+		case engine.IsSecurityCode(f):
+			if strings.TrimSpace(f.Value) != "" {
+				continue
 			}
-			continue
+			var part string
+			if part, code = codePart(fields, i, code); part == "" {
+				if i == 0 || !engine.IsSecurityCode(fields[i-1]) || f.MaxLength != 1 { // one question for a row of boxes
+					qs = append(qs, engine.OpenQuestion(f))
+				}
+				continue
+			}
+			v, ok = executor.Value{Text: part, Source: "input"}, true
+		case handled[f.ID]:
+			v, ok = stationValues[f.ID], stationValues[f.ID].Source != ""
+		default:
+			v, ok = p.answer(f, pg)
 		}
-		v, ok := p.answer(f)
-		if ok && optionsKnown(f) && !hasOption(f, v) {
-			ok = false
+		if ok {
+			v, ok = choose(f, v)
 		}
 		if ok {
 			v.FieldID, v.Label = f.ID, f.Label
 			plan.Values = append(plan.Values, v)
 			continue
 		}
-		if !f.Required {
-			continue
+		if f.Required && !settled[f.ID] {
+			qs = append(qs, engine.OpenQuestion(f))
 		}
-		qs = append(qs, engine.FieldQuestion(f))
 	}
 	return plan, qs, nil
 }
 
+// codePart takes what field i needs from a one-time code: all of it, or one character for each box of a row.
+func codePart(fields []browser.Field, i int, code string) (part, rest string) {
+	if code == "" {
+		return "", ""
+	}
+	if fields[i].MaxLength != 1 {
+		return code, code
+	}
+	return code[:1], code[1:]
+}
+
+// choose checks a value against the options of its field, as far as the page shows them: the value or one of its other
+// forms has to mean one of them.
+func choose(f browser.Field, v executor.Value) (executor.Value, bool) {
+	if len(v.Files) > 0 || len(f.Options) == 0 {
+		return v, true
+	}
+	labels := optionLabels(f)
+	if f.Kind == "checkbox_group" && len(v.Options) > 0 { // a stored answer names all choices
+		for _, o := range v.Options {
+			if _, ok := executor.Match(o, labels); !ok {
+				return v, false
+			}
+		}
+		return v, true
+	}
+	for _, t := range append([]string{v.Text}, v.Alt...) {
+		if i, ok := executor.Match(t, labels); ok {
+			v.Text, v.Alt = t, nil
+			if f.Kind == "checkbox_group" {
+				v.Options = []string{labels[i]}
+			}
+			return v, true
+		}
+	}
+	return v, false
+}
+
+func optionLabels(f browser.Field) []string {
+	labels := make([]string, 0, len(f.Options))
+	for _, o := range f.Options {
+		labels = append(labels, o.Label)
+	}
+	return labels
+}
+
 // answer finds the value of one field: the answer bank for the same question first, then the rules.
-func (p *Planner) answer(f browser.Field) (executor.Value, bool) {
-	label := executor.Normalize(f.Label)
+func (p *Planner) answer(f browser.Field, pg page) (executor.Value, bool) {
 	for _, a := range p.K.Answers {
 		if !a.fits(f) {
 			continue
@@ -140,97 +193,117 @@ func (p *Planner) answer(f browser.Field) (executor.Value, bool) {
 		}
 		return v, true
 	}
-	if strings.Contains(label, "additional context") || strings.Contains(label, "additional details") ||
-		strings.Contains(label, "additional information") {
+	q := readQuestion(f)
+	if v, ok, asked := p.permit(f, q); asked {
+		return v, ok
+	}
+	if v, ok, asked := p.relocation(f, q); asked {
+		return v, ok
+	}
+	if v, ok := p.residence(f, q); ok {
+		return v, true
+	}
+	r, ok := ruleFor(f, q)
+	if !ok {
 		return executor.Value{}, false
 	}
-	for _, r := range rules {
-		if !r.rx.MatchString(label) || !fits(r.kind, f.Kind) {
-			continue
-		}
-		switch r.kind {
-		case "file":
-			return p.file(r.key)
-		case "text":
-			return p.text(r.key)
-		case "bool", "optin":
-			fact, ok := p.K.Profile[r.key]
-			if !ok || (fact != "true" && fact != "false") {
-				return executor.Value{}, false
-			}
-			return executor.Value{Text: yesNo(f, fact == "true"), Source: "profile." + r.key}, true
-		case "diversity":
-			if p.K.Profile[r.key] != "decline" {
-				return executor.Value{}, false // answering diversity questions needs the user's own answers
-			}
-			return executor.Value{Text: "Prefer not to say", Source: "profile." + r.key}, true
-		default:
-			v, ok := p.K.Profile[r.key]
-			if !ok || strings.TrimSpace(v) == "" {
-				return executor.Value{}, false
-			}
-			if r.key == "personal.city" && f.Kind == "combobox" {
-				if c := strings.TrimSpace(p.K.Profile["personal.country"]); c != "" && !strings.Contains(executor.Normalize(v), executor.Normalize(c)) {
-					v = v + ", " + c
-				}
-			}
-			return executor.Value{Text: v, Source: "profile." + r.key}, true
-		}
-	}
-	return executor.Value{}, false
-}
-
-// fits keeps file rules to file fields, text rules to long text fields and non-opt-in rules off single checkboxes.
-func fits(ruleKind, fieldKind string) bool {
-	switch ruleKind {
+	switch r.kind {
 	case "file":
-		return fieldKind == "file"
+		return p.file(r.key, f)
 	case "text":
-		return fieldKind == "textarea" || fieldKind == "richtext"
+		return p.text(r.key, f)
 	case "optin":
-		return fieldKind != "file"
-	case "bool":
-		return fieldKind != "file" && fieldKind != "checkbox" && fieldKind != "aria_checkbox"
-	default:
-		return fieldKind != "file" && fieldKind != "checkbox" && fieldKind != "aria_checkbox" && fieldKind != "aria_radio"
+		fact, ok := p.K.Profile[r.key]
+		if !ok || (fact != "true" && fact != "false") || f.Required && fact == "false" {
+			return executor.Value{}, false // a required box cannot be left out: the user decides
+		}
+		return executor.Value{Text: yesNo(f, fact == "true"), Source: "profile." + r.key}, true
+	case "diversity":
+		if p.K.Profile[r.key] != "decline" {
+			return executor.Value{}, false // answering diversity questions needs the user's own answers
+		}
+		return executor.Value{Text: "Prefer not to say", Source: "profile." + r.key}, true
 	}
+	if q.others && !clearAloneRx.MatchString(r.key) {
+		return executor.Value{}, false // the fact would answer only half of it
+	}
+	if r.value != nil {
+		return r.value(p, f, q, pg)
+	}
+	v, _ := p.fact(r.key)
+	return p.from(r.key, v)
 }
 
-func (p *Planner) file(kind string) (executor.Value, bool) {
-	var files []string
-	var id string
+// clearAloneRx are facts that answer a second question on the same subject too.
+var clearAloneRx = regexp.MustCompile(`^(personal\.(linkedin|github|website|email|phone|pronouns)|work\.(notice_period|earliest_start|salary_expectation|heard_from))$`)
+
+// Files by what the field is for.
+var (
+	cvAndLetterRx = regexp.MustCompile(`resume|\bcv\b|lebenslauf|curriculum`)
+	// proofRx names one certain document; another certificate would be the wrong one.
+	proofRx = regexp.MustCompile(`transcript|arbeitszeugnis|reference letter|employment reference|diplom|urkunde|abschluss|bachelor|master|abitur|high school|recommendation`)
+	stemRx  = regexp.MustCompile(`transcript|arbeitszeugnis|zeugnis|reference|diplom|urkunde|abschluss|bachelor|master|abitur|school|recommendation|certificat|zertifikat`)
+)
+
+func (p *Planner) file(kind string, f browser.Field) (executor.Value, bool) {
+	label := executor.Normalize(f.Label)
+	if kind == "cover_letter" && cvAndLetterRx.MatchString(label) && !f.Multiple { // "CV and cover letter" in one field
+		kind = "cv"
+	}
+	var docs []Document
 	for _, d := range p.K.Documents {
 		switch {
 		case kind == "cv" && d.ID == p.K.CV,
-			kind == "cover_letter" && d.Kind == "cover_letter" && (d.Language == "" || d.Language == p.K.Language),
-			kind == "certificates" && d.Kind == "certificate":
-			files = append(files, d.File)
-			if id == "" {
-				id = d.ID
-			}
+			kind == "cover_letter" && d.Kind == "cover_letter" && (d.Language == "" || d.Language == p.K.Language) && (d.Source == "" || f.Required),
+			(kind == "certificates" || kind == "other") && d.Kind == "certificate":
+			docs = append(docs, d)
 		}
 	}
-	if len(files) == 0 || (kind != "certificates" && len(files) > 1) {
+	if kind == "certificates" && !f.Multiple && proofRx.MatchString(label) && len(docs) > 0 {
+		docs = slices.DeleteFunc(docs, func(d Document) bool {
+			name := executor.Normalize(d.File)
+			for _, w := range stemRx.FindAllString(label, -1) {
+				if strings.Contains(name, w) {
+					return false
+				}
+			}
+			return true
+		})
+	}
+	if len(docs) == 0 || kind == "cover_letter" && len(docs) > 1 && !f.Multiple || kind == "other" && !f.Multiple && len(docs) > 1 && !f.Required {
 		return executor.Value{}, false
 	}
-	return executor.Value{Files: files, Source: "document#" + id}, true
+	if !f.Multiple && kind != "cv" && kind != "cover_letter" {
+		docs = docs[:1]
+	}
+	files := make([]string, len(docs))
+	for i, d := range docs {
+		files[i] = d.File
+	}
+	return executor.Value{Files: files, Source: cmp.Or(docs[0].Source, "document#"+docs[0].ID)}, true
 }
 
-func (p *Planner) text(kind string) (executor.Value, bool) {
-	var best *Text
-	for i, t := range p.K.Texts {
-		name := executor.Normalize(t.Name)
-		if kind == "cover_letter" && (strings.Contains(name, "cover letter") || strings.Contains(name, "anschreiben") ||
-			strings.Contains(name, "motivation")) && (t.Language == "" || t.Language == p.K.Language) {
-			if best == nil || (best.Language == "" && t.Language != "") {
-				best = &p.K.Texts[i]
-			}
-		}
-	}
-	if best == nil {
+func (p *Planner) text(kind string, f browser.Field) (executor.Value, bool) {
+	best := p.K.letter()
+	if kind != "cover_letter" || best == nil || f.MaxLength > 0 && utf8.RuneCountInString(best.Body) > f.MaxLength {
 		return executor.Value{}, false
 	}
 	return executor.Value{Text: best.Body, Source: "textblock#" + best.ID}, true
+}
+
+// letter returns the text block with the cover letter in the language of the form.
+func (k *Knowledge) letter() *Text {
+	var best *Text
+	for i, t := range k.Texts {
+		name := executor.Normalize(t.Name)
+		if (strings.Contains(name, "cover letter") || strings.Contains(name, "anschreiben") || strings.Contains(name, "motivation")) &&
+			(t.Language == "" || t.Language == k.Language) {
+			if best == nil || (best.Language == "" && t.Language != "") {
+				best = &k.Texts[i]
+			}
+		}
+	}
+	return best
 }
 
 // yesNo writes a yes/no fact the way the field takes it.
@@ -247,27 +320,21 @@ func yesNo(f browser.Field, yes bool) string {
 	return "No"
 }
 
-// optionsKnown reports fields whose options the extraction lists (comboboxes load theirs on opening).
-func optionsKnown(f browser.Field) bool {
-	return (f.Kind == "select" || f.Kind == "radio") && len(f.Options) > 0
-}
-
-func hasOption(f browser.Field, v executor.Value) bool {
-	labels := make([]string, len(f.Options))
-	for i, o := range f.Options {
-		labels[i] = o.Label
-	}
-	_, ok := executor.Match(v.Text, labels)
-	return ok
-}
-
 // split turns a stored answer into choices for a checkbox group ("German; English").
 func split(f browser.Field, answer string) []string {
 	if f.Kind != "checkbox_group" {
 		return nil
 	}
+	labels := optionLabels(f)
+	if slices.ContainsFunc(labels, func(l string) bool { return executor.Normalize(l) == executor.Normalize(answer) }) {
+		return []string{answer}
+	}
+	sep := ";" // option texts may contain commas
+	if !strings.Contains(answer, sep) {
+		sep = ","
+	}
 	var out []string
-	for _, s := range strings.FieldsFunc(answer, func(r rune) bool { return r == ';' || r == ',' }) {
+	for s := range strings.SplitSeq(answer, sep) {
 		if s = strings.TrimSpace(s); s != "" {
 			out = append(out, s)
 		}

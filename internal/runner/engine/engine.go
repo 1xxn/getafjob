@@ -75,6 +75,15 @@ func FieldQuestion(f browser.Field) Question {
 	return q
 }
 
+// OpenQuestion asks for a field the planner cannot fill: a one-time code has a kind of its own.
+func OpenQuestion(f browser.Field) Question {
+	q := FieldQuestion(f)
+	if IsSecurityCode(f) {
+		return Question{Kind: "security_code", FieldID: f.ID, Label: cmp.Or(f.Label, f.Name, "security_code")}
+	}
+	return q
+}
+
 // Coordinator is the server side of a run (through the gateway).
 type Coordinator interface {
 	Checkpoint(ctx context.Context, c Checkpoint) error
