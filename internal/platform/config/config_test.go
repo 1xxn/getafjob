@@ -112,6 +112,8 @@ func TestLoadErrors(t *testing.T) {
 		{"missing file", map[string]string{"GETAFJOB_DATABASE_PASSWORD_FILE": "/nope"}, nil, "does not exist"},
 		{"empty file path", map[string]string{"GETAFJOB_DATABASE_PASSWORD_FILE": ""}, nil, "_FILE is empty"},
 		{"huge file", map[string]string{"GETAFJOB_DATABASE_PASSWORD_FILE": "/big"}, map[string]string{"/big": strings.Repeat("x", maxFileSize+1)}, "larger than"},
+		{"sign-up without an operator", map[string]string{"GETAFJOB_SIGNUP": "open"}, nil, "GETAFJOB_OPERATOR_NAME"},
+		{"unknown sign-up", map[string]string{"GETAFJOB_SIGNUP": "yes"}, nil, "closed, waitlist or open"},
 		{"bad addr", map[string]string{"GETAFJOB_HTTP_ADDR": "8080"}, nil, "host:port"},
 		{"bad public url", map[string]string{"GETAFJOB_PUBLIC_URL": "ftp://x"}, nil, "http(s) URL"},
 		{"public url with credentials", map[string]string{"GETAFJOB_PUBLIC_URL": "https://a:b@x"}, nil, "credentials"},

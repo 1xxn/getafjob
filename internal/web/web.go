@@ -116,6 +116,7 @@ type Server struct {
 	System         SystemService      // nil: the system page shows the build only
 	Ops            AdminOps           // nil: no runner, source and queue pages
 	Maintenance    MaintenanceService // nil: no maintenance mode
+	Public         Public             // pages and sign-up for visitors
 	PushStore      webpush.Store
 	VAPIDPublicKey string
 	Logger         *slog.Logger
@@ -137,7 +138,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("DELETE /push/subscribe", s.limited(s.page(s.pushUnsubscribe)))
 	mux.Handle("GET /speculation-rules", cacheFor(time.Hour, http.HandlerFunc(speculationRules)))
 
-	mux.Handle("GET /{$}", s.page(s.home))
+	s.publicRoutes(mux)
 	mux.Handle("GET /login", s.page(s.loginForm))
 	mux.Handle("POST /login", s.limited(s.page(s.loginSubmit)))
 	mux.Handle("GET /login/link/{token}", s.page(s.linkConfirm))
@@ -276,7 +277,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /account/recovery/cancel", s.page(s.cancelRecovery))
 	mux.Handle("GET /account/export", s.page(s.accountExport))
 	mux.Handle("POST /account/delete", s.page(s.accountDelete))
-	mux.Handle("GET /privacy", s.page(s.privacyPage))
 	mux.Handle("POST /login/passkey/options", s.limited(s.page(s.passkeyLoginOptions)))
 	mux.Handle("POST /login/passkey", s.limited(s.page(s.passkeyLogin)))
 	mux.Handle("GET /dashboard", s.page(s.dashboardBody))

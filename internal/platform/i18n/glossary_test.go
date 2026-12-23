@@ -21,7 +21,7 @@ var retired = map[Locale][]string{
 // Operator and developer pages keep their technical words; public pages and mails may name the product.
 var (
 	glossaryExempt = []string{"admin.", "maintenance.", "styleguide."}
-	nameAllowed    = []string{"privacy.", "mail.", "login.", "invite.", "notify."}
+	nameAllowed    = []string{"privacy.", "mail.", "login.", "invite.", "notify.", "public.", "signup.", "legal."}
 	letters        = regexp.MustCompile(`\p{L}+`)
 )
 

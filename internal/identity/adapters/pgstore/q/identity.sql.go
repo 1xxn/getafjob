@@ -72,6 +72,29 @@ func (q *Queries) CountMagicLinksSince(ctx context.Context, arg CountMagicLinksS
 	return count, err
 }
 
+const countSignUps = `-- name: CountSignUps :one
+SELECT count(*) FILTER (WHERE email = $1)::bigint AS by_email, count(*) FILTER (WHERE client = $2)::bigint AS by_client
+FROM signups WHERE created_at > $3 AND (email = $1 OR client = $2)
+`
+
+type CountSignUpsParams struct {
+	Email  string
+	Client []byte
+	Since  time.Time
+}
+
+type CountSignUpsRow struct {
+	ByEmail  int64
+	ByClient int64
+}
+
+func (q *Queries) CountSignUps(ctx context.Context, arg CountSignUpsParams) (CountSignUpsRow, error) {
+	row := q.db.QueryRow(ctx, countSignUps, arg.Email, arg.Client, arg.Since)
+	var i CountSignUpsRow
+	err := row.Scan(&i.ByEmail, &i.ByClient)
+	return i, err
+}
+
 const createChallenge = `-- name: CreateChallenge :one
 INSERT INTO webauthn_challenges (user_id, kind, data, expires_at) VALUES ($1, $2, $3, $4) RETURNING id
 `
@@ -249,6 +272,15 @@ type DeleteExpiredParams struct {
 // Sessions go at the absolute limit, after idle_since without activity, or as replaced tokens past their grace.
 func (q *Queries) DeleteExpired(ctx context.Context, arg DeleteExpiredParams) error {
 	_, err := q.db.Exec(ctx, deleteExpired, arg.Now, arg.IdleSince)
+	return err
+}
+
+const deleteOldSignUps = `-- name: DeleteOldSignUps :exec
+DELETE FROM signups WHERE created_at < $1
+`
+
+func (q *Queries) DeleteOldSignUps(ctx context.Context, createdAt time.Time) error {
+	_, err := q.db.Exec(ctx, deleteOldSignUps, createdAt)
 	return err
 }
 
@@ -519,6 +551,36 @@ func (q *Queries) InsertPasskey(ctx context.Context, arg InsertPasskeyParams) er
 	return err
 }
 
+const insertSignUp = `-- name: InsertSignUp :exec
+INSERT INTO signups (email, client, created_at) VALUES ($1, $2, $3)
+`
+
+type InsertSignUpParams struct {
+	Email     string
+	Client    []byte
+	CreatedAt time.Time
+}
+
+func (q *Queries) InsertSignUp(ctx context.Context, arg InsertSignUpParams) error {
+	_, err := q.db.Exec(ctx, insertSignUp, arg.Email, arg.Client, arg.CreatedAt)
+	return err
+}
+
+const joinWaitlist = `-- name: JoinWaitlist :exec
+INSERT INTO waitlist (email, locale, created_at) VALUES ($1, $2, $3) ON CONFLICT (email) DO NOTHING
+`
+
+type JoinWaitlistParams struct {
+	Email     string
+	Locale    string
+	CreatedAt time.Time
+}
+
+func (q *Queries) JoinWaitlist(ctx context.Context, arg JoinWaitlistParams) error {
+	_, err := q.db.Exec(ctx, joinWaitlist, arg.Email, arg.Locale, arg.CreatedAt)
+	return err
+}
+
 const listUsers = `-- name: ListUsers :many
 SELECT u.id, u.email, u.display_name, u.role, u.locale, u.created_at, u.disabled_at,
   COALESCE(u.last_seen_at, u.created_at)::timestamptz AS last_seen,
@@ -618,6 +680,20 @@ func (q *Queries) MarkInvitationAccepted(ctx context.Context, arg MarkInvitation
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const markInvited = `-- name: MarkInvited :exec
+UPDATE waitlist SET invited_at = $2 WHERE email = $1
+`
+
+type MarkInvitedParams struct {
+	Email     string
+	InvitedAt *time.Time
+}
+
+func (q *Queries) MarkInvited(ctx context.Context, arg MarkInvitedParams) error {
+	_, err := q.db.Exec(ctx, markInvited, arg.Email, arg.InvitedAt)
+	return err
 }
 
 const pendingInvitations = `-- name: PendingInvitations :many
@@ -1014,6 +1090,35 @@ func (q *Queries) UserSessions(ctx context.Context, arg UserSessionsParams) ([]U
 			&i.CreatedAt,
 			&i.LastSeenAt,
 			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const waitlist = `-- name: Waitlist :many
+SELECT email, locale, created_at, invited_at FROM waitlist ORDER BY created_at, email
+`
+
+func (q *Queries) Waitlist(ctx context.Context) ([]Waitlist, error) {
+	rows, err := q.db.Query(ctx, waitlist)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Waitlist{}
+	for rows.Next() {
+		var i Waitlist
+		if err := rows.Scan(
+			&i.Email,
+			&i.Locale,
+			&i.CreatedAt,
+			&i.InvitedAt,
 		); err != nil {
 			return nil, err
 		}

@@ -40,6 +40,7 @@ Commands:
   sign-out       end all sessions of one account (admin sign-out -email …)
   disable        disable one account and end its sessions (admin disable -email …)
   enable         let a disabled account sign in again (admin enable -email …)
+  waitlist       list the waitlist or invite the oldest (admin waitlist [invite <count>])
   rotate-master-key  re-wrap all data keys with GETAFJOB_MASTER_KEY (the previous key in GETAFJOB_MASTER_KEY_OLD)
 `
 
@@ -67,6 +68,8 @@ func admin(ctx context.Context, args []string, env Env) int {
 			_, _ = fmt.Fprintln(env.Stdout, n)
 		}
 		return ExitOK
+	case "waitlist":
+		return adminWaitlist(ctx, rest, env)
 	case "invite":
 		return adminInvite(ctx, rest, env)
 	case "boards":

@@ -1,5 +1,5 @@
 // Package identity handles accounts: invitations, magic links, passkeys, sessions, roles and the audit log.
-// Nobody signs up; every account starts with an invitation (ADR 0020).
+// Every account starts with an invitation: from an admin, or by mail after a sign-up where the operator allows it.
 package identity
 
 import (

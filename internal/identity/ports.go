@@ -66,6 +66,7 @@ type AuditEvent struct {
 
 // Store persists identity data. Methods that change several rows run in one transaction.
 type Store interface {
+	SignUpStore
 	UserByEmail(ctx context.Context, email string) (User, error)
 	CreateInvitation(ctx context.Context, inv NewInvitation, audit AuditEvent) error
 	InvitationByHash(ctx context.Context, h Hash) (Invitation, error)

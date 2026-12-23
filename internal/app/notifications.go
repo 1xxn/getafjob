@@ -26,6 +26,7 @@ import (
 	"github.com/1xxn/getafjob/internal/platform/netguard"
 	"github.com/1xxn/getafjob/internal/platform/queue"
 	"github.com/1xxn/getafjob/internal/web"
+	"github.com/1xxn/getafjob/internal/web/views"
 )
 
 func newNotifyService(ctx context.Context, pool *pgxpool.Pool, env *crypto.Envelope, cfg config.Config, logger *slog.Logger) (*notify.Service, pushNotifier, string) {
@@ -185,6 +186,20 @@ func (n *notifyAppNotifier) ApprovalAsked(ctx context.Context, userID, appID uui
 		Tags:      []string{"white_check_mark", "robot"},
 		CreatedAt: time.Now(),
 	})
+}
+
+// publicOperator is the operator as the legal pages show them.
+func publicOperator(o config.Operator) views.Operator {
+	lines := func(s string) []string {
+		var out []string
+		for l := range strings.SplitSeq(s, ";") {
+			if l = strings.TrimSpace(l); l != "" {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	return views.Operator{Name: o.Name, Email: o.Email, Phone: o.Phone, Address: lines(o.Address), Details: lines(o.Details)}
 }
 
 // short cuts a text of a form page to at most n characters.
