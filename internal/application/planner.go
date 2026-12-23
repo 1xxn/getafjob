@@ -54,15 +54,16 @@ func (s *Service) planUser(ctx context.Context, u uuid.UUID) (int, error) {
 		return 0, nil
 	}
 	now := s.now()
-	submits, err := s.store.SubmitsSince(ctx, u, now.Add(-QuotaWindow))
+	use, err := s.Usage(ctx, u)
 	if err != nil {
 		return 0, err
 	}
+	left, limited := use.Left()
 	active, err := s.store.ActiveApplicationsCount(ctx, u)
 	if err != nil {
 		return 0, err
 	}
-	full := func() bool { return submits+active >= cfg.DailyLimit }
+	full := func() bool { return use.Today+active >= cfg.DailyLimit || limited && active >= left }
 	if full() {
 		return 0, nil
 	}

@@ -66,3 +66,10 @@ WHERE m.user_id = $1
 SELECT count(*) FROM applications a JOIN jobs j ON j.id = a.job_id
 WHERE a.user_id = sqlc.arg(user_id) AND a.job_id <> sqlc.arg(job_id) AND a.state IN ('queued', 'running', 'needs_input')
   AND lower(j.company) = lower((SELECT x.company FROM jobs x WHERE x.id = sqlc.arg(job_id)));
+
+-- name: UserPlan :one
+SELECT per_month, until FROM user_plans WHERE user_id = $1;
+
+-- name: SetUserPlan :exec
+INSERT INTO user_plans (user_id, per_month, until, updated_at) VALUES ($1, $2, $3, $4)
+ON CONFLICT (user_id) DO UPDATE SET per_month = EXCLUDED.per_month, until = EXCLUDED.until, updated_at = EXCLUDED.updated_at;

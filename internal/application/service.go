@@ -33,9 +33,12 @@ const StuckAfter = 15 * time.Minute
 
 // Service changes application states.
 type Service struct {
-	store  Store
-	now    func() time.Time
-	vetted func(ctx context.Context, jobID int64, origin string) bool
+	store    Store
+	now      func() time.Time
+	vetted   func(ctx context.Context, jobID int64, origin string) bool
+	perMonth int // applications in PlanWindow for users without a plan of their own; 0: no limit
+	// onMandate runs when the user gives or withdraws the mandate, for the record.
+	onMandate func(ctx context.Context, userID uuid.UUID, given bool) error
 	// onSettings runs after saved settings, so a changed autopilot takes effect at once.
 	onSettings func(ctx context.Context, userID uuid.UUID)
 }
@@ -47,6 +50,13 @@ func NewService(s Store) *Service { return &Service{store: s, now: time.Now} }
 // counts as foreign, so a submit always needs approval.
 func (s *Service) WithOriginCheck(vetted func(ctx context.Context, jobID int64, origin string) bool) *Service {
 	s.vetted = vetted
+	return s
+}
+
+// WithOnMandate registers fn to record that the user gave or withdrew the mandate; settings whose change cannot be
+// recorded are not saved.
+func (s *Service) WithOnMandate(fn func(ctx context.Context, userID uuid.UUID, given bool) error) *Service {
+	s.onMandate = fn
 	return s
 }
 
@@ -290,6 +300,17 @@ func (s *Service) Reach(ctx context.Context, userID uuid.UUID, minScore int) (in
 func (s *Service) SaveSettings(ctx context.Context, userID uuid.UUID, st Settings) error {
 	if err := st.Validate(); err != nil {
 		return err
+	}
+	if s.onMandate != nil {
+		before, err := s.store.Settings(ctx, userID)
+		if err != nil {
+			return err
+		}
+		if given := st.Mandate != nil; given != (before.Mandate != nil) {
+			if err := s.onMandate(ctx, userID, given); err != nil {
+				return err
+			}
+		}
 	}
 	if err := s.store.SaveSettings(ctx, userID, st, s.now()); err != nil {
 		return err
@@ -535,7 +556,7 @@ func (s *Service) Candidate(ctx context.Context, userID uuid.UUID, jobID int64) 
 	return s.store.Candidate(ctx, userID, jobID)
 }
 
-// CheckGuard verifies whether an application can start for a job based on filters, duplicates, and company limit.
+// CheckGuard verifies whether an application can start for a job based on filters, duplicates, company limit and plan.
 func (s *Service) CheckGuard(ctx context.Context, userID uuid.UUID, jobID int64) error {
 	if app, err := s.store.ByJob(ctx, userID, jobID); err == nil {
 		if app.State.Open() || app.State.Sent() {
@@ -549,7 +570,17 @@ func (s *Service) CheckGuard(ctx context.Context, userID uuid.UUID, jobID int64)
 	if err != nil {
 		return err
 	}
-	return Guard(c, s.now())
+	if err := Guard(c, s.now()); err != nil {
+		return err
+	}
+	use, err := s.Usage(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if left, limited := use.Left(); limited && left == 0 {
+		return ErrPlan
+	}
+	return nil
 }
 
 // Overview is what the dashboard shows of the user's applications: all of them with their pipeline data, why

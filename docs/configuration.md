@@ -37,6 +37,7 @@ an error. Unknown `GETAFJOB_*` variables are reported as a warning (typos), with
 | `GETAFJOB_VAPID_SUBJECT` | `mailto:<MAIL_FROM>` | worker | contact URI (`mailto:` or `https://`) in VAPID tokens |
 | `GETAFJOB_TIMEZONE` | `Europe/Berlin` | serve, worker | IANA time zone of daily summaries and quiet hours; the notification settings name it |
 | `GETAFJOB_EMBED_MODEL` | `/usr/share/getafjob/embed` | worker, admin | directory of the static embedding model for matching (shipped in the app image, about 55 MB in memory); empty or missing: matching uses rules alone |
+| `GETAFJOB_APPLICATIONS_PER_MONTH` | `0` | serve, worker | applications a user may send in 30 days; `0`: no limit. `admin user-plan` gives a user another number, also for a time |
 | `GETAFJOB_SIGNUP` | `closed` | serve | who may create an account: `closed` (invitations only), `waitlist` (visitors leave an address, `admin waitlist invite <n>` lets them in) or `open` (visitors get a link by mail). Both show the product page to visitors and need the operator variables and an SMTP server |
 | `GETAFJOB_OPERATOR_NAME`, `GETAFJOB_OPERATOR_ADDRESS`, `GETAFJOB_OPERATOR_EMAIL` | none | serve | who runs the instance, for imprint, privacy policy and terms; address lines separated by `;`. The texts are a starting point: have them checked for your case |
 | `GETAFJOB_OPERATOR_PHONE`, `GETAFJOB_OPERATOR_DETAILS` | none | serve | more lines of the imprint, such as register and VAT ID; separated by `;` |

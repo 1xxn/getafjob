@@ -128,7 +128,11 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 	notifySvc, _, vapidPub := newNotifyService(ctx, pool, env, cfg, logger)
 	astore := applicationstore.New(pool).WithSealer(env)
-	apps := application.NewService(astore).WithOnSettings(next.Answered)
+	apps := application.NewService(astore).WithPlanLimit(cfg.PerMonth).WithOnSettings(next.Answered).
+		WithOnMandate(func(ctx context.Context, userID uuid.UUID, given bool) error {
+			code := map[bool]string{true: "application.mandate_given", false: "application.mandate_withdrawn"}[given]
+			return ids.Record(ctx, userID, code, map[string]any{"version": application.MandateVersion})
+		})
 	items := profile.NewItems(pstore, env).WithOnChange(next.Answered)
 	appNotifier := newNotifyAppNotifier(notifySvc, apps, cfg.TimeZone)
 	portalsStore := portalsstore.New(pool)
@@ -286,7 +290,7 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		sources.NewSiteFinder(client), sources.NewWebDataCommons(client), sources.NewWikidata(client)),
 		crawled: crawled, waiting: busy})
 	astore := applicationstore.New(pool).WithSealer(env)
-	apps := application.NewService(astore)
+	apps := application.NewService(astore).WithPlanLimit(cfg.PerMonth)
 	ids := identity.NewService(pgstore.New(pool), nil, cfg.PublicURL)
 	docs := profile.NewDocuments(pstore, sealed, env)
 	items := profile.NewItems(pstore, env)

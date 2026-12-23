@@ -192,8 +192,21 @@ func (s *Service) CheckMailbox(ctx context.Context, userID uuid.UUID) ([]StatusS
 			return nil, fmt.Errorf("sealing mail data: %w", err)
 		}
 		sug.SealedMail = sealed
+		// A receipt for an application that was sent tells nothing new, it only proves it arrived: no need to ask.
+		if cat == CategoryReceived && s.apps != nil {
+			if err := s.apps.Transition(ctx, userID, matchedApp.ID, targetState, map[string]any{
+				"via": "mail", "suggestion": sug.ID.String()}); err == nil {
+				sug.Status, sug.CurrentState = SuggestionAccepted, targetState
+				matchedApp.CurrentState = targetState
+			}
+		}
 		if err := s.store.CreateSuggestion(ctx, sug); err != nil {
 			return nil, fmt.Errorf("creating suggestion: %w", err)
+		}
+		if sug.Status == SuggestionAccepted {
+			if err := s.store.SetSuggestionStatus(ctx, userID, sug.ID, SuggestionAccepted); err != nil {
+				return nil, fmt.Errorf("accepting suggestion: %w", err)
+			}
 		}
 		created = append(created, sug)
 	}

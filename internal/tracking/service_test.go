@@ -323,6 +323,27 @@ func TestTrackingService(t *testing.T) {
 	}
 }
 
+// A receipt for a sent application confirms it without asking; every other mail stays a suggestion.
+func TestReceiptConfirmsTheApplication(t *testing.T) {
+	ctx := context.Background()
+	u := uuid.New()
+	st := newFakeStore()
+	cl, up := &fakeClient{}, &fakeAppUpdater{}
+	svc := tracking.NewService(st, cl, &fakeCipher{}, up)
+	if err := svc.SaveMailbox(ctx, u, "imap.example.com", 993, true, "user@example.com", "app-pass-123", true); err != nil {
+		t.Fatal(err)
+	}
+	st.apps = []tracking.ApplicationSummary{{ID: uuid.New(), UserID: u, CurrentState: "submitted", Company: "Acme Cloud",
+		Title: "Go Engineer", URL: "https://jobs.acmecloud.example.org/1"}}
+	cl.nextUID, cl.validity = 2, 1
+	cl.messages = []tracking.EmailMessage{{UID: 2, From: "hiring@acmecloud.example.org",
+		Subject: "Thank you for your application", Body: "We have received your application."}}
+	sugs, err := svc.CheckMailbox(ctx, u)
+	if err != nil || len(sugs) != 1 || sugs[0].Status != tracking.SuggestionAccepted || st.suggestions[sugs[0].ID].Status != tracking.SuggestionAccepted {
+		t.Fatalf("suggestions = %+v, %v; want one that is accepted", sugs, err)
+	}
+}
+
 // A mail never suggests a step back: "thanks for your application" after the interview stays without suggestion.
 func TestNoSuggestionBackwards(t *testing.T) {
 	ctx := context.Background()

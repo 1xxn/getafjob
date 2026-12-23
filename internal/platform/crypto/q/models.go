@@ -528,6 +528,13 @@ type UserKey struct {
 	RotatedAt   *time.Time
 }
 
+type UserPlan struct {
+	UserID    uuid.UUID
+	PerMonth  int32
+	Until     *time.Time
+	UpdatedAt time.Time
+}
+
 type Waitlist struct {
 	Email     string
 	Locale    string
