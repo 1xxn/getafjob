@@ -1,6 +1,6 @@
 # 0028. Nothing runs before the user starts it
 
-- Status: accepted
+- Status: superseded by [0042](0042-autopilot.md)
 - Date: 2026-11-14
 - Deciders: maintainer
 - Amends: [0016](0016-autonomy-levels-and-rule.md)

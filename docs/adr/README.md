@@ -21,11 +21,11 @@ rewritten once accepted: a changed decision gets a new ADR that supersedes the o
 | [0013](0013-provenance-for-every-form-value.md) | Provenance for every form value | accepted |
 | [0014](0014-submit-register-never-twice.md) | One submit path and a submit register | accepted |
 | [0015](0015-humans-handle-checks-no-disguise.md) | Humans handle checks; no disguise | accepted |
-| [0016](0016-autonomy-levels-and-rule.md) | Autonomy levels and the green rule | accepted |
+| [0016](0016-autonomy-levels-and-rule.md) | Autonomy levels and the green rule | superseded by 0042 |
 | [0017](0017-compose-deployment-and-hardening.md) | Docker Compose deployment and container hardening | accepted |
 | [0018](0018-supply-chain.md) | Supply chain: pinned tools, signed artifacts | accepted |
 | [0019](0019-english-first-ui-en-de.md) | English first; UI in English and German | accepted |
-| [0020](0020-authentication-invitations-passkeys.md) | Invitations, passkeys and magic links; no passwords | accepted |
+| [0020](0020-authentication-invitations-passkeys.md) | Invitations, passkeys and magic links; no passwords | accepted, sign-up amended by 0043 |
 | [0021](0021-observability-slog-opentelemetry.md) | Observability with slog and OpenTelemetry | accepted |
 | [0022](0022-mail-link-as-delayed-recovery.md) | Mail link only as delayed recovery once a passkey exists | accepted |
 | [0023](0023-rule-based-matching.md) | Rule-based matching with stored reasons | scoring superseded by 0029 |
@@ -33,7 +33,7 @@ rewritten once accepted: a changed decision gets a new ADR that supersedes the o
 | [0025](0025-boosted-navigation-and-live-dock.md) | Boosted navigation with a preserved live dock | accepted |
 | [0026](0026-ci-pipeline-build-once.md) | CI pipeline: a fast pull request gate, end to end tests after the merge | pull request gate superseded by 0037 |
 | [0027](0027-remove-the-ai-module.md) | Remove the AI module | accepted |
-| [0028](0028-nothing-runs-before-the-user-starts-it.md) | Nothing runs before the user starts it | accepted |
+| [0028](0028-nothing-runs-before-the-user-starts-it.md) | Nothing runs before the user starts it | superseded by 0042 |
 | [0029](0029-hybrid-matching-with-static-embeddings.md) | Hybrid matching with a tech skill dictionary and static embeddings | accepted |
 | [0030](0030-approval-on-sites-the-job-does-not-name.md) | Approval on sites the job does not name | accepted |
 | [0031](0031-learned-score-weights-per-user.md) | Learned score weights per user | accepted |
@@ -47,3 +47,5 @@ rewritten once accepted: a changed decision gets a new ADR that supersedes the o
 | [0039](0039-first-to-know.md) | First to know: new postings within minutes | accepted |
 | [0040](0040-request-lanes-per-workday-data-center.md) | Request lanes per Workday data center | accepted |
 | [0041](0041-reader-for-workday-bot-checks.md) | A reader for Workday boards behind bot checks | accepted |
+| [0042](0042-autopilot.md) | The autopilot applies on its own | accepted |
+| [0043](0043-open-sign-up.md) | Open sign-up where the operator allows it | accepted |
