@@ -1,0 +1,230 @@
+package views
+
+import (
+	"context"
+	"time"
+
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// AutopilotState is the autopilot in one line, the same on Today and on its own page.
+type AutopilotState struct {
+	Mode    string // off, on or paused
+	Sent    int    // applications sent in the last 24 hours
+	Limit   int    // the most the autopilot sends in 24 hours
+	Running int
+	Next    string // the application that starts next
+}
+
+func (a AutopilotState) full() bool { return a.Mode == "on" && a.Limit > 0 && a.Sent >= a.Limit }
+
+func (a AutopilotState) tone() ui.Tone {
+	switch a.Mode {
+	case "on":
+		return ui.Success
+	case "paused":
+		return ui.Warning
+	default:
+		return ui.Neutral
+	}
+}
+
+// line says what the autopilot does right now.
+func (a AutopilotState) line(ctx context.Context) string {
+	switch {
+	case a.Mode != "on":
+		return T(ctx, "autopilot.line."+a.Mode)
+	case a.Running > 0:
+		return T(ctx, "autopilot.line.running", "n", a.Running)
+	case a.full():
+		return T(ctx, "autopilot.line.full")
+	case a.Next != "":
+		return T(ctx, "autopilot.line.next", "title", a.Next)
+	default:
+		return T(ctx, "autopilot.line.waiting")
+	}
+}
+
+// AutopilotLine is the state, today's count against the limit, what happens next, and the pause.
+templ AutopilotLine(a AutopilotState, back string) {
+	<div class="ap-line" data-autopilot={ a.Mode }>
+		<div class="ap-line-text">
+			<p class="ap-line-state">
+				@ui.StatusPill(ui.StatusProps{Label: T(ctx, "autopilot.state."+a.Mode), Tone: a.tone(), Live: a.Mode == "on" && a.Running > 0})
+				if a.Mode != "off" {
+					<span class="ap-line-count">{ T(ctx, "autopilot.sent", "n", a.Sent, "limit", a.Limit) }</span>
+				}
+			</p>
+			<p class="ap-line-next">{ a.line(ctx) }</p>
+		</div>
+		if a.Mode == "off" {
+			if back != "/autopilot" {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "autopilot.turn_on"), Href: "/autopilot", Variant: "primary"})
+			}
+		} else {
+			<form method="post" action="/autopilot/pause">
+				<input type="hidden" name="back" value={ back }/>
+				if a.Mode == "paused" {
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "autopilot.continue"), Type: "submit", Variant: "primary", Icon: "play", Attrs: templ.Attributes{"name": "on", "value": "0"}})
+				} else {
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "autopilot.pause"), Type: "submit", Icon: "pause", Attrs: templ.Attributes{"name": "on", "value": "1"}})
+				}
+			</form>
+		}
+		if a.Mode == "on" && a.Limit > 0 {
+			<progress class="ap-line-bar" max={ itoa(a.Limit) } value={ itoa(min(a.Sent, a.Limit)) } aria-hidden="true"></progress>
+		}
+	</div>
+}
+
+// AutopilotData fills the autopilot page.
+type AutopilotData struct {
+	Name    string
+	State   AutopilotState
+	Form    Form
+	Mandate time.Time // since when it may accept required consents; zero: not allowed
+	Strong  int       // open jobs that are a strong fit
+	Good    int       // open jobs that are at least a good fit
+}
+
+func modeOptions(ctx context.Context, cur string, withOff bool) []ui.Option {
+	modes := []string{"autonomous", "approve"}
+	if withOff {
+		modes = append(modes, "suggest")
+	}
+	out := make([]ui.Option, 0, len(modes))
+	for _, m := range modes {
+		out = append(out, ui.Option{Value: m, Label: T(ctx, "autopilot.mode."+m), Hint: T(ctx, "autopilot.mode."+m+"_hint"), Selected: m == cur})
+	}
+	return out
+}
+
+// mandate is the one permission the autopilot needs to finish most forms; it is given and withdrawn with a tick.
+templ mandate(checked bool, since time.Time) {
+	<div class="ap-mandate">
+		@ui.Checkbox(ui.CheckProps{Name: "mandate", Label: T(ctx, "autopilot.mandate"), Hint: T(ctx, "autopilot.mandate_hint"), Checked: checked})
+		if !since.IsZero() {
+			<p class="ui-note" data-mandate-since>{ T(ctx, "autopilot.mandate_since", "when", Date(ctx, since)) }</p>
+		}
+	</div>
+}
+
+// ask is a select whose empty choice means: ask me when a form wants to know.
+func ask(ctx context.Context, f Form, name string, options ...string) ui.SelectProps {
+	opts := []ui.Option{{Value: "", Label: T(ctx, "autopilot.ask_me"), Selected: f.Values[name] == ""}}
+	for i := 0; i+1 < len(options); i += 2 {
+		opts = append(opts, ui.Option{Value: options[i], Label: options[i+1], Selected: f.Values[name] == options[i]})
+	}
+	return ui.SelectProps{FieldProps: ui.FieldProps{Name: name, Label: T(ctx, "profile.field."+name), Error: f.Errors[name]}, Options: opts}
+}
+
+func officeOptions(ctx context.Context) []string {
+	out := []string{"0", T(ctx, "autopilot.office.none")}
+	for _, n := range []string{"1", "2", "3", "4", "5"} {
+		out = append(out, n, n)
+	}
+	return out
+}
+
+func travelOptions(ctx context.Context) []string {
+	out := []string{"0", T(ctx, "autopilot.travel.none")}
+	for _, n := range []string{"25", "50", "75", "100"} {
+		out = append(out, n, n+" %")
+	}
+	return out
+}
+
+func yesNo(ctx context.Context) []string {
+	return []string{"yes", T(ctx, "profile.tri.yes"), "no", T(ctx, "profile.tri.no")}
+}
+
+// visaFree asks where the user may work without a visa: the EU with one tick, every other country by name.
+templ visaFree(f Form) {
+	{{ others := tags(ctx, f, "work_countries", 3000) }}
+	{{ others.Label, others.Hint = T(ctx, "autopilot.visa.others"), "" }}
+	<fieldset class="ui-fieldset">
+		<legend class="ui-label">{ T(ctx, "profile.field.work_countries") }</legend>
+		@ui.Checkbox(ui.CheckProps{Name: "work_eu", Label: T(ctx, "autopilot.visa.eu"), Checked: f.Checks["work_eu"]})
+		@ui.Textarea(others)
+	</fieldset>
+}
+
+// lookFor are the wishes a job must meet; the onboarding asks for the first of them only.
+templ lookFor(f Form) {
+	@ui.Textarea(tags(ctx, f, "titles", 12000))
+	@ui.Textarea(tags(ctx, f, "locations", 12000))
+	@ui.Checkbox(check(ctx, f, "remote"))
+}
+
+templ AutopilotPage(d AutopilotData) {
+	{{ f := d.Form }}
+	@Layout(Page{Title: T(ctx, "nav.autopilot"), UserName: d.Name, Width: WidthForm}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "nav.autopilot")})
+		@AutopilotLine(d.State, "/autopilot")
+		<form method="post" action="/autopilot" class="ap-form" novalidate data-dirty-guard data-t-unsaved={ T(ctx, "cand.unsaved") }>
+			@formNotice(f)
+			@ui.Section(ui.SectionProps{ID: "mode", Title: T(ctx, "autopilot.mode.title")}) {
+				<div class="stack">
+					@ui.Choices(ui.RadioGroupProps{Name: "mode", Legend: T(ctx, "autopilot.mode.title"), HideLegend: true, Inline: true, Error: f.Errors["mode"],
+						Options: modeOptions(ctx, f.Values["mode"], true)})
+					@ui.Input(dailyLimit(ctx, f))
+				</div>
+			}
+			@ui.Section(ui.SectionProps{ID: "look-for", Title: T(ctx, "autopilot.look_for"), Href: "/jobs", Link: T(ctx, "autopilot.reach", "n", d.Good)}) {
+				<div class="stack">
+					@lookFor(f)
+					@ui.Input(input(ctx, f, "min_salary", "number", "", 9))
+					<details class="ap-more" open?={ f.Values["exclude_titles"]+f.Values["exclude_companies"]+f.Values["exclude_words"]+f.Values["remote_regions"] != "" }>
+						<summary>{ T(ctx, "autopilot.leave_out") }</summary>
+						<div class="stack">
+							@ui.Textarea(tags(ctx, f, "exclude_titles", 12000))
+							@ui.Textarea(tags(ctx, f, "exclude_companies", 12000))
+							@ui.Textarea(tags(ctx, f, "exclude_words", 12000))
+							@ui.Textarea(tags(ctx, f, "remote_regions", 3000))
+						</div>
+					</details>
+				</div>
+			}
+			@ui.Section(ui.SectionProps{ID: "selective", Title: T(ctx, "autopilot.fit.title")}) {
+				@ui.Choices(ui.RadioGroupProps{Name: "fit", Legend: T(ctx, "autopilot.fit.title"), HideLegend: true, Inline: true, Options: []ui.Option{
+					{Value: "strong", Label: T(ctx, "autopilot.fit.strong"), Hint: T(ctx, "autopilot.reach", "n", d.Strong), Selected: f.Values["fit"] == "strong"},
+					{Value: "good", Label: T(ctx, "autopilot.fit.good"), Hint: T(ctx, "autopilot.reach", "n", d.Good), Selected: f.Values["fit"] != "strong"}}})
+			}
+			@ui.Section(ui.SectionProps{ID: "alone", Title: T(ctx, "autopilot.alone"), Text: T(ctx, "autopilot.alone_text")}) {
+				<div class="stack">
+					@mandate(f.Checks["mandate"], d.Mandate)
+					@visaFree(f)
+					<div class="grid-2">
+						@ui.Select(ask(ctx, f, "office_days", officeOptions(ctx)...))
+						@ui.Select(ask(ctx, f, "travel", travelOptions(ctx)...))
+						@ui.Select(ask(ctx, f, "willing_to_relocate", yesNo(ctx)...))
+						@ui.Input(input(ctx, f, "heard_from", "text", "", 200))
+					</div>
+					<p class="ui-note">{ T(ctx, "autopilot.from_profile") } <a href="/profile#work">{ T(ctx, "nav.profile") }</a></p>
+					<details class="ap-more">
+						<summary>{ T(ctx, "autopilot.optional") }</summary>
+						<div class="stack">
+							<div class="grid-2">
+								@ui.Select(ask(ctx, f, "salutation", "ms", T(ctx, "profile.salutation.ms"), "mr", T(ctx, "profile.salutation.mr")))
+								@ui.Input(input(ctx, f, "birth_date", "date", "bday", 10))
+								@ui.Input(input(ctx, f, "nationality", "text", "", 200))
+							</div>
+							@ui.Checkbox(check(ctx, f, "diversity_self"))
+							@ui.Checkbox(check(ctx, f, "talent_pool"))
+						</div>
+					</details>
+				</div>
+			}
+			@StickyBar() {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "profile.save"), Variant: "primary", Type: "submit", Attrs: templ.Attributes{"data-save": true}})
+			}
+		</form>
+	}
+}
+
+func dailyLimit(ctx context.Context, f Form) ui.InputProps {
+	p := input(ctx, f, "daily_limit", "number", "", 3)
+	p.Hint = T(ctx, "autopilot.daily_hint")
+	p.Attrs = templ.Attributes{"min": "1", "max": "500", "inputmode": "numeric"}
+	return p
+}

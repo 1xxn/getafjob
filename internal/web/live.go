@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"sort"
 
 	"github.com/google/uuid"
 
@@ -12,22 +11,6 @@ import (
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/web/views"
 )
-
-// liveRuns lists the user's active runs, the ones waiting for the user first.
-func (s *Server) liveRuns(ctx context.Context, userID uuid.UUID) []views.ActiveRunItem {
-	runs := s.activeRuns(ctx, userID, uuid.Nil)
-	sort.SliceStable(runs, func(i, j int) bool { return runs[i].Waiting && !runs[j].Waiting })
-	return runs
-}
-
-// liveDock renders the run list of the dock.
-func (s *Server) liveDock(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	s.render(w, r, http.StatusOK, views.LiveDockRuns(s.liveRuns(r.Context(), u.ID)))
-}
 
 // queueRows lists the user's queued runs for the queue panel.
 func (s *Server) queueRows(ctx context.Context, userID uuid.UUID) []views.QueueRow {
@@ -83,23 +66,4 @@ func (s *Server) planAction(w http.ResponseWriter, r *http.Request, u *identity.
 		return
 	}
 	http.Redirect(w, r, "/applications", http.StatusSeeOther)
-}
-
-// liveDockLayout saves where the user's dock sits and how large it is; the next page renders it there.
-func (s *Server) liveDockLayout(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	err := s.Identity.SetDockLayout(r.Context(), u.ID, r.PostFormValue("side")+":"+r.PostFormValue("size"))
-	switch {
-	case errors.Is(err, identity.ErrInvalidLayout):
-		w.WriteHeader(http.StatusBadRequest)
-	case err != nil:
-		s.Logger.WarnContext(r.Context(), "dock layout", "err", err)
-		w.WriteHeader(http.StatusInternalServerError)
-	default:
-		// 200, not 204: the proxy's compression turns an empty 204 into an HTTP/2 protocol error in Chrome.
-		w.WriteHeader(http.StatusOK)
-	}
 }

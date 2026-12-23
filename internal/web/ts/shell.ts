@@ -1,6 +1,6 @@
 // App shell island (ADR 0025): navigation progress, focus and announcement after boosted page swaps, live
-// navigation counters, the command palette (Ctrl+K, /), confirm dialogs for forms with data-confirm, closable
-// toasts and the sidebar width. Texts come from the page (message catalog), never from this file.
+// navigation counters, file pickers, confirm dialogs for forms with data-confirm and closable toasts. Texts come from
+// the page (message catalog), never from this file.
 
 type Counts = Record<string, number>;
 
@@ -124,63 +124,6 @@ document.body.addEventListener('getafjob:app', () => {
   countTimer = window.setTimeout(() => refreshCounts().catch(() => undefined), 400);
 });
 
-// --- command palette ---
-
-function paletteParts() {
-  const dialog = document.getElementById('palette') as HTMLDialogElement | null;
-  const input = document.getElementById('palette-q') as HTMLInputElement | null;
-  const list = document.getElementById('palette-list');
-  return { dialog, input, list };
-}
-
-function visibleOptions(list: HTMLElement): HTMLElement[] {
-  return [...list.querySelectorAll<HTMLElement>('[role="option"]')].filter((o) => !o.hidden);
-}
-
-function select(input: HTMLInputElement, list: HTMLElement, option: HTMLElement | undefined): void {
-  for (const o of list.querySelectorAll<HTMLElement>('[aria-selected="true"]')) o.setAttribute('aria-selected', 'false');
-  if (!option) {
-    input.removeAttribute('aria-activedescendant');
-    return;
-  }
-  option.setAttribute('aria-selected', 'true');
-  input.setAttribute('aria-activedescendant', option.id);
-  option.scrollIntoView({ block: 'nearest' });
-}
-
-function filterPalette(): void {
-  const { input, list } = paletteParts();
-  if (!input || !list) return;
-  const q = input.value.trim().toLowerCase();
-  for (const o of list.querySelectorAll<HTMLElement>('[role="option"]')) {
-    if (o.id === 'pal-jobs') {
-      o.hidden = q === '';
-      const a = o.querySelector('a');
-      const label = o.querySelector('span');
-      if (a && label) {
-        a.href = '/jobs?q=' + encodeURIComponent(input.value.trim());
-        label.textContent = (o.dataset.template ?? '').replace('{q}', input.value.trim());
-      }
-      continue;
-    }
-    o.hidden = q !== '' && !(o.textContent ?? '').toLowerCase().includes(q);
-  }
-  select(input, list, visibleOptions(list)[0]);
-}
-
-function openPalette(): void {
-  const { dialog, input } = paletteParts();
-  if (!dialog || !input || dialog.open) return;
-  dialog.showModal();
-  input.value = '';
-  filterPalette();
-  input.focus();
-}
-
-document.addEventListener('input', (e) => {
-  if ((e.target as Element).id === 'palette-q') filterPalette();
-});
-
 // File pickers (ui.FileInput) show the chosen file's name next to their button; the empty text comes back on reset.
 document.addEventListener('change', (e) => {
   const input = e.target as HTMLInputElement;
@@ -189,50 +132,10 @@ document.addEventListener('change', (e) => {
   if (!out) return;
   out.dataset.empty ??= out.textContent ?? '';
   out.textContent = input.files?.[0]?.name ?? out.dataset.empty;
+  // A form with nothing to decide after the choice (the CV of the setup) goes on by itself.
+  const form = input.form;
+  if (input.files?.length && form?.hasAttribute('data-autosubmit')) form.requestSubmit();
 });
-
-document.addEventListener('keydown', (e) => {
-  const { dialog, input, list } = paletteParts();
-  if (dialog?.open && input && list && e.target === input) {
-    const opts = visibleOptions(list);
-    const cur = opts.findIndex((o) => o.getAttribute('aria-selected') === 'true');
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      const next = e.key === 'ArrowDown' ? Math.min(cur + 1, opts.length - 1) : Math.max(cur - 1, 0);
-      select(input, list, opts[next]);
-    } else if (e.key === 'Enter' && cur >= 0) {
-      e.preventDefault();
-      opts[cur].querySelector('a')?.click();
-      dialog.close();
-    }
-    return;
-  }
-  const typing = (e.target as Element).closest?.('input, textarea, select, [contenteditable="true"], canvas');
-  if ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey) && !e.altKey) {
-    e.preventDefault();
-    openPalette();
-  } else if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    e.preventDefault();
-    openPalette();
-  }
-});
-
-// The palette opens without script through its button (invoker command); reset its state then too.
-document.addEventListener(
-  'toggle',
-  (e) => {
-    const t = e.target as HTMLElement;
-    if (t.id === 'palette' && (e as ToggleEvent).newState === 'open') {
-      const { input } = paletteParts();
-      if (input) {
-        input.value = '';
-        filterPalette();
-        input.focus();
-      }
-    }
-  },
-  true,
-);
 
 // --- copy buttons ---
 // A button with data-copy="<field id>" copies that field's value; the screen reader hears data-copied. Without the
@@ -370,21 +273,34 @@ document.addEventListener(
   true,
 );
 
-// --- toasts and sidebar ---
+// --- live parts ---
+// A part that refreshes itself ([data-live]) waits while the user works in it: a typed answer, an open detail or a
+// browser they control must not be swapped away. The next event refreshes it.
+
+document.addEventListener('htmx:before:request', (e) => {
+  const el = (e as CustomEvent<{ ctx?: { sourceElement?: Element } }>).detail?.ctx?.sourceElement;
+  if (!el?.matches('[data-live]')) return;
+  const busy = el.contains(document.activeElement) && document.activeElement?.matches('input, textarea, select, canvas');
+  if (busy || el.querySelector('form[data-dirty], details[open]')) e.preventDefault();
+});
+
+document.addEventListener('input', (e) => {
+  const form = (e.target as Element).closest?.<HTMLFormElement>('[data-live] form');
+  if (form) form.dataset.dirty = '1';
+});
+
+// The open row of the job list follows the panel: a click marks it at once, before the panel arrives.
+document.addEventListener('click', (e) => {
+  const link = (e.target as Element).closest?.('[data-panel-link]');
+  if (!link) return;
+  for (const a of document.querySelectorAll('[data-panel-link][aria-current]')) a.removeAttribute('aria-current');
+  link.setAttribute('aria-current', 'true');
+});
+
+// --- toasts ---
 
 document.addEventListener('click', (e) => {
-  const t = e.target as Element;
-  const dismiss = t.closest('[data-dismiss]');
-  if (dismiss) {
-    dismiss.closest('.ui-toast')?.remove();
-    return;
-  }
-  const toggle = t.closest<HTMLButtonElement>('[data-nav-toggle]');
-  if (toggle) {
-    const collapsed = document.body.classList.toggle('nav-collapsed');
-    toggle.setAttribute('aria-pressed', String(collapsed));
-    document.cookie = `nav=${collapsed ? 'collapsed' : 'wide'}; Path=/; Max-Age=31536000; SameSite=Lax; Secure`;
-  }
+  (e.target as Element).closest('[data-dismiss]')?.closest('.ui-toast')?.remove();
 });
 
 lastMain = document.getElementById('main');

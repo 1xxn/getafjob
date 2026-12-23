@@ -130,7 +130,7 @@ func (d JobsData) ExtraFilters() int {
 	return n
 }
 
-func modeOptions(ctx context.Context, cur string) []ui.Option {
+func applyModeOptions(ctx context.Context, cur string) []ui.Option {
 	return opts(cur, "", T(ctx, "jobs.filter.mode.all"), "form", T(ctx, "jobs.filter.mode.form"))
 }
 
@@ -1386,7 +1386,7 @@ func jobsFilters(d JobsData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "mode", Label: T(ctx, "jobs.filter.mode")}, Options: modeOptions(ctx, d.Mode)}).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "mode", Label: T(ctx, "jobs.filter.mode")}, Options: applyModeOptions(ctx, d.Mode)}).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1481,7 +1481,7 @@ func JobsPage(d JobsData) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout(Page{Title: T(ctx, "jobs.title"), UserName: d.Name, Width: WidthFull}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var50), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout(Page{Title: T(ctx, "jobs.title"), UserName: d.Name}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var50), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

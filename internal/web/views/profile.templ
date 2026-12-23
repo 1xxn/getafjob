@@ -39,30 +39,6 @@ func input(ctx context.Context, f Form, name, typ, autocomplete string, maxLen i
 		Type: typ, Value: f.Values[name], Autocomplete: autocomplete, MaxLength: maxLen}
 }
 
-// minScore is the minimum fit with how many open jobs reach it right now (#618): a threshold nothing reaches says
-// so instead of doing nothing.
-func minScore(ctx context.Context, f Form) ui.InputProps {
-	p := input(ctx, f, "min_score", "number", "", 3)
-	if v, ok := f.Values["min_score_reach"]; ok {
-		if n, _ := strconv.Atoi(v); n > 0 {
-			p.Hint = T(ctx, "settings.reach", "n", n)
-		} else {
-			p.Hint = T(ctx, "settings.reach_none")
-		}
-	}
-	return p
-}
-
-// secret is a password field that never shows a stored value; hinted adds profile.hint.<name>.
-func secret(ctx context.Context, f Form, name, autocomplete string, hinted bool) ui.InputProps {
-	p := input(ctx, f, name, "password", autocomplete, 254)
-	p.Value = ""
-	if hinted {
-		p.Hint = T(ctx, "profile.hint."+name)
-	}
-	return p
-}
-
 // area builds the props of a multi-line field with a hint (profile.hint.<name>).
 func area(ctx context.Context, f Form, name string, maxLen int) ui.TextareaProps {
 	return ui.TextareaProps{FieldProps: ui.FieldProps{Name: name, Label: T(ctx, "profile.field."+name),
@@ -87,37 +63,12 @@ func check(ctx context.Context, f Form, name string) ui.CheckProps {
 	return ui.CheckProps{Name: name, Label: T(ctx, "profile.field."+name), Checked: f.Checks[name]}
 }
 
-// webPush is the web push switch; off with a reason when the instance has no VAPID key.
-func webPush(ctx context.Context, f Form) ui.CheckProps {
-	p := check(ctx, f, "notify_webpush_enabled")
-	if f.Values["webpush_off"] != "" {
-		p.Disabled, p.Hint = true, T(ctx, "profile.notify.webpush_off")
-	}
-	return p
-}
-
 // tri is a yes/no fact as a select that also says when it was never answered.
 func tri(ctx context.Context, f Form, name string) ui.SelectProps {
 	return ui.SelectProps{FieldProps: ui.FieldProps{Name: name, Label: T(ctx, "profile.field."+name), Error: f.Errors[name]},
 		Options: []ui.Option{{Value: "", Label: T(ctx, "profile.tri.unknown"), Selected: f.Values[name] == ""},
 			{Value: "yes", Label: T(ctx, "profile.tri.yes"), Selected: f.Values[name] == "yes"},
 			{Value: "no", Label: T(ctx, "profile.tri.no"), Selected: f.Values[name] == "no"}}}
-}
-
-// choice builds a select whose options are labelled with <prefix><value>.
-func choice(ctx context.Context, f Form, name, prefix string, values ...string) ui.SelectProps {
-	opts := make([]ui.Option, 0, len(values))
-	for _, v := range values {
-		opts = append(opts, ui.Option{Value: v, Label: T(ctx, prefix+v), Selected: f.Values[name] == v})
-	}
-	return ui.SelectProps{FieldProps: ui.FieldProps{Name: name, Label: T(ctx, "profile.field."+name), Error: f.Errors[name]},
-		Options: opts}
-}
-
-// withHint adds a hint to a select.
-func withHint(p ui.SelectProps, hint string) ui.SelectProps {
-	p.Hint = hint
-	return p
 }
 
 // station builds a field of a work or education station; id is the station's, or new-exp / new-edu on the add forms.
@@ -157,30 +108,6 @@ func workplaceSelect(ctx context.Context, id, value string) ui.SelectProps {
 	}
 	return ui.SelectProps{FieldProps: ui.FieldProps{ID: "f-workplace-" + id, Name: "workplace_type",
 		Label: T(ctx, "profile.station.workplace_type")}, Options: opts}
-}
-
-// ntfyToken is the ntfy access token; its owner sees the stored value.
-func ntfyToken(ctx context.Context, f Form) ui.InputProps {
-	return input(ctx, f, "notify_ntfy_token", "password", "off", 254)
-}
-
-// portalName is the brand name of a job portal.
-func portalName(p string) string {
-	switch p {
-	case "linkedin":
-		return "LinkedIn"
-	case "indeed":
-		return "Indeed"
-	}
-	return p
-}
-
-// portalTone shows a connected portal account as success, anything else as neutral.
-func portalTone(status string) ui.Tone {
-	if status == "active" {
-		return ui.Success
-	}
-	return ui.Neutral
 }
 
 templ formNotice(f Form) {
@@ -260,11 +187,6 @@ templ stationActions(base, id string) {
 		<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-ghost ui-btn-sm" formaction={ templ.SafeURL(base + "/down") }>{ T(ctx, "profile.station.down") }</button>
 		<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-danger ui-btn-sm" formaction={ templ.SafeURL(base + "/delete") }>{ T(ctx, "profile.station.delete") }</button>
 	</div>
-}
-
-// saveButton submits a settings form; data-save marks it for the journeys.
-templ saveButton() {
-	@ui.Button(ui.ButtonProps{Label: T(ctx, "profile.save"), Variant: "primary", Type: "submit", Attrs: templ.Attributes{"data-save": true}})
 }
 
 templ ProfilePage(name string, h CandidateHead, f Form, experiences []ProfileExperienceRow, educations []ProfileEducationRow) {
@@ -390,189 +312,4 @@ templ ProfilePage(name string, h CandidateHead, f Form, experiences []ProfileExp
 			@ui.Button(ui.ButtonProps{Label: T(ctx, "profile.station.add_education"), Variant: "primary", Type: "submit"})
 		</form>
 	}
-}
-
-templ PreferencesPage(name string, f Form, section string) {
-	@settingsPage(name, section, false) {
-		@formNotice(f)
-		switch section {
-			case "automation":
-				<form method="post" action="/preferences" class="stack set-form" novalidate data-dirty-guard>
-					<input type="hidden" name="section" value="automation"/>
-					<fieldset class="ui-fieldset">
-						<legend class="ui-label">{ T(ctx, "profile.field.autonomy_level") }</legend>
-						<div class="ui-options">
-							for _, v := range []string{"suggest", "approve", "autonomous"} {
-								<div class="ui-check ui-radio">
-									<input
-										type="radio"
-										id={ "f-autonomy-" + v }
-										name="autonomy_level"
-										value={ v }
-										checked?={ f.Values["autonomy_level"] == v }
-										aria-describedby={ "f-autonomy-" + v + "-hint" }
-									/>
-									<label for={ "f-autonomy-" + v }>{ T(ctx, "profile.autonomy." + v) }</label>
-									<p class="ui-hint" id={ "f-autonomy-" + v + "-hint" }>{ T(ctx, "settings.autonomy." + v) }</p>
-								</div>
-							}
-						</div>
-					</fieldset>
-					@ui.Input(minScore(ctx, f))
-					@ui.Input(input(ctx, f, "daily_limit", "number", "", 3))
-					if off := f.Values["runner_off"]; off != "" {
-						@ui.Alert(ui.AlertProps{Tone: ui.Warning, Text: T(ctx, "profile.runner.off."+off)})
-					}
-					if runners := Enabled(ctx).Runners(); len(runners) > 1 {
-						<details class="set-advanced" open?={ f.Values["runner_choice"] != "" && f.Values["runner_choice"] != "server" }>
-							<summary>{ T(ctx, "settings.advanced") }</summary>
-							@ui.Select(withHint(choice(ctx, f, "runner_choice", "profile.runner.", runners...), T(ctx, "profile.hint.runner_choice")))
-						</details>
-					}
-					<h2>{ T(ctx, "profile.easy_apply.title") }</h2>
-					<p class="muted">{ T(ctx, "profile.easy_apply.hint") }</p>
-					if f.Values["easy_apply_admin_enabled"] != "true" {
-						@ui.Alert(ui.AlertProps{Tone: ui.Warning, Text: T(ctx, "profile.easy_apply.disabled_by_admin")})
-					} else {
-						@ui.Checkbox(check(ctx, f, "easy_apply_enabled"))
-						@ui.Alert(ui.AlertProps{Tone: ui.Warning, Title: T(ctx, "profile.easy_apply.notice_title"), Text: T(ctx, "profile.easy_apply.notice_text")})
-						@ui.Checkbox(check(ctx, f, "easy_apply_terms_accepted"))
-						if f.Checks["easy_apply_enabled"] {
-							<h3>{ T(ctx, "profile.portals.title") }</h3>
-							<div class="portal-accounts">
-								for _, portal := range []string{"linkedin", "indeed"} {
-									<div class="portal-account">
-										<strong>{ portalName(portal) }</strong>
-										@ui.Badge(T(ctx, "profile.portal.status."+f.Values["portal_status_"+portal]), portalTone(f.Values["portal_status_"+portal]))
-										@ui.Input(input(ctx, f, "portal_limit_"+portal, "number", "", 2))
-										if f.Values["portal_status_"+portal] == "active" {
-											<button type="submit" name="disconnect_portal" value={ portal } class="ui-btn ui-btn-secondary ui-btn-sm">{ T(ctx, "profile.portal.disconnect") }</button>
-										}
-									</div>
-								}
-							</div>
-						}
-					}
-					<div class="app-actions">
-						@saveButton()
-					</div>
-				</form>
-			case "notifications":
-				<form method="post" action="/preferences" class="stack set-form" novalidate data-dirty-guard>
-					<input type="hidden" name="section" value="notifications"/>
-					<h2>{ T(ctx, "profile.notify.title") }</h2>
-					<p class="muted">{ T(ctx, "profile.notify.hint") }</p>
-					<h3>{ T(ctx, "profile.notify.email_title") }</h3>
-					<p class="ui-hint">{ T(ctx, "profile.notify.email_hint") }</p>
-					@ui.Checkbox(check(ctx, f, "notify_email_new_jobs"))
-					@ui.Checkbox(check(ctx, f, "notify_email_needs_input"))
-					@ui.Checkbox(check(ctx, f, "notify_email_approvals"))
-					@ui.Checkbox(check(ctx, f, "notify_email_search_alerts"))
-					@ui.Checkbox(check(ctx, f, "notify_email_daily_summary"))
-					@ui.Checkbox(webPush(ctx, f))
-					@ui.Checkbox(check(ctx, f, "notify_new_jobs"))
-					if Enabled(ctx).Ntfy {
-						<div class="set-toggle">
-							@ui.Checkbox(check(ctx, f, "notify_ntfy_enabled"))
-							<div class="set-toggle-body form-grid">
-								@ui.Input(input(ctx, f, "notify_ntfy_url", "url", "", 254))
-								@ui.Input(input(ctx, f, "notify_ntfy_topic", "text", "", 254))
-								@ui.Input(ntfyToken(ctx, f))
-							</div>
-						</div>
-					}
-					<h3>{ T(ctx, "profile.notify.when_title") }</h3>
-					if f.Values["time_zone"] != "" {
-						<p class="ui-hint">{ T(ctx, "profile.notify.time_zone", "zone", f.Values["time_zone"]) }</p>
-					}
-					<div class="set-toggle">
-						@ui.Checkbox(check(ctx, f, "notify_daily_summary_enabled"))
-						<div class="set-toggle-body form-grid">
-							@ui.Input(input(ctx, f, "notify_daily_summary_time", "time", "", 5))
-						</div>
-					</div>
-					<div class="set-toggle">
-						@ui.Checkbox(check(ctx, f, "notify_quiet_hours_enabled"))
-						<div class="set-toggle-body form-grid">
-							@ui.Input(input(ctx, f, "notify_quiet_hours_start", "time", "", 5))
-							@ui.Input(input(ctx, f, "notify_quiet_hours_end", "time", "", 5))
-						</div>
-					</div>
-					<div class="app-actions">
-						@saveButton()
-						<button { HX(ctx)... } type="submit" formaction="/preferences/notify/test" class="ui-btn ui-btn-secondary">{ T(ctx, "profile.notify.test") }</button>
-					</div>
-				</form>
-			case "integrations":
-				<form { HX(ctx, "hx-replace-url", "/settings/integrations")... } method="post" action="/preferences" class="stack set-form" novalidate data-dirty-guard>
-					<input type="hidden" name="section" value="integrations"/>
-					if Enabled(ctx).Mailbox {
-						<h2>{ T(ctx, "profile.mailbox.title") }</h2>
-						<p class="muted">{ T(ctx, "profile.mailbox.hint") }</p>
-						<div class="set-toggle">
-							@ui.Checkbox(check(ctx, f, "mailbox_enabled"))
-							<div class="set-toggle-body form-grid">
-								@ui.Input(input(ctx, f, "mailbox_host", "text", "", 254))
-								@ui.Input(input(ctx, f, "mailbox_port", "number", "", 5))
-								@ui.Input(input(ctx, f, "mailbox_username", "text", "", 254))
-								@ui.Input(secret(ctx, f, "mailbox_password", "new-password", true))
-							</div>
-						</div>
-						switch f.Values["mailbox_state"] {
-							case "waiting":
-								<p class="ui-hint" data-mailbox-state="waiting">{ T(ctx, "profile.mailbox.waiting") }</p>
-							case "ok":
-								<p class="ui-hint" data-mailbox-state="ok">{ T(ctx, "profile.mailbox.ok", "when", f.Values["mailbox_checked"]) }</p>
-							case "failed":
-								<div data-mailbox-state="failed">
-									@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: T(ctx, "profile.mailbox.failed", "when", f.Values["mailbox_checked"])})
-								</div>
-						}
-						if Enabled(ctx).Extension || Enabled(ctx).HomeRunner {
-							<details class="set-advanced">
-								<summary>{ T(ctx, "settings.advanced") }</summary>
-								@connections()
-							</details>
-						}
-						<div class="app-actions">
-							@saveButton()
-						</div>
-					} else {
-						@connections()
-					}
-				</form>
-			default:
-				<form method="post" action="/preferences" class="stack set-form" novalidate data-dirty-guard>
-					<input type="hidden" name="section" value="search"/>
-					@ui.Textarea(tags(ctx, f, "titles", 12000))
-					@ui.Textarea(tags(ctx, f, "exclude_titles", 12000))
-					@ui.Textarea(tags(ctx, f, "locations", 12000))
-					@ui.Checkbox(check(ctx, f, "remote"))
-					@ui.Textarea(tags(ctx, f, "remote_regions", 3000))
-					@ui.Input(input(ctx, f, "min_salary", "number", "", 9))
-					@ui.Select(choice(ctx, f, "cover_letter_lang", "profile.lang.", "auto", "en", "de"))
-					@ui.Select(choice(ctx, f, "diversity", "profile.diversity.", "decline", "answer"))
-					@ui.Checkbox(check(ctx, f, "talent_pool"))
-					<div class="app-actions">
-						@saveButton()
-					</div>
-				</form>
-		}
-	}
-}
-
-// connections pairs the browser extension and creates the home runner's key, as far as the operator switched them on.
-templ connections() {
-	<div class="stack">
-		if Enabled(ctx).Extension {
-			<h3>{ T(ctx, "profile.assist.title") }</h3>
-			<p class="muted">{ T(ctx, "profile.assist.hint") }</p>
-			<button { HX(ctx)... } type="submit" formaction="/preferences/assist/pair" class="ui-btn ui-btn-secondary">{ T(ctx, "profile.assist.generate_code") }</button>
-		}
-		if Enabled(ctx).HomeRunner {
-			<h3>{ T(ctx, "profile.home_runner.title") }</h3>
-			<p class="muted">{ T(ctx, "profile.home_runner.hint") }</p>
-			<button { HX(ctx)... } type="submit" formaction="/preferences/runner/token" class="ui-btn ui-btn-secondary">{ T(ctx, "profile.home_runner.generate_token") }</button>
-		}
-	</div>
 }

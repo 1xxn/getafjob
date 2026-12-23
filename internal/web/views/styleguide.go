@@ -14,7 +14,7 @@ var sgIcons = []string{
 	"chevron-up", "chevron-left", "chevron-right", "arrow-up", "arrow-down", "arrow-up-down", "list", "file-text",
 	"file", "copy", "columns", "user", "users", "message", "type", "settings", "shield", "bell", "sun", "moon", "monitor",
 	"menu", "plus", "external", "more", "logout", "globe", "eye", "upload", "download", "trash", "edit", "filter",
-	"refresh", "play", "pause", "clock", "send", "pointer", "alert", "info", "command", "calendar", "building",
+	"refresh", "play", "pause", "clock", "send", "compass", "alert", "info", "command", "calendar", "building",
 	"map-pin", "server", "database", "star", "lock", "ban",
 }
 

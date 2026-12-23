@@ -1,42 +1,223 @@
 package views
 
-import "github.com/1xxn/getafjob/internal/web/views/ui"
+import (
+	"context"
 
-// settingsSections are the settings pages in the order of the section list.
-var settingsSections = []struct{ Key, Icon string }{
-	{"search", "search"}, {"automation", "send"}, {"notifications", "bell"}, {"integrations", "server"}, {"account", "lock"},
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// settingsTabs are the three parts of the settings; connections only where the operator offers some.
+func settingsTabs(ctx context.Context, current string) []ui.Tab {
+	var out []ui.Tab
+	for _, s := range []string{"notifications", "connections", "account"} {
+		if s != "connections" || Enabled(ctx).Connections() {
+			out = append(out, ui.Tab{Label: T(ctx, "settings."+s), Href: "/settings/" + s, Active: s == current})
+		}
+	}
+	return out
 }
 
-// settingsPage is the frame of a settings page: the section list beside one section.
-templ settingsPage(name, section string, passkeys bool) {
-	@Layout(Page{Title: T(ctx, "settings.section."+section), UserName: name, Width: WidthFull, Passkeys: passkeys}) {
-		<div class="set" data-section={ section } data-guard-unsaved data-t-unsaved={ T(ctx, "cand.unsaved") }>
-			<nav class="set-nav" aria-label={ T(ctx, "settings.title") }>
-				<p class="set-nav-title">{ T(ctx, "settings.title") }</p>
-				<ul>
-					for _, s := range settingsSections {
-						if s.Key != "integrations" || Enabled(ctx).Integrations() {
-							<li>
-								<a
-									href={ templ.URL("/settings/" + s.Key) }
-									class="shell-link"
-									if s.Key == section {
-										aria-current="page"
-									}
-								>
-									@ui.Icon(s.Icon)
-									<span>{ T(ctx, "settings.section."+s.Key) }</span>
-								</a>
-							</li>
+templ settingsPage(name, section string) {
+	@Layout(Page{Title: T(ctx, "settings."+section), UserName: name, Width: WidthForm, Passkeys: section == "account"}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "nav.settings")})
+		@ui.Tabs(T(ctx, "nav.settings"), settingsTabs(ctx, section))
+		{ children... }
+	}
+}
+
+// saveButton submits a settings form; data-save marks it for the journeys.
+templ saveButton() {
+	@ui.Button(ui.ButtonProps{Label: T(ctx, "profile.save"), Variant: "primary", Type: "submit", Attrs: templ.Attributes{"data-save": true}})
+}
+
+// SearchRow is a saved search of earlier versions; it can only be deleted.
+type SearchRow struct{ ID, Name string }
+
+// NotificationsData fills the notification settings.
+type NotificationsData struct {
+	Name     string
+	Email    string
+	Form     Form
+	Push     bool // the instance can send push messages
+	Zone     string
+	Searches []SearchRow
+}
+
+func notifyCheck(ctx context.Context, f Form, name string) ui.CheckProps {
+	return ui.CheckProps{Name: name, Label: T(ctx, "notify.set."+name), Checked: f.Checks[name]}
+}
+
+func notifyInput(ctx context.Context, f Form, name, typ string, maxLen int) ui.InputProps {
+	return ui.InputProps{FieldProps: ui.FieldProps{Name: name, Label: T(ctx, "notify.set."+name), Error: f.Errors[name]}, Type: typ, Value: f.Values[name], MaxLength: maxLen}
+}
+
+templ NotificationsPage(d NotificationsData) {
+	{{ f := d.Form }}
+	@settingsPage(d.Name, "notifications") {
+		@formNotice(f)
+		<form method="post" action="/settings/notifications" novalidate data-dirty-guard data-t-unsaved={ T(ctx, "cand.unsaved") }>
+			@ui.Section(ui.SectionProps{ID: "mail", Title: T(ctx, "notify.set.mail"), Text: d.Email}) {
+				<div class="ui-options">
+					@ui.Checkbox(notifyCheck(ctx, f, "mail_needs_you"))
+					@ui.Checkbox(notifyCheck(ctx, f, "mail_new_jobs"))
+					@ui.Checkbox(notifyCheck(ctx, f, "mail_summary"))
+				</div>
+			}
+			if d.Push || Enabled(ctx).Ntfy {
+				@ui.Section(ui.SectionProps{ID: "push", Title: T(ctx, "notify.set.push_title"), Text: T(ctx, "notify.set.push_text")}) {
+					<div class="stack">
+						<div class="ui-options">
+							if d.Push {
+								@ui.Checkbox(notifyCheck(ctx, f, "push"))
+							}
+							@ui.Checkbox(notifyCheck(ctx, f, "push_new_jobs"))
+							@ui.Checkbox(notifyCheck(ctx, f, "push_summary"))
+						</div>
+						if d.Push {
+							<div>
+								@ui.Button(ui.ButtonProps{Label: T(ctx, "notify.set.this_device"), Icon: "bell", Size: "sm", Attrs: templ.Attributes{"id": "btn-push", "data-done": T(ctx, "notify.set.this_device_on")}})
+							</div>
+						}
+						if Enabled(ctx).Ntfy {
+							<div class="set-toggle">
+								@ui.Checkbox(notifyCheck(ctx, f, "ntfy"))
+								<div class="set-toggle-body grid-2">
+									@ui.Input(notifyInput(ctx, f, "ntfy_url", "url", 254))
+									@ui.Input(notifyInput(ctx, f, "ntfy_topic", "text", 64))
+									@ui.Input(notifyInput(ctx, f, "ntfy_token", "password", 254))
+								</div>
+							</div>
+						}
+					</div>
+				}
+			}
+			@ui.Section(ui.SectionProps{ID: "times", Title: T(ctx, "notify.set.when"), Text: T(ctx, "notify.set.zone", "zone", d.Zone)}) {
+				<div class="stack">
+					<div class="grid-2">
+						@ui.Input(notifyInput(ctx, f, "summary_time", "time", 5))
+					</div>
+					<div class="set-toggle">
+						@ui.Checkbox(notifyCheck(ctx, f, "quiet"))
+						<div class="set-toggle-body grid-2">
+							@ui.Input(notifyInput(ctx, f, "quiet_start", "time", 5))
+							@ui.Input(notifyInput(ctx, f, "quiet_end", "time", 5))
+						</div>
+					</div>
+				</div>
+			}
+			@StickyBar() {
+				<button { HX(ctx)... } type="submit" formaction="/settings/notifications/test" class="ui-btn ui-btn-ghost">{ T(ctx, "notify.set.test") }</button>
+				@saveButton()
+			}
+		</form>
+		if len(d.Searches) > 0 {
+			@ui.Section(ui.SectionProps{ID: "searches", Title: T(ctx, "searches.title"), Text: T(ctx, "searches.text")}) {
+				<ul class="ui-rows">
+					for _, s := range d.Searches {
+						@ui.Row(ui.RowProps{Title: s.Name, Attrs: templ.Attributes{"data-search": s.ID}}) {
+							<form method="post" action={ templ.URL("/settings/searches/" + s.ID + "/delete") }>
+								@ui.Button(ui.ButtonProps{Label: T(ctx, "searches.delete"), Type: "submit", Variant: "ghost", Size: "sm"})
+							</form>
 						}
 					}
 				</ul>
-			</nav>
-			<section class="set-main" aria-labelledby="set-title">
-				<h1 id="set-title">{ T(ctx, "settings.section."+section) }</h1>
-				<p class="app-hint">{ T(ctx, "settings.intro."+section) }</p>
-				{ children... }
-			</section>
-		</div>
+			}
+		}
+	}
+}
+
+// secret is a password field that never shows a stored value.
+func secret(ctx context.Context, f Form, name string) ui.InputProps {
+	p := input(ctx, f, name, "password", "new-password", 254)
+	p.Value, p.Hint = "", T(ctx, "profile.hint."+name)
+	return p
+}
+
+// portalName is the brand name of a job portal.
+func portalName(p string) string { return map[string]string{"linkedin": "LinkedIn", "indeed": "Indeed"}[p] }
+
+func runnerOptions(ctx context.Context, cur string) []ui.Option {
+	var out []ui.Option
+	for _, v := range Enabled(ctx).Runners() {
+		out = append(out, ui.Option{Value: v, Label: T(ctx, "profile.runner."+v), Selected: v == cur})
+	}
+	return out
+}
+
+// ConnectionsPage holds the optional helpers the operator switched on: the mailbox, the user's own computer or
+// browser, and job portals.
+templ ConnectionsPage(name string, f Form) {
+	@settingsPage(name, "connections") {
+		@formNotice(f)
+		<form method="post" action="/settings/connections" novalidate data-dirty-guard data-t-unsaved={ T(ctx, "cand.unsaved") }>
+			if Enabled(ctx).Mailbox {
+				@ui.Section(ui.SectionProps{ID: "mailbox", Title: T(ctx, "profile.mailbox.title"), Text: T(ctx, "profile.mailbox.hint")}) {
+					<div class="set-toggle">
+						@ui.Checkbox(check(ctx, f, "mailbox_enabled"))
+						<div class="set-toggle-body grid-2">
+							@ui.Input(input(ctx, f, "mailbox_host", "text", "", 254))
+							@ui.Input(input(ctx, f, "mailbox_port", "number", "", 5))
+							@ui.Input(input(ctx, f, "mailbox_username", "text", "", 254))
+							@ui.Input(secret(ctx, f, "mailbox_password"))
+						</div>
+					</div>
+					if st := f.Values["mailbox_state"]; st != "" {
+						<div data-mailbox-state={ st }>
+							if st == "failed" {
+								@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: T(ctx, "profile.mailbox.failed", "when", f.Values["mailbox_checked"])})
+							} else {
+								<p class="ui-note">{ T(ctx, "profile.mailbox."+st, "when", f.Values["mailbox_checked"]) }</p>
+							}
+						</div>
+					}
+				}
+			}
+			if Enabled(ctx).Extension || Enabled(ctx).HomeRunner || f.Values["runner_off"] != "" {
+				@ui.Section(ui.SectionProps{ID: "sending", Title: T(ctx, "profile.field.runner_choice"), Text: T(ctx, "profile.hint.runner_choice")}) {
+					<div class="stack">
+						if off := f.Values["runner_off"]; off != "" {
+							@ui.Alert(ui.AlertProps{Tone: ui.Warning, Text: T(ctx, "profile.runner.off."+off)})
+						}
+						@ui.RadioGroup(ui.RadioGroupProps{Name: "runner_choice", Legend: T(ctx, "profile.field.runner_choice"), HideLegend: true, Error: f.Errors["runner_choice"], Options: runnerOptions(ctx, f.Values["runner_choice"])})
+						<div class="actions">
+							if Enabled(ctx).Extension {
+								<button { HX(ctx)... } type="submit" formaction="/settings/connections/extension" class="ui-btn ui-btn-secondary ui-btn-sm">{ T(ctx, "profile.assist.generate_code") }</button>
+							}
+							if Enabled(ctx).HomeRunner {
+								<button { HX(ctx)... } type="submit" formaction="/settings/connections/computer" class="ui-btn ui-btn-secondary ui-btn-sm">{ T(ctx, "profile.home_runner.generate_token") }</button>
+							}
+						</div>
+					</div>
+				}
+			}
+			if Enabled(ctx).EasyApply {
+				@ui.Section(ui.SectionProps{ID: "portals", Title: T(ctx, "profile.easy_apply.title"), Text: T(ctx, "profile.easy_apply.hint")}) {
+					<div class="stack">
+						@ui.Checkbox(check(ctx, f, "easy_apply_enabled"))
+						@ui.Alert(ui.AlertProps{Tone: ui.Warning, Title: T(ctx, "profile.easy_apply.notice_title"), Text: T(ctx, "profile.easy_apply.notice_text")})
+						@ui.Checkbox(check(ctx, f, "easy_apply_terms_accepted"))
+						if e := f.Errors["easy_apply_terms_accepted"]; e != "" {
+							<p class="ui-error">{ e }</p>
+						}
+						for _, p := range []string{"linkedin", "indeed"} {
+							if st := f.Values["portal_status_"+p]; st != "" {
+								<div class="grid-2">
+									@ui.Input(input(ctx, f, "portal_limit_"+p, "number", "", 2))
+									<p class="ui-note">
+										{ portalName(p) }: { T(ctx, "profile.portal.status."+st) }
+										if st == "active" {
+											<button { HX(ctx)... } type="submit" name="disconnect_portal" value={ p } class="ui-btn ui-btn-ghost ui-btn-sm">{ T(ctx, "profile.portal.disconnect") }</button>
+										}
+									</p>
+								</div>
+							}
+						}
+					</div>
+				}
+			}
+			@StickyBar() {
+				@saveButton()
+			}
+		</form>
 	}
 }

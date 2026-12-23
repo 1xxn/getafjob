@@ -387,6 +387,8 @@ type RadioGroupProps struct {
 	Required bool
 	Options  []Option
 	Inline   bool
+	// HideLegend keeps the legend for screen readers only (a heading above says the same).
+	HideLegend bool
 }
 
 func (p RadioGroupProps) field() FieldProps {
@@ -400,7 +402,7 @@ templ RadioGroup(p RadioGroupProps) {
 			aria-describedby={ p.field().describedBy() }
 		}
 	>
-		<legend class="ui-label">
+		<legend class={ "ui-label", templ.KV("ui-sr", p.HideLegend) }>
 			{ p.Legend }
 			if p.Required {
 				<span class="ui-req" aria-hidden="true">*</span>
