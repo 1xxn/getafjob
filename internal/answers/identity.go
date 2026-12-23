@@ -19,7 +19,7 @@ var contactLabels = func() map[string]string {
 		"personal.email":       "e mail|email|email address|e mail address|e mail adresse|email adresse|your email|e post|e mailadres|emailadres|adresse e mail|correo electronico|indirizzo e mail|endereco de e mail|mail|what is your email address|e mail adress|personal email|adres e mail",
 		"personal.phone":       "phone|phone number|telephone|telephone number|telefon|telefonnummer|handynummer|mobilnummer|mobile|mobile number|mobile phone|your mobile|cell phone|telefoonnummer|telefono|numero de telefono|numero di telefono|numero de contacto|numero de telephone|telefone|contact number|your phone number|what is your phone number|what is the best phone number to reach you|telefon mobil|numer telefonu|tlf|mobil|telefon handy",
 		"personal.postal_code": "plz|postleitzahl|postcode|post code|postal code|zip|zip code|postal zip code|zip postal code|zip code postal code|what s your postal code|what is your postal code|what is your postcode|what is your zip code|what is the zip code of your primary residence|cap|codigo postal|code postal",
-		"personal.linkedin":    "linkedin|linkedin profile|linkedin url|linkedin profile url|linkedin profil|linkedin link|link to your linkedin profile|your linkedin profile|please provide your linkedin profile|please provide your linkedin profile link|please provide a link to your linkedin profile|please add your linkedin profile|your up to date linkedin profile|link to linkedin|linkedin profile link|link zu deinem linkedin profil|dejanos el link a tu perfil de linkedin|public profile|professional profile linkedin github website etc",
+		"personal.linkedin":    "linkedin|linkedin profile|linkedin url|linkedin profile url|linkedin profil|linkedin link|link to your linkedin profile|your linkedin profile|please provide your linkedin profile|please provide your linkedin profile link|please provide a link to your linkedin profile|please add your linkedin profile|your up to date linkedin profile|link to linkedin|linkedin profile or github|your linkedin profile link|linkedin profile link|link zu deinem linkedin profil|dejanos el link a tu perfil de linkedin|public profile|professional profile linkedin github website etc",
 		"personal.github":      "github|github url|github profile|github profile url|github link|link to your github profile|your github profile|link to github|link zu deinem github profil|github username url|useful links e g github|link to github gitlab or online portfolio|github or portfolio",
 		"personal.website":     "website|personal website|website url|your website|webseite|homepage|portfolio|portfolio url|portfolio link|portfolio website|link to portfolio|link to your portfolio|please include a link to your portfolio|other website|website portfolio|blog",
 		"personal.pronouns":    "pronouns|your pronouns|preferred pronouns|pronomen|deine pronomen",
@@ -55,7 +55,10 @@ func identity(p *person, r *reading) (*Answer, bool) {
 	if addressRx.MatchString(label) {
 		return p.address(r)
 	}
-	key, ok := contactLabels[label]
+	key, ok := contactLabels[r.label]
+	if !ok {
+		key, ok = contactLabels[label]
+	}
 	switch {
 	case strings.HasPrefix(label, "specify your first given name"):
 		key, ok = "personal.first_name", true
@@ -208,6 +211,9 @@ func (p *person) nationality(r *reading) (*Answer, bool) {
 		}
 		if c != nil && strings.Contains(r.label, "country") {
 			return derived(r.say(c.en, c.de), true, key)
+		}
+		if c != nil && r.de && len(c.people) > 0 && words(raw) == c.people[0] {
+			raw = c.de
 		}
 		return derived(raw, true, key)
 	}

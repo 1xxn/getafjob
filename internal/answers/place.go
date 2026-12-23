@@ -2,24 +2,28 @@ package answers
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 var (
-	relocateRx = regexp.MustCompile(`\b(relocat\w*|umzieh\w*|umzuzieh\w*|umzug\w*|mobility relocation|move (to|there)|moving to|locate to|zu ziehen)\b`)
-	helpRx     = regexp.MustCompile(`\brelocation (assistance|support|package|sponsorship|budget|bonus|allowance)|support with relocation|require relocation\b`)
-	commuteRx  = regexp.MustCompile(`\b(commut\w*|pendel\w*|reachable|daily distance)\b`)
-	officeRx   = regexp.MustCompile(`\b(offices?|on ?site|on site|in person|vor ort|buero\w*|hybrid\w*|in office|headquarters|hq|praesenz\w*|studio)\b`)
-	daysRx     = regexp.MustCompile(`\b(\d(?: \d)?|one|two|three|four|five|once|twice|ein(?:en|e|mal)?|zwei|drei|vier|fuenf|zweimal|dreimal) (?:\d )?(?:full |x )?(days?|tage?n?|times?|x|mal)?\s?(?:in the office |in person |onsite |on site |in office |vor ort |im office |im buero )?(a|per|each|every|pro|die|x)? ?(week|woche|w)\b`)
-	homeDaysRx = regexp.MustCompile(`\b(home ?office|from home|remote(ly)?|homeoffice)\b`)
-	dailyRx    = regexp.MustCompile(`\b(every (week)?day|daily|taeglich|full time on ?site|vollzeit vor ort|five days|5 days|fully on ?site|on ?site position|jeden tag)\b`)
-	fewRx      = regexp.MustCompile(`\b(a )?couple of times a week\b`)
-	shareRx    = regexp.MustCompile(`(\d{1,3}) ?%`)
-	liveRx     = regexp.MustCompile(`\b((are|is|bist|sind|wer) (you |du |sie )?.{0,30}(based|located|living|residing|resident|wohnhaft|local|ansaessig)|(do|does) you .{0,20}(live|reside)|wohnst|wohnen|lebst|leben|reside in|live in|based in|located in|residing in|aktuell wohnhaft)\b`)
-	nearRx     = regexp.MustCompile(`\b(near|around|area|within|commut\w*|umgebung|naehe|region|metro|greater|raum|or around)\b`)
-	thereRx    = regexp.MustCompile(`\b((this|the|our|that) (job s |company s |designated |advertised |posted |specified )?(job )?(location|office|offices|city|studio|position|role|site)|(city|country|location) (where|in which|for) .{0,20}(role|job|position)|required location|job location|for this (role|position|job)|to (the|our) office)\b`)
-	stateRx    = regexp.MustCompile(`\b(following states|which state|us state|what state)\b`)
+	relocateRx  = regexp.MustCompile(`\b(relocat\w*|umzieh\w*|umzuzieh\w*|umzug\w*|mobility relocation|move (to|there)|moving to|locate to|zu ziehen)\b`)
+	helpRx      = regexp.MustCompile(`\brelocation (assistance|support|package|sponsorship|budget|bonus|allowance)|support with relocation|require relocation\b`)
+	commuteRx   = regexp.MustCompile(`\b(commut\w*|pendel\w*|reachable|daily distance)\b`)
+	officeRx    = regexp.MustCompile(`\b(offices?|on ?site|on site|in person|vor ort|buero\w*|hybrid\w*|in office|headquarters|hq|praesenz\w*|studio)\b`)
+	daysRx      = regexp.MustCompile(`\b(\d(?: \d)?|one|two|three|four|five|once|twice|ein(?:en|e|mal)?|zwei|drei|vier|fuenf|zweimal|dreimal) (?:\d )?(?:full |x )?(days?|tage?n?|times?|x|mal)?\s?(?:in the office |in person |onsite |on site |in office |vor ort |im office |im buero )?(a|per|each|every|pro|die|x)? ?(week|woche|w)\b`)
+	homeDaysRx  = regexp.MustCompile(`\b(home ?office|from home|remote(ly)?|homeoffice)\b`)
+	dailyRx     = regexp.MustCompile(`\b(every (week)?day|daily|taeglich|full time on ?site|vollzeit vor ort|five days|5 days|fully on ?site|on ?site position|jeden tag)\b`)
+	officeDayRx = regexp.MustCompile(`\b(?:(\d|one|two|three|four|five|ein|zwei|drei|vier|fuenf) (?:days?|tage?n?) (?:a week |per week |pro woche )?(?:in|from|at|im|on) (?:the |our |dem |unserem )?(?:\w+ )?(?:offices?|buero|site)|(\d)x)\b`)
+	mostlyRx    = regexp.MustCompile(`\b(majority|most of (the|your) (time|week)|grossteil|ueberwiegend\w*|mehrheit)\b`)
+	weekdayRx   = regexp.MustCompile(`\b(mon|tue|tues|wed|thu|thur|thurs|fri|monday|tuesday|wednesday|thursday|friday|montag|dienstag|mittwoch|donnerstag|freitag)s?\b`)
+	fewRx       = regexp.MustCompile(`\b(a )?couple of times a week\b`)
+	shareRx     = regexp.MustCompile(`(\d{1,3}) ?%`)
+	liveRx      = regexp.MustCompile(`\b((are|is|bist|sind|wer) (you |du |sie )?.{0,30}(based|located|living|residing|resident|wohnhaft|local|ansaessig)|(do|does) you .{0,20}(live|reside)|wohnst|wohnen|lebst|leben|reside in|live in|based in|located in|residing in|aktuell wohnhaft)\b`)
+	nearRx      = regexp.MustCompile(`\b(near|around|area|within|commut\w*|umgebung|naehe|region|metro|greater|raum|or around)\b`)
+	thereRx     = regexp.MustCompile(`\b((this|the|our|that) (job s |company s |designated |advertised |posted |specified )?(job )?(location|office|offices|city|studio|position|role|site)|(city|country|location) (where|in which|for) .{0,20}(role|job|position)|required location|job location|for this (role|position|job)|to (the|our) office)\b`)
+	stateRx     = regexp.MustCompile(`\b(following states|which state|us state|what state)\b`)
 )
 
 // atHome says whether the user lives in one of the places a question names (near: or close to one).
@@ -140,18 +144,39 @@ func placeOptionOf(o string) placeOption {
 	return optUnclear
 }
 
+// describesPlace reports options that tell living near and moving apart.
+func describesPlace(r *reading) bool {
+	here, move := false, false
+	for _, o := range r.opts {
+		k := placeOptionOf(o)
+		here, move = here || k == optHere, move || k == optMove
+	}
+	return here && move
+}
+
 // relocationAndOffice answers whether the user lives where the job is, can come in, or would move.
 func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
+	if describesPlace(r) && !relocateRx.MatchString(r.ask) && !liveRx.MatchString(r.ask) {
+		whole := *r // "This role is based in Berlin. Which applies to you?"
+		whole.ask, whole.raw = r.label, r.q.Label
+		r = &whole
+	}
 	moves, commutes := relocateRx.MatchString(r.ask), commuteRx.MatchString(r.ask)
 	lives := liveRx.MatchString(r.ask)
 	office := officeRx.MatchString(r.ask) && (r.officeDays() > 0 || has(r.ask, `\b(able|willing|available|comfortable|open|accommodate|can you|okay|ok with|join us|bereit|kannst|koennen|moeglich|feasible|adhere|agree|happy|work|arbeiten|commut\w*|acknowledge)\b`))
 	if !office && !moves && !lives && officeRx.MatchString(r.label) && r.officeDays() > 0 && r.polar() {
 		office = true // "Our hybrid model asks for 3 days in the office. Is that fine with you?"
 	}
-	if !moves && !commutes && !lives && !office {
+	if !moves && !commutes && !lives && !office && !describesPlace(r) {
 		return nil, false
 	}
-	if stateRx.MatchString(r.label) || has(r.ask, `\b(work visa|experience (in|with)|office products|microsoft office|ms office|office 365|back office|open to working in|legal)\b`) {
+	if has(r.ask, `^i (understand|confirm|certify|have read)\b`) && !office {
+		return nil, true
+	}
+	if r.q.Choice() && !r.polar() && !describesPlace(r) {
+		return nil, false // a list of places
+	}
+	if stateRx.MatchString(r.label) || has(r.ask, `\b(work visa|experience (in|with)|office products|microsoft office|ms office|office 365|back office|legal)\b`) {
 		return nil, true
 	}
 	if !r.q.Choice() && r.free() && !has(r.ask, `^(are|is|do|does|can|could|would|will|have|bist|sind|bin|kannst|koennen|koenntest|wuerdest|wohnst|hast|waerst|this|if|willing)\b`) {
@@ -160,7 +185,7 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 	if !r.q.Choice() && !r.free() {
 		return nil, true
 	}
-	if helpRx.MatchString(r.ask) || has(r.ask, `\b(timeline|own expense)\b`) {
+	if office && travelRx.MatchString(r.label) || helpRx.MatchString(r.ask) || has(r.ask, `\b(timeline|own expense)\b`) {
 		return nil, true
 	}
 	spots, areas, named := p.target(r)
@@ -183,7 +208,7 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 	here := p.atHome(spots, areas, near)
 	move := p.wouldMove(spots, areas)
 
-	if !office && has(r.ask, `\b(need to|have to|require|planning to) relocat`) {
+	if !office && has(r.ask, `\b(need to|have to|require) relocat`) {
 		switch {
 		case p.atHome(spots, areas, true) == yes && len(spots) > 0:
 			v, ok := r.yesNo(false, true)
@@ -209,6 +234,10 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 		if want == optUnclear {
 			return nil, true
 		}
+		if want == optMove && moves && !lives && !office && !describesPlace(r) {
+			v, ok := r.yesNo(true, false)
+			return derived(v, ok, basis...)
+		}
 		if office && want != optNeither {
 			switch p.officeFits(r) {
 			case unknown, no:
@@ -222,6 +251,8 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 
 	var out tri
 	switch {
+	case office && lives && !moves && has(r.ask, `^(are|do|bist|wohnst|sind|lebst) (you |du |sie )?(currently |aktuell |already )?(based|residing|living|located|live|reside|in|wohnhaft)\b`):
+		out = here // where they live now, whatever they would do
 	case office:
 		place := here
 		if moves || place != yes {
@@ -260,18 +291,26 @@ func (r *reading) simplePolar() bool {
 	if !r.polar() {
 		return false
 	}
-	for _, o := range r.opts {
-		if stance(o) != 0 && len(strings.Fields(o)) > 4 {
-			return false
-		}
+	if r.twoSided() {
+		return true
 	}
 	n := 0
 	for _, o := range r.opts {
-		if stance(o) != 0 {
-			n++
+		if stance(o) == 0 {
+			continue
+		}
+		if n++; n > 2 || len(strings.Fields(o)) > 4 {
+			return false
 		}
 	}
-	return n == 2
+	return true
+}
+
+// twoSided reports two options that only say yes and no, however many words they take.
+func (r *reading) twoSided() bool {
+	return len(r.opts) == 2 && r.polar() && !slices.ContainsFunc(r.opts, func(o string) bool {
+		return has(o, `\b(but|aber|willing|would|will|relocat\w*|alternativ\w*|unless|except|only|already|require|future)\b`)
+	})
 }
 
 // officeDays reads how many days a week the form wants in the office; -1 when it only says hybrid or on site.
@@ -291,8 +330,19 @@ func (r *reading) officeDays() float64 {
 				return min(n, 5)
 			}
 		}
+		if m := officeDayRx.FindStringSubmatch(text); m != nil {
+			if n, ok := number(m[1] + m[2]); ok && n >= 1 {
+				return min(n, 5)
+			}
+		}
 		if dailyRx.MatchString(text) {
 			return 5
+		}
+		if mostlyRx.MatchString(text) {
+			return 3
+		}
+		if n := len(weekdayRx.FindAllString(text, -1)); n > 0 {
+			return float64(min(n, 5))
 		}
 		if fewRx.MatchString(text) {
 			return 2
@@ -323,8 +373,8 @@ func (p *person) officeFits(r *reading) tri {
 
 var (
 	whereRx = regexp.MustCompile(`\b(where .{0,40}(based|located|live|living|reside|residing|residence|be working|will you work|you work from)|(current|your|home|present|actual) (\w+ )?(location|city|country|address|residence|based)|^(location|city|country|town|ort|wohnort|stadt|land|wohnsitz|standort|residence)$|^location (city|country)|country .{0,20}(residence|reside|live|based|located|located in)|city .{0,20}(residence|reside|live|based|located)|place of residence|` +
-		`wo (wohnst|wohnen|lebst|leben|bist|sind|befind\w*)|in welche[rmn] (stadt|land|ort) .{0,20}(lebst|leben|wohnst|wohnen|bist|sind)|aktueller (wohnort|standort)|(which|what) (country|city) .{0,40}(are|do|will) you|city and country|(from|what) (which )?country will you|your location|provide your location|locate you|^based in$)\b`)
-	notHomeRx  = regexp.MustCompile(`\b(birth|born|geboren|citizen\w*|citizenship|nationalit\w*|time zone$|office location|applying for|preferred|prefer|relocat\w*|company|employer|intend\w*|like to work|see yourself|hear|visa|states?$|us state|ip address|e ?mail)\b`)
+		`wo (wohnst|wohnen|lebst|leben|bist|sind|befind\w*)|in welche[rmn] (stadt|land|ort) .{0,20}(lebst|leben|wohnst|wohnen|bist|sind)|aktueller (wohnort|standort)|(which|what) (country|city) .{0,40}(are|do|will) you|city and country|^(current )?city (state|country)( region)?$|(based|located|resid\w*|live) in (any|one) of|(from|what) (which )?country will you|your location|provide your location|locate you|^based in$)\b`)
+	notHomeRx  = regexp.MustCompile(`\b(birth|born|geboren|citizen\w*|citizenship|nationalit\w*|time zone$|office location|applying for|preferred|prefer|relocat\w*|company|employer|intend\w*|like to work|see yourself|hear|visa|second line|line 2|states?$|us state|ip address|e ?mail)\b`)
 	futureRx   = regexp.MustCompile(`\b(will you|planning to|going to|would you)\b`)
 	streetRx   = regexp.MustCompile(`\b(street|address|adresse|anschrift|zip|postal|postleitzahl|first line)\b`)
 	zoneRx     = regexp.MustCompile(`\btime ?zone|zeitzone\b`)
@@ -479,7 +529,7 @@ func (p *person) timeZone(r *reading) (*Answer, bool) {
 var (
 	offeredRx  = regexp.MustCompile(`\b(locations?|standorte?\w*|office\w*|einsatzort|arbeitsort|wunschort|where would you|where do you (want|prefer)|wo moechtest|based in|einsatzorte|preferred work location|entities|travailler)\b`)
 	applyingRx = regexp.MustCompile(`\b(applying (for|to)|apply for|bewirbst|bewerben|advertised|selected)\b`)
-	remoteRx   = regexp.MustCompile(`\b(remote|home ?office|homeoffice|telearbeit|work from home|anywhere)\b`)
+	remoteRx   = regexp.MustCompile(`\b(remote|home ?office|homeoffice|telearbeit|telework\w*|remotely|work from home|anywhere)\b`)
 )
 
 // offeredLocation picks from the places a job is offered in.
@@ -501,6 +551,9 @@ func offeredLocation(p *person, r *reading) (*Answer, bool) {
 		x := opt{i: i, spots: spotsIn(o, false), areas: areasIn(o)}
 		if c := countryByName(o, false); c != nil {
 			x.areas = append(x.areas, area{code: c.code})
+		}
+		if has(r.opts[i], `^(i|neither|yes|no|ich)\b`) {
+			return nil, false // sentences, not places
 		}
 		if len(x.spots) > 0 || len(x.areas) > 0 || remoteRx.MatchString(r.opts[i]) {
 			places++

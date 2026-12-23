@@ -44,7 +44,7 @@ var (
 	workedRx   = regexp.MustCompile(`\b(worked|work|working|employed|employee|employment|intern(ed)?|contract(ed|or)|consult(ed|ant)|provided services|beschaeftigt|gearbeitet|angestellt|taetig|associate)\b`)
 	pastWorkRx = regexp.MustCompile(`\b(ever|before|previous(ly)?|past|former(ly)?|currently|current|in the last|over the last|within the|bereits|schon|frueher|jemals|are you (an|a))\b`)
 	// aroundRx: about others, about using the company's product, or about a kind of company.
-	aroundRx  = regexp.MustCompile(`\b(experience|used|using|product|customers?|partners?|suppliers?|vendors?|competitors?|friends?|anyone|someone|know|start ?ups?|scale ?ups?|authori[sz]\w*|authori[sz]ation|sponsor\w*|legally|remotely|office|days|willing|when|why|what|where|how many|how long|permit|government|union|references?|reason for leaving)\b`)
+	aroundRx  = regexp.MustCompile(`\b(experience|used|using|product|customers?|partners?|suppliers?|vendors?|competitors?|friends?|anyone|someone|know|start ?ups?|scale ?ups?|authori[sz]\w*|authori[sz]ation|sponsor\w*|legally|remotely|office|days|willing|when|why|what|where|how many|how long|permits?|hold|refer\w*|living|government|union|references?|reason for leaving)\b`)
 	appliedRx = regexp.MustCompile(`\b(applied|apply|interview\w*|hiring process|application|beworben|considered|bewerbung)\b`)
 	hereRx    = regexp.MustCompile(`\b(with us|for us|at us|here|our (company|organi[sz]ation|firm|group)|this (company|organi[sz]ation|employer)|the company|bei uns|fuer uns|unserem unternehmen|unserer firma)\b`)
 	legalRx   = regexp.MustCompile(`\b(gmbh|ag|se|kg|co|ug|inc|ltd|llc|plc|corp|corporation|limited|holding|group|gruppe|bv|b v|nv|n v|sa|s a|ab|oy|as|mbh|ev|e v|the|international|deutschland|germany|technologies|technology|software|labs|company)\b`)
@@ -126,7 +126,7 @@ var channels = []channel{
 	{"agency", regexp.MustCompile(`\b(agentur fuer arbeit|arbeitsagentur|arbeitsamt|bundesagentur\w*|federal employment agency)\b`)},
 	{"employee", regexp.MustCompile(`\b(employee|mitarbeiter\w*|referral|referred|team ?member|empfehlung eines|refer\w*|cooptation)\b`)},
 	{"friend", regexp.MustCompile(`\b(friends?|freund\w*|bekannte\w*|word of mouth|family|persoenliche empfehlung|empfehlung|recommendation|colleague|network|netzwerk)\b`)},
-	{"website", regexp.MustCompile(`\b((career|careers|karriere|company|our|unsere|unternehmens?|corporate|jobs) ?(web)?(page|pages|site|sites|website|websites|webseite|seite|seiten|portal)|website|web ?site|webseite|homepage|karriereseite|karriereportal|careers?)\b`)},
+	{"website", regexp.MustCompile(`\b((career|careers|karriere|company|our|unsere|unternehmens?|corporate|jobs) ?(web)?(page|pages|site|sites|website|websites|webseite|seite|seiten|portal)|website|web ?site|webseite|homepage|karriereseite|karriereportal)\b|\bcareers?$`)},
 	{"board", regexp.MustCompile(`\b(job ?(board|boards|portal|portals|boerse|boersen|search|site|sites|websites?|listing|ad)|jobboerse\w*|jobportal\w*|online ?jobportal\w*|stellen(portal|portale|boerse|boersen|anzeige)\w*|online job\w*|other job \w+)\b`)},
 	{"search", regexp.MustCompile(`\b(google|search engine|suchmaschine|suchergebnis\w*|online (research|search))\b`)},
 	{"event", regexp.MustCompile(`\b(events?|fair|messe|conference|konferenz|meetup|karrieremesse|jobmesse)\b`)},
@@ -181,6 +181,9 @@ func heardFrom(p *person, r *reading) (*Answer, bool) {
 	if !heardRx.MatchString(r.label) {
 		return nil, false
 	}
+	if has(r.ask, `\bhow did you (find|learn|discover|get)`) && !has(r.ask, `\b(us|jobs?|role|position|opportunity|opportunities|company|vacancy|opening|posting)\b`) && !namesCompany(r.ask, p.k.Job.Company) {
+		return nil, false
+	}
 	if has(r.label, `\b(who|wer|name of|von wem)\b`) || r.box() || r.q.Input == "date" {
 		return nil, true
 	}
@@ -208,6 +211,12 @@ func heardFrom(p *person, r *reading) (*Answer, bool) {
 				hits = append(hits, i)
 			}
 		}
+		if want == "website" && len(hits) > 1 {
+			own := slices.DeleteFunc(slices.Clone(hits), func(i int) bool { return !namesCompany(r.opts[i], p.k.Job.Company) })
+			if len(own) == 1 {
+				hits = own
+			}
+		}
 		if len(hits) > 1 { // "LinkedIn Jobs" before "LinkedIn InMail"
 			hits = slices.DeleteFunc(hits, func(i int) bool {
 				return !has(r.opts[i], `\b(jobs?|boards?|postings?|listings?|stellenanzeige|jobboerse\w*|advertisement|anzeige|careers? ?(page|site|website)?|karriereseite)\b`)
@@ -230,10 +239,13 @@ func heardFrom(p *person, r *reading) (*Answer, bool) {
 // optionChannels are the channels an option names; the employer's own name with "site" or "page" is its website.
 func (p *person) optionChannels(o string) []string {
 	out := channelsOf(o)
-	if namesCompany(o, p.k.Job.Company) && has(o, `\b(site|page|website|webseite|blog)\b`) && !slices.Contains(out, "website") && !strings.Contains(o, "linkedin") {
+	if namesCompany(o, p.k.Job.Company) && has(o, `\b(site|page|website|webseite)\b`) && !slices.Contains(out, "website") && !strings.Contains(o, "linkedin") {
 		out = append(out, "website")
 	}
 	if slices.Contains(out, "board") && slices.Contains(out, "website") && has(o, `\bjob (sites?|websites?)\b|\bother\b`) {
+		out = slices.DeleteFunc(out, func(c string) bool { return c == "website" })
+	}
+	if has(o, `\b(news|newspaper|media|medien|presse)\b`) {
 		out = slices.DeleteFunc(out, func(c string) bool { return c == "website" })
 	}
 	return out

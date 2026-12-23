@@ -119,6 +119,14 @@ func (p *person) listed(key string) bool {
 }
 
 func spokenLanguage(p *person, r *reading) (*Answer, bool) {
+	if has(r.label, `\b(kommunikationssprache|communication language|preferred language|language .{0,20}prefer|bevorzugte sprache)\b`) && r.q.Choice() {
+		// The language the application is written in, if the user speaks it well.
+		if _, lo, _, ok := p.speaks(p.k.Job.Language); !ok || lo < 5 {
+			return nil, true
+		}
+		v, ok := r.only(func(_ int, o string) bool { ks := languagesIn(o); return len(ks) == 1 && ks[0] == p.k.Job.Language })
+		return derived(v, ok, "job:language")
+	}
 	if a, claimed := p.whichLanguages(r); claimed {
 		return a, true
 	}
@@ -137,7 +145,14 @@ func spokenLanguage(p *person, r *reading) (*Answer, bool) {
 		out := yes
 		var bs []string
 		for _, k := range langs {
-			out = both(out, p.reaches(k, need, atLeast))
+			floor, sure := need, atLeast
+			if len(langs) > 1 && has(r.ask, `\b(native|muttersprach\w*)\b.*\b(fluent|fliessend\w*)\b`) {
+				floor, sure = rankC2, rankC2 // "native German and fluent English"
+				if k != langs[0] {
+					floor, sure = 4, 5
+				}
+			}
+			out = both(out, p.reaches(k, floor, sure))
 			if l, _, _, ok := p.speaks(k); ok {
 				bs = append(bs, "language:"+l.Name)
 			}
@@ -291,6 +306,11 @@ func (r *reading) pickLevel(lo, hi float64) (string, bool) {
 	level := lo
 	if hi == rankNative {
 		level = rankNative
+		if v, ok := r.only(func(_ int, o string) bool {
+			return has(o, `\b(native|\w*muttersprach\w*|mother tongue|first language)\b`) && !has(o, `\b(near|nahezu|annaehernd|like)\b`)
+		}); ok {
+			return v, true
+		}
 	}
 	found := -1
 	for _, a := range all {

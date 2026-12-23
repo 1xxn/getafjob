@@ -19,7 +19,7 @@ type Derived struct {
 type rule func(p *person, r *reading) (a *Answer, claimed bool)
 
 // rules in the order they are asked: the narrow ones first.
-var rules = []rule{demographics, untouched, identity, employedHere, referral, heardFrom, workRights, salary, startAndNotice, spokenLanguage,
+var rules = []rule{demographics, untouched, identity, referral, employedHere, heardFrom, workRights, salary, startAndNotice, spokenLanguage,
 	education, relocationAndOffice, travel, livingPlace, offeredLocation, currentJob, experience, birthAndNationality, licenseAndRemote}
 
 // Solve implements Solver.
@@ -69,6 +69,12 @@ func (p *person) severalAsks(q Question, r *reading) *Answer {
 		}
 	}
 	if r.free() {
+		if heardRx.MatchString(r.label) {
+			whole := *r
+			whole.ask, whole.raw = r.label, q.Label
+			a, _ := heardFrom(p, &whole)
+			return a
+		}
 		var vs, bs []string
 		for _, c := range parts {
 			a := p.one(read(c, p.k.Job.Language))
@@ -92,8 +98,13 @@ func (p *person) severalAsks(q Question, r *reading) *Answer {
 	if a, claimed := relocationAndOffice(p, &whole); claimed && a != nil {
 		return a
 	}
-	if len(parts) == 2 && has(parts[1].Label, `(?i)^(and|und)\b`) {
-		a, b := p.one(read(parts[0], p.k.Job.Language)), p.one(read(parts[1], p.k.Job.Language))
+	// The parts of an "and", or the same question in two languages.
+	if len(parts) == 2 {
+		first, second := read(parts[0], p.k.Job.Language), read(parts[1], p.k.Job.Language)
+		if !has(parts[1].Label, `(?i)^(and|und)\b`) && first.de == second.de {
+			return nil
+		}
+		a, b := p.one(first), p.one(second)
 		if a != nil && b != nil && a.Value == b.Value {
 			a.Basis = Basis(append(Reasons(a.Basis), Reasons(b.Basis)...)...)
 			return a
@@ -117,7 +128,7 @@ var (
 		`military|armed forces|wehrdienst|marital|familienstand|children|kinder|married|relatives?|family members?|domestic partner|verwandt\w*|non compet\w*|non solicit\w*|restrictive covenant|wettbewerbsverbot|restrict\w* (my|your)|post employment|` +
 		`government official|public administration|passport number|social security|ssn|national insurance|steuer (id|nummer|identifikationsnummer)|steuernummer|tax id|iban|conflicts? of interest|politic\w*|dismissed|warnings|side business\w*|nebenbeschaeftigung|nebentaetigkeit)\b`)
 	// followUpRx are questions that hang on an earlier answer nobody here has seen.
-	followUpRx = regexp.MustCompile(`^(if (yes|no|not|so|other|you (selected|checked|answered|chose|currently hold|previously|are based in the u|do|did|were|have|already)|any|located|applicable)|falls (ja|nein|du|sie|zutreffend)|wenn (ja|nein)|in case you|sofern)\b|previous (question|response|answer)|you (selected|checked) |s you selected|your selected`)
+	followUpRx = regexp.MustCompile(`^(if (yes|no|not|so|other|you (selected|checked|answered|chose|currently hold|previously|are based in the u|do|did|were|have|already|are applying|are based outside)|any|located|applicable)|falls (ja|nein|du|sie|zutreffend)|wenn (ja|nein)|in case you|sofern)\b|previous (question|response|answer)|you (selected|checked) |s you selected|your selected`)
 	// ownOnlyRx: the question is about somebody else.
 	somebodyRx = regexp.MustCompile(`\b(emergency contact|notfallkontakt|references?|referees?|referrer|who referred|person (that|who) referred|employee who|name of (the |your )?(manager|supervisor|recruiter|person|employee|referr\w*|contact)|von wem|vorgesetzte\w*|line manager|spouse|parents?|guardian|erziehungsberechtigte\w*|ansprechpartner\w*|contact person)\b`)
 )
@@ -131,7 +142,7 @@ func untouched(_ *person, r *reading) (*Answer, bool) {
 }
 
 var (
-	demographicRx = regexp.MustCompile(`\b(gender|geschlecht|sex|race|racial|ethnic\w*|hispanic|latin[oax]*|veteran\w*|disabilit\w*|disabled|sexual orientation|transgender|lgbt\w*|neurodivers\w*|pronouns?|pronomen|first generation|communities do you belong|current age|how old|religio\w*|social class|socio\w*)\b|\w*behinder\w*`)
+	demographicRx = regexp.MustCompile(`\b(gender|geschlecht|sex|race|racial|ethnic\w*|hispanic|latin[oax]*|veteran\w*|disabilit\w*|disabled|sexual orientation|transgender|lgbt\w*|neurodivers\w*|pronouns?|pronomen|first generation|communities do you belong|current age|age (group|range)|how old|religio\w*|social class|socio\w*)\b|\w*behinder\w*`)
 	declineRx     = regexp.MustCompile(`^(i |ich )?(do not|don t|prefer not|prefer to not|rather not|choose not|decline|wish not|keine angabe|ohne angabe|unbestimmt|undefined|not specified|no answer|not to (say|disclose|answer)|moechte .*(nicht|keine)|will not disclose)\b`)
 )
 

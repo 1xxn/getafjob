@@ -277,7 +277,7 @@ func (p *person) whichSkills(r *reading) (*Answer, bool) {
 	if r.q.Input != "checkbox_group" || !r.q.Choice() || !whichRx.MatchString(r.ask) {
 		return nil, false
 	}
-	if has(r.label, `\b(last|past|letzten) (\d+ |\w+ )?(years?|months?|jahre\w*)|write substantial|automated tests|primarily|most|proficient\w*\b`) {
+	if has(r.label, `\b(last|past|letzten) (\d+ |\w+ )?(years?|months?|jahre\w*)|write substantial|automated tests|primarily|regularly|most|proficient\w*\b`) {
 		return nil, true
 	}
 	strong := has(r.label, `\b(professional\w*|production|commercial\w*|personally|customer project|beruflich)\b`)

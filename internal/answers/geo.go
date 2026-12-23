@@ -275,12 +275,12 @@ var towns = func() map[string]string {
 	out := map[string]string{}
 	for code, names := range map[string]string{
 		"GB": "london,manchester,edinburgh,glasgow,birmingham,bristol,leeds,cambridge,oxford,belfast,cardiff,newcastle,liverpool,sheffield,nottingham,reading uk,newbury,leamington spa,keynsham,brighton",
-		"IE": "dublin,cork,galway,limerick", "FR": "paris,lyon,toulouse,marseille,bordeaux,nantes,lille,nice,montpellier,grenoble,rennes",
+		"IE": "dublin,cork,galway,limerick", "FR": "paris,lyon,toulouse,marseille,bordeaux,nantes,lille,montpellier,grenoble,rennes",
 		"NL": "amsterdam,rotterdam,utrecht,eindhoven,the hague,den haag,delft,groningen,harderwijk", "BE": "brussels,antwerp,ghent,leuven,bruessel,tienen",
 		"ES": "madrid,barcelona,valencia,malaga,seville,bilbao", "PT": "lisbon,lisboa,porto,braga", "IT": "milan,rome,turin,bologna,milano,roma,torino,florence",
 		"PL": "warsaw,krakow,wroclaw,gdansk,poznan,warschau,krakau,lodz", "CZ": "prague,brno,prag", "HU": "budapest", "RO": "bucharest,cluj,cluj napoca,iasi,timisoara", "BG": "sofia,plovdiv,varna",
 		"GR": "athens,thessaloniki,athen", "SE": "stockholm,gothenburg,malmo,malmoe", "DK": "copenhagen,aarhus,kopenhagen", "FI": "helsinki,espoo,tampere", "NO": "oslo,bergen,trondheim",
-		"EE": "tallinn,tartu", "LV": "riga", "LT": "vilnius,kaunas", "HR": "zagreb,split", "SI": "ljubljana", "SK": "bratislava", "CY": "limassol,nicosia,paphos", "MT": "valletta",
+		"EE": "tallinn,tartu", "LV": "riga", "LT": "vilnius,kaunas", "HR": "zagreb", "SI": "ljubljana", "SK": "bratislava", "CY": "limassol,nicosia,paphos", "MT": "valletta",
 		"RS": "belgrade,novi sad", "UA": "kyiv,kiev,lviv", "TR": "istanbul,ankara,izmir", "IL": "tel aviv,haifa,jerusalem", "AE": "dubai,abu dhabi",
 		"US": "new york,new york city,nyc,san francisco,sf,bay area,san jose,palo alto,mountain view,menlo park,foster city,los angeles,san diego,seattle,austin,dallas,houston,denver,boulder,chicago,boston,atlanta,miami,tampa,washington dc,arlington,philadelphia,portland,salt lake city,raleigh,pittsburgh,detroit,minneapolis,phoenix,cambridge ma,charlottesville,nashville",
 		"CA": "toronto,vancouver,montreal,ottawa,calgary,edmonton,waterloo", "MX": "mexico city,guadalajara,monterrey", "BR": "sao paulo,rio de janeiro", "AR": "buenos aires", "CL": "santiago,santiago de chile", "CO": "bogota,medellin", "PE": "lima",
@@ -296,6 +296,12 @@ var towns = func() map[string]string {
 
 const maxTownWords = 4
 
+// capitalized reports whether a text writes the name with a capital.
+func capitalized(raw, name string) bool {
+	first, _, _ := strings.Cut(name, " ")
+	return strings.Contains(raw, strings.ToUpper(first[:1])+first[1:]) || strings.Contains(raw, strings.ToUpper(first))
+}
+
 // spotsIn returns the towns a text names. In a sentence a place counts only when it is written with a capital and is
 // not tiny: many small places are called like ordinary words.
 func spotsIn(raw string, sentence bool) []spot {
@@ -310,7 +316,7 @@ func spotsIn(raw string, sentence bool) []spot {
 		n := min(maxTownWords, len(ws)-i)
 		for ; n > 0; n-- {
 			name := strings.Join(ws[i:i+n], " ")
-			if code, ok := towns[name]; ok {
+			if code, ok := towns[name]; ok && (!sentence || capitalized(raw, name)) {
 				add(spot{name: name, code: code})
 				break
 			}

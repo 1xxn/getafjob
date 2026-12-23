@@ -67,7 +67,7 @@ func sentences(s string) []string {
 }
 
 var (
-	germanRx  = regexp.MustCompile(`\b(ich|du|dein\w*|dich|dir|sie|ihre?[nrms]?|ihnen|wir|uns|unser\w*|wie|wann|welche\w*|wo|woher|hast|haben|bist|sind|ist|und|oder|fuer|mit|der|die|das|den|dem|ein|eine[nrms]?|zum|zur|ab|bitte|nicht|\w+kenntnisse|\w+vorstellung(en)?|\w+frist|\w+erfahrung|verfuegbar\w*|standorte?|wohnort|geburtsdatum|staatsangehoerigkeit|anrede|gehalt\w*|gehaelter|strasse|hausnummer|plz|postleitzahl|sprachlevel|gewuenscht\w*|bevorzugt\w*|umzugsbereitschaft|bruttojahresgehalt|abschluss|bildungsabschluss|reisebereitschaft|vorname|nachname|geschlecht|telefon\w*|fuehrerschein|arbeitserlaubnis)\b`)
+	germanRx  = regexp.MustCompile(`\b(ich|du|dein\w*|dich|dir|sie|ihre?[nrms]?|ihnen|wir|uns|unser\w*|wie|wann|welche\w*|wo|woher|hast|haben|bist|sind|ist|und|oder|fuer|mit|der|die|das|den|dem|ein|eine[nrms]?|zum|zur|ab|bitte|nicht|\w+kenntnisse|\w+vorstellung(en)?|\w+frist|\w+erfahrung|verfuegbar\w*|standorte?|wohnort|geburtsdatum|staatsangehoerigkeit|anrede|gehalt\w*|gehaelter|strasse|hausnummer|plz|postleitzahl|sprachlevel|gewuenscht\w*|bevorzugt\w*|umzugsbereitschaft|bruttojahresgehalt|abschluss|bildungsabschluss|reisebereitschaft|vorname|nachname|geschlecht|telefon\w*|fruehst\w*|fuehrerschein|arbeitserlaubnis)\b`)
 	englishRx = regexp.MustCompile(`\b(the|you|your|what|when|which|where|how|do|does|are|is|have|has|will|would|can|please|and|or|for|with|from|to|of|in the|location|salary|notice|start|date|name|level|years?|experience|current|expected|desired|earliest|available|availability|preferred|gender|country)\b`)
 )
 
@@ -159,7 +159,7 @@ func (r *reading) yesNo(yes, long bool) (string, bool) {
 		}
 		found = i
 	}
-	if found < 0 || !long && len(strings.Fields(r.opts[found])) > 4 {
+	if found < 0 || !long && len(strings.Fields(r.opts[found])) > 4 && !r.twoSided() {
 		return "", false
 	}
 	return r.q.Options[found], true
@@ -217,7 +217,7 @@ func (s span) has(v float64) bool {
 }
 
 var (
-	rangeRx = regexp.MustCompile(`^\D*?(\d+(?:[.,]\d+)?)\s*(?:-|–|—|to|bis|and|und|a)\s*\D{0,3}?(\d+(?:[.,]\d+)?)`)
+	rangeRx = regexp.MustCompile(`^\D*?(\d+(?:[.,]\d+)?)\s*%?\s*(?:-|–|—|to|bis|and|und|a)\s*\D{0,3}?(\d+(?:[.,]\d+)?)`)
 	belowRx = regexp.MustCompile(`(?i)(<|less than|under|below|up to|unter|weniger als|bis zu|fewer than|at most|or less|or fewer|oder weniger|und weniger)`)
 	aboveRx = regexp.MustCompile(`(?i)(>|\+|more than|over|above|mehr als|ueber|über|at least|mindestens|or more|or over|and more|oder mehr|und mehr|or above|or higher|ab )`)
 	digitRx = regexp.MustCompile(`\d+(?:[.,]\d+)?`)
