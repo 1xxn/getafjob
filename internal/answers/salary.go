@@ -13,7 +13,7 @@ var (
 	notWishRx     = regexp.MustCompile(`\b(current\w*( \w+){0,3} (salary|pay|ctc|compensation|comp|gehalt)|aktuelle\w* (\w+ )?\w*gehalt|derzeitige\w* (\w+ )?\w*gehalt|bisherige\w* \w*gehalt|(day|daily|hourly) rate|per (hour|day)|hourly|stundensatz|tagessatz|pro (stunde|tag)|netto|salary range listed|comfortable with|minimum|mindest\w*|leaving on the table|other types of|structure|verguetungsmodell|variable salary|fixed and variable|both fixed|stundenlohn|wochenstunden)\b`)
 	bonusRx       = regexp.MustCompile(`\b(bonus|bonuses|boni|variable\w*|commission|equity|provision\w*|ote)\b`)
 	plainRx       = regexp.MustCompile(`\b(excl\w*|exkl\w*|without|ohne|gesamt\w*|total)\b`)
-	monthlyRx     = regexp.MustCompile(`\b(monthly|per month|month|monatlich\w*|monats\w*|pro monat|monat|mensual|mensile)\b`)
+	monthlyRx     = regexp.MustCompile(`\b(monthly|per month|month|monatlich\w*|\w*monats\w*|pro monat|monat|mensual|mensile)\b`)
 	yearlyRx      = regexp.MustCompile(`\b(annual\w*|yearly|per year|per annum|p a|year|jaehrlich\w*|jahres\w*|jahr|pro jahr)\b`)
 	digitsRx      = regexp.MustCompile(`\b(numbers? only|only numbers?|in numbers|full numbers?|digits|nur zahlen|(provide|enter) a number|as a number)\b`)
 	euroRx        = regexp.MustCompile(`(?i)€|\beuros?\b|\beur\b`)

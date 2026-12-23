@@ -12,7 +12,7 @@
 //	language:<name>          a language of the profile; "languages" alone: the list does not name the one asked for
 //	work, work:<employer>    the positions, or one of them
 //	education[:<school>]     the degrees, or one of them
-//	job:source, job:location where the job was found, where it is
+//	job:source, job:location where the job was found, where it is; job:language, the application's language
 //	applied                  an earlier application to the same employer
 //	decline                  the form offers to make no statement about the person, and that was chosen
 //	text:draft               written by the language model from the facts named after it
