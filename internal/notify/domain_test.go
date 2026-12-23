@@ -102,6 +102,7 @@ func TestFormatSummary(t *testing.T) {
 	}
 }
 
+// Only the mails without which an application stops are on for a new user.
 func TestDefaultPreferencesOptInEmail(t *testing.T) {
 	p := notify.DefaultPreferences(uuid.New(), "user@example.org")
 	if p.EmailEnabled {
@@ -109,5 +110,11 @@ func TestDefaultPreferencesOptInEmail(t *testing.T) {
 	}
 	if p.DailySummaryEnabled {
 		t.Errorf("DefaultPreferences.DailySummaryEnabled = true, want false")
+	}
+	for ev, want := range map[notify.Event]bool{notify.EventNeedsInput: true, notify.EventApprovalQueued: true,
+		notify.EventSearchAlert: false, notify.EventNewJobs: false, notify.EventDailySummary: false} {
+		if got := p.EmailFor(ev); got != want {
+			t.Errorf("mail for %s = %v, want %v", ev, got, want)
+		}
 	}
 }

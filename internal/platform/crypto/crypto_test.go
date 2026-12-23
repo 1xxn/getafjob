@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -209,5 +210,51 @@ func TestEnvelopeCache(t *testing.T) {
 	}
 	if _, err := env.Open(ctx, u, "p", ct2); !errors.Is(err, crypto.ErrNoKey) {
 		t.Fatalf("after forget err = %v, want ErrNoKey", err)
+	}
+}
+
+// Every role gets the same secret of the instance, also after the master key was changed; with a master key that is
+// gone it starts over.
+func TestSystemSecret(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := t.Context()
+	old, cur := newKey(t), newKey(t)
+	made := 0
+	get := func(current, before config.Secret) []byte {
+		t.Helper()
+		ring, err := crypto.NewKeyring(current, before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := crypto.NewEnvelope(ring, pool).SystemSecret(ctx, "vapid", func() ([]byte, error) {
+			made++
+			return bytes.Repeat([]byte{byte(made)}, crypto.KeySize), nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	first := get(old, "")
+	if again := get(old, ""); !bytes.Equal(first, again) || made != 1 {
+		t.Fatalf("made %d secrets, want one", made)
+	}
+	if rotated := get(cur, old); !bytes.Equal(first, rotated) {
+		t.Fatal("the rotation changed the secret")
+	}
+	if later := get(cur, ""); !bytes.Equal(first, later) || made != 1 {
+		t.Fatal("the old master key is still needed after the rotation")
+	}
+	if fresh := get(newKey(t), ""); bytes.Equal(first, fresh) || made != 2 {
+		t.Fatal("a secret nobody can read was not made anew")
+	}
+	if err := db.InUserTx(ctx, pool, user(t, pool, "max@example.org"), func(tx pgx.Tx) error {
+		var n int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM system_secrets").Scan(&n); err != nil || n != 0 {
+			return fmt.Errorf("%d rows visible to a user, %v", n, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

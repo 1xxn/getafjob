@@ -451,6 +451,13 @@ type SubmitAttempt struct {
 	Outcome       *string
 }
 
+type SystemSecret struct {
+	Name        string
+	MasterKeyID string
+	Wrapped     []byte
+	CreatedAt   time.Time
+}
+
 type TrackingMailbox struct {
 	UserID            uuid.UUID
 	Host              string

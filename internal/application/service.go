@@ -20,10 +20,10 @@ const (
 	ActorSystem Actor = "system"
 )
 
-// The user's turn in a run: the runner keeps the browser for HandoffWindow; a notice goes out HandoffNotice
-// before the end, and an unanswered handoff is parked.
+// The user's turn in a run: the runner keeps the browser for HandoffWindow (agent.HandoffHold); a notice goes out
+// HandoffNotice before the end, and an unanswered handoff is parked.
 const (
-	HandoffWindow = 20 * time.Minute
+	HandoffWindow = 15 * time.Minute
 	HandoffNotice = 5 * time.Minute
 )
 

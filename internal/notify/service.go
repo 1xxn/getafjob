@@ -115,7 +115,15 @@ func (s *Service) Notify(ctx context.Context, n Notification) error {
 		to, _ := s.store.GetUserEmail(ctx, n.UserID)
 		if to != "" {
 			link := s.absURL(n.URL)
-			if kind, immediate := EmailBundleKind(n.Event); immediate {
+			kind, immediate := EmailBundleKind(n.Event)
+			first := false
+			if !immediate && waitsForUser(n.Event) {
+				var err error
+				if first, err = s.store.ClaimEmail(ctx, n.UserID, kind, s.now(), BundleWindow); err != nil {
+					errs = append(errs, fmt.Errorf("email window: %w", err))
+				}
+			}
+			if immediate || first {
 				emailBody := n.Body
 				if link != "" {
 					emailBody += "\n\n" + link

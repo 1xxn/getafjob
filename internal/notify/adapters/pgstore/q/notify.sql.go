@@ -120,6 +120,33 @@ func (q *Queries) CategoryCountsSince(ctx context.Context, arg CategoryCountsSin
 	return items, nil
 }
 
+const claimEmail = `-- name: ClaimEmail :execrows
+INSERT INTO notify_email_sent (user_id, kind, sent_at)
+SELECT $1, $2, $3
+WHERE NOT EXISTS (SELECT 1 FROM notify_email_pending p WHERE p.user_id = $1 AND p.kind = $2)
+ON CONFLICT (user_id, kind) DO UPDATE SET sent_at = EXCLUDED.sent_at WHERE notify_email_sent.sent_at <= $4
+`
+
+type ClaimEmailParams struct {
+	UserID uuid.UUID
+	Kind   string
+	SentAt time.Time
+	Before time.Time
+}
+
+func (q *Queries) ClaimEmail(ctx context.Context, arg ClaimEmailParams) (int64, error) {
+	result, err := q.db.Exec(ctx, claimEmail,
+		arg.UserID,
+		arg.Kind,
+		arg.SentAt,
+		arg.Before,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countActivitySince = `-- name: CountActivitySince :one
 SELECT ((SELECT count(*) FROM application_events e
          WHERE e.user_id = $1 AND e.to_state = ANY($2::text[]) AND e.from_state <> e.to_state
@@ -143,10 +170,13 @@ func (q *Queries) CountActivitySince(ctx context.Context, arg CountActivitySince
 
 const countNeedsInputApplications = `-- name: CountNeedsInputApplications :one
 SELECT count(*)::bigint
-FROM applications
-WHERE user_id = $1 AND state = 'needs_input'
+FROM applications a
+WHERE a.user_id = $1 AND NOT (a.approval_asked_at IS NOT NULL AND a.approved_at IS NULL) AND (a.state = 'needs_input'
+  OR a.state = 'parked' AND (SELECT e.detail->>'reason' FROM application_events e
+    WHERE e.application_id = a.id AND e.to_state = 'parked' ORDER BY e.id DESC LIMIT 1) ~ '^(waiting for your answers|handoff window closed)')
 `
 
+// Applications with an open question, a check or a sign-in, also after the browser has closed.
 func (q *Queries) CountNeedsInputApplications(ctx context.Context, userID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countNeedsInputApplications, userID)
 	var column_1 int64
@@ -157,7 +187,7 @@ func (q *Queries) CountNeedsInputApplications(ctx context.Context, userID uuid.U
 const countPendingApprovals = `-- name: CountPendingApprovals :one
 SELECT count(*)::bigint
 FROM applications
-WHERE user_id = $1 AND state = 'queued'
+WHERE user_id = $1 AND approval_asked_at IS NOT NULL AND approved_at IS NULL AND state IN ('needs_input', 'parked')
 `
 
 func (q *Queries) CountPendingApprovals(ctx context.Context, userID uuid.UUID) (int64, error) {

@@ -53,6 +53,9 @@ type Store interface {
 	EnqueuePendingEmail(ctx context.Context, item PendingEmail) error
 	ListDueEmailBundles(ctx context.Context, readyBefore time.Time) ([]PendingEmailBundle, error)
 	MarkEmailBundleSent(ctx context.Context, userID uuid.UUID, kind string, upToID int64, sentAt time.Time) error
+	// ClaimEmail reports whether a mail of this kind may go out at once, because none did within window and none
+	// waits, and records it as sent.
+	ClaimEmail(ctx context.Context, userID uuid.UUID, kind string, now time.Time, window time.Duration) (bool, error)
 	// Activity returns the newest feed entries before a time; CountActivitySince counts the entries after one.
 	Activity(ctx context.Context, userID uuid.UUID, before time.Time, limit int) ([]ActivityItem, error)
 	CountActivitySince(ctx context.Context, userID uuid.UUID, since time.Time) (int, error)
