@@ -25,12 +25,56 @@ import (
 )
 
 // Store is the PostgreSQL application store.
-type Store struct{ pool *pgxpool.Pool }
+type Store struct {
+	pool   *pgxpool.Pool
+	sealer application.Sealer // nil: steps keep only their outline (tools that never show them)
+}
 
 var _ application.Store = (*Store)(nil)
 
 // New returns a store on pool (application role).
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
+
+// WithSealer keeps the page data of run steps, sealed with the user's key.
+func (s *Store) WithSealer(sealer application.Sealer) *Store { s.sealer = sealer; return s }
+
+func stepPurpose(runID uuid.UUID) string { return "step:" + runID.String() }
+
+// SealSteps seals steps stored in the clear by older versions and returns how many; 0: none are left.
+func (s *Store) SealSteps(ctx context.Context) (n int, err error) {
+	if s.sealer == nil {
+		return 0, nil
+	}
+	var rows []q.UnsealedCheckpointsRow
+	if err := db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
+		rows, err = q.New(tx).UnsealedCheckpoints(ctx)
+		return err
+	}); err != nil {
+		return 0, err
+	}
+	for _, r := range rows {
+		sealed, err := s.sealer.Seal(ctx, r.UserID, stepPurpose(r.RunID), r.Data)
+		if err != nil {
+			return n, err
+		}
+		if err := s.user(ctx, r.UserID, func(qs *q.Queries) error {
+			return qs.SealCheckpoint(ctx, q.SealCheckpointParams{ID: r.ID, UserID: r.UserID, Data: application.Outline(r.Data), Sealed: sealed})
+		}); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+// PurgeSteps removes the steps of runs before a time, except what was sent (system role).
+func (s *Store) PurgeSteps(ctx context.Context, before time.Time) (n int64, err error) {
+	err = db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
+		n, err = q.New(tx).PurgeCheckpoints(ctx, before)
+		return err
+	})
+	return n, err
+}
 
 func (s *Store) user(ctx context.Context, userID uuid.UUID, fn func(*q.Queries) error) error {
 	return db.InUserTx(ctx, s.pool, userID, func(tx pgx.Tx) error { return fn(q.New(tx)) })
@@ -372,99 +416,107 @@ func (s *Store) MarkWarned(ctx context.Context, r application.Ref, at time.Time)
 
 // Evidence assembles the filled fields, screenshots, confirmation page, and timeline of an application.
 func (s *Store) Evidence(ctx context.Context, userID, id uuid.UUID) (ev application.Evidence, err error) {
-	err = s.user(ctx, userID, func(qs *q.Queries) error {
-		evs, err := qs.Events(ctx, q.EventsParams{ApplicationID: id, UserID: userID})
-		if err != nil {
+	var evs []q.EventsRow
+	var cps []q.ApplicationCheckpointsRow
+	if err := s.user(ctx, userID, func(qs *q.Queries) error {
+		var err error
+		if evs, err = qs.Events(ctx, q.EventsParams{ApplicationID: id, UserID: userID}); err != nil {
 			return err
 		}
-		cps, err := qs.ApplicationCheckpoints(ctx, q.ApplicationCheckpointsParams{ApplicationID: id, UserID: userID})
-		if err != nil {
-			return err
+		cps, err = qs.ApplicationCheckpoints(ctx, q.ApplicationCheckpointsParams{ApplicationID: id, UserID: userID})
+		return err
+	}); err != nil {
+		return ev, err
+	}
+	for i, c := range cps {
+		if len(c.Sealed) > 0 && s.sealer != nil {
+			if cps[i].Data, err = s.sealer.Open(ctx, userID, stepPurpose(c.RunID), c.Sealed); err != nil {
+				return ev, err
+			}
 		}
-		sawSubmit := false
-		for _, c := range cps {
-			var d struct {
-				Filled []struct {
-					ID     string `json:"field_id"`
-					Label  string `json:"label"`
-					Shown  string `json:"shown"`
-					Source string `json:"source"`
-					Kind   string `json:"kind"`
-				} `json:"filled"`
+	}
+	sawSubmit := false
+	for _, c := range cps {
+		var d struct {
+			Filled []struct {
+				ID     string `json:"field_id"`
+				Label  string `json:"label"`
+				Shown  string `json:"shown"`
+				Source string `json:"source"`
+				Kind   string `json:"kind"`
+			} `json:"filled"`
+		}
+		_ = json.Unmarshal(c.Data, &d)
+		for _, f := range d.Filled {
+			ef := application.EvidenceField{
+				Page:   int(c.Page),
+				ID:     f.ID,
+				Label:  cmp.Or(f.Label, f.ID),
+				Value:  f.Shown,
+				Source: f.Source,
+				Kind:   f.Kind,
 			}
-			_ = json.Unmarshal(c.Data, &d)
-			for _, f := range d.Filled {
-				ef := application.EvidenceField{
-					Page:   int(c.Page),
-					ID:     f.ID,
-					Label:  cmp.Or(f.Label, f.ID),
-					Value:  f.Shown,
-					Source: f.Source,
-					Kind:   f.Kind,
-				}
-				idx := slices.IndexFunc(ev.Fields, func(existing application.EvidenceField) bool {
-					return existing.Page == ef.Page && ef.ID != "" && existing.ID == ef.ID
-				})
-				if idx >= 0 {
-					ev.Fields[idx] = ef
-				} else {
-					ev.Fields = append(ev.Fields, ef)
-				}
+			idx := slices.IndexFunc(ev.Fields, func(existing application.EvidenceField) bool {
+				return existing.Page == ef.Page && ef.ID != "" && existing.ID == ef.ID
+			})
+			if idx >= 0 {
+				ev.Fields[idx] = ef
+			} else {
+				ev.Fields = append(ev.Fields, ef)
 			}
-			if c.Step == "submit" {
-				sawSubmit = true
-				if c.Screenshot != "" {
-					ev.BeforeSubmitCheckpointID = c.ID
-				}
-			}
-			if c.Step == "verify" && sawSubmit {
-				if c.Screenshot != "" {
-					ev.ConfirmationCheckpointID = c.ID
-				}
-				if c.Url != "" {
-					ev.ConfirmationURL = c.Url
-				}
-			}
-			var shotID int64
+		}
+		if c.Step == "submit" {
+			sawSubmit = true
 			if c.Screenshot != "" {
-				shotID = c.ID
+				ev.BeforeSubmitCheckpointID = c.ID
 			}
-			ev.Timeline = append(ev.Timeline, application.TimelineEntry{
-				At:           c.At,
-				Kind:         "checkpoint",
-				Step:         c.Step,
-				Page:         int(c.Page),
-				URL:          c.Url,
-				CheckpointID: shotID,
-			})
 		}
-		for _, e := range evs {
-			if e.Event == string(application.EvConfirm) || e.Event == string(application.EvReconciled) ||
-				e.ToState == string(application.Confirmed) {
-				ev.Confirmed = true
+		if c.Step == "verify" && sawSubmit {
+			if c.Screenshot != "" {
+				ev.ConfirmationCheckpointID = c.ID
 			}
-			var d struct {
-				Reason string `json:"reason"`
-				Guard  string `json:"guard"`
-				Via    string `json:"via"`
+			if c.Url != "" {
+				ev.ConfirmationURL = c.Url
 			}
-			_ = json.Unmarshal(e.Detail, &d)
-			ev.Timeline = append(ev.Timeline, application.TimelineEntry{
-				At:        e.At,
-				Kind:      "event",
-				Step:      e.Event,
-				FromState: application.State(e.FromState),
-				ToState:   application.State(e.ToState),
-				Actor:     application.Actor(e.Actor),
-				Detail:    cmp.Or(d.Reason, d.Guard, d.Via),
-			})
 		}
-		slices.SortStableFunc(ev.Timeline, func(a, b application.TimelineEntry) int {
-			return a.At.Compare(b.At)
+		var shotID int64
+		if c.Screenshot != "" {
+			shotID = c.ID
+		}
+		ev.Timeline = append(ev.Timeline, application.TimelineEntry{
+			At:           c.At,
+			Kind:         "checkpoint",
+			Step:         c.Step,
+			Page:         int(c.Page),
+			URL:          c.Url,
+			CheckpointID: shotID,
 		})
-		return nil
+	}
+	for _, e := range evs {
+		if e.Event == string(application.EvConfirm) || e.Event == string(application.EvReconciled) ||
+			e.ToState == string(application.Confirmed) {
+			ev.Confirmed = true
+		}
+		var d struct {
+			Reason string `json:"reason"`
+			Guard  string `json:"guard"`
+			Via    string `json:"via"`
+		}
+		_ = json.Unmarshal(e.Detail, &d)
+		ev.Timeline = append(ev.Timeline, application.TimelineEntry{
+			At:        e.At,
+			Kind:      "event",
+			Step:      e.Event,
+			FromState: application.State(e.FromState),
+			ToState:   application.State(e.ToState),
+			Actor:     application.Actor(e.Actor),
+			Detail:    cmp.Or(d.Reason, d.Guard, d.Via),
+		})
+	}
+	slices.SortStableFunc(ev.Timeline, func(a, b application.TimelineEntry) int {
+		return a.At.Compare(b.At)
 	})
-	return ev, err
+	return ev, nil
 }
 
 // CheckpointScreenshot returns the blob key of a checkpoint screenshot belonging to an application of the user.
@@ -569,9 +621,17 @@ func (s *Store) AddCheckpoint(ctx context.Context, r application.RunRef, c appli
 	if len(data) == 0 {
 		data = []byte("{}")
 	}
+	var sealed []byte
+	if s.sealer != nil {
+		var err error
+		if sealed, err = s.sealer.Seal(ctx, r.UserID, stepPurpose(r.RunID), data); err != nil {
+			return err
+		}
+	}
+	data = application.Outline(data)
 	return s.user(ctx, r.UserID, func(qs *q.Queries) error {
 		return qs.InsertCheckpoint(ctx, q.InsertCheckpointParams{RunID: r.RunID, UserID: r.UserID, Step: c.Step,
-			Page: int32(min(max(c.Page, 0), 100)), Url: c.URL, Data: data, Screenshot: c.Screenshot, At: c.At})
+			Page: int32(min(max(c.Page, 0), 100)), Url: c.URL, Data: data, Screenshot: c.Screenshot, At: c.At, Sealed: sealed})
 	})
 }
 

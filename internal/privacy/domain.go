@@ -107,6 +107,15 @@ type ApplicationSummary struct {
 	UpdatedAt time.Time      `json:"updated_at"`
 	Events    []EventSummary `json:"events,omitempty"`
 	Notes     *NoteSummary   `json:"notes,omitempty"`
+	// Filled is what was entered into the employer's form.
+	Filled []FieldSummary `json:"filled,omitempty"`
+}
+
+// FieldSummary is a form field with the value entered and where it came from.
+type FieldSummary struct {
+	Label  string `json:"label"`
+	Value  string `json:"value"`
+	Source string `json:"source"`
 }
 
 // NoteSummary holds the user's private notes on an application.

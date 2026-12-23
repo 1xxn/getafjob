@@ -193,6 +193,13 @@ func (s *Service) collect(ctx context.Context, userID uuid.UUID) (ExportData, ma
 			sum := ApplicationSummary{ID: a.ID, JobID: a.JobID,
 				State: string(a.State), Company: a.Company, Title: a.Title, Location: a.Location, URL: a.URL,
 				CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt, Events: evs}
+			ev, err := s.apps.Evidence(ctx, userID, a.ID)
+			if err != nil {
+				return fail("filled forms", err)
+			}
+			for _, f := range ev.Fields {
+				sum.Filled = append(sum.Filled, FieldSummary{Label: f.Label, Value: f.Value, Source: f.Source})
+			}
 			if s.extras.Notes != nil {
 				n, err := s.extras.Notes.GetNotes(ctx, userID, a.ID)
 				switch {

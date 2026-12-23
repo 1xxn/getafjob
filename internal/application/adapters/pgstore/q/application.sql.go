@@ -94,7 +94,7 @@ func (q *Queries) ApplicationBriefs(ctx context.Context, arg ApplicationBriefsPa
 }
 
 const applicationCheckpoints = `-- name: ApplicationCheckpoints :many
-SELECT c.id, c.run_id, c.step, c.page, c.url, c.data, c.screenshot, c.at
+SELECT c.id, c.run_id, c.step, c.page, c.url, c.data, c.screenshot, c.at, c.sealed
 FROM run_checkpoints c JOIN runs r ON r.id = c.run_id
 WHERE r.application_id = $1 AND c.user_id = $2
 ORDER BY c.id
@@ -114,6 +114,7 @@ type ApplicationCheckpointsRow struct {
 	Data       []byte
 	Screenshot string
 	At         time.Time
+	Sealed     []byte
 }
 
 func (q *Queries) ApplicationCheckpoints(ctx context.Context, arg ApplicationCheckpointsParams) ([]ApplicationCheckpointsRow, error) {
@@ -134,6 +135,7 @@ func (q *Queries) ApplicationCheckpoints(ctx context.Context, arg ApplicationChe
 			&i.Data,
 			&i.Screenshot,
 			&i.At,
+			&i.Sealed,
 		); err != nil {
 			return nil, err
 		}
@@ -609,7 +611,7 @@ func (q *Queries) HardSkipped(ctx context.Context, arg HardSkippedParams) (bool,
 }
 
 const insertCheckpoint = `-- name: InsertCheckpoint :exec
-INSERT INTO run_checkpoints (run_id, user_id, step, page, url, data, screenshot, at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO run_checkpoints (run_id, user_id, step, page, url, data, screenshot, at, sealed) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type InsertCheckpointParams struct {
@@ -621,6 +623,7 @@ type InsertCheckpointParams struct {
 	Data       []byte
 	Screenshot string
 	At         time.Time
+	Sealed     []byte
 }
 
 func (q *Queries) InsertCheckpoint(ctx context.Context, arg InsertCheckpointParams) error {
@@ -633,6 +636,7 @@ func (q *Queries) InsertCheckpoint(ctx context.Context, arg InsertCheckpointPara
 		arg.Data,
 		arg.Screenshot,
 		arg.At,
+		arg.Sealed,
 	)
 	return err
 }
@@ -905,6 +909,21 @@ func (q *Queries) ParkReasons(ctx context.Context, userID uuid.UUID) ([]ParkReas
 	return items, nil
 }
 
+const purgeCheckpoints = `-- name: PurgeCheckpoints :execrows
+DELETE FROM run_checkpoints c USING runs r
+WHERE r.id = c.run_id AND c.at < $1 AND c.screenshot = ''
+  AND NOT (r.outcome = 'submitted' AND c.step IN ('execute', 'submit', 'verify'))
+`
+
+// System role: old steps whose screenshot is gone. What was filled in and sent stays with the application.
+func (q *Queries) PurgeCheckpoints(ctx context.Context, at time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeCheckpoints, at)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const queuedApplications = `-- name: QueuedApplications :many
 SELECT a.id, a.job_id, j.title, j.company, a.queue_paused
 FROM applications a JOIN jobs j ON j.id = a.job_id
@@ -1096,6 +1115,27 @@ func (q *Queries) SaveBookmark(ctx context.Context, arg SaveBookmarkParams) (Sav
 	var i SaveBookmarkRow
 	err := row.Scan(&i.ID, &i.State)
 	return i, err
+}
+
+const sealCheckpoint = `-- name: SealCheckpoint :exec
+UPDATE run_checkpoints SET data = $3, sealed = $4 WHERE id = $1 AND user_id = $2 AND sealed IS NULL
+`
+
+type SealCheckpointParams struct {
+	ID     int64
+	UserID uuid.UUID
+	Data   []byte
+	Sealed []byte
+}
+
+func (q *Queries) SealCheckpoint(ctx context.Context, arg SealCheckpointParams) error {
+	_, err := q.db.Exec(ctx, sealCheckpoint,
+		arg.ID,
+		arg.UserID,
+		arg.Data,
+		arg.Sealed,
+	)
+	return err
 }
 
 const setCvDocument = `-- name: SetCvDocument :execrows
@@ -1342,6 +1382,43 @@ func (q *Queries) UnfinishedRuns(ctx context.Context) ([]UnfinishedRunsRow, erro
 			&i.ApplicationID,
 			&i.UserID,
 			&i.LeasedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const unsealedCheckpoints = `-- name: UnsealedCheckpoints :many
+SELECT id, user_id, run_id, data FROM run_checkpoints WHERE sealed IS NULL ORDER BY id LIMIT 200
+`
+
+type UnsealedCheckpointsRow struct {
+	ID     int64
+	UserID uuid.UUID
+	RunID  uuid.UUID
+	Data   []byte
+}
+
+// System role: steps stored before they were sealed.
+func (q *Queries) UnsealedCheckpoints(ctx context.Context) ([]UnsealedCheckpointsRow, error) {
+	rows, err := q.db.Query(ctx, unsealedCheckpoints)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UnsealedCheckpointsRow{}
+	for rows.Next() {
+		var i UnsealedCheckpointsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.RunID,
+			&i.Data,
 		); err != nil {
 			return nil, err
 		}

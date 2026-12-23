@@ -127,7 +127,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return err
 	}
 	notifySvc, _, vapidPub := newNotifyService(ctx, pool, env, cfg, logger)
-	astore := applicationstore.New(pool)
+	astore := applicationstore.New(pool).WithSealer(env)
 	apps := application.NewService(astore).WithOnSettings(next.Answered)
 	items := profile.NewItems(pstore, env).WithOnChange(next.Answered)
 	appNotifier := newNotifyAppNotifier(notifySvc, apps, cfg.TimeZone)
@@ -285,13 +285,13 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	river.AddWorker(workers, &careerSitesWorker{logger: logger, sites: discovery.NewSiteDiscovery(store,
 		sources.NewSiteFinder(client), sources.NewWebDataCommons(client), sources.NewWikidata(client)),
 		crawled: crawled, waiting: busy})
-	astore := applicationstore.New(pool)
+	astore := applicationstore.New(pool).WithSealer(env)
 	apps := application.NewService(astore)
 	ids := identity.NewService(pgstore.New(pool), nil, cfg.PublicURL)
 	docs := profile.NewDocuments(pstore, sealed, env)
 	items := profile.NewItems(pstore, env)
 	privacySvc := privacy.NewService(ids, profile.NewService(pstore, env), items, docs, apps, nil, env, sealed)
-	river.AddWorker(workers, &cleanupWorker{privacy: privacySvc})
+	river.AddWorker(workers, &cleanupWorker{privacy: privacySvc, steps: astore, logger: logger})
 	river.AddWorker(workers, &recoverWorker{svc: apps, logger: logger})
 	notifySvc, _, _ := newNotifyService(ctx, pool, env, cfg, logger)
 	appNotifier := newNotifyAppNotifier(notifySvc, apps, cfg.TimeZone)

@@ -152,6 +152,10 @@ func (f *fakeApps) UserApplications(_ context.Context, _ uuid.UUID) ([]applicati
 	return f.apps, nil
 }
 
+func (f *fakeApps) Evidence(context.Context, uuid.UUID, uuid.UUID) (application.Evidence, error) {
+	return application.Evidence{Fields: []application.EvidenceField{{Label: "First name", Value: "Max", Source: "profile.personal.first_name"}}}, nil
+}
+
 func (f *fakeApps) UserScreenshots(_ context.Context, _ uuid.UUID) ([]string, error) {
 	return f.screenshots, nil
 }

@@ -55,7 +55,7 @@ func newPrivacyServiceFromConfig(cfg config.Config, pool *pgxpool.Pool) (*privac
 	profiles := profile.NewService(pstore, env)
 	items := profile.NewItems(pstore, env)
 	docs := profile.NewDocuments(pstore, sealedFiles, env)
-	apps := application.NewService(applicationstore.New(pool))
+	apps := application.NewService(applicationstore.New(pool).WithSealer(env))
 	mstore := matchingstore.New(pool)
 	listings := matching.NewListings(mstore)
 	// Read-only services for the export: no mail, push or IMAP client is needed to read settings.

@@ -1,8 +1,10 @@
 package pgstore_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -280,6 +282,7 @@ func TestEvidenceAndScreenshotRetention(t *testing.T) {
 	max := user(t, pool, "max@example.org")
 	other := user(t, pool, "erika@example.org")
 	autopilot(t, svc, max)
+	st.WithSealer(flip{})
 	runs := application.NewRuns(svc, st)
 
 	appID, err := svc.Create(ctx, max, job(t, pool, "greenhouse:acme", "Acme GmbH", "acme|go"))
@@ -295,6 +298,10 @@ func TestEvidenceAndScreenshotRetention(t *testing.T) {
 	}
 	ref := application.RunRef{RunID: lease.RunID, AppID: lease.AppID, UserID: lease.UserID}
 
+	if err := runs.Checkpoint(ctx, ref, application.Checkpoint{Step: "extract", Page: 1, URL: "https://jobs.example.org/apply",
+		Data: []byte(`{"fields":[{"id":"f-1","label":"First name","required":true}]}`)}); err != nil {
+		t.Fatal(err)
+	}
 	*now = now.Add(time.Minute)
 	if err := runs.Checkpoint(ctx, ref, application.Checkpoint{
 		Step:       "execute",
@@ -354,6 +361,13 @@ func TestEvidenceAndScreenshotRetention(t *testing.T) {
 		ev.Fields[0].Source != "profile:personal.first_name" || ev.Fields[1].Kind != "email" {
 		t.Fatalf("fields = %+v", ev.Fields)
 	}
+	// The database shows which sources filled the form, never what was typed.
+	var clear string
+	if err := db.InUserTx(ctx, pool, max, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "SELECT string_agg(data::text, ' ') FROM run_checkpoints").Scan(&clear)
+	}); err != nil || strings.Contains(clear, "max@example.org") || strings.Contains(clear, "First name") || !strings.Contains(clear, "personal.email") {
+		t.Fatalf("steps in the clear: %v, %s", err, clear)
+	}
 	if ev.BeforeSubmitCheckpointID <= 0 || ev.ConfirmationCheckpointID <= 0 {
 		t.Fatalf("checkpoint IDs = before:%d confirm:%d", ev.BeforeSubmitCheckpointID, ev.ConfirmationCheckpointID)
 	}
@@ -391,6 +405,68 @@ func TestEvidenceAndScreenshotRetention(t *testing.T) {
 	if _, err := svc.CheckpointScreenshot(ctx, max, appID, ev.BeforeSubmitCheckpointID); !errors.Is(err, application.ErrNotFound) {
 		t.Fatalf("purged screenshot should be ErrNotFound, got %v", err)
 	}
+	// Single steps go too; what was sent stays with the application.
+	if n, err := st.PurgeSteps(ctx, now.Add(-application.ScreenshotRetention)); err != nil || n != 1 {
+		t.Fatalf("purged %d steps, %v; want the one that only read the page", n, err)
+	}
+	if ev, err := svc.Evidence(ctx, max, appID); err != nil || len(ev.Fields) != 2 || ev.Fields[0].Value != "Max" {
+		t.Fatalf("what was sent is gone: %+v, %v", ev.Fields, err)
+	}
+}
+
+// Steps stored in the clear by older versions are sealed later and read the same.
+func TestSealOlderSteps(t *testing.T) {
+	pool, st, svc, now := setup(t)
+	ctx := t.Context()
+	max := user(t, pool, "max@example.org")
+	runs := application.NewRuns(svc, st)
+	id, _, err := svc.Choose(ctx, max, job(t, pool, "greenhouse:acme", "Acme GmbH", "acme|go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, _, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.InUserTx(ctx, pool, max, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO run_checkpoints (run_id, user_id, step, page, url, data, at) VALUES ($1, $2, 'execute', 1, '',
+			'{"filled":[{"field_id":"f","label":"Email","shown":"max@example.org","source":"profile.personal.email"}]}', $3)`, l.RunID, max, *now)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	st.WithSealer(flip{})
+	for _, want := range []int{1, 0} {
+		if n, err := st.SealSteps(ctx); err != nil || n != want {
+			t.Fatalf("sealed %d, %v; want %d", n, err, want)
+		}
+	}
+	if ev, err := svc.Evidence(ctx, max, id); err != nil || len(ev.Fields) != 1 || ev.Fields[0].Value != "max@example.org" {
+		t.Fatalf("after sealing: %+v, %v", ev.Fields, err)
+	}
+}
+
+// flip stands for the user's key: what it seals is unreadable, and only the same purpose opens it.
+type flip struct{}
+
+func (flip) Seal(_ context.Context, u uuid.UUID, purpose string, plain []byte) ([]byte, error) {
+	out := []byte(u.String() + purpose + "|")
+	for _, b := range plain {
+		out = append(out, ^b)
+	}
+	return out, nil
+}
+
+func (flip) Open(_ context.Context, u uuid.UUID, purpose string, sealed []byte) ([]byte, error) {
+	rest, ok := bytes.CutPrefix(sealed, []byte(u.String()+purpose+"|"))
+	if !ok {
+		return nil, errors.New("wrong key or purpose")
+	}
+	out := make([]byte, len(rest))
+	for i, b := range rest {
+		out[i] = ^b
+	}
+	return out, nil
 }
 
 func TestApplicationCVVariant(t *testing.T) {
