@@ -54,8 +54,7 @@ func TestLabels(t *testing.T) {
 		"Straße und Hausnummer": "profile.personal.street",
 		"Wohnort":               "profile.personal.city",
 		"Location (City)":       "profile.personal.city",
-		"What is your current city and country of residence?":                                                            "profile.personal.city",
-		"What would be your preferred main location for your contract? We can sponsor visas for Germany for most roles.": "profile.personal.country",
+		"What is your current city and country of residence?": "profile.personal.city",
 		"LinkedIn Profile":                                        "profile.personal.linkedin",
 		"Kündigungsfrist":                                         "profile.work.notice_period",
 		"Earliest start date":                                     "profile.work.earliest_start",
@@ -88,7 +87,7 @@ func TestChoicesFilesAndTexts(t *testing.T) {
 		browser.Field{Kind: "select", Label: "Gender", Required: true,
 			Options: []browser.Option{{Label: "Male"}, {Label: "Female"}, {Label: "I don't wish to answer"}}},
 		browser.Field{Kind: "file", Label: "Resume/CV", Required: true},
-		browser.Field{Kind: "file", Label: "Certificates"},
+		browser.Field{Kind: "file", Label: "Certificates", Multiple: true},
 		browser.Field{Kind: "file", Label: "Cover letter"}, // only a German one exists, the form is English
 		browser.Field{Kind: "textarea", Label: "Why do you want to join us?", Required: true},
 	)

@@ -31,11 +31,10 @@ func ValidSource(s string) bool { return sourceRx.MatchString(s) }
 var synonyms = [][]string{
 	{"yes", "ja", "y", "true", "oui", "si"},
 	{"no", "nein", "n", "false", "non"},
-	{"male", "mann", "maennlich", "man", "herr"},
-	{"female", "frau", "weiblich", "woman"},
+	{"male", "mann", "maennlich", "man", "herr", "mr"},
+	{"female", "frau", "weiblich", "woman", "ms", "mrs"},
 	{"diverse", "divers", "non binary", "nonbinary", "nicht binaer"},
-	{"prefer not to say", "keine angabe", "decline to answer", "i prefer not to answer", "i dont wish to answer",
-		"i do not wish to answer", "ich moechte keine angabe machen", "decline to self identify", "prefer not to answer"},
+	{"prefer not to say", "keine angabe"},
 	{"germany", "deutschland", "de", "deu"},
 	{"austria", "oesterreich", "at", "aut"},
 	{"switzerland", "schweiz", "ch", "che"},
@@ -68,6 +67,15 @@ var synonyms = [][]string{
 	{"chinese", "chinesisch"},
 }
 
+// Places in synonyms: yes, no, "prefer not to say" and the first country; the countries end before the languages.
+const (
+	groupYes, groupNo, groupDecline, groupCountries, groupLanguages = 0, 1, 5, 6, 25
+)
+
+// declineRx finds the many ways a form words "prefer not to say".
+var declineRx = regexp.MustCompile(`\b(prefer|rather|wish|want|choose|chose|like|moechte|will)( \w+)? (not|nicht|keine)\b.*\b(say|answer|disclose|disclos|share|state|identify|specify|respond|provide|angeben|angabe|sagen|beantworten|antworten)\b|` +
+	`\bdo?n?t? ?(not )?(wish|want) to (say|answer|disclose|share|identify|specify|respond)|\bdecline to\b|^prefer not say$|\bkeine angabe`)
+
 var umlauts = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "ß", "ss", "Ä", "ae", "Ö", "oe", "Ü", "ue")
 
 // normalize lowercases, folds umlauts and accents and keeps letters and digits separated by single spaces.
@@ -92,6 +100,9 @@ func normalize(s string) string {
 }
 
 func synonymGroup(s string) int {
+	if declineRx.MatchString(s) {
+		return groupDecline
+	}
 	for i, g := range synonyms {
 		for _, w := range g {
 			if s == w {
@@ -102,9 +113,10 @@ func synonymGroup(s string) int {
 	return -1
 }
 
-// Match finds the option that means want: equal after normalization, the same answer in another language
-// (yes/ja), a unique option that starts with want or that want starts with, or a clearly best word overlap.
-// It never guesses between close candidates: ok is false then.
+// Match finds the option that means want: equal after normalization, the same answer in another language (yes/ja) or as
+// a sentence ("Yes, I am authorized"), the range that contains a number ("8" in "5-10 years"), the language level that
+// includes one (C1 in "fluent"), a unique option that starts with want or that want starts with, or nearly the same
+// words. It never guesses between close candidates: ok is false then.
 func Match(want string, options []string) (int, bool) {
 	w := normalize(want)
 	if w == "" {
@@ -113,29 +125,36 @@ func Match(want string, options []string) (int, bool) {
 	norms := make([]string, len(options))
 	for i, o := range options {
 		norms[i] = normalize(o)
-		if norms[i] == w {
-			return i, true
-		}
 	}
-	if g := synonymGroup(w); g >= 0 {
+	if i, ok := unique(norms, func(o string) bool { return o == w }); ok {
+		return i, true
+	}
+	if i, ok := unique(options, func(o string) bool { return strings.EqualFold(strings.TrimSpace(o), strings.TrimSpace(want)) }); ok {
+		return i, true // options that differ only in signs: "C" and "C++"
+	}
+	g := synonymGroup(w)
+	if g >= 0 {
 		if i, ok := unique(norms, func(o string) bool { return synonymGroup(o) == g }); ok {
 			return i, true
 		}
-		// "Germany" for "Deutschland +49": an option that starts with a synonym
-		if i, ok := unique(norms, func(o string) bool {
-			for _, syn := range synonyms[g] {
-				if len(syn) >= 3 && strings.HasPrefix(o, syn+" ") {
-					return true
-				}
-			}
-			return false
-		}); ok {
+	}
+	if g == groupYes || g == groupNo {
+		return unique(norms, func(o string) bool { return polarity(o) == g })
+	}
+	if g >= groupCountries && g < groupLanguages { // "Germany" for "Deutschland +49" or "Remote - Germany"
+		if i, ok := unique(norms, func(o string) bool { return names(o, synonyms[g]) }); ok {
 			return i, true
 		}
 	}
+	if i, ok, handled := quantity(want, options); handled {
+		return i, ok
+	}
+	if i, ok, handled := level(want, options); handled {
+		return i, ok
+	}
 	if len(w) >= 3 {
 		if i, ok := unique(norms, func(o string) bool {
-			return len(o) >= 3 && (strings.HasPrefix(o, w+" ") || strings.HasPrefix(w, o+" "))
+			return len(o) >= 3 && (strings.HasPrefix(o, w+" ") || strings.HasPrefix(w, o+" ")) && negated(o) == negated(w)
 		}); ok {
 			return i, true
 		}
@@ -150,10 +169,41 @@ func Match(want string, options []string) (int, bool) {
 			second = sc
 		}
 	}
-	if best >= 0.6 && best-second >= 0.2 {
+	if best >= 0.75 && best-second >= 0.2 && negated(norms[at]) == negated(w) {
 		return at, true
 	}
 	return -1, false
+}
+
+var (
+	negatedRx = regexp.MustCompile(`\b(no|not|dont|doesnt|cannot|cant|never|none|without|nein|nicht|kein\w*|nie|ohne|outside|ausserhalb|except|ausser)\b`)
+	butRx     = regexp.MustCompile(`\b(but|however|although|aber|jedoch|allerdings)\b`)
+)
+
+func negated(n string) bool { return negatedRx.MatchString(n) }
+
+// polarity is groupYes or groupNo for an option that starts with yes or no, also as a sentence or in two languages, -1
+// for others. "Yes, but ..." says more than yes and is not one.
+func polarity(o string) int {
+	first, rest, _ := strings.Cut(o, " ")
+	g := synonymGroup(first)
+	if g != groupYes && g != groupNo || butRx.MatchString(rest) {
+		return -1
+	}
+	return g
+}
+
+// names reports a short option that contains one of the words as a whole ("Remote - Germany").
+func names(o string, words []string) bool {
+	if len(strings.Fields(o)) > 5 || negated(o) {
+		return false
+	}
+	for _, w := range words {
+		if len(w) >= 3 && strings.Contains(" "+o+" ", " "+w+" ") {
+			return true
+		}
+	}
+	return false
 }
 
 func unique(norms []string, ok func(string) bool) (int, bool) {

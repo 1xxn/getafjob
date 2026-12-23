@@ -1,10 +1,13 @@
 package planner
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/1xxn/getafjob/internal/runner/browser"
 	"github.com/1xxn/getafjob/internal/runner/executor"
@@ -39,27 +42,34 @@ type EducationStation struct {
 }
 
 var (
-	// Section recognition
-	rxExpSection = regexp.MustCompile(`(?i)experience|employment|work[-_ ]history|beruf|t[äa]tigkeit`)
-	rxEduSection = regexp.MustCompile(`(?i)education|ausbildung|studium|school|universit|academic`)
+	// A section is a heading or legend of a few words; its fields carry short labels. A question that only mentions an
+	// employer or a school is not part of one.
+	rxExpSection = regexp.MustCompile(`(?i)\b(experiences?|employments?|work[-_ ]?history|berufserfahrung(en)?|beruflicher|werdegang|t[äa]tigkeiten|besch[äa]ftigung(en)?|anstellung(en)?)\b`)
+	rxEduSection = regexp.MustCompile(`(?i)\b(educations?|academic|studies|schools?|universit(y|ies|[äa]t)|ausbildung(en)?|studium|bildungsweg|schulbildung|hochschul\w*)\b`)
+	// rxNotSection: a heading that asks or names the job itself.
+	rxNotSection = regexp.MustCompile(`(?i)\?|\b(apply|application|bewerb\w*|eligib\w*|sponsor\w*|type|questions?|which|what|how|do you|have you|are you|did you|welche|wie|hast|bist|f[üu]r diese|this)\b`)
 
-	// Work experience attributes
-	rxExpCompany = regexp.MustCompile(`(?i)^(company|employer|arbeitgeber|firma|organization|company name|unternehmensname)$|\b(company|employer|arbeitgeber|firma)\b`)
-	rxExpTitle   = regexp.MustCompile(`(?i)^(job title|title|position|berufsbezeichnung|rolle|role|position title)$|\b(job title|position|berufsbezeichnung)\b`)
-	rxExpLoc     = regexp.MustCompile(`(?i)^(location|ort|city|standort)$|\b(job location|work location)\b`)
-	rxExpType    = regexp.MustCompile(`(?i)(workplace|employment|work) type|remote|hybrid|onsite|arbeitszeitmodell|beschaeftigungsart`)
-	rxExpDesc    = regexp.MustCompile(`(?i)description|summary|responsibilities|role description|aufgaben|beschreibung|t[äa]tigkeiten`)
+	// Names of repeated entries: employment[0][title], work_history[0].company, school--0, workExperience-1.
+	rxExpName = regexp.MustCompile(`(?i)(experiences?|employments?|work[-_ ]?history|positions?|jobs?|career|exp|company|employer|title)[^a-z0-9]{0,3}\d{1,2}([^0-9a-z]|$)`)
+	rxEduName = regexp.MustCompile(`(?i)(educations?|schools?|degrees?|disciplines?|edu)[^a-z0-9]{0,3}\d{1,2}([^0-9a-z]|$)`)
 
-	// Education attributes
-	rxEduSchool = regexp.MustCompile(`(?i)^(school|university|institution|college|schule|universit[äa]t|hochschule|ausbildungsst[äa]tte)$|\b(school|university|institution|college|universit[äa]t|hochschule)\b`)
-	rxEduDegree = regexp.MustCompile(`(?i)^(degree|abschluss|degree type|akademischer grad)$|\b(degree|abschluss)\b`)
-	rxEduMajor  = regexp.MustCompile(`(?i)field of study|major|discipline|fachrichtung|studiengang|schwerpunkt|studienfach`)
-	rxEduGrade  = regexp.MustCompile(`(?i)\b(gpa|grade|abschlussnote|note)\b`)
+	// Labels of the parts of a position
+	rxExpCompany = regexp.MustCompile(`^(name of (the )?|current |previous )?(company|employer|arbeitgeber|firma|unternehmen|organi[sz]ation|company name|employer name|unternehmensname|name des arbeitgebers|name of company|name of employer|arbeitgeber firma)( name)?$`)
+	rxExpTitle   = regexp.MustCompile(`^(your )?(job title|title|position|berufsbezeichnung|rolle|role|position title|jobtitel|stellenbezeichnung|job|role title|positionsbezeichnung|occupation)( title)?$`)
+	rxExpLoc     = regexp.MustCompile(`^(location|ort|city|standort|job location|work location|arbeitsort|office location)$`)
+	rxExpType    = regexp.MustCompile(`^(workplace type|work type|workplace|arbeitszeitmodell|arbeitsplatztyp|remote hybrid onsite|work model)$`)
+	rxExpDesc    = regexp.MustCompile(`^(job |role |position )?(description|summary|responsibilities|beschreibung|aufgaben|t(ae|a)tigkeiten|aufgabenbeschreibung|taetigkeitsbeschreibung|key responsibilities|role description|description of duties)$`)
+
+	// Labels of the parts of an education
+	rxEduSchool = regexp.MustCompile(`^(name of (the )?)?(school|university|institution|college|schule|universitaet|hochschule|ausbildungsstaette|bildungseinrichtung|university school|school university|school or university|university or school|school name|institution name|university or school attended|name der (schule|hochschule|universitaet))( name)?$`)
+	rxEduDegree = regexp.MustCompile(`^(your )?(degree|abschluss|degree type|akademischer grad|abschlussart|level of education|type of degree|qualification)$`)
+	rxEduMajor  = regexp.MustCompile(`^(field of study|major|discipline|fachrichtung|studiengang|schwerpunkt|studienfach|area of study|subject|major discipline|fach|field of study major)$`)
+	rxEduGrade  = regexp.MustCompile(`^(gpa|grade|abschlussnote|note|gesamtnote|gpa grade|final grade|overall result( gpa)?)$`)
 
 	// Date and status attributes
 	rxStartDate = regexp.MustCompile(`(?i)^(from|von|beginn|eintritt)(\s*[*:(].*)?$|\b(start (date|time)?|start month|start year)\b`)
 	rxEndDate   = regexp.MustCompile(`(?i)^(to|bis|ende)(\s*[*:(].*)?$|\b(end (date|time)?|end month|end year|graduation( date)?|abschlussdatum|bis datum)\b`)
-	rxIsCurrent = regexp.MustCompile(`(?i)currently work here|current role|present|bis heute|aktuelle position|current`)
+	rxIsCurrent = regexp.MustCompile(`(?i)currently (work|employed|study|attend)|current (role|position|job)|\bpresent\b|bis heute|aktuelle (position|t[äa]tigkeit)|derzeit|^current$|still (work|employed)|noch besch`)
 
 	rxMonth = regexp.MustCompile(`(?i)\b(month|monat)\b`)
 	rxYear  = regexp.MustCompile(`(?i)\b(year|jahr)\b`)
@@ -80,41 +90,40 @@ var deMonthNames = []string{
 	"Juli", "August", "September", "Oktober", "November", "Dezember",
 }
 
-// planStations inspects all fields on the page, discovers repeating station groups, maps them to the candidate's
-// career stations, and returns planned executor values along with the set of field IDs that were satisfied.
-func (p *Planner) planStations(st *browser.State) ([]executor.Value, map[string]bool) {
-	var vals []executor.Value
-	handled := make(map[string]bool)
-
+// planStations maps the repeated entries of a page to the applicant's positions and degrees. handled has every field of
+// such an entry, also those without a value: no other rule may answer them. settled are those that need none, such as
+// the end of a position that is marked as the current one.
+func (p *Planner) planStations(st *browser.State) (vals map[string]executor.Value, handled, settled map[string]bool) {
+	vals, handled, settled = map[string]executor.Value{}, map[string]bool{}, map[string]bool{}
+	take := func(group stationGroup, vs []executor.Value) {
+		for _, sf := range group.Fields {
+			handled[sf.Field.ID] = true
+		}
+		for _, v := range vs {
+			vals[v.FieldID] = v
+		}
+	}
 	expGroups, eduGroups := detectStationGroups(st)
-
-	// Map work experiences
-	for idx, group := range expGroups {
-		if idx >= len(p.K.WorkExperiences) {
-			break // form has more slots than candidate has experiences
+	for i, g := range expGroups {
+		var vs []executor.Value
+		if i < len(p.K.WorkExperiences) {
+			vs = mapWorkExperience(p.K.WorkExperiences[i], i, g)
+			if p.K.WorkExperiences[i].IsCurrent && g.has("is_current") {
+				for _, sf := range g.Fields {
+					settled[sf.Field.ID] = settled[sf.Field.ID] || strings.HasPrefix(sf.Role, "end_")
+				}
+			}
 		}
-		exp := p.K.WorkExperiences[idx]
-		vList := mapWorkExperience(exp, idx, group)
-		for _, v := range vList {
-			vals = append(vals, v)
-			handled[v.FieldID] = true
-		}
+		take(g, vs)
 	}
-
-	// Map educations
-	for idx, group := range eduGroups {
-		if idx >= len(p.K.Educations) {
-			break // form has more slots than candidate has educations
+	for i, g := range eduGroups {
+		var vs []executor.Value
+		if i < len(p.K.Educations) {
+			vs = mapEducation(p.K.Educations[i], i, g)
 		}
-		edu := p.K.Educations[idx]
-		vList := mapEducation(edu, idx, group)
-		for _, v := range vList {
-			vals = append(vals, v)
-			handled[v.FieldID] = true
-		}
+		take(g, vs)
 	}
-
-	return vals, handled
+	return vals, handled, settled
 }
 
 // NextStationButton checks whether the form requires clicking "+ Add Experience" or "+ Add Education"
@@ -160,156 +169,110 @@ type stationField struct {
 	Field browser.Field
 }
 
-// detectStationGroups groups fields into work experience and education station entries.
+// stationKind says whether a field belongs to an entry of the employment ("exp") or education ("edu") section, by the
+// heading above it or by its name.
+func stationKind(f browser.Field) string {
+	name := f.Name + " " + f.HTMLID
+	switch {
+	case rxEduName.MatchString(name):
+		return "edu"
+	case rxExpName.MatchString(name):
+		return "exp"
+	}
+	sec := strings.TrimSpace(f.Section)
+	if len(strings.Fields(sec)) > 6 || rxNotSection.MatchString(sec) {
+		return ""
+	}
+	switch {
+	case rxEduSection.MatchString(sec):
+		return "edu"
+	case rxExpSection.MatchString(sec):
+		return "exp"
+	}
+	return ""
+}
+
+// stationRole names what a field of an entry holds, "" for anything the applicant's stations do not have.
+func stationRole(kind string, f browser.Field) string {
+	label := executor.Normalize(cleanLabel(asideRx.ReplaceAllString(f.Label, " ")))
+	name := executor.Normalize(nameTail(cmp.Or(f.Name, f.HTMLID)))
+	if f.Kind == "checkbox" || f.Kind == "aria_checkbox" {
+		if rxIsCurrent.MatchString(label) || rxIsCurrent.MatchString(name) {
+			return "is_current"
+		}
+		return ""
+	}
+	is := func(rx *regexp.Regexp) bool { return rx.MatchString(label) || label == "" && rx.MatchString(name) }
+	date := func(rx *regexp.Regexp, prefix string) string {
+		if len(strings.Fields(label)) > 5 || !rx.MatchString(label) && !rx.MatchString(name) {
+			return ""
+		}
+		switch {
+		case rxMonth.MatchString(label) || rxMonth.MatchString(name):
+			return prefix + "_month"
+		case rxYear.MatchString(label) || rxYear.MatchString(name):
+			return prefix + "_year"
+		}
+		return prefix + "_date"
+	}
+	parts := []struct {
+		role string
+		rx   *regexp.Regexp
+	}{{"company", rxExpCompany}, {"title", rxExpTitle}, {"location", rxExpLoc}, {"workplace_type", rxExpType}, {"description", rxExpDesc}}
+	if kind == "edu" {
+		parts = parts[:0]
+		parts = append(parts, []struct {
+			role string
+			rx   *regexp.Regexp
+		}{{"institution", rxEduSchool}, {"degree", rxEduDegree}, {"field_of_study", rxEduMajor}, {"grade", rxEduGrade}}...)
+	}
+	for _, x := range parts {
+		if is(x.rx) {
+			return x.role
+		}
+	}
+	if role := date(rxStartDate, "start"); role != "" {
+		return role
+	}
+	return date(rxEndDate, "end")
+}
+
+// nameTail is the last part of a structured field name: "company" of "employment[0][company]".
+func nameTail(name string) string {
+	parts := strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && r != '_' && r != '-' })
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.NewReplacer("_", " ", "-", " ").Replace(parts[len(parts)-1])
+}
+
+// detectStationGroups groups the fields of repeated employment and education entries.
 func detectStationGroups(st *browser.State) (expGroups, eduGroups []stationGroup) {
-	var expEntries []stationGroup
-	var eduEntries []stationGroup
-
-	activeExpIdx := -1
-	activeEduIdx := -1
-
+	groups := map[string][]stationGroup{}
+	active := map[string]int{"exp": -1, "edu": -1}
 	for _, f := range st.Fields() {
 		if f.Kind == "password" || f.Kind == "file" {
 			continue
 		}
-
-		sec := f.Section
-		normLabel := executor.Normalize(f.Label)
-		normName := executor.Normalize(f.Name)
-		normID := executor.Normalize(f.HTMLID)
-
-		// Top-level personal current employer/title (not inside repeating station sections)
-		if strings.Contains(normLabel, "current employer") || strings.Contains(normLabel, "current company") ||
-			strings.Contains(normLabel, "current job title") || strings.Contains(normLabel, "current title") ||
-			strings.Contains(normLabel, "aktuelle position") || strings.Contains(normLabel, "aktueller arbeitgeber") {
-			if !rxExpSection.MatchString(sec) && !hasExplicitIndex(f) {
-				continue
-			}
-		}
-
-		isEdu := rxEduSection.MatchString(sec) || rxEduSection.MatchString(normName) || rxEduSection.MatchString(normID)
-		isExp := rxExpSection.MatchString(sec) || rxExpSection.MatchString(normName) || rxExpSection.MatchString(normID)
-
-		// Checkboxes in station sections can only be is_current; other checkboxes are general terms/consent
-		if f.Kind == "checkbox" || f.Kind == "aria_checkbox" {
-			if rxIsCurrent.MatchString(normLabel) || rxIsCurrent.MatchString(normName) {
-				role := "is_current"
-				idx := extractFieldIndex(f)
-				if idx >= 0 {
-					expEntries = addFieldToEntry(expEntries, idx, role, f)
-					activeExpIdx = idx
-				} else {
-					if activeExpIdx < 0 || entryHasRole(expEntries, activeExpIdx, role) {
-						activeExpIdx++
-					}
-					expEntries = addFieldToEntry(expEntries, activeExpIdx, role, f)
-				}
-			}
+		kind := stationKind(f)
+		if kind == "" {
 			continue
 		}
-
-		// Attribute identification
-		var role string
-		var kind string // "exp" or "edu"
-
-		if isEdu || (!isExp && (rxEduSchool.MatchString(normLabel) || rxEduDegree.MatchString(normLabel) || rxEduMajor.MatchString(normLabel) || rxEduGrade.MatchString(normLabel))) {
-			kind = "edu"
-			switch {
-			case rxEduSchool.MatchString(normLabel) || rxEduSchool.MatchString(normName):
-				role = "institution"
-			case rxEduDegree.MatchString(normLabel) || rxEduDegree.MatchString(normName):
-				role = "degree"
-			case rxEduMajor.MatchString(normLabel) || rxEduMajor.MatchString(normName):
-				role = "field_of_study"
-			case rxEduGrade.MatchString(normLabel) || rxEduGrade.MatchString(normName):
-				role = "grade"
-			case rxStartDate.MatchString(normLabel) || rxStartDate.MatchString(normName):
-				switch {
-				case rxMonth.MatchString(normLabel) || rxMonth.MatchString(normName):
-					role = "start_month"
-				case rxYear.MatchString(normLabel) || rxYear.MatchString(normName):
-					role = "start_year"
-				default:
-					role = "start_date"
-				}
-			case rxEndDate.MatchString(normLabel) || rxEndDate.MatchString(normName):
-				switch {
-				case rxMonth.MatchString(normLabel) || rxMonth.MatchString(normName):
-					role = "end_month"
-				case rxYear.MatchString(normLabel) || rxYear.MatchString(normName):
-					role = "end_year"
-				default:
-					role = "end_date"
-				}
-			}
-		} else if isExp || rxExpCompany.MatchString(normLabel) || rxExpTitle.MatchString(normLabel) || rxExpDesc.MatchString(normLabel) {
-			kind = "exp"
-			switch {
-			case rxExpCompany.MatchString(normLabel) || rxExpCompany.MatchString(normName):
-				role = "company"
-			case rxExpTitle.MatchString(normLabel) || rxExpTitle.MatchString(normName):
-				role = "title"
-			case rxExpLoc.MatchString(normLabel) || rxExpLoc.MatchString(normName):
-				role = "location"
-			case rxExpType.MatchString(normLabel) || rxExpType.MatchString(normName):
-				role = "workplace_type"
-			case rxExpDesc.MatchString(normLabel) || rxExpDesc.MatchString(normName):
-				role = "description"
-			case rxIsCurrent.MatchString(normLabel) || rxIsCurrent.MatchString(normName):
-				role = "is_current"
-			case rxStartDate.MatchString(normLabel) || rxStartDate.MatchString(normName):
-				switch {
-				case rxMonth.MatchString(normLabel) || rxMonth.MatchString(normName):
-					role = "start_month"
-				case rxYear.MatchString(normLabel) || rxYear.MatchString(normName):
-					role = "start_year"
-				default:
-					role = "start_date"
-				}
-			case rxEndDate.MatchString(normLabel) || rxEndDate.MatchString(normName):
-				switch {
-				case rxMonth.MatchString(normLabel) || rxMonth.MatchString(normName):
-					role = "end_month"
-				case rxYear.MatchString(normLabel) || rxYear.MatchString(normName):
-					role = "end_year"
-				default:
-					role = "end_date"
-				}
-			}
-		}
-
+		role := stationRole(kind, f)
 		if role == "" {
 			continue
 		}
-
-		// Explicit index lookup
 		idx := extractFieldIndex(f)
-
-		switch kind {
-		case "exp":
-			if idx >= 0 {
-				expEntries = addFieldToEntry(expEntries, idx, role, f)
-				activeExpIdx = idx
-			} else {
-				if activeExpIdx < 0 || entryHasRole(expEntries, activeExpIdx, role) {
-					activeExpIdx++
-				}
-				expEntries = addFieldToEntry(expEntries, activeExpIdx, role, f)
-			}
-		case "edu":
-			if idx >= 0 {
-				eduEntries = addFieldToEntry(eduEntries, idx, role, f)
-				activeEduIdx = idx
-			} else {
-				if activeEduIdx < 0 || entryHasRole(eduEntries, activeEduIdx, role) {
-					activeEduIdx++
-				}
-				eduEntries = addFieldToEntry(eduEntries, activeEduIdx, role, f)
+		if idx < 0 {
+			idx = active[kind]
+			if idx < 0 || entryHasRole(groups[kind], idx, role) {
+				idx++
 			}
 		}
+		groups[kind] = addFieldToEntry(groups[kind], idx, role, f)
+		active[kind] = idx
 	}
-
-	return expEntries, eduEntries
+	return groups["exp"], groups["edu"]
 }
 
 func addFieldToEntry(entries []stationGroup, idx int, role string, f browser.Field) []stationGroup {
@@ -326,21 +289,12 @@ func addFieldToEntry(entries []stationGroup, idx int, role string, f browser.Fie
 	})
 }
 
-func entryHasRole(entries []stationGroup, idx int, role string) bool {
-	for _, entry := range entries {
-		if entry.Index == idx {
-			for _, sf := range entry.Fields {
-				if sf.Role == role {
-					return true
-				}
-			}
-		}
-	}
-	return false
+func (g stationGroup) has(role string) bool {
+	return slices.ContainsFunc(g.Fields, func(sf stationField) bool { return sf.Role == role })
 }
 
-func hasExplicitIndex(f browser.Field) bool {
-	return extractFieldIndex(f) >= 0
+func entryHasRole(entries []stationGroup, idx int, role string) bool {
+	return slices.ContainsFunc(entries, func(g stationGroup) bool { return g.Index == idx && g.has(role) })
 }
 
 var (
@@ -348,9 +302,18 @@ var (
 	rxIndexUnder    = regexp.MustCompile(`_(\d+)(?:_|$)`)
 	rxIndexDash     = regexp.MustCompile(`-(\d+)(?:-|$)`)
 	rxIndexNum      = regexp.MustCompile(`(?i)(?:experience|position|education|station|entry|ausbildung|stelle)\s*#?\s*(\d+)`)
+	maxStations     = 50 // larger numbers are IDs
 )
 
+// extractFieldIndex reads which entry a field belongs to from its name or section, -1 if they do not say.
 func extractFieldIndex(f browser.Field) int {
+	if n := fieldIndex(f); n <= maxStations {
+		return n
+	}
+	return -1
+}
+
+func fieldIndex(f browser.Field) int {
 	for _, target := range []string{f.Name, f.HTMLID, f.Section} {
 		if m := rxIndexBrackets.FindStringSubmatch(target); len(m) > 1 {
 			if n, err := strconv.Atoi(m[1]); err == nil {

@@ -28,6 +28,7 @@ type Value struct {
 	FieldID string
 	Label   string   // label at planning time; the field must still carry it
 	Text    string   // text, ISO date, option label or "true"/"false" for a single checkbox
+	Alt     []string // other forms of the same value for lists that do not have Text, best first
 	Options []string // choices of a checkbox group
 	Files   []string // documents for a file field
 	Source  string   // provenance (ADR 0013)
