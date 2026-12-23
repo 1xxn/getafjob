@@ -83,6 +83,7 @@ type DocumentService interface {
 
 // ApplicationService supplies application history and screenshot keys.
 type ApplicationService interface {
+	Evidence(ctx context.Context, userID, id uuid.UUID) (application.Evidence, error)
 	UserApplications(ctx context.Context, userID uuid.UUID) ([]application.ApplicationSummary, error)
 	UserScreenshots(ctx context.Context, userID uuid.UUID) ([]string, error)
 	Settings(ctx context.Context, userID uuid.UUID) (application.Settings, error)

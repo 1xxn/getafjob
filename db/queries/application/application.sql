@@ -166,7 +166,20 @@ UPDATE runs SET finished_at = $3, outcome = $4 WHERE id = $1 AND user_id = $2 AN
 UPDATE runs SET finished_at = $3, outcome = $4 WHERE application_id = $1 AND user_id = $2 AND finished_at IS NULL;
 
 -- name: InsertCheckpoint :exec
-INSERT INTO run_checkpoints (run_id, user_id, step, page, url, data, screenshot, at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+INSERT INTO run_checkpoints (run_id, user_id, step, page, url, data, screenshot, at, sealed) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+
+-- name: UnsealedCheckpoints :many
+-- System role: steps stored before they were sealed.
+SELECT id, user_id, run_id, data FROM run_checkpoints WHERE sealed IS NULL ORDER BY id LIMIT 200;
+
+-- name: SealCheckpoint :exec
+UPDATE run_checkpoints SET data = $3, sealed = $4 WHERE id = $1 AND user_id = $2 AND sealed IS NULL;
+
+-- name: PurgeCheckpoints :execrows
+-- System role: old steps whose screenshot is gone. What was filled in and sent stays with the application.
+DELETE FROM run_checkpoints c USING runs r
+WHERE r.id = c.run_id AND c.at < $1 AND c.screenshot = ''
+  AND NOT (r.outcome = 'submitted' AND c.step IN ('execute', 'submit', 'verify'));
 
 -- name: RunJob :one
 SELECT j.id, j.url, j.apply_url, j.company, j.title, j.location, j.description FROM runs r
@@ -181,7 +194,7 @@ SELECT pg_advisory_xact_lock(7303470200);
 SELECT id, source, company, title, location, url, apply_url, description FROM jobs WHERE id = $1;
 
 -- name: ApplicationCheckpoints :many
-SELECT c.id, c.run_id, c.step, c.page, c.url, c.data, c.screenshot, c.at
+SELECT c.id, c.run_id, c.step, c.page, c.url, c.data, c.screenshot, c.at, c.sealed
 FROM run_checkpoints c JOIN runs r ON r.id = c.run_id
 WHERE r.application_id = $1 AND c.user_id = $2
 ORDER BY c.id;

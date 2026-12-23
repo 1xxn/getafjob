@@ -17,6 +17,8 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/propagation"
 
+	"github.com/1xxn/getafjob/internal/application"
+	applicationstore "github.com/1xxn/getafjob/internal/application/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/discovery"
 	"github.com/1xxn/getafjob/internal/discovery/adapters/sources"
 	"github.com/1xxn/getafjob/internal/platform/config"
@@ -734,13 +736,34 @@ func (CleanupArgs) Kind() string { return "identity_cleanup" }
 type cleanupWorker struct {
 	river.WorkerDefaults[CleanupArgs]
 	privacy *privacy.Service
+	steps   *applicationstore.Store
+	logger  *slog.Logger
 }
 
 func (w *cleanupWorker) Work(ctx context.Context, _ *river.Job[CleanupArgs]) error {
+	var errs []error
 	if w.privacy != nil {
-		return w.privacy.Cleanup(ctx)
+		errs = append(errs, w.privacy.Cleanup(ctx))
 	}
-	return nil
+	if w.steps != nil {
+		sealed := 0
+		for {
+			n, err := w.steps.SealSteps(ctx)
+			sealed += n
+			if err != nil {
+				errs = append(errs, err)
+			}
+			if err != nil || n == 0 {
+				break
+			}
+		}
+		if sealed > 0 {
+			w.logger.InfoContext(ctx, "steps of older runs sealed", "count", sealed)
+		}
+		_, err := w.steps.PurgeSteps(ctx, time.Now().Add(-application.ScreenshotRetention))
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }
 
 // crawlDueEvery is how often the worker checks whether the scheduled crawl is due.

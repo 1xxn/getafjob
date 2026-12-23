@@ -408,6 +408,7 @@ type RunCheckpoint struct {
 	Data       []byte
 	Screenshot string
 	At         time.Time
+	Sealed     []byte
 }
 
 type SavedSearch struct {
