@@ -1,6 +1,21 @@
 // Package answers finds the values of form questions the runner has none for: from the user's mandate, their saved
 // answers, their profile and, when switched on, a language model. It never makes up a fact: what nothing covers
 // stays unanswered and goes to the user.
+//
+// Every answer carries a basis: what it rests on, for the user interface and the log. It is a list of reasons joined
+// by ";", each "kind" or "kind:detail" (see Basis):
+//
+//	consent:privacy          the mandate covers it; privacy, terms or truth
+//	saved:<question>         the answer to this earlier question; always alone, the rest of the text is the question
+//	fact:<key>               a profile or preference fact, such as fact:work.salary_expectation
+//	skill:<name>             a skill of the profile
+//	language:<name>          a language of the profile; "languages" alone: the list does not name the one asked for
+//	work, work:<employer>    the positions, or one of them
+//	education[:<school>]     the degrees, or one of them
+//	job:source, job:location where the job was found, where it is
+//	applied                  an earlier application to the same employer
+//	decline                  the form offers to make no statement about the person, and that was chosen
+//	text:draft               written by the language model from the facts named after it
 package answers
 
 import (
@@ -49,6 +64,32 @@ type Answer struct {
 	Basis string `json:"basis,omitempty"`
 }
 
+// Basis joins reasons to the basis of an answer, each once. The separator inside a detail becomes a comma.
+func Basis(reasons ...string) string {
+	var out []string
+	for _, r := range reasons {
+		for part := range strings.SplitSeq(r, "\n") {
+			if part = strings.TrimSpace(strings.ReplaceAll(part, ";", ",")); part != "" && !slices.Contains(out, part) {
+				out = append(out, part)
+			}
+		}
+	}
+	return strings.Join(out, ";")
+}
+
+// Reasons splits a basis into its reasons.
+func Reasons(basis string) []string {
+	if basis == "" {
+		return nil
+	}
+	if strings.HasPrefix(basis, savedPrefix) {
+		return []string{basis}
+	}
+	return strings.Split(basis, ";")
+}
+
+const savedPrefix = "saved:"
+
 // Saved is an answer the user gave to an earlier question.
 type Saved struct {
 	ID, Question, Answer string
@@ -62,6 +103,7 @@ type Job struct {
 // Station is a position or a degree of the user.
 type Station struct {
 	Name, Title, Location, Start, End string
+	Degree, Field                     string // of a degree; Title holds both
 	Current                           bool
 	Bullets                           []string
 }
@@ -83,12 +125,19 @@ type Knowledge struct {
 	Work      []Station
 	Education []Station
 	Job       Job
+	// Applied are employers the user has sent an application to before.
+	Applied []string
+	// Drafts: the user allowed the language model to write open texts (motivation, a project) from their profile.
+	Drafts bool
 }
 
 // Solver answers some of the questions: out[i] belongs to qs[i], nil leaves it to the next solver.
 type Solver interface {
 	Solve(ctx context.Context, k Knowledge, qs []Question) ([]*Answer, error)
 }
+
+// remote is implemented by solvers that call a paid service: they answer a form, but no mere check.
+type remote interface{ Remote() bool }
 
 // Solve asks the solvers in order, each only for what is still open. An answer that does not fit its question is
 // dropped. A failing solver does not stop the others; the errors come back together.
@@ -233,9 +282,11 @@ func (s *Service) Resolve(ctx context.Context, userID, appID uuid.UUID, k Knowle
 	return out, solveErr
 }
 
-// CanAnswer reports whether every question has an answer by now, without storing anything.
+// CanAnswer reports whether every question has an answer by now, without storing anything and without the language
+// model: it runs for every waiting application.
 func (s *Service) CanAnswer(ctx context.Context, k Knowledge, qs []Question) bool {
-	found, _ := Solve(ctx, s.solvers, k, qs)
+	local := slices.DeleteFunc(slices.Clone(s.solvers), func(x Solver) bool { r, ok := x.(remote); return ok && r.Remote() })
+	found, _ := Solve(ctx, local, k, qs)
 	return len(found) > 0 && !slices.Contains(found, nil)
 }
 
