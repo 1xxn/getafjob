@@ -26,7 +26,7 @@ import (
 // without saved answers. Better numbers may be written here, worse ones fail the test.
 const (
 	formsDone  = 222 // forms the autopilot fills in alone
-	formsOpen  = 637 // required questions left for the user
+	formsOpen  = 636 // required questions left for the user
 	formsWrong = 0   // answers judged wrong
 )
 
