@@ -231,6 +231,23 @@ func TestPageContinuesAfterTheAnswer(t *testing.T) {
 	}
 }
 
+// A page that does not go on because of a field it did not mark as required asks for that field.
+func TestNextPageNamesAMissingField(t *testing.T) {
+	r := start(t, "next_refused.html")
+	pl := planner{"First Name": {Text: "Max", Source: "profile.personal.first_name"}}
+	e := r.engine(pl)
+	if err := e.Run(t.Context(), r.page); !errors.Is(err, ErrAsked) {
+		t.Fatalf("run: %v (calls %v)", err, r.coord.calls)
+	}
+	if len(r.coord.asked) != 1 || r.coord.asked[0].Label != "Favorite editor" || !r.coord.asked[0].Required || r.coord.asked[0].Hint != "Please tell us your editor" {
+		t.Fatalf("asked %+v", r.coord.asked)
+	}
+	pl["Favorite editor"] = executor.Value{Text: "vim", Source: "answer#1"}
+	if err := e.Run(t.Context(), r.page); err != nil || !r.coord.confirmed {
+		t.Fatalf("after the answer: %v (calls %v)", err, r.coord.calls)
+	}
+}
+
 // A form that always sends to one more page parks after maxPages pages, without a submit (threat D2).
 func TestFormPageLimit(t *testing.T) {
 	r := start(t, "endless.html")

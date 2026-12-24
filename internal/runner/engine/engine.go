@@ -191,6 +191,7 @@ type Engine struct {
 	page          int                         // form page of the last Run; Run continues there after the user answers
 	asked         string                      // kind of the question the last Run ended with; the user may have moved the page on
 	bounces       int                         // submits the form refused
+	stops         int                         // times a page did not go on to the next
 	refused       map[string]bool             // fields whose value the form refused in the last submit, by fieldKey
 	bad           map[string][]string         // values fields did not take, by fieldKey
 	options       map[string][]browser.Option // what lists offered once they were open, by fieldKey
@@ -333,6 +334,10 @@ func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
 		if err != nil {
 			return err
 		}
+		if e.stuck(p, st, btn, eff) {
+			page-- // the same page again: the form wants a field it did not mark
+			continue
+		}
 		if !eff.Any() || len(eff.Invalid) > 0 {
 			return e.park(ctx, p, fmt.Sprintf("next page: %q did not move on (invalid %v)", btn.Text, eff.Invalid))
 		}
@@ -343,6 +348,37 @@ func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
 		time.Sleep(150 * time.Millisecond)
 	}
 	return e.park(ctx, p, fmt.Sprintf("more than %d form pages", maxPages))
+}
+
+// stuck reports whether a form page stayed after its next button and named fields it misses; they are asked for then.
+func (e *Engine) stuck(p *rod.Page, before *browser.State, btn browser.Button, eff browser.Effect) bool {
+	if eff.Navigated || e.stops >= maxBounces {
+		return false
+	}
+	time.Sleep(300 * time.Millisecond) // the page shows its messages or its next step
+	after, err := browser.Extract(p)
+	if err != nil || newFields(before, after) || len(after.Fields()) < len(before.Fields()) {
+		return false
+	}
+	e.refusal(before, after, btn, stoppedFields(before, eff))
+	if len(e.refused) == 0 {
+		return false
+	}
+	e.stops++
+	return true
+}
+
+// stoppedFields are the fields the browser's own validation rejected, by fieldKey.
+func stoppedFields(st *browser.State, eff browser.Effect) map[string]string {
+	out := map[string]string{}
+	for _, id := range eff.Invalid {
+		for _, f := range st.Fields() {
+			if id != "" && (id == f.ID || id == f.Name) {
+				out[fieldKey(f)] = cmp.Or(f.Label, f.Name, f.Kind)
+			}
+		}
+	}
+	return out
 }
 
 // maxRounds bounds how often a page is planned again because filling it showed something new.
@@ -680,14 +716,7 @@ func (e *Engine) submit(ctx context.Context, p *rod.Page, page int, st *browser.
 	if err != nil {
 		return err // the server turns a submit that never reports into submit_unknown
 	}
-	stopped := map[string]string{} // fields the browser's own validation rejected, by fieldKey
-	for _, id := range eff.Invalid {
-		for _, f := range st.Fields() {
-			if id != "" && (id == f.ID || id == f.Name) {
-				stopped[fieldKey(f)] = cmp.Or(f.Label, f.Name, f.Kind)
-			}
-		}
-	}
+	stopped := stoppedFields(st, eff)
 	after, res, detail := e.settle(p, st, btn, stopped, len(eff.Invalid) > 0)
 	e.log().InfoContext(ctx, "run step", "step", StepVerify, "page", page, "result", res,
 		"navigated", eff.Navigated, "dom_changed", eff.DOM, "request", eff.Request, "invalid_count", len(eff.Invalid))
