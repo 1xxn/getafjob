@@ -61,11 +61,22 @@ func (s *Server) itemSave(kind string) func(http.ResponseWriter, *http.Request, 
 			s.notFound(w, r, u)
 			return
 		}
+		draft := views.AnswerRow{Letter: kind == profile.ItemText}
+		if id != uuid.Nil {
+			draft.ID = id.String()
+		}
 		var err error
-		if kind == profile.ItemText {
-			_, err = s.Items.SaveTextBlock(r.Context(), u.ID, profile.TextBlock{ID: id, Name: r.PostFormValue("name"), Language: r.PostFormValue("language"), Body: r.PostFormValue("body")})
+		if draft.Letter {
+			draft.Question, draft.Answer, draft.Language = r.PostFormValue("name"), r.PostFormValue("body"), r.PostFormValue("language")
+			_, err = s.Items.SaveTextBlock(r.Context(), u.ID, profile.TextBlock{ID: id, Name: draft.Question, Language: draft.Language, Body: draft.Answer})
 		} else {
-			_, err = s.Items.SaveAnswer(r.Context(), u.ID, profile.Answer{ID: id, Question: r.PostFormValue("question"), Answer: r.PostFormValue("answer")})
+			draft.Question, draft.Answer = r.PostFormValue("question"), r.PostFormValue("answer")
+			_, err = s.Items.SaveAnswer(r.Context(), u.ID, profile.Answer{ID: id, Question: draft.Question, Answer: draft.Answer})
+		}
+		if errors.Is(err, profile.ErrInvalid) {
+			w.Header().Set("HX-Replace-Url", "/profile")
+			s.renderProfile(w, r, u, http.StatusUnprocessableEntity, &views.Form{Notice: views.T(r.Context(), "profile.invalid"), Failed: true, Errors: fieldErrors(r, err)}, &draft)
+			return
 		}
 		s.itemDone(w, r, u, err)
 	}
@@ -87,13 +98,10 @@ func (s *Server) itemDelete(kind string) func(http.ResponseWriter, *http.Request
 }
 
 func (s *Server) itemDone(w http.ResponseWriter, r *http.Request, u *identity.User, err error) {
-	var ve *profile.ValidationError
 	switch {
 	case err == nil:
 		s.flash(w, "flash.saved")
 		http.Redirect(w, r, "/profile#answers", http.StatusSeeOther)
-	case errors.As(err, &ve) && len(ve.Fields) > 0:
-		s.profileInvalid(w, r, u, http.StatusUnprocessableEntity, ve.Fields[0].Code)
 	case errors.Is(err, profile.ErrTooManyItems):
 		s.profileInvalid(w, r, u, http.StatusConflict, "profile.error.too_many")
 	case errors.Is(err, profile.ErrNotFound):

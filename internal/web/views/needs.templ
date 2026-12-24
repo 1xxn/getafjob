@@ -78,8 +78,9 @@ func questionHint(ctx context.Context, q OpenQuestion) string {
 	return q.Hint
 }
 
-// questionControl renders a control that matches the employer's field (#158); values travel as answer-<i>.
-templ questionControl(i int, q OpenQuestion) {
+// questionControl renders a control that matches the employer's field (#158); values travel as answer-<i>. On the page
+// of one application (single) nobody has to say who asks.
+templ questionControl(i int, q OpenQuestion, single bool) {
 	{{ n := strconv.Itoa(i) }}
 	{{ name := "answer-" + n }}
 	{{ field := ui.FieldProps{ID: "q-" + n, Name: name, Label: questionText(q.Label), Hint: questionHint(ctx, q)} }}
@@ -123,7 +124,7 @@ templ questionControl(i int, q OpenQuestion) {
 		} else {
 			@ui.Checkbox(ui.CheckProps{ID: "everywhere-" + n, Name: "everywhere-" + n, Value: "1", Label: T(ctx, "needs.everywhere")})
 		}
-		if asked := q.askedBy(ctx); asked != "" {
+		if asked := q.askedBy(ctx); asked != "" && !single {
 			<p class="ui-note">{ asked }</p>
 		}
 	</div>
@@ -174,7 +175,7 @@ templ NeedsList(n Needs, back string, single bool) {
 					<p class="ui-note">{ T(ctx, "needs.questions_text") }</p>
 				</div>
 				for i, q := range n.Questions {
-					@questionControl(i, q)
+					@questionControl(i, q, single)
 				}
 				<div class="actions">
 					@ui.Button(ui.ButtonProps{Label: T(ctx, "needs.save"), Type: "submit", Variant: "primary"})

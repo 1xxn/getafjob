@@ -132,17 +132,18 @@ func (s *Server) profilePage(w http.ResponseWriter, r *http.Request, u *identity
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	s.renderProfile(w, r, u, http.StatusOK, nil)
+	s.renderProfile(w, r, u, http.StatusOK, nil, nil)
 }
 
 // profileInvalid shows the page with a message; a reload stays on the profile.
 func (s *Server) profileInvalid(w http.ResponseWriter, r *http.Request, u *identity.User, status int, key string) {
 	w.Header().Set("HX-Replace-Url", "/profile")
-	s.renderProfile(w, r, u, status, &views.Form{Notice: views.T(r.Context(), key), Failed: true})
+	s.renderProfile(w, r, u, status, &views.Form{Notice: views.T(r.Context(), key), Failed: true}, nil)
 }
 
-// renderProfile shows the profile; f carries a message and, after an error in the facts, the typed values.
-func (s *Server) renderProfile(w http.ResponseWriter, r *http.Request, u *identity.User, status int, f *views.Form) {
+// renderProfile shows the profile; f carries a message and, after an error in the facts, the typed values, draft an
+// answer that was not saved.
+func (s *Server) renderProfile(w http.ResponseWriter, r *http.Request, u *identity.User, status int, f *views.Form, draft *views.AnswerRow) {
 	ctx := r.Context()
 	snap, err := s.Profile.Get(ctx, u.ID)
 	if err != nil {
@@ -150,7 +151,7 @@ func (s *Server) renderProfile(w http.ResponseWriter, r *http.Request, u *identi
 		return
 	}
 	_, visa := snap.Profile.Work.MayWork()
-	d := views.ProfileData{Name: u.DisplayName, Form: profileForm(snap), Missing: snap.Profile.Missing(), MissingVisa: !visa, Placeholders: profile.Placeholders}
+	d := views.ProfileData{Name: u.DisplayName, Form: profileForm(snap), Missing: snap.Profile.Missing(), MissingVisa: !visa, Placeholders: profile.Placeholders, Draft: draft}
 	if f != nil {
 		if f.Values != nil {
 			d.Form.Values = f.Values
@@ -199,7 +200,7 @@ func (s *Server) profileFacts(w http.ResponseWriter, r *http.Request, u *identit
 		f := profileForm(profile.Snapshot{Profile: p, Version: snap.Version})
 		f.Errors, f.Notice, f.Failed = fieldErrors(r, err), views.T(r.Context(), "profile.invalid"), true
 		w.Header().Set("HX-Replace-Url", "/profile")
-		s.renderProfile(w, r, u, http.StatusUnprocessableEntity, &f)
+		s.renderProfile(w, r, u, http.StatusUnprocessableEntity, &f, nil)
 	case errors.Is(err, profile.ErrConflict):
 		s.profileInvalid(w, r, u, http.StatusConflict, "profile.conflict")
 	default:
@@ -242,7 +243,7 @@ func (s *Server) profileSave(w http.ResponseWriter, r *http.Request, u *identity
 	case errors.Is(err, profile.ErrInvalid):
 		f := profileForm(profile.Snapshot{Profile: p, Version: version})
 		f.Errors, f.Notice, f.Failed = fieldErrors(r, err), views.T(r.Context(), "profile.invalid"), true
-		s.renderProfile(w, r, u, http.StatusUnprocessableEntity, &f)
+		s.renderProfile(w, r, u, http.StatusUnprocessableEntity, &f, nil)
 	case errors.Is(err, profile.ErrConflict):
 		s.profileInvalid(w, r, u, http.StatusConflict, "profile.conflict")
 	default:

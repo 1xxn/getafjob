@@ -92,6 +92,8 @@ func (s *Server) documentUpload(w http.ResponseWriter, r *http.Request, u *ident
 		s.readCV(w, r, u, doc.ID)
 	case err == nil:
 		s.documentDone(w, r, "flash.documents.uploaded")
+	case errors.Is(err, profile.ErrFileTooLarge):
+		s.profileInvalid(w, r, u, http.StatusRequestEntityTooLarge, uploadErrorKey(err))
 	case uploadErrorKey(err) != "":
 		s.profileInvalid(w, r, u, http.StatusUnprocessableEntity, uploadErrorKey(err))
 	default:
@@ -128,10 +130,8 @@ func (s *Server) readCV(w http.ResponseWriter, r *http.Request, u *identity.User
 		s.documentDone(w, r, "flash.documents.known")
 	case errors.Is(err, profile.ErrNotFound):
 		s.notFound(w, r, u)
-	case errors.Is(err, cvimport.ErrNoText):
-		s.profileInvalid(w, r, u, http.StatusUnprocessableEntity, "documents.import_no_text")
-	case errors.Is(err, profile.ErrFileType), errors.Is(err, profile.ErrFileTooLarge):
-		s.profileInvalid(w, r, u, http.StatusUnprocessableEntity, "documents.import_unreadable")
+	case errors.Is(err, cvimport.ErrNoText), errors.Is(err, profile.ErrFileType), errors.Is(err, profile.ErrFileTooLarge):
+		s.documentDone(w, r, "flash.documents.unread_failed") // the file is stored all the same
 	default:
 		s.failed(w, r, u, err)
 	}

@@ -1,0 +1,246 @@
+package web
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/1xxn/getafjob/internal/application"
+	"github.com/1xxn/getafjob/internal/identity"
+	"github.com/1xxn/getafjob/internal/portals"
+	"github.com/1xxn/getafjob/internal/profile"
+	"github.com/1xxn/getafjob/internal/tracking"
+	"github.com/1xxn/getafjob/internal/web/views"
+)
+
+func settingsServer(st *fakeAppStore, f views.Features) *Server {
+	return &Server{Profile: profile.NewService(&fakeProfileStore{}, plainSealer{}), Apps: application.NewService(st), Features: f, Logger: slog.Default()}
+}
+
+// with sets what the page middleware puts into the request.
+func with(f views.Features, h func(http.ResponseWriter, *http.Request, *identity.User)) func(http.ResponseWriter, *http.Request, *identity.User) {
+	return func(w http.ResponseWriter, r *http.Request, u *identity.User) {
+		h(w, r.WithContext(views.WithFeatures(r.Context(), f)), u)
+	}
+}
+
+func autopilotValues(change map[string]string) url.Values {
+	f := url.Values{"mode": {"autonomous"}, "daily_limit": {"7"}, "fit": {"strong"}, "titles": {"Go Engineer\nSRE"}, "locations": {"Berlin"}, "remote": {"on"}, "min_salary": {"70000"}}
+	for k, v := range change {
+		f.Set(k, v)
+	}
+	return f
+}
+
+// The page stores mode, wishes, selectivity, the mandate with its time and the standing answers; the mandate ends with
+// its tick, and settings of other pages stay.
+func TestAutopilotSave(t *testing.T) {
+	ctx, u := t.Context(), &identity.User{ID: uuid.New(), DisplayName: "Max"}
+	st := &fakeAppStore{userID: u.ID, settings: &application.Settings{Level: application.LevelSuggest, MinScore: 60, DailyLimit: 10, RunnerChoice: application.RunnerHomeRunner}}
+	srv := settingsServer(st, views.Features{})
+	save := func(change map[string]string) int {
+		return postForm(srv.autopilotSave, u, autopilotValues(change), nil).Code
+	}
+	if code := save(map[string]string{"mandate": "on", "work_eu": "on", "work_countries": "Norway", "office_days": "2", "travel": "25", "willing_to_relocate": "no",
+		"heard_from": "Career page", "salutation": "ms", "birth_date": "1990-05-17", "nationality": "German", "diversity_self": "on"}); code != http.StatusSeeOther {
+		t.Fatalf("save: %d", code)
+	}
+	got := *st.settings
+	if got.Level != application.LevelAutonomous || got.DailyLimit != 7 || got.MinScore != strongFit || got.Mandate == nil || got.RunnerChoice != application.RunnerHomeRunner {
+		t.Fatalf("settings = %+v", got)
+	}
+	snap, _ := srv.Profile.Get(ctx, u.ID)
+	if w := snap.Profile.Work; strings.Join(w.WorkCountries, ",") != "EU,Norway" || w.WorkAuthorizedEU != profile.Yes || w.OfficeDays != "2" || w.Travel != "25" ||
+		w.WillingToRelocate != profile.No || w.HeardFrom != "Career page" || snap.Profile.Personal.BirthDate != "1990-05-17" {
+		t.Errorf("standing answers = %+v", snap.Profile)
+	}
+	if p := snap.Preferences; len(p.Titles) != 2 || !p.Remote || p.MinSalary != 70000 || p.Diversity != "answer" || p.TalentPool {
+		t.Errorf("wishes = %+v", p)
+	}
+	page := getPage(srv.autopilotPage, u, "/autopilot", nil).Body.String()
+	for _, want := range []string{`value="autonomous" checked`, `value="strong" checked`, "Allowed since", `value="Career page"`, "0 of 7 sent in the last 24 hours"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+
+	// Saving again keeps the time of the mandate; without the tick it ends. An answer taken back counts as not given.
+	given := *got.Mandate
+	save(map[string]string{"mandate": "on"})
+	if st.settings.Mandate == nil || !st.settings.Mandate.Equal(given) {
+		t.Errorf("mandate = %v, want %v", st.settings.Mandate, given)
+	}
+	if snap, _ := srv.Profile.Get(ctx, u.ID); snap.Profile.Work.WorkAuthorizedEU != profile.Unknown || len(snap.Profile.Work.WorkCountries) != 0 {
+		t.Errorf("visa answer = %+v", snap.Profile.Work)
+	}
+	save(nil)
+	if st.settings.Mandate != nil {
+		t.Error("the mandate cannot be withdrawn")
+	}
+
+	// Wrong values come back with what was typed; nothing is stored.
+	for name, v := range map[string]string{"min_salary": "a lot", "daily_limit": "0", "mode": "wild", "birth_date": "tomorrow"} {
+		rec := postForm(srv.autopilotSave, u, autopilotValues(map[string]string{name: v}), nil)
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "This value is not valid.") {
+			t.Errorf("%s=%q: %d", name, v, rec.Code)
+		}
+	}
+	if st.settings.DailyLimit != 7 {
+		t.Errorf("a wrong form was stored: %+v", st.settings)
+	}
+}
+
+// The fit words stand for a range of scores: a score inside it stays, the other word moves it.
+func TestFitWordsKeepTheScore(t *testing.T) {
+	u := &identity.User{ID: uuid.New()}
+	for _, c := range []struct {
+		have int
+		fit  string
+		want int
+	}{{70, "good", 70}, {85, "strong", 85}, {85, "good", 60}, {70, "strong", 80}, {40, "good", 60}} {
+		st := &fakeAppStore{userID: u.ID, settings: &application.Settings{Level: application.LevelApprove, MinScore: c.have, DailyLimit: 5}}
+		postForm(settingsServer(st, views.Features{}).autopilotSave, u, autopilotValues(map[string]string{"fit": c.fit}), nil)
+		if st.settings.MinScore != c.want {
+			t.Errorf("%d and %s: %d, want %d", c.have, c.fit, st.settings.MinScore, c.want)
+		}
+	}
+}
+
+func TestAutopilotPause(t *testing.T) {
+	u := &identity.User{ID: uuid.New()}
+	given := time.Now()
+	st := &fakeAppStore{userID: u.ID, settings: &application.Settings{Level: application.LevelAutonomous, MinScore: 60, DailyLimit: 5, Mandate: &given}}
+	srv := settingsServer(st, views.Features{})
+	postForm(srv.autopilotPause, u, url.Values{"on": {"1"}}, nil)
+	if st.settings.Paused == nil || st.settings.Mandate == nil || !st.settings.On() {
+		t.Fatalf("paused = %+v", st.settings)
+	}
+	if body := getPage(srv.autopilotPage, u, "/autopilot", nil).Body.String(); !strings.Contains(body, `data-autopilot="paused"`) {
+		t.Error("the page does not show the pause")
+	}
+	postForm(srv.autopilotPause, u, url.Values{"on": {"0"}}, nil)
+	if st.settings.Paused != nil {
+		t.Fatal("still paused")
+	}
+}
+
+func TestOldSettingsPagesRedirect(t *testing.T) {
+	u := &identity.User{ID: uuid.New()}
+	srv := settingsServer(&fakeAppStore{userID: u.ID}, views.Features{})
+	for section, want := range map[string]string{"search": "/autopilot", "automation": "/autopilot", "integrations": "/settings/connections"} {
+		if rec := getPage(srv.settingsPage, u, "/", map[string]string{"section": section}); rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != want {
+			t.Errorf("%s: %d %s", section, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	// Without anything to connect there is no such page.
+	for _, section := range []string{"connections", "nonsense"} {
+		if rec := getPage(srv.settingsPage, u, "/", map[string]string{"section": section}); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: %d, want 404", section, rec.Code)
+		}
+	}
+}
+
+func TestConnectionsRunner(t *testing.T) {
+	u := &identity.User{ID: uuid.New()}
+	st := &fakeAppStore{userID: u.ID, settings: &application.Settings{Level: application.LevelApprove, MinScore: 80, DailyLimit: 5}}
+	on := views.Features{HomeRunner: true}
+	srv := settingsServer(st, on)
+	form := url.Values{"runner_choice": {"home_runner"}}
+	if rec := postForm(with(on, srv.connectionsSave), u, form, nil); rec.Code != http.StatusSeeOther || st.settings.RunnerChoice != application.RunnerHomeRunner ||
+		st.settings.Level != application.LevelApprove || st.settings.MinScore != 80 {
+		t.Fatalf("%d %+v", rec.Code, st.settings)
+	}
+	// The key is shown in the answer itself, never in a URL.
+	if rec := postForm(with(on, srv.runnerToken), u, nil, nil); rec.Code != http.StatusOK || rec.Header().Get("Location") != "" || len(st.tokenHash) != 32 {
+		t.Fatalf("runnerToken = %d, location %q", rec.Code, rec.Header().Get("Location"))
+	}
+	// Switched off (ADR 0034) there is no key and no choice of it, and the page says why applications wait.
+	off := views.Features{Mailbox: true}
+	srv.Features = off
+	if rec := postForm(with(off, srv.runnerToken), u, nil, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("runnerToken switched off = %d, want 404", rec.Code)
+	}
+	if rec := postForm(with(off, srv.connectionsSave), u, form, nil); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("saving a runner that is switched off = %d, want 422", rec.Code)
+	}
+	if body := getPage(with(off, srv.settingsPage), u, "/", map[string]string{"section": "connections"}).Body.String(); !strings.Contains(body, views.T(t.Context(), "profile.runner.off.home_runner")) {
+		t.Error("a runner that is switched off is not explained")
+	}
+}
+
+func TestConnectionsEasyApply(t *testing.T) {
+	u := &identity.User{ID: uuid.New()}
+	st := &fakeAppStore{userID: u.ID, settings: &application.Settings{Level: application.LevelApprove, MinScore: 80, DailyLimit: 5}}
+	accounts := &fakePortalsService{adminEnabled: true, accounts: []portals.AccountView{{Portal: portals.PortalLinkedIn, Status: portals.StatusActive, DailyLimit: 5}}}
+	on := views.Features{EasyApply: true}
+	srv := settingsServer(st, on)
+	srv.Portals = accounts
+	body := getPage(with(on, srv.settingsPage), u, "/", map[string]string{"section": "connections"}).Body.String()
+	for _, want := range []string{`name="easy_apply_enabled"`, `name="easy_apply_terms_accepted"`, "LinkedIn", `name="disconnect_portal"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	form := url.Values{"easy_apply_enabled": {"on"}}
+	if rec := postForm(with(on, srv.connectionsSave), u, form, nil); rec.Code != http.StatusUnprocessableEntity || st.settings.EasyApplyEnabled {
+		t.Fatalf("without the terms: %d %+v", rec.Code, st.settings)
+	}
+	form.Set("easy_apply_terms_accepted", "on")
+	form.Set("portal_limit_linkedin", "7")
+	if rec := postForm(with(on, srv.connectionsSave), u, form, nil); rec.Code != http.StatusSeeOther || !st.settings.EasyApplyEnabled || st.settings.EasyApplyTermsAcceptedAt == nil ||
+		accounts.dailyLimits[portals.PortalLinkedIn] != 7 {
+		t.Fatalf("with the terms: %d %+v %v", rec.Code, st.settings, accounts.dailyLimits)
+	}
+	postForm(with(on, srv.connectionsSave), u, url.Values{"disconnect_portal": {"linkedin"}}, nil)
+	if len(accounts.disconnected) != 1 || accounts.disconnected[0] != "linkedin" {
+		t.Fatalf("disconnected = %v", accounts.disconnected)
+	}
+}
+
+type mailboxSvc struct {
+	fakeTrackingSvc
+	port int
+}
+
+func (m *mailboxSvc) SaveMailbox(_ context.Context, _ uuid.UUID, _ string, port int, _ bool, _, _ string, _ bool) error {
+	m.port = port
+	return nil
+}
+
+func TestConnectionsMailbox(t *testing.T) {
+	u := &identity.User{ID: uuid.New()}
+	on := views.Features{Mailbox: true}
+	srv, box := settingsServer(&fakeAppStore{userID: u.ID}, on), &mailboxSvc{}
+	srv.Tracking = box
+	form := url.Values{"mailbox_host": {"imap.example.org"}, "mailbox_username": {"max"}, "mailbox_port": {"99999"}}
+	if rec := postForm(with(on, srv.connectionsSave), u, form, nil); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `value="99999"`) || box.port != 0 {
+		t.Fatalf("invalid port: %d", rec.Code)
+	}
+	form.Set("mailbox_port", "")
+	if rec := postForm(with(on, srv.connectionsSave), u, form, nil); rec.Code != http.StatusSeeOther || box.port != 993 {
+		t.Fatalf("save: %d, port %d", rec.Code, box.port)
+	}
+}
+
+func TestMailboxState(t *testing.T) {
+	at := time.Now()
+	for _, c := range []struct {
+		mb   tracking.MailboxAccount
+		want string
+	}{
+		{tracking.MailboxAccount{}, ""},
+		{tracking.MailboxAccount{Host: "imap.example.org", Enabled: true}, "waiting"},
+		{tracking.MailboxAccount{Host: "imap.example.org", Enabled: true, LastCheckedAt: &at}, "ok"},
+		{tracking.MailboxAccount{Host: "imap.example.org", Enabled: true, LastCheckedAt: &at, LastError: "auth"}, "failed"},
+	} {
+		if got, _ := mailboxState(t.Context(), c.mb); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.mb, got, c.want)
+		}
+	}
+}
