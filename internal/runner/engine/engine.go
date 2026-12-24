@@ -64,9 +64,22 @@ type Question struct {
 	MaxLength int    `json:"max_length,omitempty"`
 }
 
+// PlainLabel is a field label without the example the extraction adds from the placeholder; the example alone when the
+// field has no other text.
+func PlainLabel(label string) string {
+	name, example, ok := strings.Cut(label, "(placeholder:")
+	if !ok {
+		return strings.TrimSpace(label)
+	}
+	if name = strings.TrimSpace(strings.TrimRight(name, "| ")); name != "" {
+		return name
+	}
+	return strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(example), ")"))
+}
+
 // FieldQuestion asks for the value of a form field.
 func FieldQuestion(f browser.Field) Question {
-	q := Question{Kind: "field", FieldID: f.ID, Label: cmp.Or(f.Label, f.Name), Input: f.Kind, Hint: f.Hint, Section: f.Section,
+	q := Question{Kind: "field", FieldID: f.ID, Label: cmp.Or(PlainLabel(f.Label), f.Name), Input: f.Kind, Hint: f.Hint, Section: f.Section,
 		Required: f.Required, MaxLength: f.MaxLength}
 	if f.Invalid && f.Error != "" && !strings.Contains(f.Hint, f.Error) {
 		q.Hint = strings.TrimSpace(f.Error + " " + f.Hint)
