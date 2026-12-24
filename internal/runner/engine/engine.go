@@ -206,10 +206,13 @@ func (e *Engine) clock() time.Time {
 // that matches neither parks the run: a click whose effect is unclear must never bypass the submit register.
 var finalRx = regexp.MustCompile(`(?i)\b(submit|send|apply|senden|bewerben)\b|absenden|abschicken|einreichen`)
 
-// confirmRx recognizes a confirmation page.
-var confirmRx = regexp.MustCompile(`(?i)thank you for (your )?appl|application (has been )?(received|submitted|sent)|` +
-	`vielen dank für (ihre|deine) bewerbung|bewerbung (ist )?(eingegangen|erhalten|versendet|übermittelt)|` +
-	`we have received your application|wir haben (ihre|deine) bewerbung erhalten`)
+// confirmRx recognizes a confirmation page. "was not submitted" does not match: nothing may stand in between.
+var confirmRx = regexp.MustCompile(`(?i)thank(s| you)( (so|very) much)? for (submitting )?(your )?appl(ying|ication)|` +
+	`application (has been |have been |was |is )?(successfully )?(received|submitted|sent|complete)\b|` +
+	`(we have|we've|we) (successfully )?received your (job )?application|successfully (applied|submitted)|` +
+	`(vielen dank|danke|dankeschön|herzlichen dank) für (ihre|deine|die|eure) (online-?)?bewerbung|` +
+	`bewerbung (wurde |ist |war )?(erfolgreich )?(bei uns )?(eingegangen|erhalten|versendet|verschickt|übermittelt|gesendet|abgeschickt|abgesendet)|` +
+	`(wir haben|haben) (ihre|deine) (online-?)?bewerbung (erfolgreich )?erhalten`)
 
 // Run fills the application on page p (already at the employer's form) and submits it.
 func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
@@ -592,8 +595,16 @@ func (e *Engine) refusal(before, st *browser.State, btn browser.Button, stopped 
 	return strings.Join(labels[:min(len(labels), 10)], ", ")
 }
 
-// refusalRx finds messages that say something is missing or wrong; other alerts are no refusal.
-var refusalRx = regexp.MustCompile(`(?i)error|fehler|required|erforderlich|pflicht|invalid|ungültig|please|bitte|not (been )?(sent|submitted)|nicht (gesendet|übermittelt)|fail|must|muss|missing|fehlt|try again|erneut`)
+// refusalRx finds messages that say something is missing or wrong. They free the form for another submit, so vague
+// ones ("please check your mail") do not count: better an unclear submit than a second one.
+var refusalRx = regexp.MustCompile(`(?i)\b(error|required|missing|invalid|incorrect|failed|not valid|try again|must (be|not|have|contain|select|enter|upload|accept|agree))\b|` +
+	`\bplease (enter|fill|select|choose|upload|attach|provide|complete|correct|accept|agree|tick|specify|add|answer)\b|` +
+	`\b(not|n't) (been )?(sent|submitted)\b|\b(fehler\w*|erforderlich|pflichtfeld\w*|fehlt|fehlen|ungültig\w*|fehlgeschlagen|erneut versuchen)\b|` +
+	`\bbitte .*(ausfüllen|auswählen|wählen|hochladen|eingeben|angeben|akzeptieren|bestätigen|zustimmen|korrigieren)\b|` +
+	`\bnicht (gesendet|übermittelt|abgeschickt)\b`)
+
+// takenRx finds messages that say the application arrived, whatever else they ask for.
+var takenRx = regexp.MustCompile(`(?i)\bthank(s| you)\b|\bsuccess(ful(ly)?)?\b|\b(has|have) been (received|submitted|sent)\b|\b(danke|vielen dank|erfolgreich|eingegangen|erhalten)\b`)
 
 // newErrors are the messages of the page that were not there before the click and say something is wrong.
 func newErrors(before, after *browser.State) []string {
@@ -606,7 +617,7 @@ func newErrors(before, after *browser.State) []string {
 	var out []string
 	for _, f := range after.Frames {
 		for _, m := range f.Errors {
-			if !old[m] && refusalRx.MatchString(m) {
+			if !old[m] && refusalRx.MatchString(m) && !takenRx.MatchString(m) {
 				out = append(out, m)
 			}
 		}
