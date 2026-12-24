@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// stated is the applicant with every statement given.
-var stated = []string{"statement.relatives=none", "statement.public_office=none", "statement.restrictions=none", "statement.side_jobs=none", "statement.recording=yes",
+// allStated is the applicant with every statement given.
+var allStated = []string{"statement.relatives=none", "statement.public_office=none", "statement.restrictions=none", "statement.side_jobs=none", "statement.recording=yes",
 	"statement.checks=agree", "statement.working_time=full_time", "statement.contract=permanent", "statement.clearance=none", "statement.military=done"}
 
 func TestStatements(t *testing.T) {
@@ -89,7 +89,7 @@ func TestStatements(t *testing.T) {
 		{"Are you authorized to work full time in Germany?", yn, "Yes", nil}, // a work permit
 	}
 	for i := range cases {
-		cases[i].changes = append(append([]string{}, stated...), cases[i].changes...)
+		cases[i].changes = append(append([]string{}, allStated...), cases[i].changes...)
 	}
 	check(t, cases)
 	// Silence is never an answer: without the statement nothing of the kind is said.
@@ -104,8 +104,19 @@ func TestStatements(t *testing.T) {
 	}
 }
 
+// Without the statement the question is the user's, not one for the language model.
+func TestStatementsNeverReachTheModel(t *testing.T) {
+	k := applicant()
+	k.Assist = true
+	for _, l := range []string{"Do you have relatives who work for us?", "May we record the interview?", "Do you agree to a background check?", "Do you have a side job?", "What kind of employment do you prefer?"} {
+		if _, ok := forModel(k, 0, Question{Label: l, Input: "text", Required: true}); ok {
+			t.Errorf("%q would go to the model", l)
+		}
+	}
+}
+
 func TestStatementBoxes(t *testing.T) {
-	k := with(stated...)
+	k := with(allStated...)
 	for _, c := range []struct {
 		q    Question
 		want string

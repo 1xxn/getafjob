@@ -28,8 +28,8 @@ type Statements struct {
 	// Relatives: none means that no relative, partner or close friend works for an employer they apply to or for one
 	// of its business partners.
 	Relatives string `json:"relatives,omitempty"`
-	// PublicOffice: none means that neither they nor a close relative holds a public office or a post at a public
-	// authority, or did in the last five years.
+	// PublicOffice: none means that neither they nor a close relative holds a public office or works for a public
+	// authority or a state-owned company, or did in the last five years.
 	PublicOffice string `json:"public_office,omitempty"`
 	// Restrictions: none means that no non-compete or other agreement limits a new job.
 	Restrictions string `json:"restrictions,omitempty"`

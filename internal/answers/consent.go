@@ -115,7 +115,7 @@ func ClassifyConsent(q Question) Consent {
 		len(options) == 1 && yesRx.MatchString(folded(options[0])) && strings.HasPrefix(text, "i understand ") && !privacy && !truth && !demandRx.MatchString(text),
 		purposeRx.MatchString(text) && has(text, `^i (understand|acknowledge)\b`) && !bindRx.MatchString(text) && !truth:
 		return ConsentNotice
-	case !privacy && !terms && !truth, !agree && !privacy && !(terms && box):
+	case !privacy && !terms && !truth, !agree && !privacy && (!terms || !box):
 		return ConsentNone
 	case privacy:
 		return ConsentPrivacy

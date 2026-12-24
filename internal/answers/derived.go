@@ -35,13 +35,17 @@ func (d Derived) Solve(_ context.Context, k Knowledge, qs []Question) ([]*Answer
 	p := newPerson(k, now)
 	p.page = qs
 	out := make([]*Answer, len(qs))
+	var prev Question // the one before, with its answer
+	var before *Answer
 	for i, q := range qs {
-		if i > 0 && out[i-1] != nil {
-			if out[i] = p.followUp(q, qs[i-1], out[i-1]); out[i] != nil {
-				continue
-			}
+		var a *Answer
+		if before != nil {
+			a = p.followUp(q, prev, before)
 		}
-		out[i] = p.derive(q)
+		if a == nil {
+			a = p.derive(q)
+		}
+		out[i], prev, before = a, q, a
 	}
 	return out, nil
 }
