@@ -67,6 +67,9 @@ type Question struct {
 func FieldQuestion(f browser.Field) Question {
 	q := Question{Kind: "field", FieldID: f.ID, Label: cmp.Or(f.Label, f.Name), Input: f.Kind, Hint: f.Hint, Section: f.Section,
 		Required: f.Required, MaxLength: f.MaxLength}
+	if f.Invalid && f.Error != "" && !strings.Contains(f.Hint, f.Error) {
+		q.Hint = strings.TrimSpace(f.Error + " " + f.Hint)
+	}
 	for _, o := range f.Options {
 		if l := strings.TrimSpace(o.Label); l != "" {
 			q.Options = append(q.Options, l)
@@ -157,10 +160,14 @@ type Engine struct {
 	// application leaves no data with the employer.
 	FillBeforeAsk bool
 	now           func() time.Time
-	page          int             // form page of the last Run; Run continues there after the user answers
-	asked         string          // kind of the question the last Run ended with; the user may have moved the page on
-	bounces       int             // submits the form refused
-	refused       map[string]bool // fields whose value the form refused in the last submit, by fieldKey
+	page          int                         // form page of the last Run; Run continues there after the user answers
+	asked         string                      // kind of the question the last Run ended with; the user may have moved the page on
+	bounces       int                         // submits the form refused
+	refused       map[string]bool             // fields whose value the form refused in the last submit, by fieldKey
+	bad           map[string][]string         // values fields did not take, by fieldKey
+	options       map[string][]browser.Option // what lists offered once they were open, by fieldKey
+	shown         map[string]string           // what fields showed after filling, by fieldKey
+	handed        bool                        // the user had the page: what stands in a field may be theirs
 }
 
 // errBounced sends the loop back to the page after the form refused the submit.
@@ -259,7 +266,7 @@ func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
 		}
 		if e.asked != "" {
 			check := e.asked == "captcha"
-			e.asked = ""
+			e.asked, e.handed, e.bad = "", true, nil
 			if sent, confirmed := e.sentMeanwhile(p, st, check); sent {
 				return e.Coord.Submitted(ctx, confirmed, browser.Effect{})
 			}
@@ -267,34 +274,12 @@ func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
 		if qs := captcha(st); len(qs) > 0 && len(st.Fields()) == 0 { // a check in front of the form
 			return e.ask(ctx, qs)
 		}
-		if qs := securityCode(st); len(qs) > 0 {
-			return e.ask(ctx, qs)
-		}
-		plan, qs, err := e.plan(ctx, st)
+		st, plan, qs, err := e.fillPage(ctx, p, page, st, dialogs)
 		if err != nil {
 			return err
 		}
 		if len(qs) > 0 {
-			// Fill what is known first, so the user sees a nearly complete form and answers only the rest (#196).
-			// A failed fill does not matter here: the page is planned and filled again after the answers.
-			if e.FillBeforeAsk && len(plan.Values) > 0 {
-				if filledSt, filled, err := e.Exec.Fill(st, plan); err == nil {
-					_ = e.checkpoint(ctx, p, page, StepExecute, filledSt, filled, nil, dialogs)
-				}
-			}
 			return e.ask(ctx, qs)
-		}
-		if err := e.checkpoint(ctx, p, page, StepPlan, st, nil, nil, dialogs); err != nil {
-			return err
-		}
-		st, filled, err := e.Exec.Fill(st, plan)
-		if err != nil {
-			e.log().WarnContext(ctx, "run step failed", "step", StepExecute, "page", page)
-			return e.park(ctx, p, fmt.Sprintf("fill: %v", err))
-		}
-		e.log().InfoContext(ctx, "run step", "step", StepExecute, "page", page, "filled_count", len(filled))
-		if err := e.checkpoint(ctx, p, page, StepExecute, st, filled, nil, dialogs); err != nil {
-			return err
 		}
 		// The CAPTCHA comes last: everything else is filled in, and its token is only good for a short time.
 		if qs := e.humanCheck(p, st); len(qs) > 0 {
@@ -327,49 +312,219 @@ func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
 	return e.park(ctx, p, fmt.Sprintf("more than %d form pages", maxPages))
 }
 
-// plan asks the planner and, for what it leaves open, the server. Fields the form refused in the last submit count as
-// open; a value of ours it refused goes straight to the user with the form's own message.
-func (e *Engine) plan(ctx context.Context, st *browser.State) (executor.Plan, []Question, error) {
-	plan, qs, err := e.Planner.Plan(ctx, st)
-	if err != nil {
-		return plan, qs, err
+// maxRounds bounds how often a page is planned again because filling it showed something new.
+const maxRounds = 5
+
+// fillPage plans and fills a form page until nothing new turns up: answers can show further fields, and a list is only
+// known once it is open. No field stops the others. One that does not take its value stays empty when it is optional;
+// a required one goes back to the planner and the server with what it offers, then to the user. It returns the filled
+// page and the questions that are left.
+func (e *Engine) fillPage(ctx context.Context, p *rod.Page, page int, st *browser.State, dialogs *browser.Dialogs) (
+	*browser.State, executor.Plan, []Question, error,
+) {
+	for round := 1; ; round++ {
+		e.addOptions(st)
+		plan, qs, err := e.plan(ctx, st)
+		if err != nil {
+			return st, plan, nil, err
+		}
+		if round < maxRounds && e.readOptions(st, qs) {
+			if st, err = st.Refresh(); err != nil {
+				return st, plan, nil, err
+			}
+			continue // the choices may already say enough to answer
+		}
+		if len(qs) > 0 && (!e.FillBeforeAsk || len(plan.Values) == 0) {
+			return st, plan, qs, nil
+		}
+		if err := e.checkpoint(ctx, p, page, StepPlan, st, nil, nil, dialogs); err != nil {
+			return st, plan, nil, err
+		}
+		next, filled, err := e.Exec.Fill(st, plan)
+		var failed executor.Failures
+		if err != nil && !errors.As(err, &failed) {
+			e.log().WarnContext(ctx, "run step failed", "step", StepExecute, "page", page)
+			return st, plan, nil, e.park(ctx, p, fmt.Sprintf("fill: %v", err))
+		}
+		e.log().InfoContext(ctx, "run step", "step", StepExecute, "page", page, "filled_count", len(filled), "failed_count", len(failed))
+		if err := e.checkpoint(ctx, p, page, StepExecute, next, filled, nil, dialogs); err != nil {
+			return st, plan, nil, err
+		}
+		more := e.remember(st, next, filled, failed) || newFields(st, next)
+		st = next
+		if !more {
+			return st, plan, qs, nil
+		}
+		if round >= maxRounds {
+			for _, x := range failed {
+				if f, ok := st.Field(x.Value.FieldID); ok && f.Required && !asks(qs, f.ID) {
+					qs = append(qs, OpenQuestion(f))
+				}
+			}
+			return st, plan, qs, nil
+		}
 	}
+}
+
+// remember keeps what filling a page showed and reports whether it has to be planned again.
+func (e *Engine) remember(before, after *browser.State, filled []executor.Filled, failed executor.Failures) bool {
+	if e.shown == nil {
+		e.shown = map[string]string{}
+	}
+	if e.bad == nil {
+		e.bad = map[string][]string{}
+	}
+	again := false
+	for _, x := range filled {
+		f, ok := after.Field(x.FieldID)
+		if !ok {
+			continue
+		}
+		e.shown[fieldKey(f)] = f.Value
+		if x.Value.Text != "" && f.Value == "" && x.Shown != "" && len(x.Value.Files) == 0 { // the page took it away again
+			e.bad[fieldKey(f)] = append(e.bad[fieldKey(f)], valueText(x.Value))
+			again = true
+		}
+	}
+	for _, x := range failed {
+		f, ok := before.Field(x.Value.FieldID)
+		if !ok {
+			continue
+		}
+		k := fieldKey(f)
+		if len(x.Options) > 0 && len(f.Options) == 0 && len(e.options[k]) == 0 {
+			e.keepOptions(k, x.Options) // the planner may know another word for the value
+		} else {
+			e.bad[k] = append(e.bad[k], valueText(x.Value))
+		}
+		again = true
+	}
+	return again
+}
+
+func (e *Engine) keepOptions(key string, labels []string) {
+	if e.options == nil {
+		e.options = map[string][]browser.Option{}
+	}
+	opts := make([]browser.Option, len(labels))
+	for i, l := range labels {
+		opts[i].Label = l
+	}
+	e.options[key] = opts
+}
+
+// addOptions completes the lists of a page with what they offered when they were open.
+func (e *Engine) addOptions(st *browser.State) {
+	for _, fr := range st.Frames {
+		for i, f := range fr.Fields {
+			if f.Kind == "combobox" && len(f.Options) == 0 {
+				fr.Fields[i].Options = e.options[fieldKey(f)]
+			}
+		}
+	}
+}
+
+// readOptions opens the lists that are asked about, once each, and reports whether one had something to offer.
+func (e *Engine) readOptions(st *browser.State, qs []Question) bool {
+	if e.Exec == nil {
+		return false
+	}
+	found := false
+	for _, q := range qs {
+		f, ok := st.Field(q.FieldID)
+		if !ok || f.Kind != "combobox" || len(f.Options) > 0 {
+			continue
+		}
+		if _, known := e.options[fieldKey(f)]; known {
+			continue
+		}
+		labels := e.Exec.Options(st, f.ID)
+		e.keepOptions(fieldKey(f), labels)
+		found = found || len(labels) > 0
+	}
+	return found
+}
+
+// newFields reports whether a page has fields that were not there before.
+func newFields(before, after *browser.State) bool {
+	old := map[string]bool{}
+	for _, f := range before.Fields() {
+		old[fieldKey(f)] = true
+	}
+	return slices.ContainsFunc(after.Fields(), func(f browser.Field) bool { return !old[fieldKey(f)] })
+}
+
+func asks(qs []Question, id string) bool {
+	return slices.ContainsFunc(qs, func(q Question) bool { return q.FieldID == id })
+}
+
+func valueText(v executor.Value) string {
+	return strings.Join(append(append([]string{v.Text}, v.Options...), v.Files...), "\x00")
+}
+
+// plan asks the planner and, for what it leaves open, the server. Values a field did not take are not tried again. A
+// value of ours the form refused after the submit goes straight to the user with the form's own message.
+func (e *Engine) plan(ctx context.Context, st *browser.State) (executor.Plan, []Question, error) {
 	refused := e.refused
 	e.refused = nil
 	tried := map[string]bool{} // refused fields we had a value for
-	for _, v := range plan.Values {
-		if f, ok := st.Field(v.FieldID); ok && refused[fieldKey(f)] {
-			tried[fieldKey(f)] = true
-		}
-	}
-	var extra, mine []Question
-	for _, f := range st.Fields() {
-		k := fieldKey(f)
-		if !refused[k] || slices.ContainsFunc(qs, func(q Question) bool { return q.FieldID == f.ID }) {
-			continue
-		}
-		if tried[k] {
-			mine = append(mine, FieldQuestion(f))
-		} else {
-			extra = append(extra, FieldQuestion(f))
-		}
-	}
-	if e.resolve(ctx, st, append(slices.Clone(qs), extra...)) {
-		if plan, qs, err = e.Planner.Plan(ctx, st); err != nil {
+	var mine []Question
+	for first := true; ; first = false {
+		plan, qs, err := e.Planner.Plan(ctx, st)
+		if err != nil {
 			return plan, qs, err
 		}
-	}
-	plan.Values = slices.DeleteFunc(plan.Values, func(v executor.Value) bool {
-		f, ok := st.Field(v.FieldID)
-		return ok && tried[fieldKey(f)]
-	})
-	for _, q := range extra {
-		if !slices.ContainsFunc(plan.Values, func(v executor.Value) bool { return v.FieldID == q.FieldID }) &&
-			!slices.ContainsFunc(qs, func(o Question) bool { return o.FieldID == q.FieldID }) {
+		has := map[string]bool{}
+		plan.Values = slices.DeleteFunc(plan.Values, func(v executor.Value) bool {
+			f, ok := st.Field(v.FieldID)
+			if !ok {
+				return false // a toggle button
+			}
+			k := fieldKey(f)
+			switch {
+			case first && refused[k] && !e.keep(f, v):
+				tried[k] = true
+				q := OpenQuestion(f)
+				q.Required = true
+				mine = append(mine, q)
+				return true
+			case tried[k], slices.Contains(e.bad[k], valueText(v)):
+				return true
+			case IsSecurityCode(f) && v.Source != "input": // never a stored one
+				return true
+			case e.keep(f, v):
+				has[f.ID] = true
+				return true
+			}
+			has[f.ID] = true
+			return false
+		})
+		qs = slices.DeleteFunc(qs, func(q Question) bool {
+			f, ok := st.Field(q.FieldID)
+			return ok && (tried[fieldKey(f)] || e.handed && !f.Invalid && strings.TrimSpace(f.Value) != "" && !refused[fieldKey(f)])
+		})
+		for _, f := range st.Fields() {
+			k := fieldKey(f)
+			if has[f.ID] || tried[k] || asks(qs, f.ID) || !refused[k] && !(f.Required && len(e.bad[k]) > 0) {
+				continue
+			}
+			q := OpenQuestion(f)
+			q.Required = true // whatever the form's marks say, it does not go on without
 			qs = append(qs, q)
 		}
+		if first && e.resolve(ctx, st, qs) {
+			continue
+		}
+		return plan, append(qs, mine...), nil
 	}
-	return plan, append(qs, mine...), nil
+}
+
+// keep reports a field the user changed while they had the page: their text stays.
+func (e *Engine) keep(f browser.Field, v executor.Value) bool {
+	was, filled := e.shown[fieldKey(f)]
+	now := strings.TrimSpace(f.Value)
+	return e.handed && filled && now != "" && !f.Invalid && now != strings.TrimSpace(was) && now != strings.TrimSpace(v.Text) &&
+		(f.Kind == "text" || f.Kind == "textarea" || f.Kind == "date" || f.Kind == "select")
 }
 
 // resolve lets the server answer the open field questions and reports whether the planner learned something. A
@@ -701,7 +856,7 @@ func captcha(st *browser.State) []Question {
 }
 
 var securityCodeRx = regexp.MustCompile(`(?i)security[_ -]?code|verification[_ -]?code|confirmation[_ -]?code|` +
-	`sicherheitscode|best[aä]tigungscode|verifizierungscode|einmalcode|\botp\b|one[- ]time[- ]?(password|code)|passcode`)
+	`security[_ -]?input|sicherheitscode|best[aä]tigungscode|verifizierungscode|einmalcode|\botp\b|one[- ]time[- ]?(password|code)|passcode`)
 
 // IsSecurityCode reports whether f is a one-time e-mail or SMS verification code field, which must always go to
 // the human and is never answered from the answer bank or profile rules.

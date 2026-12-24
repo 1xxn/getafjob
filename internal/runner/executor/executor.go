@@ -3,6 +3,7 @@ package executor
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -11,7 +12,8 @@ import (
 	"github.com/1xxn/getafjob/internal/runner/browser"
 )
 
-// Errors of the executor; each stops the run before or at the field concerned.
+// Errors of the executor. A value without a source stops the plan before anything is filled; the others concern one
+// field and come back as Failures.
 var (
 	ErrNoProvenance  = errors.New("value without provenance")
 	ErrFieldChanged  = errors.New("field is gone or not the planned one")
@@ -22,6 +24,44 @@ var (
 	ErrTooLong       = errors.New("value is longer than the field allows")
 	ErrNotVerified   = errors.New("field does not show the value after filling")
 )
+
+// Failure is a field that did not take its value.
+type Failure struct {
+	Value   Value
+	Options []string // what the field offers, when the value is none of it
+	Err     error
+}
+
+// Failures are the fields of a plan that did not take their values; the rest of the plan is filled.
+type Failures []Failure
+
+func (f Failures) Error() string {
+	out := make([]string, len(f))
+	for i, x := range f {
+		out[i] = fmt.Sprintf("field %q: %v", x.Value.Label, x.Err)
+	}
+	return strings.Join(out, "; ")
+}
+
+// Unwrap gives errors.Is every cause.
+func (f Failures) Unwrap() []error {
+	out := make([]error, len(f))
+	for i, x := range f {
+		out[i] = x.Err
+	}
+	return out
+}
+
+// optionError says which options a list has when none of them means the value.
+type optionError struct {
+	value   string
+	options []string
+}
+
+func (e *optionError) Error() string {
+	return fmt.Sprintf("%v: %q among %d", ErrNoOption, e.value, len(e.options))
+}
+func (e *optionError) Unwrap() error { return ErrNoOption }
 
 // Value is one planned field value.
 type Value struct {
@@ -47,6 +87,7 @@ type Filled struct {
 	Shown   string `json:"shown"` // what the field shows afterwards
 	Source  string `json:"source"`
 	Kind    string `json:"kind,omitempty"` // field kind, so a checkbox shows as yes or no
+	Value   Value  `json:"-"`              // what was planned
 }
 
 // Executor fills plans into the page of one run.
@@ -55,8 +96,9 @@ type Executor struct {
 	Wait time.Duration // per click and upload; 0: 3 s
 }
 
-// Fill checks the whole plan first (provenance, origins), then fills and verifies field by field. It stops at
-// the first error and returns what was filled so far together with the latest page state.
+// Fill checks the whole plan first (provenance, origins), then fills and verifies field by field. A field that does not
+// take its value is left empty and does not stop the others: they come back as Failures. Any other error means that
+// the page is gone or the plan is wrong. It returns what was filled together with the latest page state.
 func (x *Executor) Fill(st *browser.State, p Plan) (*browser.State, []Filled, error) {
 	for _, v := range p.Values {
 		if !ValidSource(v.Source) {
@@ -67,11 +109,26 @@ func (x *Executor) Fill(st *browser.State, p Plan) (*browser.State, []Filled, er
 		return st, nil, fmt.Errorf("%w: plan names no origin", ErrForeignOrigin)
 	}
 	var done []Filled
+	var failed Failures
 	for _, v := range p.Values {
-		var err error
-		if st, err = x.fill(st, p, v); err != nil {
-			return st, done, fmt.Errorf("field %q: %w", v.Label, err)
+		next, err := x.fill(st, p, v)
+		if err != nil {
+			fail := Failure{Value: v, Err: err}
+			var oe *optionError
+			if errors.As(err, &oe) {
+				fail.Options = oe.options
+			}
+			failed = append(failed, fail)
+			if !untouched(err) {
+				_ = st.Leave(v.FieldID)
+				if next, err = st.Refresh(); err != nil {
+					return st, done, errors.Join(failed, err)
+				}
+				st = next
+			}
+			continue
 		}
+		st = next
 		label, shown, kind := v.Label, v.Text, ""
 		if len(v.Files) > 0 {
 			shown = strings.Join(v.Files, ", ")
@@ -82,9 +139,62 @@ func (x *Executor) Fill(st *browser.State, p Plan) (*browser.State, []Filled, er
 				shown = f.Value
 			}
 		}
-		done = append(done, Filled{FieldID: v.FieldID, Label: label, Shown: shown, Source: v.Source, Kind: kind})
+		done = append(done, Filled{FieldID: v.FieldID, Label: label, Shown: shown, Source: v.Source, Kind: kind, Value: v})
+	}
+	if len(failed) > 0 {
+		return st, done, failed
 	}
 	return st, done, nil
+}
+
+// untouched reports errors from before anything happened to the field.
+func untouched(err error) bool {
+	for _, e := range []error{ErrFieldChanged, ErrForeignOrigin, ErrRefused, ErrTooLong, ErrUnsupported} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
+}
+
+// Options opens a list and reads what it offers, then closes it again; nil for lists that only fill as one types.
+func (x *Executor) Options(st *browser.State, id string) []string {
+	if _, err := st.Click(id, x.wait()); err != nil {
+		return nil
+	}
+	var out []string
+	for deadline := time.Now().Add(min(x.wait(), 1500*time.Millisecond)); len(out) == 0 && time.Now().Before(deadline); time.Sleep(150 * time.Millisecond) {
+		opts, err := st.ListOptions(id)
+		if err != nil {
+			break
+		}
+		out = realOptions(opts)
+	}
+	_ = st.Leave(id)
+	return out
+}
+
+// realOptions are the labels of a list without its messages ("No options", "Loading...").
+func realOptions(opts []browser.Option) []string {
+	var out []string
+	for _, o := range opts {
+		if l := strings.TrimSpace(o.Label); l != "" && !emptyListRx.MatchString(l) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+var emptyListRx = regexp.MustCompile(`(?i)^(no (options|results|matches)( found)?|loading.*|keine (optionen|ergebnisse|treffer).*|type to search.*|start typing.*|select(\.\.\.|…)?|please select|bitte (aus)?wählen)$`)
+
+// match finds the option for a value or one of its other forms.
+func match(v Value, options []string) (int, bool) {
+	for _, t := range append([]string{v.Text}, v.Alt...) {
+		if i, ok := Match(t, options); ok {
+			return i, true
+		}
+	}
+	return -1, false
 }
 
 func (x *Executor) wait() time.Duration {
@@ -120,29 +230,34 @@ func (x *Executor) fill(st *browser.State, p Plan, v Value) (*browser.State, err
 		if f.MaxLength > 0 && utf8.RuneCountInString(v.Text) > f.MaxLength {
 			return st, fmt.Errorf("%w: %d > %d", ErrTooLong, utf8.RuneCountInString(v.Text), f.MaxLength)
 		}
-		if !sameText(f.Value, v.Text) {
-			err = st.Type(v.FieldID, v.Text)
+		if sameValue(f.Value, v.Text) {
+			return st, nil
+		}
+		if err = st.Type(v.FieldID, v.Text); err == nil {
+			return x.verify(st, v.FieldID, v.Text, sameValue)
 		}
 	case "date":
-		if !sameText(f.Value, v.Text) {
-			err = st.SetValue(v.FieldID, v.Text)
+		if sameText(f.Value, v.Text) {
+			return st, nil
 		}
+		err = st.SetValue(v.FieldID, v.Text)
 	case "select":
-		i, ok := Match(v.Text, labels(f.Options))
+		i, ok := match(v, labels(f.Options))
 		if !ok {
-			return st, fmt.Errorf("%w: %q", ErrNoOption, v.Text)
+			return st, &optionError{v.Text, labels(f.Options)}
 		}
 		want = f.Options[i].Label
-		if !sameChoice(f.Value, want) {
-			err = st.SetValue(v.FieldID, f.Options[i].Value)
+		if sameText(f.Value, want) {
+			return st, nil
 		}
+		err = st.SetValue(v.FieldID, f.Options[i].Value)
 	case "richtext":
 		if !sameText(f.Value, v.Text) {
 			err = st.Type(v.FieldID, v.Text)
 		}
 	case "combobox":
 		if f.Value != "" && sameChoice(f.Value, v.Text) {
-			return x.verify(st, v.FieldID, v.Text, sameChoice)
+			return st, nil
 		}
 		if want, err = x.combobox(st, v); err != nil {
 			return st, err
@@ -153,26 +268,29 @@ func (x *Executor) fill(st *browser.State, p Plan, v Value) (*browser.State, err
 		if v.Text != "true" && v.Text != "false" {
 			return st, fmt.Errorf("%w: checkbox takes true or false", ErrNoOption)
 		}
-		if (f.Value == "checked") != on {
-			err = st.Choose(v.FieldID, on, x.wait())
+		if (f.Value == "checked") == on {
+			return st, nil
 		}
+		err = st.Choose(v.FieldID, on, x.wait())
 		want = map[bool]string{true: "checked", false: ""}[on]
 	case "radio":
-		i, ok := Match(v.Text, labels(f.Options))
+		i, ok := match(v, labels(f.Options))
 		if !ok {
-			return st, fmt.Errorf("%w: %q", ErrNoOption, v.Text)
+			return st, &optionError{v.Text, labels(f.Options)}
 		}
 		want = f.Options[i].Label
-		if !f.Options[i].Checked {
-			err = st.Choose(f.Options[i].ID, true, x.wait())
+		if f.Options[i].Checked {
+			return st, nil
 		}
+		err = st.Choose(f.Options[i].ID, true, x.wait())
 	case "checkbox_group":
 		want, err = x.group(st, f, v)
 	case "file":
 		want = strings.Join(v.Files, ", ")
-		if want == "" || !sameText(f.Value, want) {
-			err = st.Upload(x.Docs, v.FieldID, v.Files, x.wait())
+		if want != "" && (sameText(f.Value, want) || hasAllFiles(fr.Text, v.Files)) {
+			return st, nil // also after the widget took the file and emptied its input
 		}
+		err = st.Upload(x.Docs, v.FieldID, v.Files, x.wait())
 	default:
 		return st, fmt.Errorf("%w: %s", ErrUnsupported, f.Kind)
 	}
@@ -250,18 +368,22 @@ func (x *Executor) combobox(st *browser.State, v Value) (string, error) {
 		return "", err
 	}
 	typed := false
+	var offered []string // the whole list, before typing filters it
 	deadline := time.Now().Add(2 * x.wait())
 	for {
 		opts, err := st.ListOptions(v.FieldID)
 		if err != nil {
 			return "", err
 		}
-		if i, ok := Match(v.Text, labels(opts)); ok {
+		if i, ok := match(v, labels(opts)); ok {
 			if _, err := st.Click(opts[i].ID, x.wait()); err == nil {
 				return opts[i].Label, nil
 			} else if !errors.Is(err, browser.ErrUnknownID) && !errors.Is(err, browser.ErrNotVisible) {
 				return "", err
 			} // the list was rendered again: read it once more
+		}
+		if list := realOptions(opts); !typed && len(list) > len(offered) {
+			offered = list
 		}
 		if !typed {
 			typed = true
@@ -272,7 +394,7 @@ func (x *Executor) combobox(st *browser.State, v Value) (string, error) {
 			}
 		}
 		if time.Now().After(deadline) {
-			return "", fmt.Errorf("%w: %q among %q", ErrNoOption, v.Text, labels(opts))
+			return "", &optionError{v.Text, offered}
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
@@ -286,11 +408,35 @@ func sameText(shown, want string) bool {
 	return strings.TrimSpace(shown) == strings.TrimSpace(want)
 }
 
+// sameValue also accepts what forms make of a value while it is typed: spaces and signs in numbers, the international
+// prefix of a phone number shown in a field of its own.
+func sameValue(shown, want string) bool {
+	if sameText(shown, want) {
+		return true
+	}
+	if shown == "" {
+		return false
+	}
+	if a := plainRx.ReplaceAllString(strings.ToLower(shown), ""); a != "" && a == plainRx.ReplaceAllString(strings.ToLower(want), "") {
+		return true
+	}
+	if !strings.HasPrefix(strings.TrimSpace(want), "+") {
+		return false
+	}
+	a, b := strings.TrimLeft(notDigitRx.ReplaceAllString(shown, ""), "0"), notDigitRx.ReplaceAllString(want, "")
+	return len(a) >= 6 && strings.HasSuffix(b, a)
+}
+
+var (
+	plainRx    = regexp.MustCompile(`[\s.,()/\-]+`)
+	notDigitRx = regexp.MustCompile(`\D+`)
+)
+
 // sameChoice compares what a combobox shows with the chosen option: widgets often show a short form ("+49" for
 // "Germany +49").
 func sameChoice(shown, chosen string) bool {
 	s, c := normalize(shown), normalize(chosen)
-	return s != "" && (s == c || strings.Contains(c, s) || strings.Contains(s, c))
+	return s != "" && c != "" && (s == c || strings.Contains(" "+c+" ", " "+s+" ") || strings.Contains(" "+s+" ", " "+c+" "))
 }
 
 // toggle presses or releases a button with aria-pressed (yes/no answers as buttons).
@@ -337,7 +483,7 @@ func (x *Executor) group(st *browser.State, f browser.Field, v Value) (string, e
 	for _, o := range v.Options {
 		i, ok := Match(o, opts)
 		if !ok {
-			return "", fmt.Errorf("%w: %q", ErrNoOption, o)
+			return "", &optionError{o, opts}
 		}
 		wanted[i] = true
 	}

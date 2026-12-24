@@ -41,9 +41,21 @@ func cleanLabel(label string) string {
 }
 
 // sameQuestion compares labels the way the answer bank needs it: a mark for required fields makes no other question.
+// The server cuts long labels, so the start decides for those.
 func sameQuestion(a, b string) bool {
-	return executor.Normalize(cleanLabel(a)) == executor.Normalize(cleanLabel(b))
+	a, b = executor.Normalize(cleanLabel(a)), executor.Normalize(cleanLabel(b))
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	if a == b {
+		return true
+	}
+	cut := strings.LastIndex(a, " ")
+	return len(a) >= cutLabel && cut > 0 && strings.HasPrefix(b, a[:cut])
 }
+
+// cutLabel is safely below the length labels are cut to.
+const cutLabel = 200
 
 func readQuestion(f browser.Field) question {
 	label := numberedRx.ReplaceAllString(cleanLabel(f.Label), "")

@@ -3,6 +3,7 @@ package browser
 import (
 	"fmt"
 	"net/url"
+	"time"
 
 	"github.com/go-rod/rod/lib/proto"
 )
@@ -105,6 +106,32 @@ func (f *Frame) Origin() string {
 	}
 	return ""
 }
+
+// Leave takes the focus from a field, closes its open list and empties what was typed into it without choosing.
+func (s *State) Leave(id string) error {
+	f, err := s.FrameOf(id)
+	if err != nil {
+		return err
+	}
+	v, err := f.run(leaveJS, id)
+	if err != nil || !v.Bool() {
+		return err
+	}
+	_, err = s.Click(id, 300*time.Millisecond) // a list that stays open closes with the button that opened it
+	return err
+}
+
+// leaveJS reports whether the list of the element is still open.
+var leaveJS = `(id) => {
+  const el = (` + findJS + `)(id);
+  if (!el) return false;
+  if (el.tagName === "INPUT" && (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete")) && el.value) {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  return el.getAttribute("aria-expanded") === "true" && el.tagName !== "INPUT";
+}`
 
 // optionsJS tags the visible options of open listboxes in a frame (portals included) and returns them.
 const optionsJS = `(prefix) => {
