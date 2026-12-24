@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Backend Engineer</title></head><body>
+<h1>Backend Engineer</h1>
+<form id="app" novalidate>
+<label for="f">Full name *</label><input id="f" name="f" required>
+<label for="e">Email *</label><input id="e" name="e" type="email" required>
+<div id="more"></div><button type="submit">Submit application</button></form>
+<script>
+// After the first submit the form wants the code from an e-mail, one character per box; a wrong one empties the boxes.
+let tries = [];
+const ask = (note) => { document.getElementById("more").innerHTML = '<fieldset><legend>Security code</legend>' +
+  [0, 1, 2, 3].map((i) => `<input id="security-input-${i}" maxlength="1" size="1" aria-label="Security code character ${i + 1}">`).join("") + `</fieldset><p>${note}</p>`; };
+document.getElementById("app").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const code = [...document.querySelectorAll("[id^=security-input]")].map((e) => e.value).join("");
+  if (code) tries.push(code);
+  if (code !== "A1B2") { setTimeout(() => ask("We sent a code to your e-mail address."), 100); return; }
+  await fetch("/submit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tries: tries.join(",") }) });
+  document.body.innerHTML = "<h1>Thank you for applying</h1>";
+});
+</script></body></html>

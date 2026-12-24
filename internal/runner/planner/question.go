@@ -40,9 +40,9 @@ func cleanLabel(label string) string {
 	return strings.TrimSpace(markRx.ReplaceAllString(label, " "))
 }
 
-// sameQuestion compares labels the way the answer bank needs it: a mark for required fields makes no other question.
+// SameQuestion compares labels the way the answer bank needs it: a mark for required fields makes no other question.
 // The server cuts long labels, so the start decides for those.
-func sameQuestion(a, b string) bool {
+func SameQuestion(a, b string) bool {
 	a, b = executor.Normalize(cleanLabel(a)), executor.Normalize(cleanLabel(b))
 	if len(a) > len(b) {
 		a, b = b, a

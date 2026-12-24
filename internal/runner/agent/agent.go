@@ -350,13 +350,18 @@ func (a *Agent) RunOne(ctx context.Context, run *runnerv1.Run) error {
 			}
 			// What the user just said wins over everything known before.
 			fresh := make([]planner.Answer, 0, len(ans)+len(k.Answers))
+			code := ""
 			for _, an := range ans {
+				if isCode(c.asked, an.GetQuestion()) { // used once, never kept as an answer
+					code = strings.TrimSpace(an.GetAnswer())
+					continue
+				}
 				fresh = append(fresh, planner.Answer{ID: an.GetId(), Question: an.GetQuestion(), Answer: an.GetAnswer()})
 			}
 			if pl, ok := e.Planner.(*planner.Planner); ok {
 				k = pl.K // with the values found on the pages before
 			}
-			k.Answers = append(fresh, k.Answers...)
+			k.Answers, k.Code = append(fresh, k.Answers...), code
 			e.Planner = &planner.Planner{K: k}
 		case err == nil:
 			endState = "submitted"
@@ -586,6 +591,19 @@ func formAnswerable(qs []engine.Question) bool {
 	return len(qs) > 0
 }
 
+// isCode reports whether an answer is for a one-time code the run asked for.
+func isCode(asked []engine.Question, question string) bool {
+	for _, q := range asked {
+		if q.Kind == "security_code" && (len(asked) == 1 || planner.SameQuestion(q.Label, question)) {
+			return true
+		}
+	}
+	return false
+}
+
+// maxAsk is how many questions the gateway takes at once; the rest comes up in the next round.
+const maxAsk = 50
+
 var (
 	_ engine.Coordinator = (*coordinator)(nil)
 	_ engine.Resolver    = (*coordinator)(nil)
@@ -624,6 +642,7 @@ func (c *coordinator) CheckpointWithCookies(ctx context.Context, cp engine.Check
 }
 
 func (c *coordinator) Ask(ctx context.Context, qs []engine.Question) error {
+	qs = qs[:min(len(qs), maxAsk)]
 	c.asked = qs
 	_, err := c.client.Ask(auth(ctx, c.token), &runnerv1.AskRequest{Questions: questions(qs)})
 	return err

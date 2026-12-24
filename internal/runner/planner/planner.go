@@ -44,7 +44,7 @@ type Answer struct {
 }
 
 func (a Answer) fits(f browser.Field) bool {
-	return sameQuestion(a.Question, cmp.Or(f.Label, f.Name)) && (a.Kind == "" || a.Kind == f.Kind) &&
+	return SameQuestion(a.Question, cmp.Or(f.Label, f.Name)) && (a.Kind == "" || a.Kind == f.Kind) &&
 		(a.Section == "" || executor.Normalize(a.Section) == executor.Normalize(f.Section))
 }
 
