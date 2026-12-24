@@ -227,10 +227,11 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 	move := p.wouldMove(spots, areas)
 
 	if !office && has(r.ask, `\b(need to|have to|need|require) (to )?relocat`) {
-		if len(spots) == 0 || remoteRx.MatchString(p.jobWords) {
-			return nil, true
+		already := p.atHome(spots, areas, true)
+		if len(spots) == 0 && already != no || remoteRx.MatchString(p.jobWords) {
+			return nil, true // the same country is not the same town
 		}
-		switch p.atHome(spots, areas, true) {
+		switch already {
 		case yes:
 			v, ok := r.yesNo(false, true)
 			return derived(v, ok, basis...)

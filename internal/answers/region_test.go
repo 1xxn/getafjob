@@ -40,6 +40,8 @@ func TestPlacesFarAway(t *testing.T) {
 		{"Would you need to relocate for this role?", yn, "Yes", with("Lisbon")},
 		{"Would you need to relocate for this role?", yn, "No", with("Berlin")},
 		{"Would you need to relocate for this role?", yn, "", with("Remote")},
+		{"Would you need to relocate for this role?", yn, "Yes", with("Mexico")},
+		{"Would you need to relocate for this role?", yn, "", with("Germany")},
 		{"Do you require relocation?", "No, I don't|Yes, and I am willing to relocate|Yes, but I am not willing to relocate", "Yes, and I am willing to relocate", with("Lisbon")},
 		{"Do you require relocation?", "No, I don't|Yes, and I am willing to relocate|Yes, but I am not willing to relocate", "Yes, but I am not willing to relocate", with("Lisbon", stays...)},
 		{"Do you require relocation assistance?", yn, "", with("Lisbon")},
