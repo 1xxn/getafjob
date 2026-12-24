@@ -265,6 +265,7 @@ var formats = []struct {
 }{
 	{regexp.MustCompile(`(?i)(dd|tt)\.mm\.(yyyy|jjjj)`), "02.01.2006"},
 	{regexp.MustCompile(`(?i)dd/mm/yyyy`), "02/01/2006"},
+	{regexp.MustCompile(`(?i)dd/mm/yy\b`), "02/01/06"},
 	{regexp.MustCompile(`(?i)mm/dd/yyyy`), "01/02/2006"},
 	{regexp.MustCompile(`(?i)dd-mm-yyyy`), "02-01-2006"},
 	{regexp.MustCompile(`(?i)yyyy-mm-dd`), time.DateOnly},

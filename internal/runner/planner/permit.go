@@ -24,7 +24,7 @@ var (
 	// passportRx asks for the citizenship itself.
 	citizenRx = regexp.MustCompile(`\b(citizens?|citizenship|passport|staatsangehoerig\w*|staatsbuerger\w*|national)\b`)
 	// liveRx: where the applicant lives, moveRx: an alternative to living there.
-	liveRx = regexp.MustCompile(`\b(are|do|is|i|bist|sind|bin) (you|i|du|sie|ich|currently|presently)?\b.*\b(live|living|reside|residing|located|based|lebst|leben|wohnst|wohnen|wohnhaft|ansaessig)\b|\b(wohnst|lebst) du\b|\bi (currently )?(live|reside)\b`)
+	liveRx = regexp.MustCompile(`\b(are|do|bist|sind|bin) (you|du|sie|ich|currently|presently)\b.*\b(live|living|reside|residing|located|based|lebst|leben|wohnst|wohnen|wohnhaft|ansaessig)\b|\b(wohnst|lebst) du\b|\bi (am )?(currently )?(live|reside|based|located)\b`)
 	moveRx = regexp.MustCompile(`\b(relocat\w*|move|moving|umzieh\w*|umzuziehen|umzug|ziehen|willing|open to|plan\w*|bereit|alternativ\w*)\b`)
 	// reachRx asks for more than an address.
 	reachRx = regexp.MustCompile(`\b(citizen\w*|national|permanent|nationality|passport|time ?zone|continuously|years|export|clearance|equivalent|location that|\d+ (miles|km|minutes|kilometers))\b`)

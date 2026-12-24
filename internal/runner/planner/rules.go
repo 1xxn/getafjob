@@ -48,7 +48,7 @@ var rules = []rule{
 	r("cv", "file", `resume|\bcv\b|lebenslauf|curriculum|vitae`),
 	r("other", "file", `^(other|others|andere|anderes|sonstige\w*|weitere\w*|additional|further|zusaetzliche\w*|attachments?|anhaenge?|anlagen?|documents?|dokumente?|unterlagen|bewerbungsunterlagen)\b`),
 
-	r("preferences.talent_pool", "optin", `talent ?pool|future (\w+ )?(openings|opportunities|positions)|zukuenftige (stellen|positionen|vakanzen)`).upTo(80).anywhere().except(`e ?mail me|newsletter|job ?alert`),
+	r("preferences.talent_pool", "optin", `talent ?pool|future (\w+ )?(openings|opportunities|positions)|zukuenftige (stellen|positionen|vakanzen)`).upTo(80).anywhere().except(`e ?mail me|newsletter|job ?alert|receive updates`),
 	r("preferences.diversity", "diversity", `\b(gender|geschlecht|ethnic\w*|race|veteran|veteranstatus|transgender|disabilit\w*|behinderung|schwerbehinderung|hispanic|latino|latina|latinx|sexual orientation)\b`).upTo(80).anywhere().
 		except(`race condition|equality|gender pay|accommodat|pronoun`),
 
@@ -95,7 +95,8 @@ var rules = []rule{
 		upTo(18).except(`\b(internship program|high availability|interview|on call|shifts?|weekends?|hours|course|lessons?|training|salary|gehalt|degree|studium|graduat\w*|did you|hast du begonnen)\b`).with((*Planner).start),
 	r("work.salary_expectation", "", salaryWords).upTo(34).except(`comfortable|listed|within|aligned?|meet|negotiab|verhandelbar|on the table|current salary and|proof|history|additional (context|details|information)`).with((*Planner).salary),
 	r("work.drivers_license", "", `\bdriv\w* licen[cs]e|fuehrerschein`).upTo(14).with((*Planner).license),
-	r("work.heard_from", "", `^(how|where|from where|wie|wo|woher|wodurch|ueber welche\w*)\b.*\b(hear|heard|learn|learned|find out|find|found|find us|come across|discover\w*|aufmerksam|erfahren|gefunden|gehoert|kennst)\b.*|^(source|application source|quelle)$`).
+	r("work.heard_from", "", `^(how|where|from where)\b.*\b((hear|heard|read|find out|found out) (about|of)|(learn|learned) (about|of) (us|our|this|the)\b|(find|found|discover|come across) (us|our|this|the|about)\b|learned about [a-z0-9]+$)|`+
+		`^(wie|wo|woher|wodurch|ueber welche\w*|bzw)\b.*\b(aufmerksam|erfahren|gehoert|kennst)\b|^(wie|wo)\b.*\b(uns|stelle\w*|anzeige|job) .*\bgefunden\b|^(source|application source|quelle)$`).
 		upTo(22).except(`\b(ai|tools?|feature|bug|error|solution)\b`),
 
 	// personal details some forms ask for; empty until the user gives them

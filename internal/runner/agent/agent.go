@@ -204,6 +204,14 @@ func (a *Agent) RunOne(ctx context.Context, run *runnerv1.Run) error {
 		return c.Park(ctx, "browser: "+err.Error(), nil)
 	}
 	defer func() { _ = b.Close(context.WithoutCancel(ctx)) }()
+	if t, ok := k.LetterText(); ok {
+		if name, err := writeLetter(b, dir, k, t); err != nil {
+			a.log().WarnContext(ctx, "cover letter file not made", "run_id", run.GetRunId(), "err", err)
+		} else {
+			k.Documents = append(k.Documents, planner.Document{ID: t.ID, File: name, Kind: "cover_letter", Language: k.Language,
+				Source: planner.LetterSource(t)})
+		}
+	}
 	p, err := b.Page(proto.TargetCreateTarget{})
 	if err != nil {
 		return err
@@ -562,6 +570,25 @@ func (a *Agent) knowledge(ctx context.Context, run *runnerv1.Run, dir string) (p
 		k.Documents = append(k.Documents, planner.Document{ID: d.GetId(), File: name, Kind: d.GetKind(), Language: d.GetLanguage()})
 	}
 	return k, nil
+}
+
+// writeLetter prints the user's cover letter text into the run's documents and returns the file name.
+func writeLetter(b *browser.Browser, dir string, k planner.Knowledge, t planner.Text) (string, error) {
+	title := map[bool]string{true: "Anschreiben", false: "Cover letter"}[k.Language == "de"]
+	if name := strings.TrimSpace(k.Profile["personal.full_name"]); name != "" {
+		title += " " + name
+	}
+	pdf, err := b.LetterPDF(title, k.Language, t.Body)
+	if err != nil {
+		return "", err
+	}
+	file := safeName(strings.ReplaceAll(title, " ", "_")+".pdf", t.ID)
+	for _, d := range k.Documents {
+		if d.File == file {
+			file = t.ID + ".pdf"
+		}
+	}
+	return file, os.WriteFile(filepath.Join(dir, file), pdf, 0o600)
 }
 
 // safeName keeps a file name as the form will show it, without any path; fallback is the document ID.

@@ -291,6 +291,24 @@ func (p *Planner) text(kind string, f browser.Field) (executor.Value, bool) {
 	return executor.Value{Text: best.Body, Source: "textblock#" + best.ID}, true
 }
 
+// LetterText returns the cover letter text for which there is no file in the language of the form, so that one can be made
+// for forms that take only a file. The planner uses such a file (with the source LetterSource) for required fields only.
+func (k *Knowledge) LetterText() (Text, bool) {
+	for _, d := range k.Documents {
+		if d.Kind == "cover_letter" && (d.Language == "" || d.Language == k.Language) {
+			return Text{}, false
+		}
+	}
+	t := k.letter()
+	if t == nil || strings.TrimSpace(t.Body) == "" {
+		return Text{}, false
+	}
+	return *t, true
+}
+
+// LetterSource is the provenance of a file made from a text block.
+func LetterSource(t Text) string { return "textblock#" + t.ID }
+
 // letter returns the text block with the cover letter in the language of the form.
 func (k *Knowledge) letter() *Text {
 	var best *Text
