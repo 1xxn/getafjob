@@ -22,6 +22,14 @@ func (a AutopilotState) usedUp() bool { return a.PerMonth > 0 && a.Month >= a.Pe
 
 func (a AutopilotState) full() bool { return a.Mode == "on" && a.Limit > 0 && a.Sent >= a.Limit }
 
+// sent counts against the limit; jobs the user started count too and can go past it.
+func (a AutopilotState) sent(ctx context.Context) string {
+	if a.Sent > a.Limit {
+		return T(ctx, "autopilot.sent_over", "n", a.Sent, "limit", a.Limit)
+	}
+	return T(ctx, "autopilot.sent", "n", a.Sent, "limit", a.Limit)
+}
+
 func (a AutopilotState) tone() ui.Tone {
 	switch a.Mode {
 	case "on":
@@ -58,7 +66,7 @@ templ AutopilotLine(a AutopilotState, back string) {
 			<p class="ap-line-state">
 				@ui.StatusPill(ui.StatusProps{Label: T(ctx, "autopilot.state."+a.Mode), Tone: a.tone(), Live: a.Mode == "on" && a.Running > 0})
 				if a.Mode != "off" {
-					<span class="ap-line-count">{ T(ctx, "autopilot.sent", "n", a.Sent, "limit", a.Limit) }</span>
+					<span class="ap-line-count">{ a.sent(ctx) }</span>
 				}
 				if a.PerMonth > 0 {
 					<span class="ap-line-count" data-plan>{ T(ctx, "autopilot.plan", "n", a.Month, "limit", a.PerMonth) }</span>

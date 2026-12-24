@@ -423,6 +423,7 @@ func (tab *Tab) FullShot(name string) {
 
 func (tab *Tab) shot(name string, full bool) {
 	tab.t.Helper()
+	tab.Settle()
 	img, err := tab.Page.Timeout(actionTimeout).Screenshot(full, &proto.PageCaptureScreenshot{Format: proto.PageCaptureScreenshotFormatPng})
 	if err != nil {
 		tab.t.Errorf("screenshot %s: %v", name, err)

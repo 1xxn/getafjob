@@ -1332,6 +1332,7 @@
   "autopilot.visa.others": "Andere Länder",
   "autopilot.from_profile": "Gehalt, Kündigungsfrist und Startdatum kommen aus deinem",
   "autopilot.optional": "Das fragen nur manche Formulare",
+  "autopilot.sent_over": "{n} in den letzten 24 Stunden gesendet, Grenze {limit}",
   "statement.title": "Angaben, nach denen Firmen fragen",
   "statement.text": "Hake an, was für jede Firma stimmt, bei der du dich bewirbst. Was offen bleibt, fragt er dich.",
   "statement.relatives": "Weder Verwandte noch enge Freunde noch mein Partner oder meine Partnerin arbeiten bei einer dieser Firmen oder ihren Geschäftspartnern.",
