@@ -92,11 +92,12 @@ document.body.addEventListener("getafjob:app", () => {
 document.addEventListener("change", (e) => {
   var _a;
   const input = e.target;
-  if (!input.classList?.contains("ui-file-input")) return;
+  if (input.type !== "file") return;
   const out = input.parentElement?.querySelector("[data-file-name]");
-  if (!out) return;
-  (_a = out.dataset).empty ?? (_a.empty = out.textContent ?? "");
-  out.textContent = input.files?.[0]?.name ?? out.dataset.empty;
+  if (out) {
+    (_a = out.dataset).empty ?? (_a.empty = out.textContent ?? "");
+    out.textContent = input.files?.[0]?.name ?? out.dataset.empty;
+  }
   const form = input.form;
   if (input.files?.length && form?.hasAttribute("data-autosubmit")) {
     form.dataset.sending = "";

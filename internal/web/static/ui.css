@@ -313,7 +313,7 @@
 
 @layer layout {
   /* Signed in: navigation on the canvas, the page on one surface beside it. */
-  body.shell {
+  body:has(> .shell-side) {
     --side-w: 15rem;
     display: grid;
     grid-template-columns: var(--side-w) minmax(0, 1fr);
@@ -489,7 +489,7 @@
   }
 
   /* A task without the navigation (the setup): brand and a way out above one column. */
-  body.shell-focus {
+  body:has(> .focus-top) {
     min-height: 100dvh;
     background: var(--surface);
   }
@@ -501,7 +501,7 @@
     padding: var(--space-4) var(--space-6);
   }
 
-  .shell-focus main {
+  .focus-top ~ main {
     max-width: calc(var(--measure) + 2 * var(--space-6));
     margin: 0 auto;
     padding: clamp(var(--space-4), 6vh, var(--space-12)) var(--space-6) var(--space-16);
@@ -509,7 +509,7 @@
 
   /* Tablets: the navigation shows icons. */
   @media (min-width: 48rem) and (max-width: 68.75rem) {
-    body.shell {
+    body:has(> .shell-side) {
       --side-w: 4.5rem;
     }
 
@@ -542,7 +542,7 @@
 
   /* Phones: a slim bar on top, the five pages at the bottom. */
   @media (max-width: 47.99rem) {
-    body.shell {
+    body:has(> .shell-side) {
       --bottom-h: calc(3.75rem + env(safe-area-inset-bottom));
       display: block;
       background: var(--surface);
@@ -646,7 +646,7 @@
       padding: var(--space-3) var(--space-4);
     }
 
-    .shell-focus main {
+    .focus-top ~ main {
       padding-inline: var(--space-4);
     }
   }
@@ -3187,7 +3187,7 @@
   }
 
   /* pages without sign-in: login, invitation, sign-in link, errors */
-  body.pub {
+  body:has(> .pub-main) {
     min-height: 100dvh;
     margin: 0;
     background: var(--bg);

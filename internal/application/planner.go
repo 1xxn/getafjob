@@ -46,6 +46,11 @@ func (s *Service) planUser(ctx context.Context, u uuid.UUID) (int, error) {
 	if !cfg.AutoQueue() {
 		return 0, nil
 	}
+	if s.rating != nil {
+		if busy, err := s.rating(ctx, u); err != nil || busy {
+			return 0, err
+		}
+	}
 	counts, err := s.store.NavCounts(ctx, u)
 	if err != nil {
 		return 0, err

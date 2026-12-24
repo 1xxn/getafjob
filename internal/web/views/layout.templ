@@ -2,6 +2,7 @@ package views
 
 // Layout is the document of every page. Signed-in pages get the app shell with boosted navigation (ADR 0025);
 // the islands load once here and bind to their elements after every swap, so no page carries its own script.
+// The body has no class: a boosted link swaps only what is inside, so the stylesheet goes by the frame it finds there.
 templ Layout(p Page) {
 	<!DOCTYPE html>
 	<html
@@ -36,17 +37,13 @@ templ Layout(p Page) {
 			}
 		</head>
 		if p.UserName != "" {
-			<body
-				class={ templ.KV("shell", !p.Focus), templ.KV("shell-focus", p.Focus) }
-				data-events="1"
-				{ HX(ctx, "hx-boost:inherited", "true")... }
-			>
+			<body data-events="1" { HX(ctx, "hx-boost:inherited", "true")... }>
 				@shellPage(shellFor(ctx, p), p) {
 					{ children... }
 				}
 			</body>
 		} else {
-			<body class="pub">
+			<body>
 				<a class="skip" href="#main">{ T(ctx, "nav.skip") }</a>
 				<main id="main" tabindex="-1" class="pub-main">
 					<a class="pub-brand" href="/">

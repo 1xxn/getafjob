@@ -51,6 +51,9 @@ services:
       GETAFJOB_HOME_RUNNER_ENABLED: "true"
       GETAFJOB_NTFY_ENABLED: "true"
       GETAFJOB_MAILBOX_ENABLED: "true"
+      # New titles of a user start no search on real portals either, see worker.
+      GETAFJOB_CRAWL_INTERVAL: ${GETAFJOB_DEV_CRAWL_INTERVAL:-0}
+      GETAFJOB_WATCH_INTERVAL: ${GETAFJOB_DEV_WATCH_INTERVAL:-0}
       # Visitors can sign up, as on an open instance; the operator is invented.
       GETAFJOB_SIGNUP: ${GETAFJOB_SIGNUP:-open}
       GETAFJOB_OPERATOR_NAME: ${GETAFJOB_OPERATOR_NAME:-Max Mustermann}

@@ -284,6 +284,22 @@ func TestPlanner(t *testing.T) {
 		t.Errorf("queued jobs = %v, want to contain 101 and 102", store.queued)
 	}
 
+	// While the jobs of u1 are rated anew nothing is planned for them: the scores belong to their old wishes.
+	t.Run("waits for the ratings of new wishes", func(t *testing.T) {
+		fresh := newFakePlannerStore()
+		fresh.users, fresh.settings[u1], fresh.candidates[u1] = []uuid.UUID{u1}, store.settings[u1], store.candidates[u1]
+		busy := true
+		svc := application.NewService(fresh).WithClock(func() time.Time { return now }).
+			WithRating(func(_ context.Context, id uuid.UUID) (bool, error) { return busy && id == u1, nil })
+		if st, err := svc.Plan(t.Context()); err != nil || st.JobsPlanned != 0 {
+			t.Fatalf("planned %d, %v while rating", st.JobsPlanned, err)
+		}
+		busy = false
+		if st, err := svc.Plan(t.Context()); err != nil || st.JobsPlanned == 0 {
+			t.Fatalf("planned %d, %v after rating", st.JobsPlanned, err)
+		}
+	})
+
 	// Test candidate guards: if job 101 is excluded, planner falls back to job 102
 	t.Run("skips guarded candidate", func(t *testing.T) {
 		store2 := newFakePlannerStore()
