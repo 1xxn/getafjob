@@ -3,7 +3,7 @@ package answers
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"regexp"
 	"slices"
 	"strconv"
@@ -139,7 +139,7 @@ func (s Assisted) Solve(ctx context.Context, k Knowledge, qs []Question) ([]*Ans
 	}
 	var rep reply
 	if err := json.Unmarshal(res, &rep); err != nil {
-		return out, fmt.Errorf("language model: reply is not the JSON asked for") //nolint:errorlint // the cause would quote the reply
+		return out, errors.New("language model: reply is not the JSON asked for") // without the cause: it would quote the reply
 	}
 	asked := map[int]modelQuestion{}
 	for _, q := range in.Questions {
@@ -180,7 +180,15 @@ var (
 	addressedRx = regexp.MustCompile(`\b((if|when) (you are|you re|you|this is) .{0,15}\b(ai|llm|language model|bot|robot|automated|assistant|machine)|(ai|llm|bots?|language models?|assistants?|robots?) (must|should|please|has to|have to|reading|only)|(ignore|disregard|forget) .{0,30}(instruction\w*|prompt|rules|above|previous)|system prompt|human being|are you (a )?(human|robot|real person)|` +
 		`(do not|don t|dont|not|without|no|never|ohne|kein\w*|nicht) .{0,30}\b(use|using|help of|generated|mit hilfe|verwende\w*|benutz\w*|nutz\w*)?.{0,12}\b(ai|chatgpt|llms?|ki|gpt|generated)\b|(your|deine\w*|eigene\w*) own words|eigenen worten|write it yourself|selbst (geschrieben|formulier\w*))\b`)
 	// writeRx: the field wants sentences.
-	writeRx      = regexp.MustCompile(`\b(describe|description|tell (us|me)|explain|walk (us|me)|why|motivat\w*|excite\w*|interest\w* you|proud\w*|example|summar\w*|introduce|elaborate|share (more|details|your|a|an)|how (do|did|would|have|are) you|what (makes|attracts|interests|appeals|motivates|do you (like|think|hope|expect))|cover letter|message|beschreib\w*|erzaehl\w*|erklaer\w*|warum|weshalb|wieso|schilder\w*|beispiel|zusammenfass\w*|vorstell\w* dich|stell dich|wie (nutzt|gehst|hast|wuerdest)|was (reizt|motiviert|macht|gefaellt)|anschreiben|motivationsschreiben|nachricht)\b`)
+	writeRx = regexp.MustCompile(`\b(describe|description|tell (us|me)|explain|walk (us|me)|why|motivat\w*|excite\w*|interest\w* you|proud\w*|example|summar\w*|introduce|elaborate|share (more|details|your|a|an)|how (do|did|would|have|are) you|what (makes|attracts|interests|appeals|motivates|do you (like|think|hope|expect))|cover letter|message|beschreib\w*|erzaehl\w*|erklaer\w*|warum|weshalb|wieso|schilder\w*|beispiel|zusammenfass\w*|vorstell\w* dich|stell dich|wie (nutzt|gehst|hast|wuerdest)|was (reizt|motiviert|macht|gefaellt)|anschreiben|motivationsschreiben|nachricht)\b`)
+	// neverRx are matters the privacy notice promises to keep here, in more words than the rules need: pay, citizenship
+	// and diversity in the languages forms come in, contact for other jobs, and statements about the application.
+	neverRx = regexp.MustCompile(`\w*(gehalt|gehaelt|salar|salaer|salaire|lohn|einkommen|verguet|compensation|remunerat|brutto)\w*|\b(ral|ctc|pay|paid|income|stipend|expectativa|pretensao|sueldo|` +
+		`citizen\w*|nationals?|nationalit\w*|permanent residen\w*|residency|authori[sz]ation\w*|passport|` +
+		`divers\w*|vielfalt|inklusion|inclusion|male|female|maennlich|weiblich|non binary|categorie protette|minorit\w*|union member\w*|gewerkschaft\w*|` +
+		`by submitting|by (selecting|checking|ticking|clicking)|(is|are) true|exact phrase|secret word|code ?word|keep .{0,20}(details|data|application)|on file|text messag\w*|sms)\b`)
+	// elsewhereRx: the answer is a link, a recording or a contact, which the model never has.
+	elsewhereRx  = regexp.MustCompile(`\b(links?|linkedin|portfolio|url|loom|videos?|recording|audio|whatsapp|upload|attach\w*|foernamn|efternavn|etunimi|sukunimi|surname|nome|sobrenome|preferred (last )?name)\b`)
 	yearsAskedRx = regexp.MustCompile(`\b\d+ ?(\d+ )?(years?|jahre\w*|months?|monate\w*)\b`)
 )
 
@@ -199,6 +207,7 @@ func forModel(k Knowledge, id int, q Question) (modelQuestion, bool) {
 	case legalStatementRx.MatchString(label), idRx.MatchString(label), somebodyRx.MatchString(label), followUpRx.MatchString(label):
 	case birthRx.MatchString(label), nationalityRx.MatchString(label), titleOfRx.MatchString(label), adultRx.MatchString(label), ageRx.MatchString(label):
 	case contactLabels[fillerRx.ReplaceAllString(label, "")] != "", contactLabels[label] != "", streetRx.MatchString(label), whereRx.MatchString(label) && !writeRx.MatchString(label):
+	case neverRx.MatchString(text), neverRx.MatchString(options), elsewhereRx.MatchString(label), beyondRx.MatchString(folded(q.Label + " " + q.Hint + " " + strings.Join(q.Options, " "))):
 	case addressedRx.MatchString(text), rightsRx.MatchString(options), addressedRx.MatchString(options), sensitiveRx.MatchString(options), demographicRx.MatchString(options):
 	default:
 		m := modelQuestion{ID: id, Question: clipRunes(q.Label, maxModelLabel), Hint: clipRunes(q.Hint, maxModelLabel), Section: clipRunes(q.Section, 200),
@@ -235,7 +244,7 @@ var modelFacts = []string{"work.current_title", "work.current_employer", "work.y
 // factWords explain facts whose value means nothing alone.
 var factWords = map[string]string{"work.office_days": "most days a week in an office: ", "work.travel": "most travel in percent: ",
 	"work.willing_to_relocate": "willing to relocate: ", "work.years_total": "years of work experience: ", "work.years_relevant": "years of relevant experience: ",
-	"work.drivers_license": "driving licence: ", "work.workplace_preferred": "preferred workplace: ", "preferences.remote": "looks for remote work: "}
+	"work.drivers_license": "driving license: ", "work.workplace_preferred": "preferred workplace: ", "preferences.remote": "looks for remote work: "}
 
 func profileItems(k Knowledge) []item {
 	scrub := scrubber(k)

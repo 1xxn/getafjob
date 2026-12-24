@@ -267,11 +267,12 @@ func (s *Service) Resolve(ctx context.Context, userID, appID uuid.UUID, k Knowle
 	}
 	var out []Resolution
 	var add []Stored
-	for i, a := range found {
+	for i, q := range qs {
+		a := found[i]
 		if a == nil {
 			continue
 		}
-		r := Resolution{Index: i, Question: qs[i], Answer: *a, At: s.now()}
+		r := Resolution{Index: i, Question: q, Answer: *a, At: s.now()}
 		// A second run of the application asks the same again: one entry is enough.
 		if j := slices.IndexFunc(before, func(b Resolution) bool {
 			return b.Answer == r.Answer && b.Question.Label == r.Question.Label && b.Question.Section == r.Question.Section

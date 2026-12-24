@@ -62,7 +62,7 @@ func TestSimilar(t *testing.T) {
 		model, words        string // the value with the model and without it
 	}{
 		{"other words", "Do you own a car?", "Yes", Question{Label: "Do you have access to a vehicle?", Input: "radio", Options: yesNo}, "Yes", ""},
-		{"other order", "Do you have a forklift licence, valid today?", "No", Question{Label: "Valid forklift licence today: do you have it?", Input: "radio", Options: yesNo}, "No", "No"},
+		{"other order", "Do you have a forklift license, valid today?", "No", Question{Label: "Valid forklift license today: do you have it?", Input: "radio", Options: yesNo}, "No", "No"},
 		{"other language", "Do you work shifts?", "No", Question{Label: "Arbeiten Sie in Schichten?", Input: "radio", Options: []string{"Ja", "Nein"}}, "Nein", ""},
 		{"same words", "Do you have a CISSP certificate?", "Yes", Question{Label: "Do you have any CISSP certificate (required)?", Input: "radio", Options: yesNo}, "Yes", "Yes"},
 		{"technology", "Do you have experience with Java?", "Yes", Question{Label: "Do you have experience with JavaScript?", Input: "radio", Options: yesNo}, "", ""},

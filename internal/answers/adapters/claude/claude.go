@@ -65,7 +65,7 @@ func (c *Client) Complete(ctx context.Context, rules string, input []byte, schem
 	ctx, cancel := context.WithTimeout(ctx, totalTimeout)
 	defer cancel()
 	params := anthropic.BetaMessageNewParams{
-		Model:     anthropic.Model(c.opts.Model),
+		Model:     c.opts.Model,
 		MaxTokens: maxTokens,
 		System:    []anthropic.BetaTextBlockParam{{Text: rules}},
 		Thinking:  anthropic.BetaThinkingConfigParamUnion{OfAdaptive: &anthropic.BetaThinkingConfigAdaptiveParam{}},
@@ -110,7 +110,7 @@ func (c *Client) send(ctx context.Context, params anthropic.BetaMessageNewParams
 		c.logger.WarnContext(ctx, "language model failed", "model", c.opts.Model, "ms", took, "err", err)
 		return nil, err
 	}
-	c.logger.InfoContext(ctx, "language model used", "model", string(msg.Model), "stop", string(msg.StopReason), "ms", took,
+	c.logger.InfoContext(ctx, "language model used", "model", msg.Model, "stop", string(msg.StopReason), "ms", took,
 		"input_tokens", msg.Usage.InputTokens, "output_tokens", msg.Usage.OutputTokens,
 		"cache_read_tokens", msg.Usage.CacheReadInputTokens, "cache_write_tokens", msg.Usage.CacheCreationInputTokens)
 	return msg, nil

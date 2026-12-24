@@ -221,7 +221,7 @@ func workRights(p *person, r *reading) (*Answer, bool) {
 	if r.free() && r.asks == 0 && len(strings.Fields(ask)) > 3 && !has(ask, `^(do|are|will|would|have|can|bist|sind|hast|haben)\b`) {
 		return nil, true
 	}
-	needs := needsRx.MatchString(ask) && !(withoutRx.MatchString(ask) && mayRx.MatchString(ask))
+	needs := needsRx.MatchString(ask) && (!withoutRx.MatchString(ask) || !mayRx.MatchString(ask))
 	if v, ok := p.rightsOption(r, may); ok {
 		return derived(v, true, basis...)
 	}

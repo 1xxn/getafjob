@@ -201,8 +201,6 @@ func parseDay(s string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-var germanMonths = [...]string{"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"}
-
 // date writes a day the way the field asks for it.
 func (r *reading) date(t time.Time) string {
 	raw := strings.ToUpper(r.q.Label + " " + r.q.Hint)

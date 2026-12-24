@@ -53,6 +53,7 @@ func (p *person) atHome(spots []spot, areas []area, near bool) tri {
 				if s.code == p.city.code || near {
 					out = unknown
 				}
+			default: // too far
 			}
 		}
 		return out
@@ -209,8 +210,7 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 	move := p.wouldMove(spots, areas)
 
 	if !office && has(r.ask, `\b(need to|have to|require) relocat`) {
-		switch {
-		case p.atHome(spots, areas, true) == yes && len(spots) > 0:
+		if p.atHome(spots, areas, true) == yes && len(spots) > 0 {
 			v, ok := r.yesNo(false, true)
 			return derived(v, ok, basis...)
 		}
@@ -239,8 +239,7 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 			return derived(v, ok, basis...)
 		}
 		if office && want != optNeither {
-			switch p.officeFits(r) {
-			case unknown, no:
+			if p.officeFits(r) != yes {
 				return nil, true
 			}
 			basis = append(basis, "fact:work.office_days")

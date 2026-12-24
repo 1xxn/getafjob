@@ -212,7 +212,7 @@ func (c *comparer) sketch(label string, job Job) (sketch, bool) {
 		n := min(maxTechWords, len(ws)-i)
 		for ; n > 0; n-- {
 			key := techKey(strings.Join(ws[i:i+n], " "))
-			if _, known := sameTech[key]; (known || isTech(key)) && key != "go" && !(n == 1 && stopRx.MatchString(ws[i])) {
+			if _, known := sameTech[key]; (known || isTech(key)) && key != "go" && (n > 1 || !stopRx.MatchString(ws[i])) {
 				add("tech", key)
 				break
 			}

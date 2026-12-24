@@ -10,7 +10,7 @@ var patterns sync.Map // pattern to *regexp.Regexp
 // match returns the compiled pattern; each one is compiled once.
 func match(pattern string) *regexp.Regexp {
 	if rx, ok := patterns.Load(pattern); ok {
-		return rx.(*regexp.Regexp) //nolint:errcheck,forcetypeassert // only compiled patterns are stored
+		return rx.(*regexp.Regexp) // nothing else is stored
 	}
 	rx := regexp.MustCompile(pattern)
 	patterns.Store(pattern, rx)
