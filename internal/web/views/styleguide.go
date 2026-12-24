@@ -1,6 +1,16 @@
 package views
 
-// sgColors are the color tokens shown as swatches; styleguide.css has one .sg-<token> rule per entry.
+import (
+	"context"
+
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+func noticeOptions(ctx context.Context) []ui.Option {
+	return []ui.Option{{Value: "1", Label: T(ctx, "styleguide.s.month1")}, {Value: "3", Label: T(ctx, "styleguide.s.month3"), Selected: true, Hint: T(ctx, "styleguide.s.tooltip")}}
+}
+
+// sgColors are the color tokens shown as swatches; the stylesheet has one .sg-<token> rule per entry.
 var sgColors = []string{
 	"bg", "surface", "surface-2", "sunken", "border", "border-strong", "text", "text-2", "text-3",
 	"accent", "accent-soft", "accent-text", "on-accent", "success", "success-soft", "success-text",
@@ -11,11 +21,10 @@ var sgColors = []string{
 // sgIcons lists every symbol of static/icons.svg; TestIconSprite keeps both in sync.
 var sgIcons = []string{
 	"home", "search", "briefcase", "bookmark", "live", "inbox", "check-circle", "check", "x", "chevron-down",
-	"chevron-up", "chevron-left", "chevron-right", "arrow-up", "arrow-down", "arrow-up-down", "list", "file-text",
-	"file", "copy", "columns", "user", "users", "message", "type", "settings", "shield", "bell", "sun", "moon", "monitor",
-	"menu", "plus", "external", "more", "logout", "globe", "eye", "upload", "download", "trash", "edit", "filter",
-	"refresh", "play", "pause", "clock", "send", "compass", "alert", "info", "command", "calendar", "building",
-	"map-pin", "server", "database", "star", "lock", "ban",
+	"chevron-left", "chevron-right", "file", "copy", "user", "message", "settings", "shield", "bell", "sun",
+	"moon", "monitor", "plus", "external", "more", "logout", "globe", "upload", "download", "trash", "filter",
+	"refresh", "play", "pause", "clock", "send", "compass", "alert", "info", "calendar", "server", "database",
+	"star", "lock", "ban",
 }
 
 // SGIcons returns the icon names of the sprite, for tests.

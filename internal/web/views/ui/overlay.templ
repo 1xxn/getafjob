@@ -1,14 +1,14 @@
 package ui
 
 // Overlays use native elements and need no script: <dialog> opened with invoker commands (commandfor/command),
-// menus with the popover attribute, tooltips with CSS.
+// menus with the popover attribute.
 
-// OpenDialog returns the attributes that make a button open the dialog or drawer with this id.
+// OpenDialog returns the attributes that make a button open the dialog with this id.
 func OpenDialog(id string) templ.Attributes {
 	return templ.Attributes{"commandfor": id, "command": "show-modal", "aria-haspopup": "dialog"}
 }
 
-// CloseDialog returns the attributes that make a button close the dialog or drawer with this id.
+// CloseDialog returns the attributes that make a button close the dialog with this id.
 func CloseDialog(id string) templ.Attributes {
 	return templ.Attributes{"commandfor": id, "command": "close"}
 }
@@ -18,13 +18,11 @@ type DialogProps struct {
 	ID         string
 	Title      string
 	CloseLabel string
-	Drawer     bool // slides in from the side instead of centered
-	Start      bool // drawer on the start side (navigation) instead of the end side
 	Open       bool // start opened (e.g. re-rendering validation errors)
 }
 
 templ Dialog(p DialogProps) {
-	<dialog id={ p.ID } class={ "ui-dialog", templ.KV("ui-drawer", p.Drawer), templ.KV("ui-drawer-start", p.Drawer && p.Start) } aria-labelledby={ p.ID + "-title" } closedby="any" open?={ p.Open }>
+	<dialog id={ p.ID } class="ui-dialog" aria-labelledby={ p.ID + "-title" } closedby="any" open?={ p.Open }>
 		<header class="ui-dialog-head">
 			<h2 id={ p.ID + "-title" }>{ p.Title }</h2>
 			<button type="button" class="ui-btn ui-btn-ghost ui-btn-icon" aria-label={ p.CloseLabel } title={ p.CloseLabel } { CloseDialog(p.ID)... }>
@@ -77,14 +75,6 @@ templ MenuItem(label, href, icon string) {
 	</a>
 }
 
-// Tooltip wraps a trigger and shows Text on hover and focus; the trigger must reference ID in aria-describedby.
-templ Tooltip(id, text string) {
-	<span class="ui-tip">
-		{ children... }
-		<span role="tooltip" id={ id } class="ui-tip-text">{ text }</span>
-	</span>
-}
-
 // ToastRegion holds toasts; it is a polite live region, so new toasts are read out.
 templ ToastRegion() {
 	<div id="toasts" class="ui-toasts" aria-live="polite">
@@ -97,7 +87,7 @@ templ Toast(tone Tone, text, closeLabel string) {
 	<div class={ "ui-toast", "ui-tone-" + string(tone.or(Info)) } role={ alertRole(tone) }>
 		@Icon(alertIcon(tone.or(Info)))
 		<p>{ text }</p>
-		<button type="button" class="ui-btn ui-btn-ghost ui-btn-icon ui-toast-close" data-dismiss aria-label={ closeLabel } title={ closeLabel }>
+		<button type="button" class="ui-btn ui-btn-ghost ui-btn-icon" data-dismiss aria-label={ closeLabel } title={ closeLabel }>
 			@Icon("x")
 		</button>
 	</div>

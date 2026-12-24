@@ -354,8 +354,7 @@
     stroke: var(--on-accent);
   }
 
-  .shell-nav,
-  .side-nav ul {
+  .shell-nav {
     display: grid;
     gap: 2px;
     margin: 0;
@@ -1444,10 +1443,6 @@
   }
 
   /* tables */
-  .ui-table-wrap {
-    overflow-x: auto;
-  }
-
   .ui-table {
     width: 100%;
     border-collapse: collapse;
@@ -1473,23 +1468,8 @@
     font-weight: var(--weight-medium);
   }
 
-  .ui-table .ui-end,
   .ui-table .num {
     text-align: end;
-  }
-
-  .ui-sort {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    color: inherit;
-    text-decoration: none;
-  }
-
-  @media (max-width: 40rem) {
-    .ui-table .ui-narrow {
-      display: none;
-    }
   }
 
   /* tabs scroll sideways on phones; the open one is in view because it comes first there */
@@ -2959,6 +2939,16 @@
 
 @layer components {
   /* admin console (#183) */
+  .adm {
+    display: grid;
+    gap: var(--space-6);
+  }
+
+  .adm > section {
+    display: grid;
+    gap: var(--space-3);
+  }
+
   .adm-invite-fields {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -2972,38 +2962,18 @@
   }
 
   .adm-invite h2,
-  .set-main h2 {
+  .adm h2 {
     margin: 0;
     font-size: var(--text-lg);
   }
 
   /* A setting with a switch shows its details only while it is on (#640); hidden fields keep their values. */
-  .set-toggle-body {
-    margin: var(--space-2) 0 0 calc(1.125rem + var(--space-2));
-  }
 
-  .set-toggle:has(> .ui-check input[type="checkbox"]:not(:checked)) > .set-toggle-body {
-    display: none;
-  }
 
   /* technical settings wait behind "Advanced" with defaults that work */
-  .set-advanced {
-    padding-top: var(--space-4);
-    border-top: 1px solid var(--border);
-
-    & > summary {
-      color: var(--text-2);
-      font-weight: var(--weight-medium);
-      cursor: pointer;
-    }
-
-    &[open] > summary {
-      margin-bottom: var(--space-3);
-    }
-  }
 
   /* a part inside a settings card stays below the card's heading */
-  .set-main h3 {
+  .adm h3 {
     margin: 0;
     font-size: var(--text-md);
   }
@@ -3135,7 +3105,7 @@
   }
 
   /* the wrapper scrolls (focusable, named), not the table as on the settings pages */
-  .set-main .adm-table table {
+  .adm-table table {
     display: table;
     overflow: visible;
   }
@@ -3342,9 +3312,129 @@
     font-size: var(--text-sm);
   }
 
-  .app-narrow {
+  /* style guide (development only) */
+  .sg-grid {
+    padding: 0;
+    list-style: none;
     display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
     gap: var(--space-3);
-    max-width: 36rem;
+  }
+
+  .sg-grid li {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+  }
+
+  .sg-swatch {
+    width: 2rem;
+    height: 2rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  .sg-bg {
+    background: var(--bg);
+  }
+
+  .sg-surface {
+    background: var(--surface);
+  }
+
+  .sg-surface-2 {
+    background: var(--surface-2);
+  }
+
+  .sg-sunken {
+    background: var(--sunken);
+  }
+
+  .sg-border {
+    background: var(--border);
+  }
+
+  .sg-border-strong {
+    background: var(--border-strong);
+  }
+
+  .sg-text {
+    background: var(--text);
+  }
+
+  .sg-text-2 {
+    background: var(--text-2);
+  }
+
+  .sg-text-3 {
+    background: var(--text-3);
+  }
+
+  .sg-accent {
+    background: var(--accent);
+  }
+
+  .sg-accent-soft {
+    background: var(--accent-soft);
+  }
+
+  .sg-accent-text {
+    background: var(--accent-text);
+  }
+
+  .sg-on-accent {
+    background: var(--on-accent);
+  }
+
+  .sg-success {
+    background: var(--success);
+  }
+
+  .sg-success-soft {
+    background: var(--success-soft);
+  }
+
+  .sg-success-text {
+    background: var(--success-text);
+  }
+
+  .sg-warning {
+    background: var(--warning);
+  }
+
+  .sg-warning-soft {
+    background: var(--warning-soft);
+  }
+
+  .sg-warning-text {
+    background: var(--warning-text);
+  }
+
+  .sg-danger {
+    background: var(--danger);
+  }
+
+  .sg-danger-soft {
+    background: var(--danger-soft);
+  }
+
+  .sg-danger-text {
+    background: var(--danger-text);
+  }
+
+  .sg-info {
+    background: var(--info);
+  }
+
+  .sg-info-soft {
+    background: var(--info-soft);
+  }
+
+  .sg-info-text {
+    background: var(--info-text);
+  }
+
+  .sg-focus {
+    background: var(--focus);
   }
 }

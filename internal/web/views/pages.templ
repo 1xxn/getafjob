@@ -101,10 +101,9 @@ templ Maintenance(message string, signedOut bool) {
 templ Problem(title, text, userName string) {
 	@Layout(Page{Title: title, UserName: userName}) {
 		if userName != "" {
-			<div class="app-narrow">
-				@ui.EmptyState(ui.EmptyProps{Icon: "alert", Title: title, Text: text})
-				<p class="pub-links"><a href="/">{ T(ctx, "problem.home") }</a></p>
-			</div>
+			@ui.EmptyState(ui.EmptyProps{Icon: "alert", Title: title, Text: text}) {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "problem.home"), Href: "/"})
+			}
 		} else {
 			@pubHead("alert", title, text)
 			<p class="pub-links"><a href="/login">{ T(ctx, "problem.login") }</a></p>

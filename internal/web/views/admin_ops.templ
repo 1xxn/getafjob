@@ -194,7 +194,7 @@ templ adminDone(notice string) {
 
 templ AdminRunnersPage(d AdminRunnersData) {
 	@adminPage(d.Name, "admin.runners", "/admin/runners") {
-		<p class="app-hint">{ T(ctx, "admin.runners.intro") }</p>
+		<p class="ui-note">{ T(ctx, "admin.runners.intro") }</p>
 		if d.SharedIP > 1 {
 			<div data-shared-ip>
 				if d.HomeRunner {
@@ -235,7 +235,7 @@ templ AdminRunnersPage(d AdminRunnersData) {
 
 templ AdminSourcesPage(d AdminSourcesData) {
 	@adminPage(d.Name, "admin.sources", "/admin/sources") {
-		<p class="app-hint">{ T(ctx, "admin.sources.intro") }</p>
+		<p class="ui-note">{ T(ctx, "admin.sources.intro") }</p>
 		@adminDone(d.Notice)
 		if d.Coverage != nil {
 			@adminCoverage(*d.Coverage)
@@ -346,7 +346,7 @@ templ AdminSourcesPage(d AdminSourcesData) {
 
 templ AdminQueuePage(d AdminQueueData) {
 	@adminPage(d.Name, "admin.queue", "/admin/queue") {
-		<p class="app-hint">{ T(ctx, "admin.queue.intro") }</p>
+		<p class="ui-note">{ T(ctx, "admin.queue.intro") }</p>
 		@adminDone(d.Notice)
 		<div class="adm-table" role="region" tabindex="0" aria-label={ T(ctx, "admin.queue.table") }>
 			<table class="ui-table">
@@ -377,7 +377,7 @@ templ AdminQueuePage(d AdminQueueData) {
 		<section aria-labelledby="adm-failures">
 			<h2 id="adm-failures">{ T(ctx, "admin.queue.failures") }</h2>
 			if len(d.Failures) == 0 {
-				<p class="app-hint">{ T(ctx, "admin.queue.no_failures") }</p>
+				<p class="ui-note">{ T(ctx, "admin.queue.no_failures") }</p>
 			} else {
 				<ul class="adm-list">
 					for _, f := range d.Failures {
@@ -406,11 +406,11 @@ templ AdminQueuePage(d AdminQueueData) {
 // adminJobSystems lists the job systems on the web by tenants: those without an adapter are the ones to build next
 // (ADR 0038, #678).
 templ adminLag(l AdminLag) {
-	<section class="stack adm-lag" aria-labelledby="adm-lag">
+	<section class="stack" aria-labelledby="adm-lag">
 		<h2 id="adm-lag">{ T(ctx, "admin.lag.title") }</h2>
-		<p class="app-hint">{ T(ctx, "admin.lag.intro", "days", l.Days) }</p>
+		<p class="ui-note">{ T(ctx, "admin.lag.intro", "days", l.Days) }</p>
 		if len(l.Systems) == 0 {
-			<p class="app-hint">{ T(ctx, "admin.lag.none") }</p>
+			<p class="ui-note">{ T(ctx, "admin.lag.none") }</p>
 		} else {
 			@adminLagTable(T(ctx, "admin.lag.title"), l.Systems)
 			if len(l.Slowest) > 0 {
@@ -447,9 +447,9 @@ templ adminLagTable(label string, rows []AdminLagRow) {
 }
 
 templ adminJobSystems(s AdminJobSystems) {
-	<section class="stack adm-systems" aria-labelledby="adm-systems">
+	<section class="stack" aria-labelledby="adm-systems">
 		<h2 id="adm-systems">{ T(ctx, "admin.systems.title") }</h2>
-		<p class="app-hint">{ T(ctx, "admin.systems.intro", "crawl", s.Crawl, "time", s.At) }</p>
+		<p class="ui-note">{ T(ctx, "admin.systems.intro", "crawl", s.Crawl, "time", s.At) }</p>
 		<div class="adm-table" role="region" tabindex="0" aria-label={ T(ctx, "admin.systems.title") }>
 			<table class="ui-table">
 				<thead>
@@ -485,7 +485,7 @@ templ adminCoverage(c AdminCoverage) {
 	<section class="stack adm-coverage" aria-labelledby="adm-coverage" data-coverage={ itoa(c.Reports) }>
 		<h2 id="adm-coverage">{ T(ctx, "admin.coverage.title") }</h2>
 		if c.Reports == 0 {
-			<p class="app-hint">{ T(ctx, "admin.coverage.empty", "days", c.Days) }</p>
+			<p class="ui-note">{ T(ctx, "admin.coverage.empty", "days", c.Days) }</p>
 		} else {
 			<p>
 				if c.Indexed >= 0 {
@@ -530,7 +530,7 @@ templ AdminCrawlLive(d AdminCrawlLiveData) {
 	>
 		<h2 id="adm-live">{ T(ctx, "admin.live.title") }</h2>
 		if !d.Active {
-			<p class="app-hint">{ T(ctx, "admin.live.idle") }</p>
+			<p class="ui-note">{ T(ctx, "admin.live.idle") }</p>
 		}
 		if len(d.Jobs) > 0 {
 			<ul class="adm-list">
@@ -550,7 +550,7 @@ templ AdminCrawlLive(d AdminCrawlLiveData) {
 			</ul>
 		}
 		for _, r := range d.Runs {
-			<div class="stack adm-live-run" data-run={ r.ID }>
+			<div class="stack" data-run={ r.ID }>
 				<h3>
 					{ T(ctx, crawlRunKey(r.Kind)) + " · " + T(ctx, crawlPhaseKey(r.Phase)) }
 					if r.Stalled {
@@ -570,9 +570,9 @@ templ AdminCrawlLive(d AdminCrawlLiveData) {
 			</div>
 		}
 		if len(d.Lanes) > 0 {
-			<div class="stack adm-live-lanes">
+			<div class="stack">
 				<h3>{ T(ctx, "admin.live.lanes") }</h3>
-				<p class="app-hint">{ T(ctx, "admin.live.lanes_intro") }</p>
+				<p class="ui-note">{ T(ctx, "admin.live.lanes_intro") }</p>
 				<ul class="adm-list">
 					for _, l := range d.Lanes {
 						<li class="adm-row" data-lane={ l.Lane }>
@@ -602,7 +602,7 @@ templ AdminCrawlLive(d AdminCrawlLiveData) {
 templ adminFixedSources(rows []AdminFixedRow) {
 	<section class="stack adm-fixed" aria-labelledby="adm-fixed">
 		<h2 id="adm-fixed">{ T(ctx, "admin.fixed.title") }</h2>
-		<p class="app-hint">{ T(ctx, "admin.fixed.intro") }</p>
+		<p class="ui-note">{ T(ctx, "admin.fixed.intro") }</p>
 		<div class="adm-table" role="region" tabindex="0" aria-label={ T(ctx, "admin.fixed.title") }>
 			<table class="ui-table">
 				<thead>
