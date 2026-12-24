@@ -156,9 +156,19 @@ func TestPgstoreNotify(t *testing.T) {
 	submitAttempt(t, pool, u1, app1, now.Add(-2*time.Hour))
 	suggestion(t, pool, u1, app1, "invitation", now.Add(-1*time.Hour))
 
+	if err := db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO matches (user_id, job_id, score, decision, rules, computed_at) VALUES ($1, $2, 80, 'match', 0, now())`, u1, j1)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	stats, err := st.DailyStats(ctx, u1, now.Add(-24*time.Hour))
 	if err != nil {
 		t.Fatalf("DailyStats: %v", err)
+	}
+	if stats.NewJobs != 1 {
+		t.Errorf("stats.NewJobs = %d, want 1", stats.NewJobs)
 	}
 	if stats.SubmittedCount != 1 {
 		t.Errorf("stats.SubmittedCount = %d, want 1", stats.SubmittedCount)

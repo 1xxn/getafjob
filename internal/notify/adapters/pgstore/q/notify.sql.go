@@ -184,6 +184,25 @@ func (q *Queries) CountNeedsInputApplications(ctx context.Context, userID uuid.U
 	return column_1, err
 }
 
+const countNewFitsSince = `-- name: CountNewFitsSince :one
+SELECT count(*)::bigint
+FROM matches m
+JOIN jobs j ON j.id = m.job_id
+WHERE m.user_id = $1 AND m.decision = 'match' AND j.status = 'open' AND j.first_seen >= $2
+`
+
+type CountNewFitsSinceParams struct {
+	UserID uuid.UUID
+	Since  time.Time
+}
+
+func (q *Queries) CountNewFitsSince(ctx context.Context, arg CountNewFitsSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countNewFitsSince, arg.UserID, arg.Since)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countPendingApprovals = `-- name: CountPendingApprovals :one
 SELECT count(*)::bigint
 FROM applications

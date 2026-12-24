@@ -184,6 +184,10 @@ func (s *Store) DailyStats(ctx context.Context, userID uuid.UUID, since time.Tim
 	}
 
 	err := s.user(ctx, userID, func(qs *q.Queries) error {
+		var err error
+		if stats.NewJobs, err = qs.CountNewFitsSince(ctx, q.CountNewFitsSinceParams{UserID: userID, Since: since}); err != nil {
+			return err
+		}
 		subCount, err := qs.CountSubmissionsSince(ctx, q.CountSubmissionsSinceParams{
 			UserID:    userID,
 			StartedAt: since,
