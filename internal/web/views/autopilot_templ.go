@@ -706,7 +706,7 @@ func AutopilotPage(d AutopilotData) templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = ui.Section(ui.SectionProps{ID: "look-for", Title: T(ctx, "autopilot.look_for"), Href: "/jobs", Link: T(ctx, "autopilot.reach", "n", d.Good)}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var22), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = ui.Section(ui.SectionProps{ID: "look-for", Title: T(ctx, "autopilot.look_for"), Text: T(ctx, "autopilot.look_for_text"), Href: "/jobs", Link: T(ctx, "autopilot.reach", "n", d.Good)}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var22), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

@@ -223,7 +223,7 @@ templ AutopilotPage(d AutopilotData) {
 					@ui.Input(dailyLimit(ctx, f))
 				</div>
 			}
-			@ui.Section(ui.SectionProps{ID: "look-for", Title: T(ctx, "autopilot.look_for"), Href: "/jobs", Link: T(ctx, "autopilot.reach", "n", d.Good)}) {
+			@ui.Section(ui.SectionProps{ID: "look-for", Title: T(ctx, "autopilot.look_for"), Text: T(ctx, "autopilot.look_for_text"), Href: "/jobs", Link: T(ctx, "autopilot.reach", "n", d.Good)}) {
 				<div class="stack">
 					@lookFor(f)
 					@ui.Input(input(ctx, f, "min_salary", "number", "", 9))

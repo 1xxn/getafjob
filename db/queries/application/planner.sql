@@ -14,7 +14,8 @@ FROM applications
 WHERE user_id = $1 AND state IN ('queued', 'running', 'submitting');
 
 -- name: PlannerCandidates :many
--- Jobs the autopilot can apply to on its own: best fit first, of equal ones the newest. OFFSET 0 keeps the host from
+-- Jobs the autopilot can apply to on its own: best fit first, of equal ones the newest. The title has to be one the user
+-- looks for or close to one: a posting that only reads like the profile is for them to pick. OFFSET 0 keeps the host from
 -- being cut out of the address again for every portal.
 SELECT j.id, m.score
 FROM matches m
@@ -24,6 +25,7 @@ CROSS JOIN LATERAL (SELECT lower(coalesce(substring(coalesce(nullif(j.apply_url,
 WHERE m.user_id = $1
   AND m.score >= sqlc.arg(min_score)::smallint
   AND m.decision = 'match'
+  AND NOT m.reasons @> '[{"code": "title.none"}]'
   AND j.status = 'open'
   -- Applications by mail are never run (#159). Pages of job boards show the posting without a form, LinkedIn and
   -- Indeed take one only through Easy Apply: a run there would end without an application.
@@ -49,6 +51,7 @@ CROSS JOIN LATERAL (SELECT lower(coalesce(substring(coalesce(nullif(j.apply_url,
 WHERE m.user_id = $1
   AND m.score >= sqlc.arg(min_score)::smallint
   AND m.decision = 'match'
+  AND NOT m.reasons @> '[{"code": "title.none"}]'
   AND j.status = 'open'
   -- Applications by mail are never run (#159). Pages of job boards show the posting without a form, LinkedIn and
   -- Indeed take one only through Easy Apply: a run there would end without an application.

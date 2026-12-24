@@ -84,6 +84,7 @@ CROSS JOIN LATERAL (SELECT lower(coalesce(substring(coalesce(nullif(j.apply_url,
 WHERE m.user_id = $1
   AND m.score >= $2::smallint
   AND m.decision = 'match'
+  AND NOT m.reasons @> '[{"code": "title.none"}]'
   AND j.status = 'open'
   -- Applications by mail are never run (#159). Pages of job boards show the posting without a form, LinkedIn and
   -- Indeed take one only through Easy Apply: a run there would end without an application.
@@ -111,7 +112,8 @@ type PlannerCandidatesRow struct {
 	Score int16
 }
 
-// Jobs the autopilot can apply to on its own: best fit first, of equal ones the newest. OFFSET 0 keeps the host from
+// Jobs the autopilot can apply to on its own: best fit first, of equal ones the newest. The title has to be one the user
+// looks for or close to one: a posting that only reads like the profile is for them to pick. OFFSET 0 keeps the host from
 // being cut out of the address again for every portal.
 func (q *Queries) PlannerCandidates(ctx context.Context, arg PlannerCandidatesParams) ([]PlannerCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, plannerCandidates, arg.UserID, arg.MinScore, arg.Portals)
@@ -142,6 +144,7 @@ CROSS JOIN LATERAL (SELECT lower(coalesce(substring(coalesce(nullif(j.apply_url,
 WHERE m.user_id = $1
   AND m.score >= $2::smallint
   AND m.decision = 'match'
+  AND NOT m.reasons @> '[{"code": "title.none"}]'
   AND j.status = 'open'
   -- Applications by mail are never run (#159). Pages of job boards show the posting without a form, LinkedIn and
   -- Indeed take one only through Easy Apply: a run there would end without an application.
