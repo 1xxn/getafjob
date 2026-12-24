@@ -94,7 +94,7 @@ func sentences(s string) []string {
 }
 
 var (
-	germanRx  = regexp.MustCompile(`\b(ich|du|dein\w*|dich|dir|sie|ihre?[nrms]?|ihnen|wir|uns|unser\w*|wie|wann|welche\w*|wo|woher|hast|haben|bist|sind|ist|und|oder|fuer|mit|der|die|das|den|dem|ein|eine[nrms]?|zum|zur|ab|bitte|nicht|\w+kenntnisse|\w+vorstellung(en)?|\w+frist|\w+erfahrung|verfuegbar\w*|standorte?|wohnort|geburtsdatum|staatsangehoerigkeit|anrede|gehalt\w*|gehaelter|strasse|hausnummer|plz|postleitzahl|sprachlevel|gewuenscht\w*|bevorzugt\w*|umzugsbereitschaft|bruttojahresgehalt|abschluss|bildungsabschluss|reisebereitschaft|vorname|nachname|geschlecht|telefon\w*|fruehst\w*|fuehrerschein|arbeitserlaubnis)\b`)
+	germanRx  = regexp.MustCompile(`\b(ich|du|dein\w*|dich|dir|sie|ihre?[nrms]?|ihnen|wir|uns|unser\w*|wie|wann|welche\w*|wo|woher|hast|haben|bist|sind|ist|und|oder|fuer|mit|der|die|das|den|dem|ein|eine[nrms]?|zum|zur|ab|bitte|nicht|\w+kenntnisse|\w+vorstellung(en)?|\w+frist|\w+erfahrung|verfuegbar\w*|standorte?|bundesland|kanton|wohnort|geburtsdatum|staatsangehoerigkeit|anrede|gehalt\w*|gehaelter|strasse|hausnummer|plz|postleitzahl|sprachlevel|gewuenscht\w*|bevorzugt\w*|umzugsbereitschaft|bruttojahresgehalt|abschluss|bildungsabschluss|reisebereitschaft|vorname|nachname|geschlecht|telefon\w*|fruehst\w*|fuehrerschein|arbeitserlaubnis)\b`)
 	englishRx = regexp.MustCompile(`\b(the|you|your|what|when|which|where|how|do|does|are|is|have|has|will|would|can|please|and|or|for|with|from|to|of|in the|location|salary|notice|start|date|name|level|years?|experience|current|expected|desired|earliest|available|availability|preferred|gender|country)\b`)
 )
 
@@ -127,8 +127,8 @@ func (r *reading) box() bool {
 
 // Yes and no in the languages forms use, as the first words of an option.
 var (
-	yesOptRx = regexp.MustCompile(`^(yes|yep|yeah|ya+s+|ja|si|sim|oui|da|indeed|true|wahr|i do|i am|i have|i will|i can|absolutely|definitely|sure)\b`)
-	noOptRx  = regexp.MustCompile(`^(no|nope|nein|nee|nao|non|not|never|false|falsch|nie|noch nicht|noch nie|unfortunately no|leider nein|please no|i do not|i am not|i have not|i have never|i will not|i can not|i cannot|i was never|i don t|i have no|neither|nicht|bisher (noch )?nicht|ich habe keine?|ich bin nicht|kein\w*)\b`)
+	yesOptRx = regexp.MustCompile(`^(yes|yep|yeah|ya+s+|ja|kyllae|tak|si|sim|oui|da|indeed|true|wahr|i do|i am|i have|i will|i can|absolutely|definitely|sure)\b`)
+	noOptRx  = regexp.MustCompile(`^(no|nope|nein|nee|nej|nei|ei|nao|non|not|never|false|falsch|nie|noch nicht|noch nie|unfortunately no|leider nein|please no|i do not|i am not|i have not|i have never|i will not|i can not|i cannot|i was never|i don t|i have no|neither|nicht|bisher (noch )?nicht|ich habe keine?|ich bin nicht|kein\w*)\b`)
 	// openOptRx marks options that say neither: not applicable, undecided, no statement.
 	openOptRx = regexp.MustCompile(`^(n a|na|none|not (applicable|sure|listed)|no (selection|answer|preference|statement)|prefer not.*|not to (say|disclose).*|i (don t|do not) (wish|want) to .*|i prefer .*|i m not sure.*|i am (not sure|unsure).*|nicht zutreffend|keine angabe|unsure|other.*|sonstige.*|andere.*)$`)
 )

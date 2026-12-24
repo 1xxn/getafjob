@@ -23,7 +23,7 @@ var rules []rule
 
 func init() { // conditional asks the rules again
 	rules = []rule{demographics, conditional, standing, citizenship, untouched, identity, referral, employedHere, heardFrom, workRights, salary, startAndNotice, spokenLanguage,
-		education, relocationAndOffice, travel, livingPlace, offeredLocation, currentJob, experience, birthAndNationality, licenseAndRemote}
+		education, region, relocationAndOffice, travel, livingPlace, offeredLocation, currentJob, experience, birthAndNationality, licenseAndRemote}
 }
 
 // Solve implements Solver.
