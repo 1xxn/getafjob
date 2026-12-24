@@ -22,7 +22,7 @@ type rule func(p *person, r *reading) (a *Answer, claimed bool)
 var rules []rule
 
 func init() { // conditional asks the rules again
-	rules = []rule{demographics, conditional, standing, citizenship, untouched, identity, referral, employedHere, heardFrom, workRights, salary, startAndNotice, spokenLanguage,
+	rules = []rule{demographics, conditional, standing, citizenship, untouched, identity, referral, employedHere, heardFrom, history, workRights, salary, startAndNotice, spokenLanguage,
 		education, region, relocationAndOffice, travel, livingPlace, offeredLocation, currentJob, experience, birthAndNationality, licenseAndRemote}
 }
 

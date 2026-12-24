@@ -52,7 +52,7 @@ var (
 
 // companyKey is the name of a company without its legal form.
 func companyKey(name string) string {
-	w := words(name)
+	w := match(` (job board|jobs|careers|career page)$`).ReplaceAllString(words(name), "")
 	if k := strings.Join(strings.Fields(legalRx.ReplaceAllString(w, " ")), " "); k != "" {
 		return k
 	}
@@ -173,8 +173,9 @@ func (p *person) jobChannel() (names [2]string, order []string) {
 }
 
 var (
-	heardRx = regexp.MustCompile(`\b(how (did|have) you (first )?(hear|heard|learn|learned|find|found|come across|discover|become aware|get to know)|how you (first )?(heard|found|learned)|where (did|have) you (first )?(hear|heard|find|found|see|seen|learn|learned|come across)|(wie|wodurch|woher|wo) .{0,60}(aufmerksam|erfahren|gefunden|gehoert|gestossen|entdeckt|kennst du|kennen sie)|aufmerksam geworden|(source|origin|quelle) of (your )?(the )?application|source of application|vacancy advertised|hear about us|referral source|bewerbungsquelle|how did you first hear)\b`)
-	referRx = regexp.MustCompile(`\b(refer(red)?|referral|empfohlen|angeworben|geworben)\b`)
+	heardRx = regexp.MustCompile(`\b(how (did|have) you (first )?(hear|heard|learn|learned|find|found|come across|discover|become aware|get to know)|how you (first )?(heard|found|learned)|where (did|have) you (first )?(hear|heard|find|found|see|seen|learn|learned|come across)|(wie|wodurch|woher|wo) .{0,60}(aufmerksam|erfahren|gefunden|gehoert|gestossen|entdeckt|kennst du|kennen sie)|aufmerksam geworden|(source|origin|quelle) of (your )?(the )?application|source of application|vacancy advertised|hear about us|referral source|bewerbungsquelle|how did you first hear|` +
+		`(waar|hoe) heb je .{0,40}(gevonden|gezien|gehoord|ontdekt)|(dove|come) (ci )?hai (sentito|conosciuto|trovato|saputo)|comment (avez vous|as tu) (entendu|connu|trouve|decouvert)|(como|donde|onde) (nos conociste|te enteraste|supiste|viste|encontraste|soube|conheceu|ficou sabendo|viu|encontrou))\b`)
+	referRx = regexp.MustCompile(`\b(refer(red)?|referral|empfohlen|angeworben|geworben|empfehlung)\b`)
 )
 
 func heardFrom(p *person, r *reading) (*Answer, bool) {
@@ -217,6 +218,13 @@ func heardFrom(p *person, r *reading) (*Answer, bool) {
 				hits = own
 			}
 		}
+		if len(hits) > 1 { // a group or a message there is another way
+			if plain := slices.DeleteFunc(slices.Clone(hits), func(i int) bool {
+				return has(r.opts[i], `\b(groups?|gruppe\w*|alumni|inmail|messages?|nachricht|recruiters?|post|posts|ads?|advertisement|werbung|sponsored)\b`)
+			}); len(plain) == 1 {
+				hits = plain
+			}
+		}
 		if len(hits) > 1 { // "LinkedIn Jobs" before "LinkedIn InMail"
 			hits = slices.DeleteFunc(hits, func(i int) bool {
 				return !has(r.opts[i], `\b(jobs?|boards?|postings?|listings?|stellenanzeige|jobboerse\w*|advertisement|anzeige|careers? ?(page|site|website)?|karriereseite)\b`)
@@ -256,7 +264,7 @@ func referral(p *person, r *reading) (*Answer, bool) {
 	if !referRx.MatchString(r.ask) || heardRx.MatchString(r.label) || rightsRx.MatchString(r.ask) {
 		return nil, false
 	}
-	asksYesNo := has(r.ask, `^(were|was|are|did|have|has|is|wurde\w*|bist|hat|haben)\b`)
+	asksYesNo := has(r.ask, `^(were|was|are|did|have|has|is|wurde\w*|bist|hat|haben|bewirbst|bewerben)\b`)
 	if !asksYesNo || has(r.ask, `\b(senior leader|decision|client|vendor|refer (you|me) to (a|your))\b`) {
 		return nil, true
 	}

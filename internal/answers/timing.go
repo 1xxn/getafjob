@@ -227,7 +227,7 @@ func (r *reading) date(t time.Time) string {
 
 func startAndNotice(p *person, r *reading) (*Answer, bool) {
 	notice, start := noticeRx.MatchString(r.label), startRx.MatchString(r.label)
-	if !notice && !start || r.q.Choice() && r.polar() && has(r.ask, `\bresidents? (in|of)\b`) {
+	if !notice && !start || r.q.Choice() && (r.polar() && has(r.ask, `\bresidents? (in|of)\b`) || describesPlace(r)) {
 		return nil, false // "Will you be resident in Germany by the start date?" is about the place
 	}
 	if r.box() || notStartRx.MatchString(r.label) && !has(r.label, `including any relocation`) || strings.Contains(r.label, "salary") || strings.Contains(r.label, "privacy") {

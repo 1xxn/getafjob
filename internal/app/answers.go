@@ -130,16 +130,19 @@ func knowledgeOf(p profile.Profile, prefs profile.Preferences, work []profile.Wo
 	if prefs.Remote { // false may mean that nobody asked
 		k.Facts["preferences.remote"] = "true"
 	}
+	if s := strings.TrimSpace(p.Summary); s != "" {
+		k.Facts["profile.summary"] = s
+	}
 	for _, l := range p.Languages {
 		k.Languages = append(k.Languages, answers.Language{Name: l.Name, Level: l.Level})
 	}
 	for _, w := range work {
-		k.Work = append(k.Work, answers.Station{Name: w.Company, Title: w.Title, Location: w.Location, Start: w.StartDate,
+		k.Work = append(k.Work, answers.Station{Name: w.Company, Title: w.Title, Location: w.Location, Workplace: w.WorkplaceType, Start: w.StartDate,
 			End: w.EndDate, Current: w.IsCurrent, Bullets: w.DescriptionBullets})
 	}
 	for _, e := range edu {
 		k.Education = append(k.Education, answers.Station{Name: e.Institution, Start: e.StartDate, End: e.EndDate, Current: e.IsCurrent,
-			Title: strings.TrimSpace(e.Degree + " " + e.FieldOfStudy), Degree: e.Degree, Field: e.FieldOfStudy})
+			Title: strings.TrimSpace(e.Degree + " " + e.FieldOfStudy), Degree: e.Degree, Field: e.FieldOfStudy, Grade: e.Grade})
 	}
 	return k
 }

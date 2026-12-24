@@ -127,6 +127,7 @@ const (
 )
 
 func placeOptionOf(o string) placeOption {
+	o = noConcernRx.ReplaceAllString(o, "")
 	negated := has(o, `\b(not|no|neither|nicht|nein|kein\w*|unable|don t)\b`)
 	moves := relocateRx.MatchString(o) || has(o, `\b(will move|move to|open to moving)\b`)
 	unwilling := has(o, `\b(not (willing|open|able|planning|looking|considering)|no plans?|won t|will not|not relocat\w*|prefer not|nicht bereit|plane aktuell (kein\w*|nicht)|cannot|can not|neither|not comfortable|require a remote|only interested in remote|looking for (a )?(fully )?remote)\b`)
@@ -148,11 +149,17 @@ func placeOptionOf(o string) placeOption {
 	return optUnclear
 }
 
+// noConcernRx: "No concerns, I can commute" is a yes.
+var noConcernRx = regexp.MustCompile(`^no (concerns?|problems?|issues?|objections?)\b ?`)
+
 // describesPlace reports options that tell living near from moving there or living elsewhere.
 func describesPlace(r *reading) bool {
 	here, other := false, false
 	for _, o := range r.opts {
 		k := placeOptionOf(o)
+		if k == optCommute && len(r.opts) == 2 && placeOptionOf(r.opts[0])+placeOptionOf(r.opts[1]) == optCommute+optNeither {
+			return true // "I can commute" or "I need an exception"
+		}
 		here, other = here || k == optHere, other || k == optMove || notLocalRx.MatchString(o)
 	}
 	return here && other
@@ -270,11 +277,14 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 			v, ok := r.yesNo(true, false)
 			return derived(v, ok, basis...)
 		}
-		if office && want != optNeither {
+		if (office || r.officeDays() > 0) && want != optNeither {
 			if p.officeFits(r) != yes {
 				return nil, true
 			}
 			basis = append(basis, "fact:work.office_days")
+		}
+		if (want == optMove || want == optHere) && !slices.ContainsFunc(r.opts, func(o string) bool { return placeOptionOf(o) == want }) {
+			want = optCommute // who lives there or moves there can commute
 		}
 		v, ok := r.only(func(_ int, o string) bool { return placeOptionOf(o) == want })
 		if ok && want == optNeither && has(words(v), `\b(remote\w*|only)\b`) {

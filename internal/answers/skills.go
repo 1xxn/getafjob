@@ -2,6 +2,7 @@ package answers
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/1xxn/getafjob/internal/platform/vocab"
@@ -29,6 +30,27 @@ var sameTech = func() map[string]string {
 	return out
 }()
 
+// kindsOf are kinds of tools with the ones that belong to them: who uses Docker uses containers. The other way round
+// it would be a guess.
+var kindsOf = func() map[string][]string {
+	out := map[string][]string{}
+	for _, l := range []string{
+		"infrastructure as code,infrastructure as code tools:terraform|opentofu|pulumi|cloudformation|aws cloudformation|bicep|crossplane|ansible",
+		"containers,container,containerization,containerisation,container technologies,containerized applications:docker|podman|kubernetes|containerd",
+		"container orchestration,orchestration:kubernetes|openshift|nomad|docker swarm", "version control,version control systems,source control:git|svn|mercurial",
+		"cloud,cloud platforms,cloud platform,public cloud,cloud services,cloud infrastructure,cloud technologies,cloud providers:aws|azure|gcp",
+		"relational databases,sql databases,relational database,rdbms:postgresql|mysql|mariadb|sql server|oracle", "nosql,nosql databases:mongodb|redis|cassandra|dynamodb|couchbase",
+		"ci cd,ci cd pipelines,ci cd tools:gitlab ci|github actions|jenkins|circleci|azure devops|argocd|teamcity", "frontend frameworks,javascript frameworks,js frameworks:react|vue|angular|svelte",
+		"scripting languages,scripting language,scripting:python|bash|powershell|perl", "message brokers,message queues:apache kafka|rabbitmq|nats|activemq", "monitoring tools,observability tools:prometheus|grafana|datadog|new relic|dynatrace",
+	} {
+		names, tools, _ := strings.Cut(l, ":")
+		for n := range strings.SplitSeq(names, ",") {
+			out[n] = strings.Split(tools, "|")
+		}
+	}
+	return out
+}()
+
 // techKey folds the spellings of a technology.
 func techKey(s string) string {
 	w := words(s)
@@ -38,11 +60,18 @@ func techKey(s string) string {
 	return w
 }
 
-// knows returns the skill of the profile that is this technology.
+// knows returns the skill of the profile that is this technology, or one that belongs to the kind of tools it names.
 func (p *person) knows(key string) (skill, bool) {
 	for _, s := range p.skills {
 		if s.key == key {
 			return s, true
+		}
+	}
+	for _, tool := range kindsOf[key] {
+		for _, s := range p.skills {
+			if s.key == techKey(tool) {
+				return s, true
+			}
 		}
 	}
 	return skill{}, false
@@ -52,7 +81,7 @@ func (p *person) knows(key string) (skill, bool) {
 func (p *person) usedAt(key string) []stint {
 	var out []stint
 	for _, s := range p.work {
-		if textNames(s.text, key) {
+		if textNames(s.text, key) || slices.ContainsFunc(kindsOf[key], func(tool string) bool { return textNames(s.text, techKey(tool)) }) {
 			out = append(out, s)
 		}
 	}
@@ -159,7 +188,7 @@ var (
 	yearsFloorRx = regexp.MustCompile(`\b(at least|minimum( of)?|min|mindestens|more than|mehr als|over|have|with)? ?(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|zwei|drei|vier|fuenf) ?(or more )?(plus )?(years|jahre\w*)\b`)
 	yearsFiller  = wordSet(`how many much years year yrs of do you have work working worked professional professionally commercial full time fulltime experience experiences total overall in with as a an at the using use used on hands your what is are number
 		wie viele jahre jahren jahr berufserfahrung arbeitserfahrung erfahrung hast du haben sie bringst mit im in der als gesamt insgesamt deine ihre dein ihr did been for this field role similar or and to performing relevant relevante relevanter gearbeitet experience? required optional
-		least minimum min mindestens more than over one two three four five six seven eight nine ten 1 2 3 4 5 6 7 8 9 10 12 15 or bereits`)
+		least minimum min mindestens more than over one two three four five six seven eight nine ten 1 2 3 4 5 6 7 8 9 10 12 15 or bereits running workloads building maintaining operating developing tools`)
 	relevantRx = regexp.MustCompile(`\b(relevant\w*|similar role|this role|this field|in this position|vergleichbare\w*|einschlaegig\w*)\b`)
 )
 
@@ -184,7 +213,9 @@ func (p *person) yearsIn(s subject, text string) (n float64, basis string, ok bo
 		return 0, "", false
 	case len(s.known) == 1:
 		key := s.known[0]
-		n, ok = p.years(false, func(w stint) bool { return textNames(w.text, key) })
+		n, ok = p.years(false, func(w stint) bool {
+			return textNames(w.text, key) || slices.ContainsFunc(kindsOf[key], func(tool string) bool { return textNames(w.text, techKey(tool)) })
+		})
 		sk, _ := p.knows(key)
 		return n, "skill:" + sk.name + ";work", ok
 	case len(s.rest) > 0:
@@ -286,7 +317,7 @@ func (p *person) whichSkills(r *reading) (*Answer, bool) {
 	if r.q.Input != "checkbox_group" || !r.q.Choice() || !whichRx.MatchString(r.ask) {
 		return nil, false
 	}
-	if has(r.label, `\b(last|past|letzten) (\d+ |\w+ )?(years?|months?|jahre\w*)|write substantial|automated tests|primarily|regularly|most|proficient\w*\b`) {
+	if has(r.label, `\b(last|past|letzten) (\d+ |\w+ )?(years?|months?|jahre\w*)|write substantial|automated tests|primarily|most\b`) {
 		return nil, true
 	}
 	strong := has(r.label, `\b(professional\w*|production|commercial\w*|personally|customer project|beruflich)\b`)
@@ -298,6 +329,14 @@ func (p *person) whichSkills(r *reading) (*Answer, bool) {
 			key = k
 		}
 		sk, mine := p.knows(key)
+		if !mine && strings.Contains(o, "/") { // "Git / Version Control": two names of one thing, or either of two
+			for part := range strings.SplitSeq(match(`\([^)]*\)`).ReplaceAllString(o, ""), "/") {
+				if s, ok := p.knows(techKey(part)); ok {
+					sk, mine, key = s, true, techKey(part)
+					break
+				}
+			}
+		}
 		if mine || isTech(key) {
 			named++
 		}

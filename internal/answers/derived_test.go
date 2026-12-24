@@ -25,6 +25,8 @@ func with(changes ...string) Knowledge {
 			k.Job.Company = v
 		case "source":
 			k.Job.Source = v
+		case "language":
+			k.Job.Language = v
 		default:
 			if v == "" {
 				delete(k.Facts, key)
@@ -210,9 +212,9 @@ func TestSpokenLanguages(t *testing.T) {
 		{"Do you speak French?", yn, "", nil},               // a little would be no news
 		{"Are you fluent in Spanish and English?", yn, "No", nil},
 		{"Ist dein Englisch mindestens auf C2 Niveau?", "Ja|Nein", "Nein", nil},
-		{"Which languages do you speak fluently?", "", "", nil},
+		{"Which languages do you speak fluently?", "", "German (native), English (C1)", nil},
 		{"What is your level of German?", "", "native", nil},
-		{"What programming language can you confidently code in?", "", "", nil},
+		{"What programming language can you confidently code in?", "", "Go, TypeScript, Python", nil},
 		{"Do you have a German work permit?", yn, "Yes", nil}, // no language question
 	})
 	if a := ask(applicant(), Question{Label: "Which languages do you speak fluently?", Input: "checkbox_group", Options: []string{"English", "French", "German"}}); value(a) != "English; German" {
@@ -343,7 +345,7 @@ func TestEducation(t *testing.T) {
 		{"Do you hold a law degree?", yn, "", nil},
 		{"Are you currently enrolled as a student?", yn, "No", nil},
 		{"Field of study", "", "Computer Science", nil},
-		{"What was your final grade?", "", "", nil},
+		{"What was your final grade?", "", "1.7 (German scale, 1.0 is the best grade)", nil},
 	})
 }
 
