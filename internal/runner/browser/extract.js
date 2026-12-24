@@ -76,6 +76,7 @@
     const f = el.form || (el.closest && el.closest("form"));
     return f ? `${frameIndex}:form${Math.max(0, forms.indexOf(f))}` : "";
   };
+  const GROUP_SEL = 'fieldset, [role="group"]';
   const CONTROL_SEL = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="image"]):not([type="reset"]), select, textarea, [contenteditable=""], [contenteditable="true"], [role="combobox"], button[aria-haspopup="listbox"]';
   // Whether a container has a visible control that is not part of the field made of members.
   const hasOther = (c, members) => Array.from(c.querySelectorAll(CONTROL_SEL)).some((x) =>
@@ -281,14 +282,25 @@
     const g = el.closest && el.closest('[role="group"], [role="radiogroup"], fieldset');
     if (g && !members.includes(g)) {
       if (g.getAttribute("aria-required") === "true") return true;
-      const name = g.tagName === "FIELDSET" ? textOf(g.querySelector("legend")) : labelEls(g).map(textOf).join(" ") || g.getAttribute("aria-label") || "";
-      if (marks(name).req && g.querySelectorAll(CONTROL_SEL).length <= Math.max(3, members.length)) return true;
+      const few = g.querySelectorAll(CONTROL_SEL).length <= Math.max(3, members.length);
+      if (few && [g.querySelector("legend"), ...labelEls(g)].some((l) => l && marks(textOf(l)).req)) return true;
+      const first = g.querySelector("label"); // a fieldset that uses a label as its legend
+      if (first && !hasOther(g, members) && !members.flatMap(labelEls).includes(first) && (marks(textOf(first)).req || styledRequired(first))) return true;
     }
     return false;
   };
 
   // Upload fields are often just "Attach"/"Upload"; what they are for (CV, cover letter) is in the surroundings.
   const GENERIC_UPLOAD_RX = /^(\+\s*)?(attach( a)?( file)?|upload( a)?( file)?|datei (auswählen|hochladen|anhängen)|choose file|browse|durchsuchen|hochladen|auswählen|select (a )?file|drop (your )?files? here|dateien? hierher ziehen|anhängen)$/i;
+  const UPLOAD_NOISE_RX = /(attach resume\/cv|(?<!\p{L})(attach|choose file|browse|dropbox|google drive|onedrive|enter manually|manuell eingeben|anhängen|durchsuchen|datei (auswählen|hinzufügen)|(or )?drag and drop( it| files?)? here|drop your files? or upload,?|datei(en)? ablegen oder hochladen,?|svgs not supported by this browser\.?)(?!\p{L}))|accepted file types?:.*$|akzeptierte dateitypen:.*$/giu;
+  const fileLabel = (label) => {
+    const parts = [];
+    for (const p of label.split(" | ")) {
+      const t = clean(p.replace(UPLOAD_NOISE_RX, " "));
+      if (t.length > 1 && !parts.some((o) => o.toLowerCase() === t.toLowerCase())) parts.push(t);
+    }
+    return parts.join(" | ") || label;
+  };
   const uploadContext = (el) => {
     let c = el.parentElement;
     for (let hops = 0; c && hops < 6; hops++, c = c.parentElement) {
@@ -312,7 +324,14 @@
       const l = Array.from(g.querySelectorAll("label")).find((e) => !inOption(e) && !members.some((m) => e.contains(m)) && textOf(e));
       if (l) return unmark(textOf(l)).slice(0, 300);
     }
-    return box ? box.question.slice(0, 300) : "";
+    if (box && box.question) return box.question.slice(0, 300);
+    // The options do not stand alone in their box: the last label or heading in front of them.
+    let c = members[0].parentElement;
+    for (let hops = 0; c && c !== document.body && c.tagName !== "FORM" && hops < 10; hops++, c = c.parentElement) {
+      const qs = Array.from(c.querySelectorAll(QUESTION_SEL)).filter((e) => before(e, members[0]) && !e.contains(members[0]) && !inOption(e) && !e.querySelector(CONTROL_SEL) && visible(e) && unmark(textOf(e)));
+      if (qs.length) return unmark(textOf(qs[qs.length - 1])).slice(0, 300);
+    }
+    return "";
   };
   // Single checkboxes with a name each may still be the choices of one question ("select all that apply"). Consents that
   // only stand together stay fields of their own.
@@ -321,12 +340,11 @@
     const g = el.closest && el.closest('fieldset, [role="group"]');
     if (!g) return null;
     const boxes = Array.from(g.querySelectorAll(sel));
-    if (!boxes.length || hasOther(g, boxes)) return null;
+    if (boxes.length < 2 || hasOther(g, boxes)) return null;
     const question = groupQuestion(boxes, boxes.map(optionEl).filter(Boolean), null);
     if (!question) return null;
     const own = boxes.map(optionLabel);
-    if (boxes.length === 1 && (own[0] === question || !own[0])) return null;
-    if (boxes.length > 1 && own.some((o) => CONSENT_RX.test(o) && o.length > 25)) return null;
+    if (own.some((o) => CONSENT_RX.test(o) && o.length > 25)) return null;
     return { g, boxes, question };
   };
   // The element that names one option: its own label, not the one of the question it also refers to.
@@ -398,9 +416,12 @@
       if (type === "file") {
         if (inHiddenSection(el)) continue;
         const box = boxOf([el], []);
-        let label = labelOf(el, box);
+        // The group around the buttons names the file; the input itself is often only "Attach".
+        const g = el.closest('[role="group"], fieldset');
+        const named = g && g.querySelectorAll('input[type="file"]').length === 1 && !hasOther(g, [el]) ? labelsOf(g).join(" ") : "";
+        let label = named || labelOf(el, box);
         if (!label || GENERIC_UPLOAD_RX.test(label.split(" | ")[0].trim())) label = unmark(uploadContext(el)) || label;
-        push(el, [el], box, { kind: "file", label, accept: el.accept || "", multiple: !!el.multiple,
+        push(el, [el], box, { kind: "file", label: fileLabel(label), accept: el.accept || "", multiple: !!el.multiple,
           value: el.files && el.files.length ? Array.from(el.files).map((f) => f.name).join(", ") : "" });
         continue;
       }
@@ -411,6 +432,8 @@
         let members = name && root.querySelectorAll
           ? Array.from(root.querySelectorAll(`input[type="${type}"][name="${CSS.escape(name)}"]`)).filter((m) => m.form === el.form && !m.disabled)
           : [el];
+        // Some forms name every checkbox after its text, so equal answers of two questions share a name.
+        if (type === "checkbox") members = members.filter((m) => m.closest(GROUP_SEL) === el.closest(GROUP_SEL));
         let group = null;
         if (type === "checkbox" && members.length <= 1) {
           group = choiceGroup(el, 'input[type="checkbox"]');
@@ -420,7 +443,10 @@
           const box = boxOf([el], []);
           let label = labelOf(el, box);
           // "Yes" or "I agree" says nothing without the text it stands under
-          if (label.split(/\s+/).length <= 3 && box && box.q && box.question !== label && !label.includes(box.question)) label = clean(`${box.question} | ${label}`).slice(0, 300);
+          if (label.split(/\s+/).length <= 4) {
+            const question = groupQuestion([el], [optionEl(el)].filter(Boolean), box);
+            if (question && question !== label && !question.includes(label) && !label.includes(question)) label = clean(`${question} | ${label}`).slice(0, 300);
+          }
           push(el, [el], box, { kind: "checkbox", label, value: el.checked ? "checked" : "" });
           continue;
         }
@@ -431,7 +457,7 @@
         pushGroup(type === "radio" ? "radio" : "checkbox_group", members, group ? group.question : groupQuestion(members, names, box), box, checkedInput);
         continue;
       }
-      if (!visible(el) || ariaHidden(el) || shimInput(el)) continue;
+      if (type !== "range" && (!visible(el) || ariaHidden(el) || shimInput(el)) || type === "range" && !visible(el.parentElement)) continue;
       if (type === "password") {
         push(el, [el], null, { kind: "password", label: labelOf(el, boxOf([el], [])), value: "" });
         continue;
