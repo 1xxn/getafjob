@@ -40,7 +40,6 @@ func TestPublicPages(t *testing.T) {
 			must(t, tab.El("input[name=email]").Input("nobody@example.org"))
 			tab.Click(`form[data-login] button[type="submit"]`)
 			tab.WaitFor("document.readyState === 'complete' && !document.querySelector('form[data-login]')")
-			tab.EvalAsync("await document.activeViewTransition?.finished.catch(() => {}); return 1") // as Tab.Go does
 			tab.El("body.pub .pub-head h1")
 			tab.NoOverflow("sent")
 			tab.Axe("sent")

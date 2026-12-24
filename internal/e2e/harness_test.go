@@ -255,15 +255,20 @@ func (tab *Tab) Go(path string) {
 	wait := p.WaitNavigation(proto.PageLifecycleEventNameNetworkAlmostIdle)
 	must(tab.t, p.Navigate(base+path))
 	wait()
-	// A cross-document view transition covers 100vw for a moment; measure layout after it.
-	if _, err := p.Eval(`() => document.activeViewTransition?.finished.catch(() => {})`); err != nil {
-		tab.t.Fatalf("%s: %v", path, err)
-	}
+	tab.Settle()
 	tab.mu.Lock()
 	st := tab.status
 	tab.mu.Unlock()
 	if st != 200 {
 		tab.t.Fatalf("%s: status %d", path, st)
+	}
+}
+
+// Settle waits for a running view transition: it covers 100vw for a moment, and takes the pointer.
+func (tab *Tab) Settle() {
+	tab.t.Helper()
+	if _, err := tab.Page.Timeout(actionTimeout).Eval(`() => document.activeViewTransition?.finished.catch(() => {})`); err != nil {
+		tab.t.Fatal(err)
 	}
 }
 
@@ -385,6 +390,7 @@ func (tab *Tab) Same(what string) {
 // NoOverflow fails the test when the page scrolls sideways and names the elements that stick out.
 func (tab *Tab) NoOverflow(what string) {
 	tab.t.Helper()
+	tab.Settle()
 	got := tab.Eval(`const w = document.documentElement.clientWidth;
 		if (document.documentElement.scrollWidth <= w) return '';
 		return [...document.querySelectorAll('body *')].filter(el => {
