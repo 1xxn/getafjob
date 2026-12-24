@@ -80,6 +80,8 @@ func TestForms(t *testing.T) {
 			NeedsSponsorship: profile.No, WillingToRelocate: profile.Yes, DriversLicense: "B", WorkplacePreferred: "remote", HeardFrom: "LinkedIn", OfficeDays: "3", Travel: "25"},
 		Skills:    []string{"Go", "Python", "TypeScript", "PostgreSQL", "Kubernetes", "Docker", "AWS", "Terraform", "React", "gRPC", "Linux", "Git", "CI/CD"},
 		Languages: []profile.Language{{Name: "German", Level: "Native"}, {Name: "English", Level: "C1"}},
+		Statements: profile.Statements{Relatives: "none", PublicOffice: "none", Restrictions: "none", SideJobs: "none", Recording: "yes", Checks: "agree",
+			WorkingTime: "full_time", Contract: "permanent", Clearance: "none", Military: "not_applicable"},
 	}
 	prefs := profile.Preferences{Remote: true, TalentPool: true, Diversity: "decline"}
 	work := []profile.WorkExperience{

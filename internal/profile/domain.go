@@ -28,13 +28,14 @@ type Statements struct {
 	// Relatives: none means that no relative, partner or close friend works for an employer they apply to or for one
 	// of its business partners.
 	Relatives string `json:"relatives,omitempty"`
-	// PublicOffice: none means that neither they nor a close relative holds a public office or did in the last five years.
+	// PublicOffice: none means that neither they nor a close relative holds a public office or a post at a public
+	// authority, or did in the last five years.
 	PublicOffice string `json:"public_office,omitempty"`
 	// Restrictions: none means that no non-compete or other agreement limits a new job.
 	Restrictions string `json:"restrictions,omitempty"`
 	// SideJobs: none means that no second job, business or board seat goes on beside a new job.
 	SideJobs string `json:"side_jobs,omitempty"`
-	// Recording: whether interviews may be recorded or transcribed by a notetaker.
+	// Recording: whether interviews may be recorded (sound and picture) or transcribed by a notetaker.
 	Recording string `json:"recording,omitempty"`
 	// Checks: agree means yes to background, reference and criminal record checks before a contract.
 	Checks string `json:"checks,omitempty"`

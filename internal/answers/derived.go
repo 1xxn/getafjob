@@ -19,7 +19,7 @@ type Derived struct {
 type rule func(p *person, r *reading) (a *Answer, claimed bool)
 
 // rules in the order they are asked: the narrow ones first.
-var rules = []rule{demographics, untouched, identity, referral, employedHere, heardFrom, workRights, salary, startAndNotice, spokenLanguage,
+var rules = []rule{demographics, standing, untouched, identity, referral, employedHere, heardFrom, workRights, salary, startAndNotice, spokenLanguage,
 	education, relocationAndOffice, travel, livingPlace, offeredLocation, currentJob, experience, birthAndNationality, licenseAndRemote}
 
 // Solve implements Solver.
@@ -76,7 +76,10 @@ func (p *person) severalAsks(q Question, r *reading) *Answer {
 			return a
 		}
 		var vs, bs []string
-		for _, c := range parts {
+		for i, c := range parts {
+			if i > 0 && len(vs) > 0 && settledBy(words(c.Label), vs[len(vs)-1]) {
+				continue // "Are you bound by an agreement? If so, how long?" after a no
+			}
 			a := p.one(read(c, p.k.Job.Language))
 			if a == nil {
 				// "What is your notice period? When can you start?" is one matter for the rule that knows both.
@@ -111,6 +114,16 @@ func (p *person) severalAsks(q Question, r *reading) *Answer {
 		}
 	}
 	return nil
+}
+
+var (
+	ifYesRx = regexp.MustCompile(`^(if (so|yes|you (do|are|have))|when so|falls (ja|doch)|wenn ja|please (specify|name|list))\b`)
+	ifNoRx  = regexp.MustCompile(`^(if (no|not|you (do not|don t|are not|have not))|falls (nein|nicht)|wenn nein)\b`)
+)
+
+// settledBy reports a question that falls away with the answer to the one before it.
+func settledBy(ask, before string) bool {
+	return ifYesRx.MatchString(ask) && stance(words(before)) < 0 || ifNoRx.MatchString(ask) && stance(words(before)) > 0
 }
 
 // derived builds an answer with its basis; an empty value is none.
