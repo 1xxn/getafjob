@@ -142,6 +142,9 @@ var nato = []string{"AL", "BE", "BG", "CA", "HR", "CZ", "DK", "EE", "FI", "FR", 
 // citizenship answers "are you a citizen of ...", which a work permit does not make true.
 func citizenship(p *person, r *reading) (*Answer, bool) {
 	const key = "fact:personal.nationality"
+	if v, basis, ok := p.tiedToVisa(r); ok {
+		return derived(v, true, basis...)
+	}
 	if usPersonRx.MatchString(r.ask) && r.simplePolar() {
 		if may, why := p.mayWorkIn(countryByCode("US")); may == no {
 			v, ok := r.yesNo(false, false)
@@ -170,6 +173,11 @@ func citizenship(p *person, r *reading) (*Answer, bool) {
 		return derived(v, ok, key)
 	}
 	areas := areasIn(r.raw)
+	if m := match(`\b(\w+) (citizen|national|staatsbuerger\w*)\b`).FindStringSubmatch(r.ask); m != nil && len(areas) == 0 {
+		if c := countryByName(m[1], true); c != nil { // "a German citizen"
+			areas = []area{{code: c.code}}
+		}
+	}
 	if len(areas) != 1 || residentAskRx.MatchString(r.ask) && areas[0].code == "" {
 		return nil, true
 	}

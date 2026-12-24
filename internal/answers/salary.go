@@ -8,13 +8,13 @@ import (
 )
 
 var (
-	salaryRx = regexp.MustCompile(`\b(salary|salaries|compensation|remuneration|ctc|gehalt\w*|\w*gehalt|\w*gehalts\w*|gehaelter|\w*lohnvorstellung\w*|bruttolohn\w*|brutto\w*einkommen|(base|annual|yearly) pay|pay (are you|expectation\w*|range)|comp expectations|verdienen|\w*einkommen\w*|\w*gehalts?vorstellung\w*|day rate|hourly rate|gehaltsspanne)\b`)
+	salaryRx = regexp.MustCompile(`\b(salary|salaries|compensation|remuneration|ctc|gehalt\w*|\w*gehalt|\w*gehalts\w*|gehaelter|\w*lohnvorstellung\w*|bruttolohn\w*|brutto\w*einkommen|(base|annual|yearly) pay|pay (are you|expectation\w*|range)|comp expectations|verdienen|\w*einkommen\w*|\w*gehalts?vorstellung\w*|day rate|hourly rate|gehaltsspanne|salaris\w*|salario|salaire|remuneracao|retribuzione|stipendio)\b`)
 	// notWishRx: not the yearly wish, but what they earn now, another kind of pay, or a yes/no about it.
 	notWishRx     = regexp.MustCompile(`\b(current\w*( \w+){0,3} (salary|pay|ctc|compensation|comp|gehalt)|aktuelle\w* (\w+ )?\w*gehalt|derzeitige\w* (\w+ )?\w*gehalt|bisherige\w* \w*gehalt|(day|daily|hourly) rate|per (hour|day)|hourly|stundensatz|tagessatz|pro (stunde|tag)|netto|salary range listed|comfortable with|minimum|mindest\w*|leaving on the table|other types of|structure|verguetungsmodell|variable salary|fixed and variable|both fixed|stundenlohn|wochenstunden)\b`)
 	bonusRx       = regexp.MustCompile(`\b(bonus|bonuses|boni|variable\w*|commission|equity|provision\w*|ote)\b`)
 	plainRx       = regexp.MustCompile(`\b(excl\w*|exkl\w*|without|ohne|gesamt\w*|total)\b`)
-	monthlyRx     = regexp.MustCompile(`\b(monthly|per month|month|monatlich\w*|\w*monats\w*|pro monat|monat|mensual|mensile)\b`)
-	yearlyRx      = regexp.MustCompile(`\b(annual\w*|yearly|per year|per annum|p a|year|jaehrlich\w*|jahres\w*|jahr|pro jahr)\b`)
+	monthlyRx     = regexp.MustCompile(`\b(monthly|per month|month|monatlich\w*|\w*monats\w*|pro monat|monat|mensual|mensile|per maand|al mese|por mes|par mois)\b`)
+	yearlyRx      = regexp.MustCompile(`\b(annual\w*|yearly|per year|per annum|p a|year|jaehrlich\w*|jahres\w*|jahr|pro jahr|per jaar|annuel\w*|annuo|anual\w*)\b`)
 	digitsRx      = regexp.MustCompile(`\b(numbers? only|only numbers?|in numbers|full numbers?|digits|nur zahlen|(provide|enter) a number|as a number)\b`)
 	euroRx        = regexp.MustCompile(`(?i)€|\beuros?\b|\beur\b`)
 	otherCurRx    = regexp.MustCompile(`(?i)[$£¥₹₺₴]|\b(usd|dollars?|gbp|pounds?|sterling|chf|franken|francs?|pln|z[lł]oty|czk|sek|nok|dkk|huf|ron|bgn|inr|lpa|cad|aud|nzd|sgd|hkd|jpy|yen|cny|try|brl|mxn|zar|aed|sar|ils|php|myr|idr|thb|vnd|krw|uah|rub)\b`)
@@ -121,7 +121,11 @@ func salary(p *person, r *reading) (*Answer, bool) {
 		}
 	}
 	text := r.label + " " + r.hint
-	if notWishRx.MatchString(r.label) || bonusRx.MatchString(r.label) && !plainRx.MatchString(r.label) {
+	wish := r.label
+	if has(wish, `^((what is )?your )?(expected|desired) salary (or )?(day|daily|hourly) rate$`) {
+		wish = "expected salary" // one of the two is enough, the answer says which
+	}
+	if notWishRx.MatchString(wish) || bonusRx.MatchString(r.label) && !plainRx.MatchString(r.label) {
 		return nil, true
 	}
 	money := r.q.Label + " " + r.q.Hint + " " + strings.Join(r.q.Options, " ")

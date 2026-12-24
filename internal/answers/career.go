@@ -41,8 +41,8 @@ func currentJob(p *person, r *reading) (*Answer, bool) {
 }
 
 var (
-	workedRx   = regexp.MustCompile(`\b(worked|work|working|employed|employee|employment|intern(ed)?|contract(ed|or)|consult(ed|ant)|provided services|beschaeftigt|gearbeitet|angestellt|taetig|associate)\b`)
-	pastWorkRx = regexp.MustCompile(`\b(ever|before|previous(ly)?|past|former(ly)?|currently|current|in the last|over the last|within the|bereits|schon|frueher|jemals|are you (an|a))\b`)
+	workedRx   = regexp.MustCompile(`\b(worked|work|working|employed|employee|employment|intern(ed)?|contract(ed|or)|consult(ed|ant)|provided services|beschaeftigt|gearbeitet|angestellt|taetig|associate|jobber|arbeider|arbejder|jobbar|arbetar|werk je|lavori|travaillez)\b`)
+	pastWorkRx = regexp.MustCompile(`\b(ever|before|previous(ly)?|past|former(ly)?|currently|current|in the last|over the last|within the|bereits|schon|frueher|jemals|allerede|redan|al bij|gia|deja|are you (an|a))\b`)
 	// aroundRx: about others, about using the company's product, or about a kind of company.
 	aroundRx  = regexp.MustCompile(`\b(experience|used|using|product|customers?|partners?|suppliers?|vendors?|competitors?|friends?|anyone|someone|know|start ?ups?|scale ?ups?|authori[sz]\w*|authori[sz]ation|sponsor\w*|legally|remotely|office|days|willing|when|why|what|where|how many|how long|permits?|hold|refer\w*|living|government|union|references?|reason for leaving)\b`)
 	appliedRx = regexp.MustCompile(`\b(applied|apply|interview\w*|hiring process|application|beworben|considered|bewerbung)\b`)
@@ -76,7 +76,7 @@ func employedHere(p *person, r *reading) (*Answer, bool) {
 	if !ours || !pastWorkRx.MatchString(r.ask) || !worked && !applied || aroundRx.MatchString(withoutCompany(r.ask, company)) {
 		return nil, false
 	}
-	if !r.q.Choice() && !r.free() || !r.q.Choice() && !has(r.ask, `^(have|has|are|were|do|did|hast|haben|warst|waren|bist|sind)\b`) {
+	if !r.q.Choice() && !r.free() || !r.q.Choice() && !has(r.ask, `^(have|has|are|were|do|did|hast|haben|warst|waren|bist|sind|jobber|arbeider|arbejder|jobbar|arbetar|werk)\b`) {
 		return nil, true
 	}
 	before := slices.ContainsFunc(p.k.Applied, func(c string) bool { return companyKey(c) == companyKey(company) })

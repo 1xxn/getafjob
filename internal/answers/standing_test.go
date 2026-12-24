@@ -44,6 +44,7 @@ func TestStatements(t *testing.T) {
 		{"Interview recording consent", "Yes, I consent to be recorded|Opt out of recording", "Yes, I consent to be recorded", nil},
 		{"Interview recording consent", "Yes, I consent to be recorded|Opt out of recording", "Opt out of recording", []string{"statement.recording=no"}},
 		{"Dürfen wir das Gespräch mit einem KI-Notetaker transkribieren?", jn, "Ja", nil},
+		{"For a good interview experience we use a recording platform. May we record the interview?", yn, "Yes", nil},
 		{"I acknowledge that I have no permission to record the interview.", yn, "", nil},
 		{"May we use your interview recording for marketing?", yn, "", nil},
 		{"Do you consent to a check of your interview recording for fraud signals?", yn, "", nil},

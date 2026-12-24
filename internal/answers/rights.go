@@ -10,7 +10,7 @@ import (
 // country means no. The question decides which country counts and which way round it is asked.
 
 var (
-	rightsRx = regexp.MustCompile(`\b(sponsor\w*|visa|visum|work (permit|authori[sz]ation\w*|autorisation)|working (permit|rights)|permit to work|permission to work|right to work|right of work|legal(ly)? .{0,40}work|authori[sz](ed|ation) .{0,40}work|eligible to (legally )?(work|be employed)|eligibility to work|eligibility .{0,20}permit|entitled to work|allowed to work|permitted to work|able to legally work|immigration|` +
+	rightsRx = regexp.MustCompile(`\b(sponsor\w*|visa|visum|work (permit|authori[sz]ation\w*|autorisation)|working (permit|rights)|permit to work|permission to work|right to work|right of work|legal(ly)? .{0,40}work|authori[sz](ed|ation) .{0,40}work|eligible to (legally )?(work|be employed)|eligibility to work|(employment|work) eligibility|eligibility .{0,20}permit|entitled to work|allowed to work|permitted to work|able to legally work|immigration|` +
 		`arbeitserlaubnis|arbeitsgenehmigung|arbeitsberechtigung|aufenthalts\w*|berechtigt .{0,60}(arbeiten|arbeit)|arbeiten .{0,20}berechtigt|zugang zum .{0,20}arbeitsmarkt|(eu|deutsche) staats(buerger|angehoerig)\w*|work auth\w*|(eu|eea|efta) (passport|citizen\w*|work permit))\b`)
 	// needsRx: the question asks whether they need help; everything else asks whether they may work.
 	needsRx = regexp.MustCompile(`\b((require|need|requires?|needing|benoetig\w*|brauch\w*) .{0,140}\b(sponsor\w*|visa|visum|immigration|work permit|permit|work authori[sz]ation|assistance|support|unterstuetzung|arbeitserlaubnis)|sponsor you|special work authori[sz]ation|commence .{0,30}immigration|on a visa|(sponsorship|visa) (required|needed))\b`)
@@ -144,9 +144,6 @@ func workRights(p *person, r *reading) (*Answer, bool) {
 		ask = r.label
 	}
 	if v, basis, ok := p.rightsInWords(r); ok {
-		return derived(v, true, basis...)
-	}
-	if v, basis, ok := p.tiedToVisa(r); ok {
 		return derived(v, true, basis...)
 	}
 	if strings.Contains(ask, "nationalit") && !r.q.Choice() || kindRx.MatchString(ask) && !r.q.Choice() || has(ask, `\b(citizen|national) of\b|\bu s citizen\b`) && r.simplePolar() {
@@ -401,6 +398,9 @@ func (p *person) tiedToVisa(r *reading) (string, []string, bool) {
 		return "", nil, false
 	}
 	areas := p.jobCountries()
+	if len(areas) == 0 && has(r.ask, `\b(h ?1 ?b?|stem opt|opt|tn)\b`) {
+		areas = []area{{code: "US"}} // visas of the United States
+	}
 	may, why := p.rightsIn(areas)
 	if may != no && !(may == yes && p.citizenIn(areas)) {
 		return "", nil, false

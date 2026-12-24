@@ -22,7 +22,10 @@ type reading struct {
 }
 
 // words normalizes a text for matching whole words with plain patterns.
-func words(s string) string { return strings.TrimSpace(vocab.Normalize(s)) }
+func words(s string) string { return strings.TrimSpace(vocab.Normalize(foreign.Replace(s))) }
+
+// foreign are letters the shared normalizer drops because they are no letter with an accent.
+var foreign = strings.NewReplacer("ø", "o", "Ø", "o", "æ", "ae", "Æ", "ae", "ł", "l", "Ł", "l", "đ", "d", "ı", "i")
 
 func read(q Question, language string) *reading {
 	r := &reading{q: q, label: spelled(words(q.Label)), hint: spelled(words(q.Hint))}
@@ -97,7 +100,7 @@ func sentences(s string) []string {
 }
 
 var (
-	germanRx  = regexp.MustCompile(`\b(ich|du|dein\w*|dich|dir|sie|ihre?[nrms]?|ihnen|wir|uns|unser\w*|wie|wann|welche\w*|wo|woher|hast|haben|bist|sind|ist|und|oder|fuer|mit|der|die|das|den|dem|ein|eine[nrms]?|zum|zur|ab|bitte|nicht|\w+kenntnisse|\w+vorstellung(en)?|\w+frist|\w+erfahrung|verfuegbar\w*|standorte?|bundesland|kanton|wohnort|geburtsdatum|staatsangehoerigkeit|anrede|gehalt\w*|gehaelter|strasse|hausnummer|plz|postleitzahl|sprachlevel|gewuenscht\w*|bevorzugt\w*|umzugsbereitschaft|bruttojahresgehalt|abschluss|bildungsabschluss|reisebereitschaft|vorname|nachname|geschlecht|telefon\w*|fruehst\w*|fuehrerschein|arbeitserlaubnis)\b`)
+	germanRx  = regexp.MustCompile(`\b(ich|du|falls|von|vom|wem|wurde\w*|dein\w*|dich|dir|sie|ihre?[nrms]?|ihnen|wir|uns|unser\w*|wie|wann|welche\w*|wo|woher|hast|haben|bist|sind|ist|und|oder|fuer|mit|der|die|das|den|dem|ein|eine[nrms]?|zum|zur|ab|bitte|nicht|\w+kenntnisse|\w+vorstellung(en)?|\w+frist|\w+erfahrung|verfuegbar\w*|standorte?|bundesland|kanton|wohnort|geburtsdatum|staatsangehoerigkeit|anrede|gehalt\w*|gehaelter|strasse|hausnummer|plz|postleitzahl|sprachlevel|gewuenscht\w*|bevorzugt\w*|umzugsbereitschaft|bruttojahresgehalt|abschluss|bildungsabschluss|reisebereitschaft|vorname|nachname|geschlecht|telefon\w*|fruehst\w*|fuehrerschein|arbeitserlaubnis)\b`)
 	englishRx = regexp.MustCompile(`\b(the|you|your|what|when|which|where|how|do|does|are|is|have|has|will|would|can|please|and|or|for|with|from|to|of|in the|location|salary|notice|start|date|name|level|years?|experience|current|expected|desired|earliest|available|availability|preferred|gender|country)\b`)
 )
 

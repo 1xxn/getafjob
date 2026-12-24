@@ -36,9 +36,56 @@ func (d Derived) Solve(_ context.Context, k Knowledge, qs []Question) ([]*Answer
 	p.page = qs
 	out := make([]*Answer, len(qs))
 	for i, q := range qs {
+		if i > 0 && out[i-1] != nil {
+			if out[i] = p.followUp(q, qs[i-1], out[i-1]); out[i] != nil {
+				continue
+			}
+		}
 		out[i] = p.derive(q)
 	}
 	return out, nil
+}
+
+// hangsRx cuts "If no," off a question that hangs on the one before it.
+var hangsRx = regexp.MustCompile(`(?i)^\W*(if|falls|wenn)\s+["“']?(yes|no|so|not|ja|nein)["”']?\s*[,:]?\s*(.+)$`)
+
+// followUp answers a question that hangs on the answer right before it. Between the two the form may have had others
+// that are answered already, so both must be about the same thing.
+func (p *person) followUp(q, before Question, a *Answer) *Answer {
+	m := hangsRx.FindStringSubmatch(q.Label)
+	said := stance(words(a.Value))
+	if m == nil || said == 0 || !sameMatter(before.Label, m[3]) {
+		return nil
+	}
+	negative := has(words(m[2]), `^(no|not|nein)$`)
+	if negative != (said < 0) {
+		out, _ := read(q, p.k.Job.Language).notApplicable(Reasons(a.Basis)...)
+		return out
+	}
+	q.Label = m[3]
+	if ss := sentences(q.Label); len(ss) > 1 && has(words(ss[len(ss)-1]), `^if (yes|no)\b.*\bn a\b`) {
+		q.Label = strings.Join(ss[:len(ss)-1], " ") // "If yes, select N/A"
+	}
+	return p.derive(q)
+}
+
+// sameMatter reports two texts that share at least two words of substance.
+func sameMatter(a, b string) bool {
+	const stem = 6
+	stems := map[string]bool{}
+	for w := range strings.FieldsSeq(words(a)) {
+		if len(w) >= stem {
+			stems[w[:stem]] = true
+		}
+	}
+	n := 0
+	for w := range strings.FieldsSeq(words(b)) {
+		if len(w) >= stem && stems[w[:stem]] {
+			delete(stems, w[:stem])
+			n++
+		}
+	}
+	return n >= 2
 }
 
 func (p *person) derive(q Question) *Answer {
@@ -82,6 +129,13 @@ func (p *person) one(r *reading) *Answer {
 // severalAsks handles a label with more than one question. A text field gets every answer or none. A choice is
 // answered as a whole: by a rule that knows the options, or when all parts of an "and" agree.
 func (p *person) severalAsks(q Question, r *reading) *Answer {
+	if r.free() {
+		moot := *r // "If you were referred, by whom? (Name?)": all of it hangs on the condition
+		moot.ask, moot.raw = r.label, q.Label
+		if a, _ := conditional(p, &moot); a != nil {
+			return a
+		}
+	}
 	var parts []Question
 	for _, s := range sentences(q.Label) {
 		if strings.Contains(s, "?") {

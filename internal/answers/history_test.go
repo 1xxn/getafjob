@@ -22,6 +22,8 @@ func TestHistory(t *testing.T) {
 
 		{"Are you an internal applicant?", yn, "No", nil},
 		{"Are you a former associate?", yn, "No", nil},
+		{"Intern ansøger?", "Ja|Nej", "Nej", nil},
+		{"Jobber du allerede i Example Corp?", "Ja|Nei", "Nei", nil},
 		{"Are you a current employee of Example Corp?", yn, "No", nil},
 		{"Are you a current employee of a government agency?", yn, "", nil},
 		{"Are you an internal applicant?", yn, "", []string{"company=Muster IT"}},
