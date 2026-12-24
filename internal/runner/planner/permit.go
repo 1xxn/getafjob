@@ -13,7 +13,17 @@ import (
 // country they are about, and whether the applicant may work there. A question where one of them is unclear stays open.
 
 var (
-	mayRx = regexp.MustCompile(`\b(authori[sz]ed|eligible|permitted|allowed|entitled|lawful\w*|legally|berechtigt)\b.*\b(work\w*|employ\w*|arbeiten)\b|\b(right|rights|permission|authori[sz]ation|eligibility|eligible|entitlement) to (live and )?(work|be employed)\b|` +
+	selfEmployedRx = regexp.MustCompile(`\b(contractors?|freelanc\w*|self employed|freiberuf\w*|selbststaendig\w*)\b`)
+	// aboutPermitRx asks how long or for what a permit is good.
+	aboutPermitRx = regexp.MustCompile(`^(is|are|does|do|will|can|could|has|when|how long|until when|ist|laeuft|wie lange) (your|the|my|deine?|ihre?)?\b.{0,30}\b(visa|visum|permit|authori[sz]ation|status|\w*erlaubnis)\b.*\b(limited|temporary|permanent|expir\w*|valid|tied|linked|bound|until|befristet|gueltig|laeuft)\b`)
+	fromAbroadRx  = regexp.MustCompile(`\b(from|outside) (abroad|another country|other countries|the country|home)\b|\baus dem ausland\b`)
+	withMoveRx    = regexp.MustCompile(`\brelocation (and|or|support|assistance|package|help)\b|\b(and|or) relocation\b`)
+	rightToLiveRx = regexp.MustCompile(`\bto (legally )?(live|reside|stay)( (and|or) work)?\b|\bto work (and|or) (live|reside)\b`)
+	tripRx        = regexp.MustCompile(`\b(business )?(trips?|travels?|travell?ing|visits?|dienstreisen?|interviews?|to enter|work(ing)? (with|on|under) an? (\w+ )?(permit|visa))\b`)
+	// tiedRx: an option that ties its yes or no to a condition, looseRx the words that untie it again.
+	tiedRx  = regexp.MustCompile(`\b(but|only|until|expir\w*|renew\w*|future|later|temporar\w*|student|if|when|restrict\w*|limit\w*|with)\b`)
+	looseRx = regexp.MustCompile(`\b(no|without|not|any) (any )?(restrict\w*|limit\w*)|\b(now (or|and)|or) (in the )?(future|later)\b|\bnow or in the future\b`)
+	mayRx   = regexp.MustCompile(`\b(authori[sz]ed|eligible|permitted|allowed|entitled|lawful\w*|legally|berechtigt)\b.*\b(work\w*|employ\w*|arbeiten)\b|\b(right|rights|permission|authori[sz]ation|eligibility|eligible|entitlement) to (live and )?(work|be employed)\b|` +
 		`\b(work|working|employment) (permit|permits|rights|authori[sz]ation|authori[sz]ations|visa|eligibility)\b|\bworking permit\b|\b(arbeits|beschaeftigungs)(erlaubnis|genehmigung|berechtigung|bewilligung)\b|\baufenthalts (und )?arbeitserlaubnis\b|\blegally (work|employed)\b|\bberechtigt\b.*\b(arbeiten|beschaeftigung)\b`)
 	needRx = regexp.MustCompile(`\b(need|needs|require|requires|requiring|required|benoetig\w*|brauch\w*|erforderlich)\b.*\b(sponsor\w*|visas?|visum|work permit|work authori[sz]ation|immigration|right to work support|support|arbeitserlaubnis|arbeitsgenehmigung|aufenthaltstitel|transfer)\b|` +
 		`\bsponsor(ship)? (you|required|needed|is required)\b|\b(immigration|visa|work permit) (case|sponsorship)\b`)
@@ -27,7 +37,7 @@ var (
 	liveRx = regexp.MustCompile(`\b(are|do|bist|sind|bin) (you|du|sie|ich|currently|presently)\b.*\b(live|living|reside|residing|located|based|lebst|leben|wohnst|wohnen|wohnhaft|ansaessig)\b|\b(wohnst|lebst) du\b|\bi (am )?(currently )?(live|reside|based|located)\b`)
 	moveRx = regexp.MustCompile(`\b(relocat\w*|move|moving|umzieh\w*|umzuziehen|umzug|ziehen|willing|open to|plan\w*|bereit|alternativ\w*)\b`)
 	// reachRx asks for more than an address.
-	reachRx = regexp.MustCompile(`\b(citizen\w*|national|permanent|nationality|passport|time ?zone|continuously|years|export|clearance|equivalent|location that|\d+ (miles|km|minutes|kilometers))\b`)
+	reachRx = regexp.MustCompile(`\b(citizen\w*|national|permanent|nationality|passport|time ?zone|(mountain|eastern|central|pacific|european|standard) time|between|continuously|years|export|clearance|equivalent|location that|\d+ (miles|km|minutes|kilometers))\b`)
 	// homeRx points to the country the applicant lives in, there to the one of the job.
 	homeRx   = regexp.MustCompile(`country of residence|your (current )?residence|where you (currently |are currently |are )?(live|reside|resid\w*|located|based)|(current|present) (location|country)|you (currently )?(live|reside) in|with which you reside|in which you (currently )?(live|reside)|land in dem du (derzeit |aktuell )?(wohnst|lebst)|you are currently (in|resid\w*|located|based)|that you are located`)
 	targetRx = regexp.MustCompile(`target relocation|or your target`)
@@ -131,9 +141,15 @@ func (p *Planner) permit(f browser.Field, q question) (v executor.Value, ok, ask
 	if !permitRx.MatchString(q.core) {
 		return v, false, false
 	}
+	if tripRx.MatchString(q.core) {
+		return v, false, true // a visa for a journey
+	}
 	may, need, without := mayRx.MatchString(q.core), needRx.MatchString(q.core), withoutRx.MatchString(q.core)
-	if !may && !need {
-		return v, false, false
+	if !may && !need || !need && selfEmployedRx.MatchString(q.core) && len(placesIn(q.raw)) == 0 {
+		return v, false, false // "eligible to work as a contractor" is about the contract
+	}
+	if fromAbroadRx.MatchString(q.core) || withMoveRx.MatchString(q.core) && need || aboutPermitRx.MatchString(q.core) {
+		return v, false, true // help with two things, or what kind of permit it is
 	}
 	if q.followUp() || q.essay() || !fits("bool", f.Kind) || eitherRx.MatchString(q.core) && !without {
 		return v, false, true
@@ -163,7 +179,7 @@ func (p *Planner) permit(f browser.Field, q question) (v executor.Value, ok, ask
 		}
 	}
 	// "Are you living in Sweden, and do you hold a work permit": both have to be true.
-	if !need && liveRx.MatchString(q.core) && andRx.MatchString(q.core) && !homeRx.MatchString(q.core) {
+	if !need && liveRx.MatchString(rightToLiveRx.ReplaceAllString(q.core, " ")) && andRx.MatchString(q.core) && !homeRx.MatchString(q.core) {
 		switch lives := p.livesIn(q); {
 		case lives == no || answer == no:
 			answer = no
@@ -179,6 +195,11 @@ func (p *Planner) permit(f browser.Field, q question) (v executor.Value, ok, ask
 	}
 	if len(f.Options) == 0 && (answer == yes && ifYesRx.MatchString(q.label) || answer == no && ifNoRx.MatchString(q.label)) {
 		return v, false, true // the form wants more than yes or no then
+	}
+	if i, picked := executor.Match(yesNo(f, answer == yes), optionLabels(f)); picked {
+		if n := executor.Normalize(f.Options[i].Label); tiedRx.MatchString(looseRx.ReplaceAllString(n, " ")) {
+			return v, false, true // "Yes, with sponsorship": the server reads what each option says
+		}
 	}
 	source := "profile.work.work_countries"
 	if _, ok := p.fact("work.work_countries"); !ok {
@@ -196,7 +217,7 @@ func (p *Planner) allowed(q question) tri {
 		}
 		t := p.mayWork(home)
 		if targetRx.MatchString(q.core) {
-			return agree([]tri{t, p.allowedForJob()})
+			return agree([]tri{t, p.allowedForJob(q)})
 		}
 		return t
 	}
@@ -213,7 +234,7 @@ func (p *Planner) allowed(q question) tri {
 		ts = append(ts, p.mayWorkIn(pl, false))
 	}
 	if len(named) == 0 {
-		return p.allowedForJob()
+		return p.allowedForJob(q)
 	}
 	if (orRx.MatchString(q.core) || q.list != "") && slices.Contains(ts, yes) && !slices.Contains(ts, unknown) && !needRx.MatchString(q.core) {
 		return yes // one of them is asked for
@@ -221,12 +242,66 @@ func (p *Planner) allowed(q question) tri {
 	return agree(ts)
 }
 
-func (p *Planner) allowedForJob() tri {
+func (p *Planner) allowedForJob(q question) tri {
+	if p.named != nil && len(jobPlaces(p.K.Profile["job.location"])) == 0 {
+		return p.mayWorkIn(*p.named, false) // another question of the page says which country it is
+	}
+	if home := countryCode(p.K.Profile["personal.country"]); home != "" && !p.abroad && !seatRx.MatchString(q.core) && anywhereRx.MatchString(p.K.Profile["job.location"]) {
+		return p.mayWork(home) // a remote job is done where the applicant lives
+	}
 	var ts []tri
 	for _, pl := range jobPlaces(p.K.Profile["job.location"]) {
 		ts = append(ts, p.mayWorkIn(pl, true))
 	}
 	return agree(ts)
+}
+
+var (
+	// seatRx asks about the country the job belongs to, which "Remote" does not name.
+	seatRx = regexp.MustCompile(`\b(job|role|position|opening|vacancy|office)\b.*\b(located|based|listed|advertised|is in)\b|\b(being hired|hired in)\b`)
+	// anywhereRx is a job location without any place.
+	anywhereRx = regexp.MustCompile(`(?i)^\W*((fully|100 ?%|full|remote|anywhere|worldwide|global(ly)?|international|home ?office|work|from|home|job|position|first|in|the|world)\W*)+$`)
+	// abroadRx are the marks of a form made for applicants in the United States.
+	abroadRx = regexp.MustCompile(`\b(h ?1 ?b|employment visa status|green card|protected veteran|veteran ?status|veterans?|hispanic|eeo\w*|equal employment opportunity|social security number|401 ?k|e ?verify|state of residence|which (us )?state|what (us )?state|us person|w ?2|1099)\b`)
+)
+
+// permitCountry is the one country the page asks about when it asks for a permit; nil when it names none or several.
+func permitCountry(fs []browser.Field) *place {
+	var out *place
+	for _, f := range fs {
+		q := readQuestion(f)
+		if !mayRx.MatchString(q.core) && !needRx.MatchString(q.core) || q.followUp() || len(f.Options) > 5 {
+			continue
+		}
+		for _, pl := range placesIn(q.raw) {
+			if len(pl.countries) != 1 || out != nil && out.countries[0] != pl.countries[0] {
+				return nil
+			}
+			out = &pl
+		}
+	}
+	return out
+}
+
+// pointsAbroad reports a page that names another country than the user's in its questions, or is made for one.
+func (p *Planner) pointsAbroad(fs []browser.Field) bool {
+	home := countryCode(p.K.Profile["personal.country"])
+	for _, f := range fs {
+		text := f.Label + " " + f.Hint
+		if len(f.Options) <= 5 {
+			text += " " + strings.Join(optionLabels(f), " ")
+		}
+		if abroadRx.MatchString(executor.Normalize(text)) {
+			return true
+		}
+		if len(f.Options) > 5 || !permitRx.MatchString(executor.Normalize(text)) && !strings.Contains(strings.ToLower(text), "located") {
+			continue // a list of countries or a talk in Paris says nothing about the job
+		}
+		if slices.ContainsFunc(placesIn(text), func(pl place) bool { return !slices.Contains(pl.countries, home) }) {
+			return true
+		}
+	}
+	return false
 }
 
 // yesNoOptions reports a list that has exactly one yes and one no.
@@ -278,7 +353,7 @@ func (p *Planner) residence(f browser.Field, q question) (v executor.Value, ok b
 var (
 	relocateRx = regexp.MustCompile(`\brelocat\w*|\bumzug\w*|\bumzuziehen|\bumziehen|umzugsbereit\w*`)
 	willingRx  = regexp.MustCompile(`\b(willing\w*|open|ready|prepared|happy|able|comfortable|consider|bereit\w*|moeglich|can you|umzugsbereit\w*|would you relocate)\b`)
-	moreRx     = regexp.MustCompile(`\b(own (cost|expense)|independently|timeline|assistance|support|package|need to relocate|to which|to where|which (country|city|location|of)|eigene kosten|by (january|february|march|april|may|june|july|august|september|october|november|december|\d+))\b`)
+	moreRx     = regexp.MustCompile(`\b(own (cost|expense)|independently|timeline|assistance|support|package|need to relocate|to which|to where|which (country|city|location|of)|eigene kosten|(within|in) (\w+ )?(\w+) (days|weeks|months|tagen|wochen|monaten)|immediately|by (january|february|march|april|may|june|july|august|september|october|november|december|\d+))\b`)
 )
 
 // relocation answers whether the user would move for the job.

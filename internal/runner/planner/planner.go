@@ -72,6 +72,10 @@ type Document struct {
 // Planner is the deterministic planner.
 type Planner struct {
 	K Knowledge
+	// abroad: the page itself points to a country the user does not live in.
+	abroad bool
+	// named is the country the permit questions of the page are about, when they name just one.
+	named *place
 }
 
 var (
@@ -93,7 +97,9 @@ func (p *Planner) Plan(ctx context.Context, st *browser.State) (executor.Plan, [
 	stationValues, handled, settled := p.planStations(st)
 	fields := st.Fields()
 	pg := readPage(fields)
+	p.abroad, p.named = p.pointsAbroad(fields), permitCountry(fields)
 	code := p.K.Code
+	var before asked
 	for i, f := range fields {
 		v, ok := executor.Value{}, false
 		switch {
@@ -118,6 +124,13 @@ func (p *Planner) Plan(ctx context.Context, st *browser.State) (executor.Plan, [
 		}
 		if ok {
 			v, ok = choose(f, v)
+		}
+		if hangs := hangsRx.MatchString(executor.Normalize(cleanLabel(f.Label))); !ok && f.Required && hangs {
+			if v, ok = before.moot(f, p.K.Language); !ok {
+				v, ok = p.unlocked(f, before, pg)
+			}
+		} else if !hangs {
+			before = askedOf(f, v, ok)
 		}
 		if ok {
 			v.FieldID, v.Label = f.ID, f.Label
@@ -158,6 +171,9 @@ func choose(f browser.Field, v executor.Value) (executor.Value, bool) {
 		return v, true
 	}
 	if i, form, ok := executor.MatchValue(v, labels); ok {
+		if signRx.MatchString(labels[i]) && !signRx.MatchString(form) && executor.Normalize(labels[i]) == executor.Normalize(form) {
+			return v, false // "3 months" is not "> 3 months"; the server reads ranges
+		}
 		v.Text, v.Alt = form, nil
 		if f.Kind == "checkbox_group" {
 			v.Options = []string{labels[i]}
@@ -166,6 +182,8 @@ func choose(f browser.Field, v executor.Value) (executor.Value, bool) {
 	}
 	return v, false
 }
+
+var signRx = regexp.MustCompile(`^\s*[<>≤≥]`)
 
 func optionLabels(f browser.Field) []string {
 	labels := make([]string, 0, len(f.Options))
@@ -192,6 +210,9 @@ func (p *Planner) answer(f browser.Field, pg page) (executor.Value, bool) {
 		return v, true
 	}
 	q := readQuestion(f)
+	if q.elsewhere() && f.Kind != "file" {
+		return executor.Value{}, false
+	}
 	if v, ok, asked := p.permit(f, q); asked {
 		return v, ok
 	}
@@ -252,7 +273,7 @@ func (p *Planner) file(kind string, f browser.Field) (executor.Value, bool) {
 	for _, d := range p.K.Documents {
 		switch {
 		case kind == "cv" && d.ID == p.K.CV,
-			kind == "cover_letter" && d.Kind == "cover_letter" && (d.Language == "" || d.Language == p.K.Language) && (d.Source == "" || f.Required),
+			kind == "cover_letter" && d.Kind == "cover_letter" && (d.Language == "" || d.Language == p.letterLanguage(f)) && (d.Source == "" || f.Required),
 			(kind == "certificates" || kind == "other") && d.Kind == "certificate":
 			docs = append(docs, d)
 		}
@@ -282,7 +303,10 @@ func (p *Planner) file(kind string, f browser.Field) (executor.Value, bool) {
 }
 
 func (p *Planner) text(kind string, f browser.Field) (executor.Value, bool) {
-	best := p.K.letter()
+	if foreignLetterRx.MatchString(executor.Normalize(f.Label)) && !f.Required {
+		return executor.Value{}, false // an English letter on such a form only where one has to be there
+	}
+	best := p.K.letter(p.letterLanguage(f))
 	if kind != "cover_letter" || best == nil || f.MaxLength > 0 && utf8.RuneCountInString(best.Body) > f.MaxLength {
 		return executor.Value{}, false
 	}
@@ -297,7 +321,7 @@ func (k *Knowledge) LetterText() (Text, bool) {
 			return Text{}, false
 		}
 	}
-	t := k.letter()
+	t := k.letter(k.Language)
 	if t == nil || strings.TrimSpace(t.Body) == "" {
 		return Text{}, false
 	}
@@ -307,13 +331,23 @@ func (k *Knowledge) LetterText() (Text, bool) {
 // LetterSource is the provenance of a file made from a text block.
 func LetterSource(t Text) string { return "textblock#" + t.ID }
 
-// letter returns the text block with the cover letter in the language of the form.
-func (k *Knowledge) letter() *Text {
+// letterLanguage is the language for a letter: English for a form that asks for it in neither English nor German.
+func (p *Planner) letterLanguage(f browser.Field) string {
+	if foreignLetterRx.MatchString(executor.Normalize(f.Label)) {
+		return "en"
+	}
+	return p.K.Language
+}
+
+var foreignLetterRx = regexp.MustCompile(letterWords)
+
+// letter returns the text block with the cover letter in a language.
+func (k *Knowledge) letter(language string) *Text {
 	var best *Text
 	for i, t := range k.Texts {
 		name := executor.Normalize(t.Name)
 		if (strings.Contains(name, "cover letter") || strings.Contains(name, "anschreiben") || strings.Contains(name, "motivation")) &&
-			(t.Language == "" || t.Language == k.Language) {
+			(t.Language == "" || t.Language == language) {
 			if best == nil || (best.Language == "" && t.Language != "") {
 				best = &k.Texts[i]
 			}
