@@ -682,7 +682,7 @@
   "legal.privacy.recipients.title": "Who gets it",
   "legal.privacy.recipients.text": "The employers you apply to and the providers of their application forms. They are responsible for what they do with an application. Some are outside the EU, when the employer is.\n\nCompanies that work for us under contract: hosting, e-mail delivery and backup. Nobody buys your data, and there are no advertising or analytics services here.",
   "legal.privacy.model.title": "Language model",
-  "legal.privacy.model.text": "Some form questions are answered with the language model Claude by Anthropic, in the USA. It gets the question and the parts of your profile that are needed for the answer, without your name and contact data. Legal questions, salary, health and similar data never go there. The data is not used for training.",
+  "legal.privacy.model.text": "Only if you allow it in the autopilot settings (Art. 6 (1) a GDPR), the language model Claude by Anthropic, in the USA, answers form questions that nothing else answers. It gets the question, the job posting and your skills, positions, degrees, languages and work preferences, without your name and contact data. Questions about salary, work permits, health, legal statements and similar never go there. Anthropic can keep requests for 30 days and does not use them for training. You can switch it off at any time.",
   "legal.privacy.sources.title": "Where it comes from",
   "legal.privacy.sources.text": "From you. Job postings come from public pages, and replies only from a mailbox you connect yourself.",
   "legal.privacy.retention.title": "How long",

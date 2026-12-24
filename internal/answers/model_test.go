@@ -50,7 +50,7 @@ func says(options []int, text string, evidence ...string) string {
 
 func writer() Knowledge {
 	k := applicant()
-	k.Drafts = true
+	k.Assist = true
 	k.Job.Description = "We build payment software in Rust and PostgreSQL for 300 shops. You will work with our team in Berlin."
 	return k
 }
@@ -196,15 +196,23 @@ func TestAssistedSendsNothingPersonal(t *testing.T) {
 	}
 }
 
-// Texts are written only when the user switched them on; choices do not need that.
-func TestAssistedDraftsAreOff(t *testing.T) {
+// Nothing of the profile leaves without the user's permission, and what the model said before is not used either.
+func TestAssistedNeedsPermission(t *testing.T) {
 	k := writer()
-	k.Drafts = false
+	k.Assist = false
 	m := &scripted{say: says([]int{0}, "", "skills", "Go")}
 	qs := []Question{{Label: "Main language?", Input: "radio", Options: []string{"Go", "Java"}}, {Label: "Why do you want to work here?", Input: "textarea"}, {Label: "What motivates you?", Input: "text"}}
 	got, err := (Assisted{Model: m}).Solve(context.Background(), k, qs)
-	if err != nil || len(m.input.Questions) != 1 || m.input.Posting.Text != "" || value(got[0]) != "Go" {
-		t.Errorf("sent %+v, got %+v, err %v", m.input.Questions, got, err)
+	if err != nil || m.calls != 0 || got[0] != nil {
+		t.Errorf("%d calls, got %+v, err %v", m.calls, got, err)
+	}
+	before := []Resolution{{Question: qs[0], Answer: Answer{Value: "Go", Method: MethodAI}}}
+	if a := written(before, k, qs[0]); a != nil {
+		t.Errorf("an earlier answer of the model is used: %+v", a)
+	}
+	k.Assist = true
+	if a := written(before, k, qs[0]); a == nil || a.Value != "Go" {
+		t.Errorf("an earlier answer of the model is asked for again: %+v", a)
 	}
 }
 

@@ -113,6 +113,7 @@ type AutonomySetting struct {
 	EasyApplyTermsAcceptedAt *time.Time
 	MandateAt                *time.Time
 	PausedAt                 *time.Time
+	AssistAt                 *time.Time
 }
 
 type Backup struct {

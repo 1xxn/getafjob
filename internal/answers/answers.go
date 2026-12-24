@@ -130,8 +130,8 @@ type Knowledge struct {
 	Job       Job
 	// Applied are employers the user has sent an application to before.
 	Applied []string
-	// Drafts: the user allowed the language model to write open texts (motivation, a project) from their profile.
-	Drafts bool
+	// Assist: the user allowed the language model to read parts of their profile and to answer from them.
+	Assist bool
 }
 
 // Solver answers some of the questions: out[i] belongs to qs[i], nil leaves it to the next solver.
@@ -318,8 +318,8 @@ func (s *Service) split() (local, distant []Solver) {
 // written returns what the language model answered to the same question of this application before.
 func written(before []Resolution, k Knowledge, q Question) *Answer {
 	for _, b := range slices.Backward(before) {
-		if b.Answer.Method != MethodAI || b.Question.Label != q.Label || b.Question.Section != q.Section || !slices.Equal(b.Question.Options, q.Options) ||
-			!b.Answer.Fits(q) || strings.HasPrefix(b.Answer.Basis, draftReason) && !k.Drafts {
+		if !k.Assist || b.Answer.Method != MethodAI || b.Question.Label != q.Label || b.Question.Section != q.Section || !slices.Equal(b.Question.Options, q.Options) ||
+			!b.Answer.Fits(q) {
 			continue
 		}
 		a := b.Answer

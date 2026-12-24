@@ -79,8 +79,7 @@ func (d *answerDesk) applied(ctx context.Context, userID uuid.UUID) (map[uuid.UU
 	return out, nil
 }
 
-// knowledge collects all an answer to a form of the application may rest on. Drafts stays off: the language model
-// writes texts only for users who allowed it.
+// knowledge collects all an answer to a form of the application may rest on.
 func (d *answerDesk) knowledge(ctx context.Context, userID, appID uuid.UUID, applied map[uuid.UUID]string) (answers.Knowledge, error) {
 	app, err := d.apps.Get(ctx, userID, appID)
 	if err != nil {
@@ -111,7 +110,7 @@ func (d *answerDesk) knowledge(ctx context.Context, userID, appID uuid.UUID, app
 		return answers.Knowledge{}, err
 	}
 	k := knowledgeOf(snap.Profile, snap.Preferences, work, edu, job)
-	k.Mandate = st.Mandate != nil
+	k.Mandate, k.Assist = st.Mandate != nil, st.Assist != nil
 	for _, a := range profile.AnswersFor(saved, appID.String()) {
 		k.Saved = append(k.Saved, answers.Saved{ID: a.ID.String(), Question: a.Question, Answer: a.Answer})
 	}

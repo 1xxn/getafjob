@@ -1,11 +1,11 @@
 -- name: GetSettings :one
-SELECT level, min_score, daily_limit, runner_choice, easy_apply_enabled, easy_apply_terms_accepted_at, mandate_at, paused_at
+SELECT level, min_score, daily_limit, runner_choice, easy_apply_enabled, easy_apply_terms_accepted_at, mandate_at, paused_at, assist_at
 FROM autonomy_settings WHERE user_id = $1;
 
 -- name: SaveSettings :exec
 INSERT INTO autonomy_settings (user_id, level, min_score, daily_limit, runner_choice, easy_apply_enabled,
-  easy_apply_terms_accepted_at, mandate_at, paused_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+  easy_apply_terms_accepted_at, mandate_at, paused_at, assist_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 ON CONFLICT (user_id) DO UPDATE SET
   level = EXCLUDED.level,
   min_score = EXCLUDED.min_score,
@@ -15,6 +15,7 @@ ON CONFLICT (user_id) DO UPDATE SET
   easy_apply_terms_accepted_at = EXCLUDED.easy_apply_terms_accepted_at,
   mandate_at = EXCLUDED.mandate_at,
   paused_at = EXCLUDED.paused_at,
+  assist_at = EXCLUDED.assist_at,
   updated_at = EXCLUDED.updated_at;
 
 -- name: SaveHomeRunnerToken :exec

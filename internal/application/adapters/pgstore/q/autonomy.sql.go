@@ -141,7 +141,7 @@ func (q *Queries) AskApproval(ctx context.Context, arg AskApprovalParams) error 
 }
 
 const getSettings = `-- name: GetSettings :one
-SELECT level, min_score, daily_limit, runner_choice, easy_apply_enabled, easy_apply_terms_accepted_at, mandate_at, paused_at
+SELECT level, min_score, daily_limit, runner_choice, easy_apply_enabled, easy_apply_terms_accepted_at, mandate_at, paused_at, assist_at
 FROM autonomy_settings WHERE user_id = $1
 `
 
@@ -154,6 +154,7 @@ type GetSettingsRow struct {
 	EasyApplyTermsAcceptedAt *time.Time
 	MandateAt                *time.Time
 	PausedAt                 *time.Time
+	AssistAt                 *time.Time
 }
 
 func (q *Queries) GetSettings(ctx context.Context, userID uuid.UUID) (GetSettingsRow, error) {
@@ -168,6 +169,7 @@ func (q *Queries) GetSettings(ctx context.Context, userID uuid.UUID) (GetSetting
 		&i.EasyApplyTermsAcceptedAt,
 		&i.MandateAt,
 		&i.PausedAt,
+		&i.AssistAt,
 	)
 	return i, err
 }
@@ -335,8 +337,8 @@ func (q *Queries) SaveHomeRunnerToken(ctx context.Context, arg SaveHomeRunnerTok
 
 const saveSettings = `-- name: SaveSettings :exec
 INSERT INTO autonomy_settings (user_id, level, min_score, daily_limit, runner_choice, easy_apply_enabled,
-  easy_apply_terms_accepted_at, mandate_at, paused_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+  easy_apply_terms_accepted_at, mandate_at, paused_at, assist_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 ON CONFLICT (user_id) DO UPDATE SET
   level = EXCLUDED.level,
   min_score = EXCLUDED.min_score,
@@ -346,6 +348,7 @@ ON CONFLICT (user_id) DO UPDATE SET
   easy_apply_terms_accepted_at = EXCLUDED.easy_apply_terms_accepted_at,
   mandate_at = EXCLUDED.mandate_at,
   paused_at = EXCLUDED.paused_at,
+  assist_at = EXCLUDED.assist_at,
   updated_at = EXCLUDED.updated_at
 `
 
@@ -359,6 +362,7 @@ type SaveSettingsParams struct {
 	EasyApplyTermsAcceptedAt *time.Time
 	MandateAt                *time.Time
 	PausedAt                 *time.Time
+	AssistAt                 *time.Time
 	UpdatedAt                time.Time
 }
 
@@ -373,6 +377,7 @@ func (q *Queries) SaveSettings(ctx context.Context, arg SaveSettingsParams) erro
 		arg.EasyApplyTermsAcceptedAt,
 		arg.MandateAt,
 		arg.PausedAt,
+		arg.AssistAt,
 		arg.UpdatedAt,
 	)
 	return err
