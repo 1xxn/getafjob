@@ -34,6 +34,8 @@ type corpusForm struct {
 	ID       string `json:"id"`
 	Language string `json:"language"`
 	Location string `json:"location"`
+	Company  string `json:"company"`
+	Home     bool   `json:"home"` // the job is in Germany, Austria or Switzerland, or remote and open to them
 	Fields   []struct {
 		Label    string            `json:"label"`
 		Kind     string            `json:"kind"`
@@ -114,7 +116,7 @@ func TestForms(t *testing.T) {
 		if err := json.Unmarshal(lines.Bytes(), &form); err != nil {
 			t.Fatal(err)
 		}
-		job := application.Job{Location: form.Location}
+		job := application.Job{Location: form.Location, Company: form.Company}
 		known := knowledgeOf(p, prefs, work, edu, job)
 		known.Mandate = true
 		pl := &planner.Planner{K: planner.Knowledge{CV: cv, Language: form.Language, Profile: facts(p, prefs),
@@ -193,6 +195,12 @@ func TestForms(t *testing.T) {
 		forms["all"]++
 		open += len(qs)
 		histogram[min(len(qs), 7)]++
+		if form.Home {
+			forms["home"]++
+			if len(qs) == 0 {
+				done["home"]++
+			}
+		}
 		if len(qs) == 0 {
 			done[system]++
 			done["all"]++
@@ -201,6 +209,8 @@ func TestForms(t *testing.T) {
 	if err := lines.Err(); err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("jobs in Germany, Austria, Switzerland or remote and open to them: %d of %d forms without a question = %.1f%%", done["home"], forms["home"], 100*float64(done["home"])/float64(forms["home"]))
+	delete(forms, "home")
 	for _, name := range slices.Sorted(maps.Keys(forms)) {
 		t.Logf("%-11s %4d of %4d forms without a question = %5.1f%%", name, done[name], forms[name], 100*float64(done[name])/float64(forms[name]))
 	}

@@ -145,7 +145,7 @@ func codePart(fields []browser.Field, i int, code string) (part, rest string) {
 // choose checks a value against the options of its field, as far as the page shows them: the value or one of its other
 // forms has to mean one of them.
 func choose(f browser.Field, v executor.Value) (executor.Value, bool) {
-	if len(v.Files) > 0 || len(f.Options) == 0 {
+	if len(v.Files) > 0 || len(f.Options) == 0 || f.Kind == "checkbox" { // the text of a single box is no choice
 		return v, true
 	}
 	labels := optionLabels(f)
