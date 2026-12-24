@@ -246,6 +246,9 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 			basis = append(basis, "fact:work.office_days")
 		}
 		v, ok := r.only(func(_ int, o string) bool { return placeOptionOf(o) == want })
+		if ok && want == optNeither && has(words(v), `\b(remote\w*|only)\b`) {
+			return nil, true // "I only want to work remotely" says more than no
+		}
 		return derived(v, ok, basis...)
 	}
 
@@ -261,7 +264,11 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 				basis = append(basis, "fact:work.willing_to_relocate")
 			}
 		}
-		out = both(place, p.officeFits(r))
+		days := p.officeFits(r)
+		if place == no && days != no && !named && !moves && !commutes {
+			place = unknown // the model of work suits them, the town does not: theirs to say
+		}
+		out = both(place, days)
 		basis = append(basis, "fact:work.office_days")
 	case lives && moves, commutes && moves:
 		out = either(here, move)

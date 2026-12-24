@@ -94,6 +94,12 @@ func TestWorkRights(t *testing.T) {
 		{"In what countries do you have the unrestricted right to work?", "", "EU, EEA and Switzerland", nil},
 		{"Please share more about your right to work.", "", "", nil},
 		{"Are you a U.S. person?", yn, "", nil},
+		// A permit for Germany alone.
+		{"Are you authorized to work in Germany?", yn, "Yes", []string{"work.work_countries=Germany", "personal.nationality=Indian"}},
+		{"Do you have an EU passport or a valid work permit?", yn, "Yes", []string{"work.work_countries=Germany", "personal.nationality=Indian"}},
+		{"Do you have the right to work in the European Union?", yn, "", []string{"work.work_countries=Germany", "personal.nationality=Indian"}},
+		{"Are you authorized to work in France?", yn, "No", []string{"work.work_countries=Germany", "personal.nationality=Indian"}},
+		{"Are you an EU citizen?", yn, "No", []string{"work.work_countries=Germany", "personal.nationality=Indian"}},
 		// Nothing known: nothing said.
 		{"Are you legally authorized to work in Germany?", yn, "", []string{"work.work_countries=", "personal.nationality="}},
 		{"Are you legally authorized to work in Germany?", yn, "Yes", []string{"work.work_countries="}}, // from the nationality
@@ -120,6 +126,7 @@ func TestSalary(t *testing.T) {
 		{"Select the currency for your salary expectation.", "USD|EUR|GBP", "EUR", nil},
 		{"Are you comfortable with the salary range listed in the job description?", yn, "", nil},
 		{"Salary expectation", "", "70000-80000 EUR gross per year", []string{"work.salary_expectation=70-80k"}},
+		{"Salary expectation in EUR (number only)", "", "80000", []string{"work.salary_expectation=70-80k"}},
 		{"Salary expectation", "", "", []string{"work.salary_expectation=5000 per month"}},
 	})
 }
@@ -197,6 +204,7 @@ func TestPlaces(t *testing.T) {
 		{"Are you based in Hamburg or willing to relocate?", yn, "Yes", nil},
 		{"Are you based in Hamburg or willing to relocate?", yn, "No", []string{"work.willing_to_relocate=false"}},
 		{"Are you based in Hamburg or willing to relocate?", yn, "", []string{"work.willing_to_relocate="}},
+		{"Do you live near our office?", "Yes, I live nearby|I would relocate|No, I only want to work remotely", "", []string{"job=Hamburg", "work.willing_to_relocate=false"}},
 		{"Are you willing to relocate to San Francisco?", yn, "", nil}, // willing, but not allowed to work there
 		{"Do you live in the city where this role is based?", "Yes|No, but I am considering relocation|No, and I would prefer not to relocate", "No, but I am considering relocation", []string{"job=Wien, Österreich"}},
 		{"Wohnst du bereits in München? Falls nicht, bist du bereit, nach München zu ziehen?", "Ja, ich wohne in München.|Nein, aber ich bin bereit, nach München zu ziehen.|Nein, und ich plane aktuell keinen Umzug.", "Nein, aber ich bin bereit, nach München zu ziehen.", nil},
@@ -223,6 +231,8 @@ func TestOfficeAndTravel(t *testing.T) {
 		{"We work hybrid, 3 days in the office and 2 days remotely. Does this work for you?", yn, "Yes", nil},
 		{"Our hybrid model asks for 2 days per week in Hamburg. Can you commute or relocate?", yn, "Yes", nil},
 		{"Our hybrid model asks for 2 days per week in Hamburg. Can you commute or relocate?", yn, "No", []string{"work.willing_to_relocate=false"}},
+		{"Are you open to hybrid work?", yn, "", []string{"job=Hamburg", "work.willing_to_relocate=false"}},
+		{"Are you open to hybrid work?", yn, "Yes", nil},
 		{"Are you willing to travel up to 10% of the time?", yn, "Yes", nil},
 		{"Are you willing to travel up to 50% of the time?", yn, "No", nil},
 		{"How often are you willing to travel for business?", "50% or more|Between 25% and 50%|I am not willing to travel", "Between 25% and 50%", nil},

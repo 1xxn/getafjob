@@ -162,6 +162,10 @@ func salary(p *person, r *reading) (*Answer, bool) {
 		return nil, true
 	}
 	v := strconv.Itoa(int(lo))
+	if digitsRx.MatchString(text) {
+		lo = hi // one number: the upper end of what they named
+		v = strconv.Itoa(int(hi))
+	}
 	if hi != lo {
 		v += "-" + strconv.Itoa(int(hi))
 	}

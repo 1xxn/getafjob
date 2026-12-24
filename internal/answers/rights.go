@@ -70,8 +70,8 @@ func (p *person) rightsIn(areas []area) (tri, string) {
 			t, b = p.mayWorkIn(countryByCode(a.code))
 		case strings.Contains(a.letters, "E") && !strings.ContainsAny(a.letters, "Bx"), a.dach:
 			t, b = p.mayWorkIn(countryByCode("BE")) // any EU country stands for all of them
-			if t == yes && !p.hasEU() {
-				t = unknown
+			if t == yes && !p.hasEU() || t == no && p.somewhereInEU() {
+				t = unknown // a permit for one EU country is neither a yes nor a no
 			}
 		default:
 			return unknown, ""
@@ -82,6 +82,16 @@ func (p *person) rightsIn(areas []area) (tri, string) {
 		out, basis = t, b
 	}
 	return out, basis
+}
+
+// somewhereInEU reports a right to work in single EU countries.
+func (p *person) somewhereInEU() bool {
+	for part := range strings.SplitSeq(p.fact("work.work_countries"), ";") {
+		if c := countryByName(part, false); c != nil && strings.Contains(c.regions, "E") {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *person) hasEU() bool {
@@ -140,9 +150,13 @@ func workRights(p *person, r *reading) (*Answer, bool) {
 		return nil, true
 	}
 	raw := match(`\((Skip|skip|e\.g|E\.G|For example|for example)[^)]*\)?`).ReplaceAllString(r.raw, "")
+	// "An EU passport or a valid permit": the permit is for the country of the job.
+	if has(ask, `\b(eu|eea|efta) (\w+ )?(passport|citizen\w*|staats\w*)\b.*\b(or|oder)\b.*\b(permit|visa|\w*erlaubnis|authori[sz]ation)\b`) {
+		raw = match(`(?i)\b(EU|EEA|EFTA)\b[- ]?`).ReplaceAllString(raw, "")
+	}
 	areas := areasIn(raw)
 	residence := residenceRx.MatchString(ask) || has(ask, `\bthat location\b`)
-	if len(areas) == 0 && !residence {
+	if len(areas) == 0 && !residence && raw == r.raw {
 		if areas = areasIn(r.q.Label); r.asks > 0 && has(r.label, `^(non )?us applicants`) {
 			return nil, true
 		}
