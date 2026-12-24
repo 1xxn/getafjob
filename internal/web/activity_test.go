@@ -12,9 +12,8 @@ import (
 	"github.com/1xxn/getafjob/internal/platform/db"
 )
 
-// The bell counts unread entries and links each to its page; marking read clears the count; the feed page groups
-// the entries by day.
-func TestBellAndActivity(t *testing.T) {
+// The bell counts unread entries and links each to its page; marking read clears the count.
+func TestBell(t *testing.T) {
 	a := newApp(t)
 	session := signedIn(t, a)
 	var appID uuid.UUID
@@ -45,24 +44,23 @@ func TestBellAndActivity(t *testing.T) {
 		t.Fatal("no bell in the top bar")
 	}
 	bell := a.do(http.MethodGet, "/notifications/bell", nil, session, map[string]string{"HX-Request": "true"}).Body.String()
-	for _, want := range []string{`data-unread="1"`, "Notifications, 1 unread", `href="/applications/` + appID.String() + `"`,
+	for _, want := range []string{`data-unread="1"`, "Notifications, 1 unread", `href="/?app=` + appID.String() + `"`,
 		"Needs you", "Platform Engineer · Muster GmbH", "data-mark-read"} {
 		if !strings.Contains(bell, want) {
 			t.Fatalf("bell lacks %q: %s", want, bell)
 		}
 	}
-	page := a.do(http.MethodGet, "/activity", nil, session, nil).Body.String()
-	if !strings.Contains(page, "<h2 id=\"act-day-0\">Today</h2>") || !strings.Contains(page, `class="act-item is-unread"`) {
-		t.Fatalf("activity page: %s", page)
+	// The entry leads to the application; the page of all entries is gone.
+	for path, want := range map[string]string{"/?app=" + appID.String(): "/applications/" + appID.String(), "/activity": "/"} {
+		if rec := a.do(http.MethodGet, path, nil, session, nil); rec.Header().Get("Location") != want {
+			t.Errorf("%s: %d %s", path, rec.Code, rec.Header().Get("Location"))
+		}
 	}
 	rec := a.do(http.MethodPost, "/notifications/read", nil, session, map[string]string{"HX-Request": "true"})
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `data-unread="0"`) || strings.Contains(rec.Body.String(), "data-mark-read") {
 		t.Fatalf("mark read %d: %s", rec.Code, rec.Body.String())
 	}
-	if rec := a.do(http.MethodPost, "/notifications/read", nil, session, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/activity" {
+	if rec := a.do(http.MethodPost, "/notifications/read", nil, session, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
 		t.Errorf("mark read without htmx %d %s", rec.Code, rec.Header().Get("Location"))
-	}
-	if rec := a.do(http.MethodGet, "/activity?before=nonsense", nil, session, nil); rec.Code != http.StatusNotFound {
-		t.Errorf("bad cursor %d", rec.Code)
 	}
 }

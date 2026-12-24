@@ -212,7 +212,7 @@ func TestInvitationAndSignOut(t *testing.T) {
 
 	home := a.do(http.MethodGet, "/", nil, session, nil)
 	body := home.Body.String()
-	if home.Code != http.StatusOK || !strings.Contains(body, "Finden wir deinen nächsten Job") || !strings.Contains(body, `lang="de"`) {
+	if home.Code != http.StatusOK || !strings.Contains(body, "Dein Autopilot ist noch nicht eingerichtet.") || !strings.Contains(body, `lang="de"`) {
 		t.Fatalf("home %d: %s", home.Code, body)
 	}
 	if strings.Contains(body, "<script>alert(1)") || !strings.Contains(body, "&lt;script&gt;") {
@@ -263,7 +263,7 @@ func TestMagicLinkSignIn(t *testing.T) {
 	}
 	rec := a.do(http.MethodPost, signin, url.Values{}, "", nil)
 	session := sessionFrom(t, rec)
-	if home := a.do(http.MethodGet, "/", nil, session, nil); home.Code != http.StatusOK || !strings.Contains(home.Body.String(), `class="shell-user-name">Max</span>`) {
+	if home := a.do(http.MethodGet, "/", nil, session, nil); home.Code != http.StatusOK || !strings.Contains(home.Body.String(), `>Max<`) {
 		t.Fatalf("home %d", home.Code)
 	}
 	if rec := a.do(http.MethodPost, signin, url.Values{}, "", nil); rec.Code != http.StatusBadRequest {
@@ -359,7 +359,7 @@ func TestSessionCookieRotates(t *testing.T) {
 	now := time.Now()
 	a.ids.WithClock(func() time.Time { return now })
 	first := signedIn(t, a)
-	if c := a.do(http.MethodGet, "/", nil, first, nil).Result().Cookies(); len(c) != 0 {
+	if c := a.do(http.MethodGet, "/jobs", nil, first, nil).Result().Cookies(); len(c) != 0 {
 		t.Fatalf("fresh session set a cookie: %v", c)
 	}
 	now = now.Add(identity.SessionRotate)
@@ -395,7 +395,7 @@ func TestAccountSessions(t *testing.T) {
 
 	page := a.do(http.MethodGet, "/settings/account", nil, here, nil)
 	body := page.Body.String()
-	if page.Code != http.StatusOK || strings.Count(body, "<tr>") != 3 || !strings.Contains(body, "This device") ||
+	if page.Code != http.StatusOK || strings.Count(body, "Signed in ") != 2 || !strings.Contains(body, "This device") ||
 		!strings.Contains(body, "Sign-in link") || !strings.Contains(body, "Invitation") {
 		t.Fatalf("account %d: %s", page.Code, body)
 	}
@@ -532,6 +532,7 @@ func TestPasskeyRegistrationNeedsFreshSignIn(t *testing.T) {
 func TestPasskeyNudgeAndRecovery(t *testing.T) {
 	a := newApp(t)
 	session := signedIn(t, a)
+	startAutopilot(t, a, session, "approve") // first things first: the hint comes once the autopilot is set up
 	if home := a.do(http.MethodGet, "/", nil, session, nil).Body.String(); !strings.Contains(home, "Add a passkey now") {
 		t.Fatalf("no nudge without passkey: %s", home)
 	}
@@ -661,31 +662,31 @@ func TestNotificationSettings(t *testing.T) {
 	checked := func(body, field string) bool {
 		return regexp.MustCompile(`<input[^>]*name="` + field + `"[^>]*checked`).MatchString(body)
 	}
-	// New fitting jobs are announced unless turned off (#717); the mails start off. Without a key there is no web push.
+	// New jobs that fit are announced unless turned off (#717); the mails start off. Without a key there is no web push.
 	body := get()
-	if !checked(body, "notify_new_jobs") {
+	if !checked(body, "push_new_jobs") {
 		t.Error("alerts on new jobs are off by default")
 	}
-	if !strings.Contains(body, "Web push is not set up on this instance") {
+	if strings.Contains(body, `name="push"`) {
 		t.Error("web push is offered without a key")
 	}
-	fields := []string{"notify_email_needs_input", "notify_email_approvals", "notify_email_daily_summary", "notify_email_new_jobs"}
+	fields := []string{"mail_needs_you", "mail_new_jobs", "mail_summary"}
 	for _, f := range fields {
 		if !strings.Contains(body, `name="`+f+`"`) || checked(body, f) {
 			t.Errorf("%s: wrong start", f)
 		}
 	}
-	if rec := a.do(http.MethodPost, "/settings/notifications", url.Values{"notify_email_approvals": {"on"}}, session, nil); rec.Code != http.StatusSeeOther {
+	if rec := a.do(http.MethodPost, "/settings/notifications", url.Values{"mail_needs_you": {"on"}}, session, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("save %d", rec.Code)
 	}
 	body = get()
-	for _, f := range append(fields, "notify_new_jobs") {
-		if checked(body, f) != (f == "notify_email_approvals") {
+	for _, f := range append(fields, "push_new_jobs") {
+		if checked(body, f) != (f == "mail_needs_you") {
 			t.Errorf("%s: checked %v after saving", f, checked(body, f))
 		}
 	}
 	// Invalid values come back as an error; nothing is saved.
-	rec := a.do(http.MethodPost, "/settings/notifications", url.Values{"notify_daily_summary_time": {"25:00"}}, session, nil)
+	rec := a.do(http.MethodPost, "/settings/notifications", url.Values{"summary_time": {"25:00"}}, session, nil)
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "This value is not valid.") {
 		t.Fatalf("invalid time %d: %s", rec.Code, rec.Body.String())
 	}
@@ -1027,7 +1028,7 @@ func TestSetup(t *testing.T) {
 	if home := get("/"); !strings.Contains(home, "0 of 8 sent") || strings.Contains(home, `data-autopilot="setup"`) {
 		t.Fatalf("Today after the start: %s", home)
 	}
-	if !regexp.MustCompile(`name="notify_email_needs_input"[^>]*checked`).MatchString(get("/settings/notifications")) {
+	if !regexp.MustCompile(`name="mail_needs_you"[^>]*checked`).MatchString(get("/settings/notifications")) {
 		t.Error("the mail when something needs the user is off")
 	}
 
@@ -1213,28 +1214,33 @@ func TestSetupProposesNoCompanyAsTitle(t *testing.T) {
 func TestTodayCalm(t *testing.T) {
 	a := newApp(t)
 	session := signedIn(t, a)
-	c := goCriteria
-	c.Titles = []string{"Go Developer", "Principal Go Developer"}
-	userID, _ := addJobs(t, a, c, discovery.Posting{ExternalID: "1", Company: "Alpha AG", Title: "Principal Go Developer", Location: "Berlin", Description: "Go and PostgreSQL"})
-	ds, ms := discoverystore.New(a.pool), matchingstore.New(a.pool)
-	now := time.Now()
-	id, _, err := ds.UpsertPosting(t.Context(), discovery.Posting{Source: "greenhouse:beta", ExternalID: "2", Company: "Beta GmbH", Title: "Platform Engineer", URL: "https://boards.greenhouse.io/beta/jobs/2", Description: "Kubernetes"}, now)
+	u, err := a.ids.UserByEmail(t.Context(), "max.mustermann@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ms.SaveMatches(t.Context(), userID, []matching.Result{{JobID: id, Score: 65, Decision: matching.Match}}, now); err != nil {
+	ds, now := discoverystore.New(a.pool), time.Now()
+	var rated []matching.Result
+	for title, score := range map[string]int{"Go Developer": 84, "Principal Go Developer": 91, "Platform Engineer": 65} {
+		id, _, err := ds.UpsertPosting(t.Context(), discovery.Posting{Source: "greenhouse:alpha", ExternalID: title, Company: "Alpha AG", Title: title, URL: "https://boards.greenhouse.io/alpha/jobs/1", Description: "Go"}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rated = append(rated, matching.Result{JobID: id, Score: score, Decision: matching.Match})
+	}
+	if err := matchingstore.New(a.pool).SaveMatches(t.Context(), u.ID, rated, now); err != nil {
 		t.Fatal(err)
 	}
-	if rec := a.do(http.MethodPost, "/autopilot", autopilotValues("mode", "approve"), session, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("autopilot %d: %s", rec.Code, rec.Body.String())
-	}
+	startAutopilot(t, a, session, "approve")
 	home := a.do(http.MethodGet, "/", nil, session, nil).Body.String()
-	for _, want := range []string{"Nothing needs you right now.", "Principal Go Developer", "Strong fit"} {
+	for _, want := range []string{"Nothing needs you right now.", "Principal Go Developer", "New strong fits"} {
 		if !strings.Contains(home, want) {
 			t.Errorf("Today lacks %q in:\n%s", want, home)
 		}
 	}
 	if strings.Contains(home, "Platform Engineer") {
 		t.Error("a job that fits less is among the strong ones")
+	}
+	if strings.Index(home, "Principal Go Developer") > strings.Index(home, ">Go Developer<") {
+		t.Error("the best job does not come first")
 	}
 }

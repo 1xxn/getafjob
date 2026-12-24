@@ -22,7 +22,7 @@ func TestSuggestPlaces(t *testing.T) {
 	if len(got) == 0 || got[0].Value != "Munich" || got[0].Label != "DE" {
 		t.Errorf("suggestions %+v, want Munich first", got)
 	}
-	page := a.do(http.MethodGet, "/settings/search", nil, session, nil).Body.String()
+	page := a.do(http.MethodGet, "/autopilot", nil, session, nil).Body.String()
 	if !strings.Contains(page, `data-tags-suggest="/places"`) {
 		t.Error("the place field offers no places")
 	}
