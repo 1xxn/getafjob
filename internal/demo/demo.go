@@ -181,7 +181,7 @@ var freshJobs = []struct{ title, page string }{
 	{"Go Developer", "security_code.html"},            // asks for a code from a mail
 	// A title no other posting has: the autopilot of a user who looks for it has one job to pick. Its form has two steps
 	// in a frame and asks for the privacy consent.
-	{"Haskell Engineer", "posting.html"},
+	{"Haskell Developer", "posting.html"},
 }
 
 // Fresh returns n postings on the fixture site at base, freshJobs in turn, each at a company of its own named after

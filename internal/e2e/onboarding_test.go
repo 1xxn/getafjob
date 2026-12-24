@@ -46,9 +46,9 @@ func TestOnboarding(t *testing.T) {
 	}
 	tab.Eval(`document.querySelectorAll('[data-tags-box="titles"] .ui-tag-remove').forEach(b => b.click()); return true`)
 	titles := tab.El(`[data-tags-input="titles"]`)
-	must(t, titles.Input("Haskell Engineer"))
+	must(t, titles.Input("Haskell Developer"))
 	must(t, titles.Type(input.Enter))
-	tab.WaitFor(`document.querySelector('textarea[name="titles"]').value === 'Haskell Engineer'`)
+	tab.WaitFor(`document.querySelector('textarea[name="titles"]').value === 'Haskell Developer'`)
 	for _, box := range []string{"remote", "work_eu"} {
 		if tab.Eval(`return document.querySelector('input[name="`+box+`"]').checked`) != "true" {
 			tab.Click(`input[name="` + box + `"]`)
@@ -78,7 +78,7 @@ func TestOnboarding(t *testing.T) {
 	sentRow := `.app-row[data-phase="sent"]`
 	tab.WaitWithin(75*time.Second, "document.querySelector('"+sentRow+"')")
 	tab.Same("the live refresh")
-	if title := tab.Text("return document.querySelector('" + sentRow + " .ui-row-title').innerText"); title != "Haskell Engineer" {
+	if title := tab.Text("return document.querySelector('" + sentRow + " .ui-row-title').innerText"); title != "Haskell Developer" {
 		t.Errorf("the autopilot picked %q, not the job with the wanted title", title)
 	}
 	tab.Shot("5-applications")
