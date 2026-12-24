@@ -8,7 +8,7 @@ import (
 )
 
 var (
-	salaryRx = regexp.MustCompile(`\b(salary|salaries|compensation|remuneration|ctc|gehalt\w*|\w*gehalt|\w*gehalts\w*|gehaelter|\w*lohnvorstellung\w*|bruttolohn\w*|brutto\w*einkommen|(base|annual|yearly) pay|pay (are you|expectation\w*|range)|comp expectations|verdienen|einkommen\w*|day rate|hourly rate|gehaltsspanne)\b`)
+	salaryRx = regexp.MustCompile(`\b(salary|salaries|compensation|remuneration|ctc|gehalt\w*|\w*gehalt|\w*gehalts\w*|gehaelter|\w*lohnvorstellung\w*|bruttolohn\w*|brutto\w*einkommen|(base|annual|yearly) pay|pay (are you|expectation\w*|range)|comp expectations|verdienen|\w*einkommen\w*|\w*gehalts?vorstellung\w*|day rate|hourly rate|gehaltsspanne)\b`)
 	// notWishRx: not the yearly wish, but what they earn now, another kind of pay, or a yes/no about it.
 	notWishRx     = regexp.MustCompile(`\b(current\w*( \w+){0,3} (salary|pay|ctc|compensation|comp|gehalt)|aktuelle\w* (\w+ )?\w*gehalt|derzeitige\w* (\w+ )?\w*gehalt|bisherige\w* \w*gehalt|(day|daily|hourly) rate|per (hour|day)|hourly|stundensatz|tagessatz|pro (stunde|tag)|netto|salary range listed|comfortable with|minimum|mindest\w*|leaving on the table|other types of|structure|verguetungsmodell|variable salary|fixed and variable|both fixed|stundenlohn|wochenstunden)\b`)
 	bonusRx       = regexp.MustCompile(`\b(bonus|bonuses|boni|variable\w*|commission|equity|provision\w*|ote)\b`)

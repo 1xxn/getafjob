@@ -126,6 +126,7 @@ func TestSalary(t *testing.T) {
 		{"Select the currency for your salary expectation.", "USD|EUR|GBP", "EUR", nil},
 		{"Are you comfortable with the salary range listed in the job description?", yn, "", nil},
 		{"Salary expectation", "", "70000-80000 EUR gross per year", []string{"work.salary_expectation=70-80k"}},
+		{"Wie ist Dein gewünschtes Jahresbruttoeinkommen?", "", "75000 EUR", nil},
 		{"Salary expectation in EUR (number only)", "", "80000", []string{"work.salary_expectation=70-80k"}},
 		{"Salary expectation", "", "", []string{"work.salary_expectation=5000 per month"}},
 	})

@@ -114,6 +114,10 @@ linters:
           - noctx
           - bodyclose
           - forbidigo
+      # Word lists in the languages application forms are written in, and questions quoted from them.
+      - path: internal/answers/
+        linters:
+          - misspell
       # templ components receive the context in Render, not in the constructor.
       - linters:
           - contextcheck

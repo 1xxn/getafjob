@@ -331,8 +331,6 @@ func (r *reading) pickLevel(lo, hi float64) (string, bool) {
 	return r.q.Options[found], true
 }
 
-var whichTongueRx = regexp.MustCompile(`\b(which|what|welche\w*|any of the following|language skills?) .{0,30}(languages?|sprachen)\b|\blanguage skill`)
-
 // whichLanguages ticks the languages the user speaks.
 func (p *person) whichLanguages(r *reading) (*Answer, bool) {
 	if r.q.Input != "checkbox_group" || !r.q.Choice() || !has(r.label, `\b(languages?|sprachen?)\b`) || notSpeakRx.MatchString(r.label) {
