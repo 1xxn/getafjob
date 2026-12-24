@@ -102,13 +102,13 @@ func textNames(text, key string) bool {
 }
 
 var (
-	askSkillRx = regexp.MustCompile(`^((do|did|have|are) you|hast du|haben sie|verfuegst du|verfuegen sie|besitzt du|kennst du)\b.*\b(experience|experienced|worked|used|familiar\w*|knowledge|erfahrung\w*|kenntnisse|gearbeitet|vertraut|eingesetzt)\b`)
+	askSkillRx = regexp.MustCompile(`^((do|did|have|are) you( got)?|(would|could|can) you (be able to )?(interview|code|program|develop|work) (in|with)|hast du|haben sie|verfuegst du|verfuegen sie|besitzt du|kennst du|kennen sie)\b.*\b(aus|experience|experienced|worked|used|use|know|familiar\w*|knowledge|\w*erfahrung\w*|kenntnisse|gearbeitet|vertraut|eingesetzt|interview|code|program|develop)\b`)
 	// skillFiller are words around a technology that change nothing about the question.
 	skillFiller = wordSet(`do did you have are any the a an of in with on at by to for ever before your prior previous previously currently already working work worked used using use experience experiences experienced
-		familiar familiarity knowledge practical some hast haben du sie verfuegst verfuegen besitzt kennst ueber mit in erfahrung erfahrungen kenntnisse praktische bereits schon gearbeitet vertraut eingesetzt im umgang hands required optional
+		familiar familiarity knowledge know practical some hast haben du sie verfuegst verfuegen besitzt kennst ueber mit in erfahrung erfahrungen kenntnisse praktische dich sich aus bereits schon gearbeitet vertraut eingesetzt im umgang hands got would could can be able interview code program develop running operating deploying building developing maintaining public environment environments setting settings systems comparable equivalent other another required optional either both
 		experience?`)
 	// strongFiller ask for more than knowing it: a position has to name it.
-	strongFiller = wordSet(`professional professionally production commercial commercially proven hands-on beruflich berufliche professionelle`)
+	strongFiller = wordSet(`professional professionally production commercial commercially proven hands-on berufserfahrung beruflich berufliche professionelle`)
 	joinRx       = regexp.MustCompile(`^(and|or|und|oder|as|well|sowie|e|g|eg|etc|such|like|similar|z|b)$`)
 )
 
@@ -184,17 +184,18 @@ var techs = func() map[string]bool {
 func isTech(key string) bool { return techs[key] }
 
 var (
-	yearsRx      = regexp.MustCompile(`\b(how many years|years of .{0,60}\bexperience|years .{0,40}experience|wie viele jahre|jahre\w* .{0,30}erfahrung|(berufs|arbeits)erfahrung in jahren|arbeitserfahrung in jahren|number of .{0,30}experience|how much .{0,30}experience|years have you|years (worked|working))\b`)
+	yearsRx      = regexp.MustCompile(`\b(how many years|years of .{0,60}\bexperience|years .{0,40}experience|wie viele jahre|jahre\w* .{0,30}erfahrung|(berufs|arbeits)erfahrung in jahren|arbeitserfahrung in jahren|number of .{0,30}experience|how much .{0,30}experience|years have you|years (worked|working)|how long have you (been )?work(ed|ing)|years in \w+|(overall|total|number of) years)\b`)
 	yearsFloorRx = regexp.MustCompile(`\b(at least|minimum( of)?|min|mindestens|more than|mehr als|over|have|with)? ?(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|zwei|drei|vier|fuenf) ?(or more )?(plus )?(years|jahre\w*)\b`)
 	yearsFiller  = wordSet(`how many much years year yrs of do you have work working worked professional professionally commercial full time fulltime experience experiences total overall in with as a an at the using use used on hands your what is are number
-		wie viele jahre jahren jahr berufserfahrung arbeitserfahrung erfahrung hast du haben sie bringst mit im in der als gesamt insgesamt deine ihre dein ihr did been for this field role similar or and to performing relevant relevante relevanter gearbeitet experience? required optional
-		least minimum min mindestens more than over one two three four five six seven eight nine ten 1 2 3 4 5 6 7 8 9 10 12 15 or bereits running workloads building maintaining operating developing tools`)
+		wie viele jahre jahren jahr berufserfahrung arbeitserfahrung erfahrung hast du haben sie bringst mit im in der als gesamt insgesamt deine ihre dein ihr did been for this field role similar or and to performing relevant relevante relevanter gearbeitet industry sector job career practical long been experience? required optional
+		least minimum min mindestens more than over one two three four five six seven eight nine ten 1 2 3 4 5 6 7 8 9 10 12 15 or bereits running workloads building maintaining operating developing tools using production actively environment environments setting settings systems`)
 	relevantRx = regexp.MustCompile(`\b(relevant\w*|similar role|this role|this field|in this position|vergleichbare\w*|einschlaegig\w*)\b`)
 )
 
 // roleFields are fields of work with the words in a job title that place it there.
 var roleFields = []struct{ ask, title *regexp.Regexp }{
 	{regexp.MustCompile(`^(software|application) (engineering|development|engineer|developer|entwicklung)$|^softwareentwick\w+$|^as software (engineer|developer)$`), regexp.MustCompile(`\b(software|application|backend|frontend|full ?stack|web) ?(engineer|developer|entwickler\w*|architect|architekt\w*)\b|\bsoftwareentwickler\w*\b|\bprogrammierer\w*\b`)},
+	{regexp.MustCompile(`^(software|tech|technology|it)( industry| sector)?$`), regexp.MustCompile(`\b(software|application|backend|frontend|full ?stack|web|devops|data|cloud|platform|it|systems?|site reliability|test|qa) ?(\w+ )?(engineer|developer|entwickler\w*|architect|architekt\w*|administrator|analyst|scientist|consultant)\b|\bsoftwareentwickler\w*\b|\bprogrammierer\w*\b`)},
 	{regexp.MustCompile(`^full stack (software )?(engineer|developer|development|engineering)$`), regexp.MustCompile(`\bfull ?stack\b`)},
 	{regexp.MustCompile(`^(devops|devops engineering|devops engineer|sre|site reliability engineering( sre)?|platform engineering|infrastructure engineering)$`), regexp.MustCompile(`\b(devops|sre|site reliability|platform engineer\w*|infrastructure engineer\w*)\b`)},
 	{regexp.MustCompile(`^data (engineering|engineer)$`), regexp.MustCompile(`\bdata engineer\w*\b|\bdateningenieur\w*\b`)},
@@ -209,8 +210,24 @@ var roleFields = []struct{ ask, title *regexp.Regexp }{
 // yearsWith is the time in positions that name the subject. sure is false when it may be more than that.
 func (p *person) yearsIn(s subject, text string) (n float64, basis string, ok bool) {
 	switch {
-	case len(s.others) > 0 || len(s.known) > 1 || len(s.known) == 1 && len(s.rest) > 0:
+	case len(s.others) > 0 || len(s.known) > 0 && len(s.rest) > 0:
 		return 0, "", false
+	case len(s.known) > 1: // "React and TypeScript": positions that name them all, or any after an "or"
+		n, ok = p.years(false, func(w stint) bool {
+			named := 0
+			for _, key := range s.known {
+				if textNames(w.text, key) {
+					named++
+				}
+			}
+			return named == len(s.known) || s.any && named > 0
+		})
+		basis = "work"
+		for _, key := range s.known {
+			sk, _ := p.knows(key)
+			basis += ";skill:" + sk.name
+		}
+		return n, basis, ok
 	case len(s.known) == 1:
 		key := s.known[0]
 		n, ok = p.years(false, func(w stint) bool {
@@ -310,14 +327,14 @@ func (p *person) experienceYears(r *reading) (*Answer, bool) {
 	return derived(whole(n), n >= 1 && r.free(), bs...)
 }
 
-var whichRx = regexp.MustCompile(`\b(which|what|mit welchen|welche\w*)\b.*\b(have you|do you|hast du|haben sie|nutzt du|nutzen sie|you)\b.*\b(used?|using|worked|work|experience|erfahrung\w*|gearbeitet|eingesetzt|nutz\w*|know)\b`)
+var whichRx = regexp.MustCompile(`\b(select|tick|choose|mark|check) (all )?(of )?(the )?.{0,40}\b(languages?|technologies|tools?|frameworks?|platforms?|databases?|skills)\b.{0,20}\byou\b|\b(which|what|mit welchen|welche\w*)\b.*\b(have you|do you|hast du|haben sie|nutzt du|nutzen sie|you)\b.*\b(used?|using|worked|work|experience|erfahrung\w*|gearbeitet|eingesetzt|nutz\w*|know|program|code|run|operated?|deployed|administered|familiar)\b`)
 
 // whichSkills ticks the technologies of a list that the profile names.
 func (p *person) whichSkills(r *reading) (*Answer, bool) {
 	if r.q.Input != "checkbox_group" || !r.q.Choice() || !whichRx.MatchString(r.ask) {
 		return nil, false
 	}
-	if has(r.label, `\b(last|past|letzten) (\d+ |\w+ )?(years?|months?|jahre\w*)|write substantial|automated tests|primarily|most\b`) {
+	if has(r.label, `\b(last|past|letzten) (\d+ |\w+ )?(years?|months?|jahre\w*)|write substantial|automated tests|primarily|most|never|not|least|(like|want|love) to (learn|try)\b`) {
 		return nil, true
 	}
 	strong := has(r.label, `\b(professional\w*|production|commercial\w*|personally|customer project|beruflich)\b`)

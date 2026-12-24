@@ -20,6 +20,8 @@ var (
 
 	condRemoteRx = regexp.MustCompile(`(?i)^\W*(?:if|for)\b[^,:?]{0,40}\bremote(?:ly)?\b[^,:?]{0,25}[,:]\s*(.+)$`)
 
+	condDegreeRx = regexp.MustCompile(`(?i)^\W*if you\b[^,:?]{0,20}\b(?:graduated?|university|college|degree)\b[^,:?]{0,40}[,:]\s*(.+)$`)
+
 	condWorkedRx    = regexp.MustCompile(`^if you (have )?(previously |already |ever |currently )?(been employed|worked|work|were employed) (by|for|at|with|here)\b`)
 	condClearanceRx = regexp.MustCompile(`^if you (currently |already )?(hold|have|possess) .{0,20}\bclearance\b`)
 	condVisaRx      = regexp.MustCompile(`^if you (currently |already )?(hold|have|are on|possess) (a |an )?(valid )?(work )?(visa|permit)\b|\b(visa (are you|do you) (currently )?(on|hold)|until when is your current (visa|permit)|your current (visa|permit) (valid|expir\w*))\b`)
@@ -51,6 +53,14 @@ func conditional(p *person, r *reading) (*Answer, bool) {
 	}
 	if m := condRemoteRx.FindStringSubmatch(r.q.Label); m != nil && remoteRx.MatchString(p.jobWords) && p.fact("preferences.remote") == "true" {
 		q := r.q // "If applying for remote work, where will you live?"
+		q.Label = m[1]
+		return p.one(read(q, p.k.Job.Language)), true
+	}
+	if m := condDegreeRx.FindStringSubmatch(r.q.Label); m != nil {
+		if _, rank, ok := p.finished(); !ok || rank < degreeBachelor {
+			return nil, true
+		}
+		q := r.q
 		q.Label = m[1]
 		return p.one(read(q, p.k.Job.Language)), true
 	}
@@ -133,7 +143,7 @@ var usPersonRx = regexp.MustCompile(`^are you an? (us|u s) person\b`)
 
 // citizenAskRx asks whether the user is a citizen; permits are a matter of workRights.
 var (
-	citizenAskRx  = regexp.MustCompile(`^(are|bist|sind|do|hast|haben|besitzt|besitzen|is) .{0,60}\b(citizens?|nationals?|staats(buerger|angehoerig)\w*|passport)\b`)
+	citizenAskRx  = regexp.MustCompile(`^(are|bist|sind|do|hast|haben|besitzt|besitzen|is) .{0,60}\b(citizens?|nationals?|(eu )?buerger\w*|staats(buerger|angehoerig)\w*|passport)\b`)
 	citizenOptRx  = regexp.MustCompile(`^(i am an? |i m an? )?(non |not an? )?[a-z ]{2,40} (citizens?|nationals?)$`)
 	residentAskRx = regexp.MustCompile(`\b(residents?|resident|refugee|asylee|green card|niederlassung\w*)\b`)
 )
@@ -178,6 +188,10 @@ func citizenship(p *person, r *reading) (*Answer, bool) {
 		if c := countryByName(m[1], true); c != nil { // "a German citizen"
 			areas = []area{{code: c.code}}
 		}
+	}
+	if len(areas) > 1 && !residentAskRx.MatchString(r.ask) && !slices.ContainsFunc(areas, func(a area) bool { return a.code != "" }) {
+		v, ok := r.yesNo(slices.ContainsFunc(areas, func(a area) bool { return a.holds(own) }), false) // "EU/EEA national"
+		return derived(v, ok, key)
 	}
 	if len(areas) != 1 || residentAskRx.MatchString(r.ask) && areas[0].code == "" {
 		return nil, true

@@ -22,7 +22,7 @@ type rule func(p *person, r *reading) (a *Answer, claimed bool)
 var rules []rule
 
 func init() { // conditional asks the rules again
-	rules = []rule{demographics, conditional, standing, citizenship, untouched, identity, referral, employedHere, heardFrom, history, workRights, salary, startAndNotice, spokenLanguage,
+	rules = []rule{demographics, conditional, aboutOthers, demanded, standing, citizenship, identity, referral, untouched, employedHere, heardFrom, history, situation, workRights, salary, startAndNotice, spokenLanguage,
 		education, region, relocationAndOffice, travel, livingPlace, offeredLocation, currentJob, experience, birthAndNationality, licenseAndRemote}
 }
 
@@ -96,10 +96,22 @@ func (p *person) derive(q Question) *Answer {
 	if q.Input == "file" || q.Input == "password" || strings.TrimSpace(q.Label) == "" {
 		return nil
 	}
+	if en, lang, ok := translated(q, p.k.Job.Company); ok {
+		a := p.asWritten(en)
+		if a != nil && !q.Choice() {
+			a.Value = inTongue(a.Value, lang)
+		}
+		return a
+	}
+	return p.asWritten(q)
+}
+
+// asWritten answers a question in English or German.
+func (p *person) asWritten(q Question) *Answer {
 	if ask, ok := beforeDetails(q.Label); ok { // "Were you referred? If yes, by whom?"
 		c := q
 		c.Label = ask
-		if a := p.derive(c); a != nil && (q.Choice() || stance(words(a.Value)) < 0) {
+		if a := p.asWritten(c); a != nil && (q.Choice() || stance(words(a.Value)) < 0) {
 			return a
 		}
 	}
@@ -230,6 +242,28 @@ var (
 func untouchable(r *reading) bool {
 	return sensitiveRx.MatchString(r.label) || somebodyRx.MatchString(r.label) || demographicRx.MatchString(r.label) || followUpRx.MatchString(r.label)
 }
+
+const otherPeople = `(partner|spouse|wife|husband|famil(y|ies)|child(ren)?|kids|parents|landlord|team|clients?|customers?|boss|manager|colleagues?|friends?|users?|partner\w*|ehe\w+|familie|kinder|eltern|vermieter|chef\w*|kund\w+|kolleg\w+)`
+
+var (
+	// othersRx: the subject of the question is somebody else, or something of theirs.
+	othersRx = regexp.MustCompile(`^\w+ (dein|ihr|euer)\w* (\w+ )?` + otherPeople + `\b|\b(do|does|did|is|are|was|were|has|have|will|would|can|could) (your|the|our|dein\w*|ihr\w*) (\w+ )?` + otherPeople + `\b|\bof (your|the) (\w+ )?` + otherPeople + `\b|\b(your|our|dein\w*|ihr\w*) (current |own |aktuell\w* )?` + otherPeople + ` s \w+\b|\b(relocate|move|bring) (with )?your ` + otherPeople + `\b`)
+	// againstRx turns a question round: a yes says that it does not suit them.
+	againstRx = regexp.MustCompile(`\b(do|would|will|is|are|does|have|hast|ist|waere\w*|spricht) .{0,80}\b(mind|object(ions?)?( to)?|a problem|problems? (with|for)|an issue|issues? with|too (much|many|far|long)|against|oppose\w*|refuse|decline|unable to|any reason|gegen|dagegen|problem|stoer\w*)\b`)
+	// lookingBackRx: what somebody likes, or has lived through.
+	lookingBackRx = regexp.MustCompile(`^(did|had|were) you\b.*\b(visa|permit|sponsor\w*|relocat\w*|move|office|commut\w*|part time|full time|notice|salary|travel\w*|recorded|clearance)\b|^have you (ever |already |previously |once )?(needed|relocated|moved|worked (part|full) time|negotiated|failed|breached|violated|recorded|handed|refused|lost|received|started)\b|^hast du .*\b(frueher|schon einmal|jemals)\b.*\b(teilzeit|vollzeit|umgezogen|buero)\b|^(do you know|are you aware|weisst du) (the|what|how|why|that|if|whether|was|wie|dass|ob)\b|\b(would|do|could|should) you (not|never)\b|\bwhich .{0,30}\bnot\b|\bheard (good|bad|great|interesting|anything|much) |\bin your opinion\b|\b(wish|want|like|plan|hope) to (become|settle|stay|be seen)\b|\b(favou?rite|like to (visit|see|travel to)|ever been (refused|denied|rejected|revoked|cancell?ed)|(been|was|were) (refused|denied|rejected|revoked))\b|^(do you have|have you)\b.*\b(experience|familiar|implement\w*|managed|handled)\b.*\b(sponsor\w*|visa|permits?|gdpr|privacy|data protection|contractors?|recording|background checks?|relocat\w*|payroll|remote teams?)\b`)
+)
+
+// aboutOthers leaves open what is asked about somebody else, except whether they work for the employer.
+func aboutOthers(_ *person, r *reading) (*Answer, bool) {
+	if lookingBackRx.MatchString(r.ask) || againstRx.MatchString(r.ask) {
+		return nil, true
+	}
+	return nil, othersRx.MatchString(r.ask) && !has(r.ask, `\b`+kinWords+`\b.*\b`+staffWords+`\b`) && !workplacesRx.MatchString(r.ask)
+}
+
+// workplacesRx: "our client's site" and "your current company" are places and employers, not people.
+var workplacesRx = regexp.MustCompile(`\b(office|location|hq|headquarters)\b`)
 
 // untouched claims what no rule may answer.
 func untouched(_ *person, r *reading) (*Answer, bool) {

@@ -133,8 +133,8 @@ func (r *reading) box() bool {
 
 // Yes and no in the languages forms use, as the first words of an option.
 var (
-	yesOptRx = regexp.MustCompile(`^(yes|yep|yeah|ya+s+|ja|kyllae|tak|si|sim|oui|da|indeed|true|wahr|i do|i am|i have|i will|i can|absolutely|definitely|sure)\b`)
-	noOptRx  = regexp.MustCompile(`^(no|nope|nein|nee|nej|nei|ei|nao|non|not|never|false|falsch|nie|noch nicht|noch nie|unfortunately no|leider nein|please no|i do not|i am not|i have not|i have never|i will not|i can not|i cannot|i was never|i don t|i have no|neither|nicht|bisher (noch )?nicht|ich habe keine?|ich bin nicht|kein\w*)\b`)
+	yesOptRx = regexp.MustCompile(`^(yes|yep|yeah|ya+s+|ja|kyllae|tak|si|sim|oui|da|indeed|true|wahr|i do|i am|i have|i will|i can|absolutely|definitely|sure|required|needed|necessary|erforderlich|noetig)\b`)
+	noOptRx  = regexp.MustCompile(`^(no|nope|nein|nee|nej|nei|ei|nao|non|not|never|false|falsch|nie|noch nicht|noch nie|unfortunately no|leider nein|nu|please no|i do not|i am not|i have not|i have never|i will not|i can not|i cannot|i was never|i don t|i have no|neither|nicht|bisher (noch )?nicht|ich habe keine?|ich bin nicht|kein\w*)\b`)
 	// openOptRx marks options that say neither: not applicable, undecided, no statement.
 	openOptRx = regexp.MustCompile(`^(n a|na|none|not (applicable|sure|listed)|no (selection|answer|preference|statement)|prefer not.*|not to (say|disclose).*|i (don t|do not) (wish|want) to .*|i prefer .*|i m not sure.*|i am (not sure|unsure).*|nicht zutreffend|keine angabe|unsure|other.*|sonstige.*|andere.*)$`)
 )
@@ -161,6 +161,9 @@ func (r *reading) polar() bool {
 	return yes && no
 }
 
+// openAskRx starts a question that yes and no do not answer.
+var openAskRx = regexp.MustCompile(`^(how|what|which|where|when|who|whom|why|since when|until when|wie|was (ist|sind|war|hast|hat|kannst|koennen|moechtest|willst|macht|sollen|muss)|welche\w*|wo|wann|wer|warum|wieso|seit wann|bis wann)\b`)
+
 // yesNo writes yes or no the way the question takes it: the only option that says it, or the word itself. An option
 // that says more than that ("No, but I will relocate") counts only where the caller can vouch for the rest (long).
 func (r *reading) yesNo(yes, long bool) (string, bool) {
@@ -168,7 +171,7 @@ func (r *reading) yesNo(yes, long bool) (string, bool) {
 	case r.box():
 		return "Yes", yes // an unticked box is no answer
 	case !r.q.Choice():
-		if r.q.Input == "date" || r.q.Input == "file" {
+		if r.q.Input == "date" || r.q.Input == "file" || openAskRx.MatchString(r.ask) {
 			return "", false
 		}
 		if yes {
@@ -221,7 +224,7 @@ func (r *reading) other() (string, bool) {
 	return r.only(func(_ int, o string) bool { return otherRx.MatchString(o) })
 }
 
-var otherRx = regexp.MustCompile(`^(others?|other (please specify|channel|source|online source)|others? .{0,30}|not listed|none of the (above|listed)|sonstige\w*|sonstiger? .{0,20}|andere\w*|anders|rest of world|anderer kanal|keine?s? der genannten.*)$`)
+var otherRx = regexp.MustCompile(`^(others?|other (please specify|channel|source|online source)|others? .{0,30}|not listed|none of the (above|listed)|sonstige\w*|sonstiger? .{0,20}|andere\w*|anders|autres?( \w+)?|altr[oi]|otr[oa]s?|outr[oa]s?|andet|annet|annat|inn[ey]|altele|altul|rest of world|anderer kanal|keine?s? der genannten.*)$`)
 
 var numberWords = map[string]float64{"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
 	"eight": 8, "nine": 9, "ten": 10, "ein": 1, "einen": 1, "eine": 1, "einem": 1, "zwei": 2, "drei": 3, "vier": 4, "fuenf": 5,

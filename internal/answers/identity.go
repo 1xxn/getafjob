@@ -2,6 +2,7 @@ package answers
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -128,9 +129,10 @@ func (p *person) address(r *reading) (*Answer, bool) {
 
 var (
 	birthRx       = regexp.MustCompile(`\b(date of birth|birth ?date|birthday|geburtsdatum|geburtstag|dob|data di nascita|date de naissance|fecha de nacimiento)\b`)
-	adultRx       = regexp.MustCompile(`\b((at least|over|older than|minimum|above|mindestens|ueber) (1[68])\b|1[68] (years|or older|oder aelter)|legal(ly)? (working )?age|volljaehrig|1[68] lebensjahr)`)
+	adultRx       = regexp.MustCompile(`\b((at least|over|older than|minimum|above|mindestens|ueber|under|below|younger than|unter)( the)?( age of)? (1[68])\b|1[68] (years|or older|oder aelter)|legal(ly)? (working )?age|volljaehrig|1[68] lebensjahr)`)
+	olderRx       = regexp.MustCompile(`^are you (?:currently )?(?:(\d{2}) (?:years )?(?:of age |old )?or (?:older|over|above)|(?:at least|over|older than) (?:the age of )?(\d{2})(?: years)?(?: old| of age)?|above (?:the age of )?(\d{2}))$`)
 	ageRx         = regexp.MustCompile(`^(your age|age|alter|dein alter|ihr alter|how old are you|wie alt (bist du|sind sie))$`)
-	nationalityRx = regexp.MustCompile(`\b(nationalit(y|ies|aet)\w*|citizenships?|staatsangehoerigkeit\w*|staatsbuergerschaft\w*|main passport country|nazionalita|nacionalidad)\b`)
+	nationalityRx = regexp.MustCompile(`\b(nationalit(y|ies|aet)\w*|citizenships?|staatsangehoerigkeit\w*|staatsbuergerschaft\w*|(main )?passport country|country of (your )?passport|passport .{0,12}(do you )?(hold|held|have)|nazionalita|nacionalidad)\b`)
 	pastRx        = regexp.MustCompile(`\b(past|previous|former|all (other|present)|additional|frueher\w*|first)\b`)
 	titleOfRx     = regexp.MustCompile(`\b(anrede|salutation|what is your title|^title$|form of address)\b`)
 	mrRx          = regexp.MustCompile(`^(mr|herr|mister|m|mr herr|herr mr)$`)
@@ -142,12 +144,22 @@ func birthAndNationality(p *person, r *reading) (*Answer, bool) {
 	switch {
 	case adultRx.MatchString(r.label) && !strings.Contains(r.label, "experience"):
 		return p.adult(r)
+	case olderRx.MatchString(r.ask) && r.simplePolar():
+		// 21 and the like; whether somebody is over 40 is none of a form's business.
+		m := olderRx.FindStringSubmatch(r.ask)
+		n, _ := number(m[1] + m[2] + m[3])
+		born, ok := parseDay(p.fact("personal.birth_date"))
+		if !ok || n > 25 {
+			return nil, true
+		}
+		v, ok := r.yesNo(ageAt(born, p.now) >= int(n), false)
+		return derived(v, ok, "fact:personal.birth_date")
 	case ageRx.MatchString(r.label):
 		if born, ok := parseDay(p.fact("personal.birth_date")); ok && r.q.Required && r.free() {
 			return derived(strconv.Itoa(ageAt(born, p.now)), true, "fact:personal.birth_date")
 		}
 		return nil, true
-	case birthRx.MatchString(r.label):
+	case birthRx.MatchString(r.label) && !has(r.label, `\b(child\w*|partner|spouse|mother|father|kind\w*|son|daughter|contact)\b`):
 		born, ok := parseDay(p.fact("personal.birth_date"))
 		if !ok || !r.q.Required || !r.free() {
 			return nil, true
@@ -187,13 +199,14 @@ func (p *person) adult(r *reading) (*Answer, bool) {
 	if !r.polar() && !r.box() && len(r.opts) != 1 || followUpRx.MatchString(r.label) {
 		return nil, true
 	}
+	under := has(r.label, `\b(under|below|younger than|unter)( the)?( age of)? 1[68]\b`)
 	if born, ok := parseDay(p.fact("personal.birth_date")); ok {
-		v, ok := r.yesNo(ageAt(born, p.now) >= 18, false)
+		v, ok := r.yesNo(ageAt(born, p.now) >= 18 != under, false)
 		return derived(v, ok, "fact:personal.birth_date")
 	}
 	for _, s := range p.work {
 		if s.dated && s.from.AddDate(5, 0, 0).Before(p.now) {
-			v, ok := r.yesNo(true, false)
+			v, ok := r.yesNo(!under, false)
 			return derived(v, ok, "work")
 		}
 	}
@@ -216,6 +229,9 @@ func (p *person) nationality(r *reading) (*Answer, bool) {
 		}
 		if c != nil && r.de && len(c.people) > 0 && words(raw) == c.people[0] {
 			raw = c.de
+			if len(c.people) > 1 { // "Deutsch"
+				raw = strings.ToUpper(c.people[1][:1]) + c.people[1][1:]
+			}
 		}
 		return derived(raw, true, key)
 	}
@@ -229,7 +245,8 @@ func (p *person) nationality(r *reading) (*Answer, bool) {
 		}
 	}
 	if named < 2 {
-		return nil, true
+		v, ok := r.nationOption(c)
+		return derived(v, ok, key)
 	}
 	v, ok := r.only(func(i int, _ string) bool {
 		o := countryByName(r.q.Options[i], true)
@@ -241,17 +258,54 @@ func (p *person) nationality(r *reading) (*Answer, bool) {
 	return derived(v, ok, key)
 }
 
+// nationOption picks from options such as "EU passport", "British" and "Non-British": the user's own country first, then
+// a region it is in, then the one that leaves another country out.
+func (r *reading) nationOption(own *country) (string, bool) {
+	fits := make([]int, len(r.opts)) // 3 the country, 2 a region, 1 "not another country"
+	for i, o := range r.opts {
+		left := has(o, `^(non|not|other than|outside)\b`)
+		as := areasIn(r.q.Options[i])
+		for w := range strings.FieldsSeq(o) {
+			if c := countryByName(w, true); c != nil {
+				as = append(as, area{code: c.code})
+			}
+		}
+		for _, a := range as {
+			switch inside := a.holds(own); {
+			case inside && !left && a.code != "":
+				fits[i] = 3
+			case inside && !left:
+				fits[i] = max(fits[i], 2)
+			case !inside && left:
+				fits[i] = max(fits[i], 1)
+			}
+		}
+		if has(o, `\b(dual|and other|second)\b`) {
+			fits[i] = 0
+		}
+	}
+	for want := 3; want > 0; want-- {
+		if v, ok := r.only(func(i int, _ string) bool { return fits[i] == want }); ok {
+			return v, true
+		}
+		if slices.Contains(fits, want) {
+			return "", false
+		}
+	}
+	return "", false
+}
+
 func licenseAndRemote(p *person, r *reading) (*Answer, bool) {
 	switch {
 	case has(r.label, `\b(fuehrerschein|driving licen[cs]e|driver s? ?licen[cs]e|drivers licen[cs]e)\b`):
 		have := words(p.fact("work.drivers_license"))
-		if have == "" {
+		if have == "" || has(r.label, `\b(truck|lorry|bus|forklift|lkw|years|since|longer|laenger|seit|jahre|revoked|lost|points)\b`) {
 			return nil, true
 		}
 		v, ok := r.yesNo(!has(have, `^(no|none|nein|kein\w*)\b`), false)
 		return derived(v, ok && (r.polar() || r.box()), "fact:work.drivers_license")
-	case remoteRx.MatchString(r.ask) && has(r.ask, `\b(comfortable|willing|open|able|ok|okay|happy|bereit)\b`) &&
-		!has(r.ask, `\b(experience|environment that|internet|time ?zone|hours|days?|tage?)\b`) && !officeRx.MatchString(strings.ReplaceAll(r.label, "home office", "")):
+	case (remoteRx.MatchString(r.ask) || remoteRx.MatchString(r.label) && noOfficeRx.MatchString(r.label)) && has(r.ask, `\b(comfortable|willing|open|able|ok|okay|happy|bereit)\b`) &&
+		!has(r.ask, `\b(experience|environment that|internet|time ?zone|hours|days?|tage?)\b`) && !officeRx.MatchString(noOfficeRx.ReplaceAllString(strings.ReplaceAll(r.label, "home office", ""), "")):
 		if p.fact("preferences.remote") != "true" || !r.simplePolar() {
 			return nil, true
 		}
