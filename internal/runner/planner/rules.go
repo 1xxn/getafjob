@@ -59,8 +59,8 @@ var rules = []rule{
 	// name and contact
 	r("personal.full_name", "", ask+`((full|legal|complete|vollstaendiger|voller) )*name( (and|und) (surname|nachname|last name|vorname))?$|first (and )?last name|vor ?(und )?(zu|nach)name|^(full )?name vorname|vorname (und )?(name|nachname)$|nombre completo|nome completo|nom complet|volledige naam|nome e cognome|fullstaendigt namn|fulde navn|fullt navn|koko nimi`).
 		upTo(8).with((*Planner).name),
-	r("personal.first_name", "", ask+`((legal|preferred|bevorzugter) )*(first|given|fore) ?names?$|`+ask+`(preferred name|vornamen?|rufname)$|^(first|nombre|nome|prenom|voornaam|fornavn|foernamn|etunimi|primeiro nome)$|^add your preferred name`).upTo(14),
-	r("personal.last_name", "", ask+`((legal|preferred) )*(last|family|sur) ?names?$|`+ask+`(nachnamen?|familiennamen?)$|^(last|apellidos?|cognome|sobrenome|nom de famille|achternaam|etternavn|efternamn|efternavn|sukunimi)$`).upTo(8),
+	r("personal.first_name", "", ask+`((legal|preferred|bevorzugter) )*(first|given|fore) ?(given )?names?( as .*)?$|`+ask+`(preferred name|vornamen?|rufname)$|^(first|nombre|nome|prenom|voornaam|fornavn|foernamn|etunimi|primeiro nome)$|^add your preferred name`).upTo(14),
+	r("personal.last_name", "", ask+`((legal|preferred) )*(last|family|sur) ?names?( surname)?( as .*)?$|`+ask+`(nachnamen?|familiennamen?)$|^(last|apellidos?|cognome|sobrenome|nom de famille|achternaam|etternavn|efternamn|efternavn|sukunimi)$`).upTo(8),
 	r("personal.email", "typed", `\be ?mail\w*\b|^e post\w*$|correo electronico|saehkoeposti`).upTo(9).except(`\b(newsletter|job alerts?|share|send)\b`),
 	r("personal.phone", "typed", `\b(phone|telephone|cellphone|telefon\w*|telefoon\w*|telefone|handy\w*|mobil(e|nummer|telefon|funknummer)?|whatsapp|puhelin|celular|telemovel|contact number|numero de contacto)\b`).upTo(10).
 		except(`\b(interview|screen\w*|apps?|develop\w*|platforms?|experience|ios|android|type|extension|country code|landesvorwahl|time|preferred (method|channel)|test\w*|erfahrung)\b`),
@@ -92,7 +92,7 @@ var rules = []rule{
 	r("work.earliest_start", "", ask+`((ideal|earliest|preferred|desired|possible|available|expected|target|next|fruehest\w*|fruehst\w*|moeglich\w*|gewuenscht\w*) )*(start|starting|joining|entry|availability|start date|starting date|date available|start(datum|termin)|einstiegsdatum|eintritt\w*|arbeitsbeginn|beginn|verfuegbarkeit)( date| datum| termin)?( for this role)?$|`+
 		`^(when|from when|how soon|wann|ab wann|bis wann|zu wann|on what date|what date)\b.*\b(start\w*|join|begin|available|availability|ready|anfangen|beginnen|antreten|einsteigen|eintrittstermin|eintrittsdatum|arbeitsbeginn|startdatum|verfuegbar)\b|`+
 		`\b(earliest|fruehest\w*|fruehst\w*)\b.*\b(start\w*|join|begin|available|eintritt\w*|beginn\w*|anfangen)\b|^(available (from|to start)|verfuegbar ab|(your |what is your |whats your )?availability( (or|and|to) .{0,30})?|kann starten ab|periodo di disponibilita|disponibilita a partire dal|a partire da quale data saresti disponibile)$`).
-		upTo(18).except(`\b(internship program|high availability|interview|on call|shifts?|weekends?|hours|course|lessons?|training|salary|gehalt|degree|studium|graduat\w*|did you|hast du begonnen)\b`).with((*Planner).start),
+		upTo(18).except(`\b(internship program|high availability|interview|on call|shifts?|weekends?|hours|course|lessons?|training|salary|gehalt|degree|studium|graduat\w*|did you|hast du begonnen|length of|duration)\b`).with((*Planner).start),
 	r("work.salary_expectation", "", salaryWords).upTo(34).except(`comfortable|listed|within|aligned?|meet|negotiab|verhandelbar|on the table|current salary and|proof|history|additional (context|details|information)`).with((*Planner).salary),
 	r("work.drivers_license", "", `\bdriv\w* licen[cs]e|fuehrerschein`).upTo(14).with((*Planner).license),
 	r("work.heard_from", "", `^(how|where|from where)\b.*\b((hear|heard|read|find out|found out) (about|of)|(learn|learned) (about|of) (us|our|this|the)\b|(find|found|discover|come across) (us|our|this|the|about)\b|learned about [a-z0-9]+$)|`+
@@ -102,7 +102,7 @@ var rules = []rule{
 	// personal details some forms ask for; empty until the user gives them
 	r("personal.salutation", "", ask+`(salutation|anrede|allgemeine anrede|title|titel|form of address)$`).with((*Planner).salutation),
 	r("personal.birth_date", "", ask+`(date of birth|birth ?date|birthday|dob|geburtsdatum|geburtstag|data di nascita|date de naissance)$`).with((*Planner).birthDate),
-	r("personal.nationality", "", ask+`((current|primary|main) )*(nationality|nationalities|citizenship|citizenships|country of citizenship|staatsangehoerigkeit\w*|staatsbuergerschaft|nationalitaet)$`).with((*Planner).nationality),
+	r("personal.nationality", "", ask+`((current|primary|main) )*(nationality|nationalities|citizenship|citizenships|country of citizenship|staatsangehoerigkeit\w*|staatsbuergerschaft|nationalitaet)( as .*)?$`).with((*Planner).nationality),
 }
 
 // Total years are asked with nothing behind them: "years of experience", never "years of experience with Go".
