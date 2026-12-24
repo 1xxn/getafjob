@@ -157,9 +157,18 @@ func TestApplyAndRejectRegexes(t *testing.T) {
 		"View original",
 		"Apply on company site",
 		"Jetzt bewerben",
+		"I'm interested",
+		"I’m interested",
+		"Ich bin interessiert",
+		"Start application",
 	} {
-		if !applyRx.MatchString(txt) {
+		if !applyRx.MatchString(txt) || notApplyRx.MatchString(txt) {
 			t.Errorf("applyRx should match %q", txt)
+		}
+	}
+	for _, txt := range []string{"Apply filters", "How to apply", "Apply later"} {
+		if !notApplyRx.MatchString(txt) {
+			t.Errorf("%q does not lead to a form", txt)
 		}
 	}
 	for _, txt := range []string{"Alle Cookies ablehnen", "Nur notwendige Cookies", "Reject all"} {
