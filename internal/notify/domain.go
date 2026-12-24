@@ -234,6 +234,7 @@ type DailyStats struct {
 	UserID             uuid.UUID
 	PeriodStart        time.Time
 	PeriodEnd          time.Time
+	NewJobs            int64 // that fit
 	SubmittedCount     int64
 	NeedsInputCount    int64
 	PendingSuggestions int64
@@ -246,7 +247,8 @@ type DailyStats struct {
 // FormatSummary formats the daily summary in the given language for email or push notifications.
 func (s DailyStats) FormatSummary(l i18n.Locale) (title, body string) {
 	title = i18n.T(l, "notify.summary.title", nil)
-	lines := []string{i18n.T(l, "notify.summary.intro", nil), i18n.T(l, "notify.summary.submitted", map[string]any{"n": s.SubmittedCount})}
+	lines := []string{i18n.T(l, "notify.summary.intro", nil), i18n.T(l, "notify.summary.found", map[string]any{"n": s.NewJobs}),
+		i18n.T(l, "notify.summary.submitted", map[string]any{"n": s.SubmittedCount})}
 	if s.PendingApprovals > 0 {
 		lines = append(lines, i18n.T(l, "notify.summary.approvals", map[string]any{"n": s.PendingApprovals}))
 	}

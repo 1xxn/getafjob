@@ -78,6 +78,7 @@ func TestSummaryDue(t *testing.T) {
 
 func TestFormatSummary(t *testing.T) {
 	stats := notify.DailyStats{
+		NewJobs:            12,
 		SubmittedCount:     3,
 		PendingApprovals:   2,
 		NeedsInputCount:    1,
@@ -88,7 +89,7 @@ func TestFormatSummary(t *testing.T) {
 	}
 
 	title, body := stats.FormatSummary(i18n.EN)
-	for _, want := range []string{"Applications sent: 3", "To review and send: 2", "Waiting for your answer: 1",
+	for _, want := range []string{"New jobs that fit: 12", "Applications sent: 3", "To review and send: 2", "Waiting for your answer: 1",
 		"Status suggestions from your mailbox: 4", "1 interview, 2 confirmations, 0 rejections"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("summary lacks %q: %s", want, body)

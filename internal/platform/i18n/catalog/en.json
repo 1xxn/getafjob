@@ -980,6 +980,7 @@
   "settings.account": "Account",
   "notify.summary.title": "getafjob: your day",
   "notify.summary.intro": "The last 24 hours:",
+  "notify.summary.found": "New jobs that fit: {n}",
   "notify.summary.submitted": "Applications sent: {n}",
   "notify.summary.approvals": "To review and send: {n}",
   "notify.summary.needs_input": "Waiting for your answer: {n}",

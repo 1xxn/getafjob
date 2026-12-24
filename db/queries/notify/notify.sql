@@ -78,6 +78,12 @@ SELECT count(*)::bigint
 FROM applications
 WHERE user_id = $1 AND approval_asked_at IS NOT NULL AND approved_at IS NULL AND state IN ('needs_input', 'parked');
 
+-- name: CountNewFitsSince :one
+SELECT count(*)::bigint
+FROM matches m
+JOIN jobs j ON j.id = m.job_id
+WHERE m.user_id = $1 AND m.decision = 'match' AND j.status = 'open' AND j.first_seen >= sqlc.arg(since);
+
 -- name: CategoryCountsSince :many
 SELECT category, count(*)::bigint AS count
 FROM tracking_suggestions
