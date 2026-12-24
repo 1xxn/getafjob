@@ -1,0 +1,222 @@
+package views
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// AppRef names an application in a list of what needs the user.
+type AppRef struct {
+	ID, Title, Company string
+	Since              time.Time
+	Live               bool // its browser waits right now
+	LeftMin            int  // minutes until that browser gives up; -1: no time limit
+}
+
+// name is the application in running text: the job at the company.
+func (a AppRef) name(ctx context.Context) string {
+	return T(ctx, "apps.at", "title", or(a.Title, T(ctx, "apps.untitled")), "company", a.Company)
+}
+
+// OpenQuestion is one question of a form, asked once for every application that wants to know.
+type OpenQuestion struct {
+	Label, Hint string
+	Input       string // field kind on the employer's form
+	Options     []string
+	MaxLength   int
+	Draft       string // the saved answer to a similar question
+	Consent     bool   // consent to one employer
+	Everywhere  bool   // the answer fits other employers too
+	Apps        []AppRef
+}
+
+// askedBy says who wants to know.
+func (q OpenQuestion) askedBy(ctx context.Context) string {
+	switch n := len(q.Apps); n {
+	case 0:
+		return ""
+	case 1:
+		return q.Apps[0].name(ctx)
+	default:
+		return T(ctx, "needs.asked_by", "company", q.Apps[0].Company, "n", n-1)
+	}
+}
+
+// Check is a page only a person can pass: a CAPTCHA, a code or a sign-in.
+type Check struct {
+	AppRef
+	Kind string // captcha, code or sign_in
+}
+
+// Needs is everything that waits for the user.
+type Needs struct {
+	Checks    []Check
+	Questions []OpenQuestion
+	Reviews   []AppRef
+	Unclear   []AppRef
+}
+
+func (n Needs) none() bool {
+	return len(n.Checks)+len(n.Questions)+len(n.Reviews)+len(n.Unclear) == 0
+}
+
+func choiceOptions(q OpenQuestion) []ui.Option {
+	out := make([]ui.Option, 0, len(q.Options))
+	for _, o := range q.Options {
+		out = append(out, ui.Option{Value: o, Label: o, Selected: q.Draft == o})
+	}
+	return out
+}
+
+func questionHint(ctx context.Context, q OpenQuestion) string {
+	if q.Draft != "" {
+		return T(ctx, "needs.draft")
+	}
+	return q.Hint
+}
+
+// questionControl renders a control that matches the employer's field (#158); values travel as answer-<i>.
+templ questionControl(i int, q OpenQuestion) {
+	{{ n := strconv.Itoa(i) }}
+	{{ name := "answer-" + n }}
+	{{ field := ui.FieldProps{ID: "q-" + n, Name: name, Label: questionText(q.Label), Hint: questionHint(ctx, q)} }}
+	<div class="need-question" data-question={ q.Label } data-input={ q.Input }>
+		<input type="hidden" name={ "question-" + n } value={ q.Label }/>
+		<input type="hidden" name={ "input-" + n } value={ q.Input }/>
+		for _, a := range q.Apps {
+			<input type="hidden" name={ "app-" + n } value={ a.ID }/>
+		}
+		switch  {
+			case q.Input == "checkbox" || q.Input == "aria_checkbox":
+				<input type="hidden" name={ name } value="No"/>
+				@ui.Checkbox(ui.CheckProps{ID: field.ID, Name: name, Value: "Yes", Label: field.Label, Hint: field.Hint, Checked: q.Draft == "Yes"})
+			case q.Input == "checkbox_group" && len(q.Options) > 0:
+				<fieldset class="ui-fieldset">
+					<legend class="ui-label">{ field.Label }</legend>
+					<div class="ui-options">
+						for j, o := range q.Options {
+							@ui.Checkbox(ui.CheckProps{ID: field.ID + "-" + strconv.Itoa(j), Name: name, Value: o, Label: o})
+						}
+					</div>
+				</fieldset>
+			case len(q.Options) > 0 && len(q.Options) <= 5:
+				@ui.RadioGroup(ui.RadioGroupProps{Name: name, Legend: field.Label, Hint: field.Hint, Options: choiceOptions(q)})
+			case len(q.Options) > 0:
+				@ui.Select(ui.SelectProps{FieldProps: field, Options: append([]ui.Option{{Value: "", Label: T(ctx, "needs.choose")}}, choiceOptions(q)...)})
+			case q.Input == "date" || q.Input == "number":
+				@ui.Input(ui.InputProps{FieldProps: field, Type: q.Input, Value: q.Draft})
+			case q.Input == "file":
+				<p class="ui-label">{ field.Label }</p>
+				<p class="ui-note">{ T(ctx, "needs.file") } <a href="/profile#documents">{ T(ctx, "profile.section.documents") }</a></p>
+			case q.Input == "textarea" || q.Input == "richtext":
+				@ui.Textarea(ui.TextareaProps{FieldProps: field, Value: q.Draft, Rows: 4, MaxLength: q.MaxLength})
+			default:
+				@ui.Input(ui.InputProps{FieldProps: field, Value: q.Draft, MaxLength: q.MaxLength})
+		}
+		if q.Input == "file" {
+			// uploaded in the profile, nothing to keep here
+		} else if q.Everywhere {
+			<input type="hidden" name={ "everywhere-" + n } value="1"/>
+		} else {
+			@ui.Checkbox(ui.CheckProps{ID: "everywhere-" + n, Name: "everywhere-" + n, Value: "1", Label: T(ctx, "needs.everywhere")})
+		}
+		if asked := q.askedBy(ctx); asked != "" {
+			<p class="ui-note">{ asked }</p>
+		}
+	</div>
+}
+
+// post is a one-button form of an application; back is where it returns to.
+templ appPost(id, step, back string, b ui.ButtonProps) {
+	{{ b.Type = "submit" }}
+	<form method="post" action={ templ.URL("/applications/" + id + "/" + step) }>
+		<input type="hidden" name="back" value={ back }/>
+		@ui.Button(b)
+	</form>
+}
+
+// NeedsList is what waits for the user, each solved where it stands. On the page of one application (single) the name
+// of the application is left out.
+templ NeedsList(n Needs, back string, single bool) {
+	<div class="needs">
+		for _, c := range n.Checks {
+			<article class="need" data-need="check" data-app={ c.ID }>
+				<div class="need-head">
+					<div>
+						<h3>{ T(ctx, "needs.check."+c.Kind) }</h3>
+						if !single {
+							<p class="ui-note"><a href={ templ.URL("/applications/" + c.ID) }>{ c.name(ctx) }</a></p>
+						}
+					</div>
+					if c.LeftMin >= 0 {
+						@ui.Badge(T(ctx, "needs.left", "min", c.LeftMin), ui.Warning)
+					}
+				</div>
+				if c.Live {
+					<details class="need-open" open?={ single }>
+						<summary class="ui-btn ui-btn-primary">{ T(ctx, "needs.open_page") }</summary>
+						@LiveScreen(c.ID, true)
+					</details>
+				} else {
+					<p>{ T(ctx, "needs.check.closed") }</p>
+					@appPost(c.ID, "resume", back, ui.ButtonProps{Label: T(ctx, "needs.open_again"), Variant: "primary", Attrs: templ.Attributes{"data-action": "resume"}})
+				}
+			</article>
+		}
+		if len(n.Questions) > 0 {
+			<form method="post" action="/applications/answers" class="need stack" data-need="questions" data-answer-form>
+				<input type="hidden" name="back" value={ back }/>
+				<div>
+					<h3>{ T(ctx, "needs.questions", "n", len(n.Questions)) }</h3>
+					<p class="ui-note">{ T(ctx, "needs.questions_text") }</p>
+				</div>
+				for i, q := range n.Questions {
+					@questionControl(i, q)
+				}
+				<div class="actions">
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "needs.save"), Type: "submit", Variant: "primary"})
+				</div>
+			</form>
+		}
+		if !single {
+			for _, a := range n.Reviews {
+				<article class="need" data-need="review" data-app={ a.ID }>
+					<div class="need-head">
+						<div>
+							<h3>{ T(ctx, "needs.review") }</h3>
+							<p class="ui-note"><a href={ templ.URL("/applications/" + a.ID) }>{ a.name(ctx) }</a></p>
+						</div>
+					</div>
+					<div class="actions">
+						@appPost(a.ID, "send", back, ui.ButtonProps{Label: T(ctx, "apps.do.send"), Variant: "primary", Attrs: templ.Attributes{"data-action": "send"}})
+						@appPost(a.ID, "skip", back, ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "ghost"})
+					</div>
+					<details class="need-look" { HX(ctx, "hx-get", "/applications/"+a.ID+"/review", "hx-trigger", "toggle once", "hx-target", "find .need-review", "hx-swap", "innerHTML transition:false")... }>
+						<summary>{ T(ctx, "needs.look") }</summary>
+						<div class="need-review">
+							@ui.Skeleton(T(ctx, "needs.loading"), 4)
+						</div>
+					</details>
+				</article>
+			}
+		}
+		for _, a := range n.Unclear {
+			<article class="need" data-need="unclear" data-app={ a.ID }>
+				<div>
+					<h3>{ T(ctx, "needs.unclear") }</h3>
+					if !single {
+						<p class="ui-note"><a href={ templ.URL("/applications/" + a.ID) }>{ a.name(ctx) }</a></p>
+					}
+				</div>
+				<p>{ T(ctx, "needs.unclear_text") }</p>
+				<div class="actions">
+					@appPost(a.ID, "reconcile", back, ui.ButtonProps{Label: T(ctx, "apps.do.was_sent"), Variant: "primary", Attrs: templ.Attributes{"name": "sent", "value": "yes"}})
+					@appPost(a.ID, "reconcile", back, ui.ButtonProps{Label: T(ctx, "apps.do.not_sent"), Attrs: templ.Attributes{"name": "sent", "value": "no"}})
+				</div>
+			</article>
+		}
+	</div>
+}

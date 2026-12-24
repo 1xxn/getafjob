@@ -1,0 +1,196 @@
+package views
+
+import (
+	"context"
+	"time"
+
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// Visit is what happened after the last visit.
+type Visit struct {
+	At                                                  time.Time
+	Known                                               bool // the last visit is known; else it covers a day
+	Jobs, Sent, Confirmed, Interviews, Offers, Rejected int
+}
+
+type sinceLine struct{ Text, Href string }
+
+func (s Visit) lines(ctx context.Context) []sinceLine {
+	var out []sinceLine
+	for _, l := range []struct {
+		n         int
+		key, href string
+	}{{s.Offers, "offers", "/applications?phase=offer"}, {s.Interviews, "interviews", "/applications?phase=interview"}, {s.Confirmed, "confirmed", "/applications?phase=sent"},
+		{s.Sent, "sent", "/applications?phase=sent"}, {s.Rejected, "rejected", "/applications?phase=closed"}, {s.Jobs, "jobs", "/jobs"}} {
+		if l.n > 0 {
+			out = append(out, sinceLine{T(ctx, "today.since."+l.key, "n", l.n), l.href})
+		}
+	}
+	return out
+}
+
+// FirstSearch is how far the first search is.
+type FirstSearch struct {
+	Searching     bool // the sources are read; else the found jobs are ranked
+	Read, Sources int
+}
+
+// TodayData fills the first page.
+type TodayData struct {
+	Name         string
+	Setup        bool // the onboarding is not finished
+	Autopilot    AutopilotState
+	First        *FirstSearch
+	Needs        Needs
+	Working      []AppRow
+	Next         []AppRow
+	Planned      int
+	Since        Visit
+	Jobs         []JobRow // new strong ones
+	PasskeyNudge bool
+}
+
+templ TodayPage(d TodayData) {
+	@Layout(Page{Title: T(ctx, "nav.today"), UserName: d.Name}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "nav.today")})
+		@TodayBody(d)
+	}
+}
+
+// TodayBody follows live changes. It waits with that while the user types or has something open (data-live).
+templ TodayBody(d TodayData) {
+	<div id="today" data-live { HX(ctx, "hx-get", "/", "hx-trigger", "getafjob:app from:body delay:700ms, getafjob:jobs from:body delay:900ms, every 60s", "hx-swap", "outerMorph transition:false")... }>
+		if d.Setup {
+			<div class="ap-line" data-autopilot="setup">
+				<div class="ap-line-text">
+					<p class="ap-line-next">{ T(ctx, "today.setup") }</p>
+					<p class="ui-note">{ T(ctx, "today.setup_text") }</p>
+				</div>
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "today.setup_go"), Href: "/setup", Variant: "primary"})
+			</div>
+		} else {
+			@AutopilotLine(d.Autopilot, "/")
+		}
+		<div class="ui-split">
+			<div>
+				if d.First != nil {
+					@firstSearch(*d.First)
+				} else {
+					@ui.Section(ui.SectionProps{ID: "needs", Title: T(ctx, "today.needs")}) {
+						if d.Needs.none() {
+							<p class="today-calm">
+								@ui.Icon("check-circle")
+								{ T(ctx, "today.calm") }
+							</p>
+						} else {
+							@NeedsList(d.Needs, "/", false)
+						}
+					}
+				}
+				if len(d.Working) > 0 {
+					@ui.Section(ui.SectionProps{ID: "working", Title: T(ctx, "today.working")}) {
+						<ul class="ui-rows">
+							for _, a := range d.Working {
+								@ui.Row(ui.RowProps{Title: or(a.Title, T(ctx, "apps.untitled")), Href: "/applications/" + a.ID, Meta: a.Company, Attrs: templ.Attributes{"data-app": a.ID}}) {
+									@ui.StatusPill(ui.StatusProps{Label: a.Status, Tone: a.Tone, Live: a.Live})
+								}
+							}
+						</ul>
+					}
+				}
+				if len(d.Next) > 0 {
+					@ui.Section(ui.SectionProps{ID: "next", Title: T(ctx, "today.next"), Href: "/applications?phase=working", Link: T(ctx, "today.next_all", "n", d.Planned)}) {
+						<ul class="ui-rows">
+							for _, a := range d.Next {
+								@ui.Row(ui.RowProps{Title: or(a.Title, T(ctx, "apps.untitled")), Href: "/applications/" + a.ID, Meta: a.Company}) {
+									@appPost(a.ID, "skip", "/", ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "ghost", Size: "sm"})
+								}
+							}
+						</ul>
+					}
+				}
+			</div>
+			<div>
+				if d.First == nil {
+					@ui.Section(ui.SectionProps{ID: "since", Title: sinceTitle(ctx, d.Since)}) {
+						if lines := d.Since.lines(ctx); len(lines) == 0 {
+							<p class="ui-note">{ T(ctx, "today.since.nothing") }</p>
+						} else {
+							<ul class="today-since">
+								for _, l := range lines {
+									<li><a href={ templ.URL(l.Href) }>{ l.Text }</a></li>
+								}
+							</ul>
+						}
+					}
+				}
+				if len(d.Jobs) > 0 {
+					@ui.Section(ui.SectionProps{ID: "new-jobs", Title: T(ctx, "today.jobs"), Href: "/jobs", Link: T(ctx, "today.jobs_all")}) {
+						<ul class="ui-rows">
+							for _, j := range d.Jobs {
+								<li class="ui-row" data-job={ i64(j.ID) }>
+									<div class="ui-row-main">
+										<a href={ templ.SafeURL("/jobs/" + i64(j.ID)) } class="ui-row-title">{ j.Title }</a>
+										@jobFacts(j)
+									</div>
+								</li>
+							}
+						</ul>
+					}
+				}
+				if d.PasskeyNudge {
+					@ui.Section(ui.SectionProps{ID: "passkey", Title: T(ctx, "passkey.nudge_title"), Text: T(ctx, "passkey.nudge")}) {
+						<div class="actions">
+							@ui.Button(ui.ButtonProps{Label: T(ctx, "passkey.nudge_link"), Href: "/settings/account", Size: "sm"})
+							<form method="post" action="/account/passkeys/nudge/dismiss">
+								@ui.Button(ui.ButtonProps{Label: T(ctx, "passkey.nudge_dismiss"), Type: "submit", Variant: "ghost", Size: "sm"})
+							</form>
+						</div>
+					}
+				}
+			</div>
+		</div>
+	</div>
+}
+
+func sinceTitle(ctx context.Context, s Visit) string {
+	if s.Known {
+		return T(ctx, "today.since")
+	}
+	return T(ctx, "today.since_day")
+}
+
+// firstSearch shows the way to the first application, so an empty page is never the answer to "is it working?".
+templ firstSearch(f FirstSearch) {
+	@ui.Section(ui.SectionProps{ID: "first", Title: T(ctx, "today.first"), Text: T(ctx, "today.first_text")}) {
+		<ol class="today-steps">
+			<li data-done>
+				@ui.Icon("check")
+				<span>{ T(ctx, "today.first.profile") }</span>
+			</li>
+			<li data-done?={ !f.Searching } data-now?={ f.Searching }>
+				if f.Searching {
+					<span class="ui-pill-dot" aria-hidden="true"></span>
+				} else {
+					@ui.Icon("check")
+				}
+				<span>
+					{ T(ctx, "today.first.search") }
+					if f.Searching && f.Sources > 0 {
+						<span class="ui-note">{ T(ctx, "today.first.sites", "n", f.Read, "total", f.Sources) }</span>
+						<progress max={ itoa(f.Sources) } value={ itoa(f.Read) } aria-hidden="true"></progress>
+					}
+				</span>
+			</li>
+			<li data-now?={ !f.Searching }>
+				<span class="ui-pill-dot" aria-hidden="true"></span>
+				<span>{ T(ctx, "today.first.rank") }</span>
+			</li>
+			<li>
+				<span class="ui-pill-dot" aria-hidden="true"></span>
+				<span>{ T(ctx, "today.first.apply") }</span>
+			</li>
+		</ol>
+	}
+}

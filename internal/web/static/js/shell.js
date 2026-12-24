@@ -98,7 +98,10 @@ document.addEventListener("change", (e) => {
   (_a = out.dataset).empty ?? (_a.empty = out.textContent ?? "");
   out.textContent = input.files?.[0]?.name ?? out.dataset.empty;
   const form = input.form;
-  if (input.files?.length && form?.hasAttribute("data-autosubmit")) form.requestSubmit();
+  if (input.files?.length && form?.hasAttribute("data-autosubmit")) {
+    form.dataset.sending = "";
+    form.requestSubmit();
+  }
 });
 document.addEventListener("click", (e) => {
   const btn = e.target.closest?.("[data-copy]");

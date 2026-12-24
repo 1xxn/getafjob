@@ -167,6 +167,14 @@ func DateTime(ctx context.Context, t time.Time) string {
 	return Date(ctx, t) + ", " + t.In(Zone(ctx)).Format("15:04")
 }
 
+// Clock is the time of day for today and the date with it for any other day: 14:00, or Nov 23, 14:00.
+func Clock(ctx context.Context, t time.Time) string {
+	if d, now := t.In(Zone(ctx)), time.Now().In(Zone(ctx)); d.Year() == now.Year() && d.YearDay() == now.YearDay() {
+		return d.Format("15:04")
+	}
+	return DateTime(ctx, t)
+}
+
 // Span is a duration in its largest whole unit: minutes, hours, then days.
 func Span(ctx context.Context, d time.Duration) string {
 	switch {

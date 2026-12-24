@@ -73,6 +73,7 @@ type ActiveRun struct {
 	ID        int64
 	StartedAt time.Time
 	Sources   []string
+	Progress  Progress // how far it is; zero before it reported
 }
 
 // Store persists the global job index.

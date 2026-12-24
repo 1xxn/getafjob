@@ -20,7 +20,7 @@ LIMIT 1;
 SELECT started_at FROM crawl_runs WHERE NOT watch ORDER BY id DESC LIMIT 1;
 
 -- name: ActiveCrawlRun :one
-SELECT id, started_at, sources
+SELECT id, started_at, sources, progress
 FROM crawl_runs
 WHERE finished_at IS NULL AND NOT watch AND started_at > sqlc.arg(since)::timestamptz
 ORDER BY id DESC

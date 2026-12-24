@@ -2,68 +2,227 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
+	"time"
 
+	"github.com/coder/websocket"
 	"github.com/google/uuid"
 
 	"github.com/1xxn/getafjob/internal/application"
+	"github.com/1xxn/getafjob/internal/gateway"
+	runnerv1 "github.com/1xxn/getafjob/internal/gen/proto/runner/v1"
 	"github.com/1xxn/getafjob/internal/identity"
-	"github.com/1xxn/getafjob/internal/web/views"
 )
 
-// queueRows lists the user's queued runs for the queue panel.
-func (s *Server) queueRows(ctx context.Context, userID uuid.UUID) []views.QueueRow {
-	if s.Apps == nil {
-		return nil
-	}
-	items, err := s.Apps.QueueItems(ctx, userID)
-	if err != nil {
-		s.Logger.WarnContext(ctx, "queue", "err", err)
-		return nil
-	}
-	out := make([]views.QueueRow, 0, len(items))
-	for _, it := range items {
-		out = append(out, views.QueueRow{AppID: it.ID.String(), JobID: it.JobID, Title: it.Title, Company: it.Company,
-			Paused: it.Paused})
-	}
-	return out
+// HandoffHub accesses active runner handoff sessions.
+type HandoffHub interface {
+	SessionFor(appID uuid.UUID) (*gateway.HandoffSession, bool)
 }
 
-// planAction reorders, pauses or resumes a planned application, or takes it out of the plan: not applying is a
-// skip (ADR 0036). It answers with the board.
-func (s *Server) planAction(w http.ResponseWriter, r *http.Request, u *identity.User) {
+// session returns the open browser of an application, if a runner holds one.
+func (s *Server) session(appID uuid.UUID) (*gateway.HandoffSession, bool) {
+	if s.Handoffs == nil {
+		return nil, false
+	}
+	return s.Handoffs.SessionFor(appID)
+}
+
+type screenInputMsg struct {
+	Type                  string  `json:"type"`
+	Action                string  `json:"action"`
+	X                     float64 `json:"x"`
+	Y                     float64 `json:"y"`
+	Button                string  `json:"button"`
+	ClickCount            int32   `json:"clickCount"`
+	Text                  string  `json:"text"`
+	Key                   string  `json:"key"`
+	Code                  string  `json:"code"`
+	WindowsVirtualKeyCode int32   `json:"windowsVirtualKeyCode"`
+}
+
+// Close codes of the live view socket; the client stops reconnecting on screenNotLive.
+const (
+	screenNotLive = websocket.StatusCode(4000) // the run is over or never started: show evidence instead
+	screenWaiting = websocket.StatusCode(4001) // the run is queued but no browser streams yet: try again
+)
+
+// liveStates are the application states in which a runner may stream a live view.
+var liveStates = map[application.State]bool{application.Queued: true, application.Running: true,
+	application.NeedsInput: true, application.Submitting: true}
+
+// screenStatus tells the client whether its input reaches the page, and whether the run waits for answers to
+// questions: those are given on the answer form, the page itself cannot carry their provenance.
+type screenStatus struct {
+	Type        string `json:"type"`
+	Interactive bool   `json:"interactive"`
+	Answers     bool   `json:"answers,omitempty"`
+}
+
+// openFieldQuestions reports whether the waiting run asks the user for field answers.
+func (s *Server) openFieldQuestions(ctx context.Context, userID, appID uuid.UUID) bool {
+	if s.Apps == nil {
+		return false
+	}
+	qs, err := s.Apps.Questions(ctx, userID, appID)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(qs, func(q application.Question) bool { return q.Kind == application.QuestionField })
+}
+
+// screenWebSocket streams the run's live view to the user and, while the runner waits for the user, passes mouse
+// and keyboard input back. Any number of viewers can watch the same run. Input is never logged or stored.
+func (s *Server) screenWebSocket(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil || s.Apps == nil {
-		s.notFound(w, r, u)
+	appID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		http.Error(w, "invalid application id", http.StatusBadRequest)
 		return
 	}
-	ctx := r.Context()
-	switch r.PathValue("action") {
-	case "up", "down":
-		_, err = s.Apps.MoveQueued(ctx, u.ID, id, r.PathValue("action") == "up")
-	case "pause", "resume":
-		_, err = s.Apps.PauseQueued(ctx, u.ID, id, r.PathValue("action") == "pause")
-	case "skip":
-		_, err = s.Apps.Fire(ctx, u.ID, id, application.EvSkip, application.ActorUser, map[string]any{"reason": "not applying"})
-		if errors.Is(err, application.ErrNotFound) || errors.Is(err, application.ErrTransition) {
-			err = nil // started or gone meanwhile: the board shows where it is
-		}
-	default:
-		s.notFound(w, r, u)
+	if s.Apps == nil || s.Handoffs == nil {
+		http.Error(w, "live view unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	app, err := s.Apps.Get(r.Context(), u.ID, appID)
+	if errors.Is(err, application.ErrNotFound) {
+		http.NotFound(w, r)
 		return
 	}
 	if err != nil {
-		s.failed(w, r, u, err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	if partial(r) {
-		s.applicationsBoard(w, r, u)
+
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"getafjob-screencast"}})
+	if err != nil {
 		return
 	}
-	http.Redirect(w, r, "/applications", http.StatusSeeOther)
+	defer func() { _ = ws.CloseNow() }()
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+
+	sess, ok := s.Handoffs.SessionFor(appID)
+	if !ok {
+		if !liveStates[app.State] {
+			_ = ws.Close(screenNotLive, "not live")
+			return
+		}
+		// A queued or starting run gets its browser within seconds; wait a little before the client retries.
+		tick := time.NewTicker(250 * time.Millisecond)
+		defer tick.Stop()
+		timeout := time.After(20 * time.Second)
+		for !ok {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timeout:
+				_ = ws.Close(screenWaiting, "waiting for the browser")
+				return
+			case <-tick.C:
+				sess, ok = s.Handoffs.SessionFor(appID)
+			}
+		}
+	}
+
+	frames, unsubscribe := sess.Subscribe()
+	defer unsubscribe()
+	go func() {
+		defer cancel()
+		if last := sess.LastFrame(); len(last) > 0 {
+			if ws.Write(ctx, websocket.MessageBinary, last) != nil {
+				return
+			}
+		}
+		status := func(interactive bool) screenStatus {
+			return screenStatus{Type: "status", Interactive: interactive,
+				Answers: interactive && s.openFieldQuestions(ctx, u.ID, appID)}
+		}
+		interactive := sess.Interactive()
+		if wsJSON(ctx, ws, status(interactive)) != nil {
+			return
+		}
+		statusTick := time.NewTicker(time.Second)
+		defer statusTick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-sess.Done:
+				_ = ws.Close(websocket.StatusNormalClosure, "session ended")
+				return
+			case <-statusTick.C:
+				if now := sess.Interactive(); now != interactive {
+					interactive = now
+					if wsJSON(ctx, ws, status(now)) != nil {
+						return
+					}
+				}
+			case f := <-frames:
+				if ws.Write(ctx, websocket.MessageBinary, f) != nil {
+					return
+				}
+			}
+		}
+	}()
+
+	for {
+		typ, data, err := ws.Read(ctx)
+		if err != nil {
+			return
+		}
+		if typ != websocket.MessageText {
+			continue
+		}
+		var in screenInputMsg
+		if json.Unmarshal(data, &in) != nil {
+			continue
+		}
+		ev := s.screenEvent(ctx, u, appID, in)
+		// Input only counts while the runner waits for the user; queued clicks must never replay into the page later.
+		if ev == nil || !sess.Interactive() {
+			continue
+		}
+		select {
+		case sess.Input <- ev:
+		default:
+		}
+	}
+}
+
+// screenEvent turns a client message into a runner event; resume and park also move the application.
+func (s *Server) screenEvent(ctx context.Context, u *identity.User, appID uuid.UUID, in screenInputMsg) *runnerv1.HandoffEvent {
+	switch in.Type {
+	case "resume":
+		if s.openFieldQuestions(ctx, u.ID, appID) {
+			return nil
+		}
+		if s.Apps != nil {
+			_, _ = s.Apps.Fire(ctx, u.ID, appID, application.EvAnswer, application.ActorUser, nil)
+		}
+		return &runnerv1.HandoffEvent{Msg: &runnerv1.HandoffEvent_Resume{Resume: true}}
+	case "park":
+		_, _ = s.Apps.Fire(ctx, u.ID, appID, application.EvPark, application.ActorUser, map[string]any{"reason": "parked by user"})
+		return &runnerv1.HandoffEvent{Msg: &runnerv1.HandoffEvent_Park{Park: true}}
+	case "mouse":
+		return &runnerv1.HandoffEvent{Msg: &runnerv1.HandoffEvent_Mouse{Mouse: &runnerv1.InputMouseEvent{
+			Type: in.Action, X: in.X, Y: in.Y, Button: in.Button, ClickCount: in.ClickCount}}}
+	case "key":
+		return &runnerv1.HandoffEvent{Msg: &runnerv1.HandoffEvent_Key{Key: &runnerv1.InputKeyEvent{
+			Type: in.Action, Text: in.Text, Key: in.Key, Code: in.Code, WindowsVirtualKeyCode: in.WindowsVirtualKeyCode}}}
+	}
+	return nil
+}
+
+func wsJSON(ctx context.Context, ws *websocket.Conn, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return ws.Write(ctx, websocket.MessageText, b)
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/1xxn/getafjob/internal/discovery"
+	"github.com/1xxn/getafjob/internal/discovery/urlimport"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/web/views"
 )
@@ -202,7 +203,10 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request, u *identit
 	}
 	if s.Discovery != nil {
 		if st, err := s.Discovery.CrawlStatus(r.Context()); err == nil {
-			d.Crawl = toCrawlStatusData(r.Context(), st)
+			d.Running, d.Queued = st.Running, st.Queued
+			if st.LastRunAt != nil && !st.LastRunAt.IsZero() {
+				d.LastRun = views.Since(r.Context(), *st.LastRunAt)
+			}
 		}
 		live := s.crawlLive(r.Context())
 		d.Live = &live
@@ -395,4 +399,35 @@ func adminCoverage(c discovery.Coverage) *views.AdminCoverage {
 			Missed: ch.Missed, Hosts: strings.Join(ch.MissedHosts, ", ")})
 	}
 	return out
+}
+
+// adminAddBoard adds the career site of a company to the sources; the search reads it from then on.
+func (s *Server) adminAddBoard(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	if s.Discovery == nil {
+		s.notFound(w, r, u)
+		return
+	}
+	key := "flash.board.added"
+	if _, err := s.Discovery.AddBoard(r.Context(), strings.TrimSpace(r.PostFormValue("url"))); err != nil {
+		if key = boardErrorKey(err); key == "" {
+			s.failed(w, r, u, err)
+			return
+		}
+	}
+	s.flash(w, key)
+	http.Redirect(w, r, "/admin/sources", http.StatusSeeOther)
+}
+
+// boardErrorKey names why a link gave no career site; empty for a server error.
+func boardErrorKey(err error) string {
+	switch {
+	case errors.Is(err, urlimport.ErrInvalidURL):
+		return "flash.board.invalid_failed"
+	case errors.Is(err, urlimport.ErrFetchFailed):
+		return "flash.board.fetch_failed"
+	case errors.Is(err, urlimport.ErrUnsupportedBoard):
+		return "flash.board.unknown_failed"
+	default:
+		return ""
+	}
 }

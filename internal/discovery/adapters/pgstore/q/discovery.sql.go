@@ -13,7 +13,7 @@ import (
 )
 
 const activeCrawlRun = `-- name: ActiveCrawlRun :one
-SELECT id, started_at, sources
+SELECT id, started_at, sources, progress
 FROM crawl_runs
 WHERE finished_at IS NULL AND NOT watch AND started_at > $1::timestamptz
 ORDER BY id DESC
@@ -24,12 +24,18 @@ type ActiveCrawlRunRow struct {
 	ID        int64
 	StartedAt time.Time
 	Sources   []string
+	Progress  []byte
 }
 
 func (q *Queries) ActiveCrawlRun(ctx context.Context, since time.Time) (ActiveCrawlRunRow, error) {
 	row := q.db.QueryRow(ctx, activeCrawlRun, since)
 	var i ActiveCrawlRunRow
-	err := row.Scan(&i.ID, &i.StartedAt, &i.Sources)
+	err := row.Scan(
+		&i.ID,
+		&i.StartedAt,
+		&i.Sources,
+		&i.Progress,
+	)
 	return i, err
 }
 

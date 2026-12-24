@@ -38,7 +38,8 @@ type AdminSourcesData struct {
 	Name, Query, State, Back, Notice string
 	Total                            int
 	Sources                          []AdminSourceRow
-	Crawl                            CrawlStatusData
+	Running, Queued                  bool   // the search over all sources
+	LastRun                          string
 	Coverage                         *AdminCoverage   // nil: no coverage data
 	JobSystems                       *AdminJobSystems // nil: no URL index read yet
 	Lag                              *AdminLag        // nil: could not be read
@@ -251,6 +252,10 @@ templ AdminSourcesPage(d AdminSourcesData) {
 		if len(d.Fixed) > 0 {
 			@adminFixedSources(d.Fixed)
 		}
+		<form method="post" action="/admin/sources" class="adm-filter">
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "board-url", Name: "url", Label: T(ctx, "admin.sources.add"), Required: true}, Type: "url", MaxLength: 500, Placeholder: "https://"})
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.sources.add_button"), Type: "submit"})
+		</form>
 		<div class="adm-toolbar">
 			<form method="get" action="/admin/sources" class="adm-filter" role="search">
 				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "q", Label: T(ctx, "admin.sources.search"), HideLabel: true},
@@ -268,16 +273,16 @@ templ AdminSourcesPage(d AdminSourcesData) {
 			</form>
 			<form method="post" action="/admin/sources/crawl">
 				@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.crawl_button"), Type: "submit", Variant: "primary", Icon: "refresh",
-					Disabled: d.Crawl.Running || d.Crawl.Queued, Attrs: templ.Attributes{"data-crawl": ""}})
+					Disabled: d.Running || d.Queued, Attrs: templ.Attributes{"data-crawl": ""}})
 			</form>
 		</div>
 		<p class="adm-meta">
-			if d.Crawl.Running {
+			if d.Running {
 				{ T(ctx, "jobs.crawl_running") }
-			} else if d.Crawl.Queued {
+			} else if d.Queued {
 				{ T(ctx, "jobs.crawl_queued") }
-			} else if d.Crawl.LastRun != "" {
-				{ T(ctx, "jobs.crawl_last_run", "time", d.Crawl.LastRun) }
+			} else if d.LastRun != "" {
+				{ T(ctx, "jobs.last_run", "time", d.LastRun) }
 			} else {
 				{ T(ctx, "jobs.crawl_never") }
 			}
