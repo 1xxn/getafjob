@@ -74,6 +74,7 @@ SMTP server is needed for sign-in links and messages. Then decide in [docs/confi
 |---|---|
 | `GETAFJOB_SIGNUP` | who gets an account: `closed`, `waitlist` or `open`, with product page, imprint, privacy policy and terms |
 | `GETAFJOB_APPLICATIONS_PER_MONTH` | how many applications a user may send in 30 days |
+| `GETAFJOB_ANTHROPIC_API_KEY` | optional: Claude answers form questions the profile settles but no rule reads, for users who allow it |
 
 ## Roles of the binary
 
