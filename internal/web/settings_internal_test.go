@@ -134,6 +134,45 @@ func TestAutopilotAssist(t *testing.T) {
 	}
 }
 
+// Every statement has a field on the page that takes each of its values and empties again; a value that does not exist
+// is refused.
+func TestAutopilotStatements(t *testing.T) {
+	u := &identity.User{ID: uuid.New()}
+	srv := settingsServer(&fakeAppStore{userID: u.ID}, views.Features{})
+	fact := func(key string) string {
+		snap, err := srv.Profile.Get(t.Context(), u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, _, ok := snap.Profile.Fact(key)
+		if !ok {
+			t.Fatalf("no fact %s", key)
+		}
+		return v
+	}
+	for key, values := range profile.StatementValues {
+		name := strings.TrimPrefix(key, "statement.")
+		for _, v := range values {
+			send, shown := v, `value="`+v+`" selected`
+			if len(values) == 1 {
+				send, shown = "on", `name="`+name+`" value="on" checked`
+			}
+			if rec := postForm(srv.autopilotSave, u, autopilotValues(map[string]string{name: send}), nil); rec.Code != http.StatusSeeOther || fact(key) != v {
+				t.Fatalf("%s = %q after %q: %d", key, fact(key), send, rec.Code)
+			}
+			if page := getPage(srv.autopilotPage, u, "/autopilot", nil).Body.String(); !strings.Contains(page, `name="`+name+`"`) || !strings.Contains(page, shown) {
+				t.Errorf("the page does not show %s = %s", key, v)
+			}
+		}
+		if rec := postForm(srv.autopilotSave, u, autopilotValues(map[string]string{name: "maybe"}), nil); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s takes any value: %d", key, rec.Code)
+		}
+		if postForm(srv.autopilotSave, u, autopilotValues(nil), nil); fact(key) != "" {
+			t.Errorf("%s cannot be taken back", key)
+		}
+	}
+}
+
 // Settings that cannot be read are an error on every page that saves them, never a reason to store the defaults.
 func TestUnreadableSettingsAreNotOverwritten(t *testing.T) {
 	u := &identity.User{ID: uuid.New()}

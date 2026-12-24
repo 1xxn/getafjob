@@ -161,6 +161,39 @@ templ visaFree(f Form) {
 	</fieldset>
 }
 
+// Statements forms ask for: ticks for what is true for every employer, choices where more than one answer is common.
+var (
+	statementTicks   = []string{"relatives", "public_office", "restrictions", "side_jobs", "checks", "clearance"}
+	statementChoices = []struct {
+		Name   string
+		Values []string
+	}{{"working_time", []string{"full_time", "part_time", "either"}}, {"contract", []string{"permanent", "freelance", "either"}},
+		{"recording", []string{"yes", "no"}}, {"military", []string{"done", "not_applicable"}}}
+)
+
+func statementOptions(ctx context.Context, name string, values []string) []string {
+	var out []string
+	for _, v := range values {
+		out = append(out, v, T(ctx, "statement."+name+"."+v))
+	}
+	return out
+}
+
+templ statements(f Form) {
+	<fieldset class="ui-fieldset" id="statements">
+		<legend class="ui-label">{ T(ctx, "statement.title") }</legend>
+		<p class="ui-note">{ T(ctx, "statement.text") }</p>
+		for _, n := range statementTicks {
+			@ui.Checkbox(ui.CheckProps{Name: n, Label: T(ctx, "statement."+n), Checked: f.Checks[n]})
+		}
+	</fieldset>
+	<div class="grid-2">
+		for _, s := range statementChoices {
+			@ui.Select(ask(ctx, f, s.Name, statementOptions(ctx, s.Name, s.Values)...))
+		}
+	</div>
+}
+
 // lookFor are the wishes a job must meet; the onboarding asks for the first of them only.
 templ lookFor(f Form) {
 	@ui.Textarea(tags(ctx, f, "titles", 12000))
@@ -215,6 +248,7 @@ templ AutopilotPage(d AutopilotData) {
 						@ui.Select(ask(ctx, f, "willing_to_relocate", yesNo(ctx)...))
 						@ui.Input(input(ctx, f, "heard_from", "text", "", 200))
 					</div>
+					@statements(f)
 					<p class="ui-note">{ T(ctx, "autopilot.from_profile") } <a href="/profile#work">{ T(ctx, "nav.profile") }</a></p>
 					<details class="ap-more">
 						<summary>{ T(ctx, "autopilot.optional") }</summary>

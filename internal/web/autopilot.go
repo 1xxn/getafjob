@@ -164,7 +164,23 @@ func autopilotForm(snap profile.Snapshot, st application.Settings, blocked []mat
 	}
 	f.Checks["mandate"], f.Checks["assist"], f.Checks["work_eu"] = st.Mandate != nil, st.Assist != nil, slices.Contains(places, euCountries)
 	f.Checks["diversity_self"], f.Checks["talent_pool"] = snap.Preferences.Diversity == "answer", snap.Preferences.TalentPool
+	for key, values := range profile.StatementValues {
+		name := strings.TrimPrefix(key, "statement.")
+		f.Values[name], _, _ = snap.Profile.Fact(key)
+		f.Checks[name] = f.Values[name] == values[0]
+	}
 	return f
+}
+
+// readStatements applies the statements: a tick stands for the only value there is, a choice for its own.
+func readStatements(r *http.Request, p *profile.Profile) {
+	for key, values := range profile.StatementValues {
+		v := strings.TrimSpace(r.PostFormValue(strings.TrimPrefix(key, "statement.")))
+		if len(values) == 1 && v == "on" {
+			v = values[0]
+		}
+		p.SetFact(key, v)
+	}
 }
 
 // posted reads a form for showing it again with its errors.
@@ -274,6 +290,7 @@ func (s *Server) autopilotSave(w http.ResponseWriter, r *http.Request, u *identi
 	}
 	p := snap.Profile
 	readVisaFree(r, &p.Work)
+	readStatements(r, &p)
 	p.Work.OfficeDays, p.Work.Travel, p.Work.HeardFrom = v("office_days"), v("travel"), v("heard_from")
 	p.Work.WillingToRelocate = profile.ParseTri(v("willing_to_relocate"))
 	p.Personal.Salutation, p.Personal.BirthDate, p.Personal.Nationality = v("salutation"), v("birth_date"), v("nationality")
