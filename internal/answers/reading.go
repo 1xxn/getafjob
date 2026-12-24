@@ -25,9 +25,13 @@ type reading struct {
 func words(s string) string { return strings.TrimSpace(vocab.Normalize(s)) }
 
 func read(q Question, language string) *reading {
-	r := &reading{q: q, label: words(q.Label), hint: words(q.Hint)}
+	r := &reading{q: q, label: spelled(words(q.Label)), hint: spelled(words(q.Hint))}
+	numbered := len(q.Options) > 1 && !slices.ContainsFunc(q.Options, func(o string) bool { return !listedRx.MatchString(o) })
 	for _, o := range q.Options {
-		r.opts = append(r.opts, words(o))
+		if numbered { // "1. I am a citizen"
+			o = listedRx.ReplaceAllString(o, "$1")
+		}
+		r.opts = append(r.opts, spelled(words(o)))
 	}
 	r.raw = q.Label
 	for _, s := range sentences(q.Label) {
@@ -36,9 +40,32 @@ func read(q Question, language string) *reading {
 			r.raw = s
 		}
 	}
-	r.ask = words(r.raw)
+	r.ask = spelled(words(r.raw))
 	r.de = german(r.label+" "+r.hint, language)
 	return r
+}
+
+// listedRx is an option with a number or letter in front.
+var listedRx = regexp.MustCompile(`^\s*(?:\d|[A-Za-z])[.)]\s+(\S+\s+\S.*)$`)
+
+// typos of words that decide what a question is about.
+var typos = map[string]string{"locted": "located", "sposorship": "sponsorship", "sponsership": "sponsorship", "sponsorhip": "sponsorship", "sponsorhsip": "sponsorship",
+	"autorisation": "authorisation", "autorization": "authorization", "authorizations": "authorization", "authorisations": "authorisation", "elegible": "eligible", "eligable": "eligible",
+	"expierence": "experience", "experiance": "experience", "expirience": "experience", "experince": "experience", "availible": "available", "availabe": "available",
+	"clearence": "clearance", "relocte": "relocate", "satus": "status", "sallary": "salary", "recieve": "receive", "compagny": "company", "posession": "possession"}
+
+func spelled(s string) string {
+	ws := strings.Fields(s)
+	changed := false
+	for i, w := range ws {
+		if t, ok := typos[w]; ok {
+			ws[i], changed = t, true
+		}
+	}
+	if !changed {
+		return s
+	}
+	return strings.Join(ws, " ")
 }
 
 var (

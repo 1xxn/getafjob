@@ -56,8 +56,10 @@ func identity(p *person, r *reading) (*Answer, bool) {
 		return p.address(r)
 	}
 	key, ok := contactLabels[r.label]
-	if !ok {
-		key, ok = contactLabels[label]
+	for _, l := range []string{label, strings.TrimPrefix(label, "your ")} {
+		if !ok {
+			key, ok = contactLabels[l]
+		}
 	}
 	switch {
 	case strings.HasPrefix(label, "specify your first given name"):
