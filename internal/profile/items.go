@@ -4,6 +4,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -34,6 +35,8 @@ type Answer struct {
 	// answer is kept for its application unless the user chose AllEmployers (#625).
 	Application  string `json:"application,omitempty"`
 	AllEmployers bool   `json:"all_employers,omitempty"`
+	// Saved is when the answer was given or changed last (set on load).
+	Saved time.Time `json:"-"`
 }
 
 // consentRx finds questions that give consent or accept an employer's terms or privacy notice (normalized).

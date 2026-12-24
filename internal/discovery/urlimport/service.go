@@ -39,6 +39,8 @@ var (
 type CrawlStatus struct {
 	Running    bool
 	Queued     bool
+	Read       int // sources a running crawl has read, of Sources
+	Sources    int
 	LastRunAt  *time.Time
 	LastStats  discovery.Stats
 	LastErrors int
@@ -317,7 +319,7 @@ func (s *Service) CrawlStatus(ctx context.Context) (CrawlStatus, error) {
 	// Check if a crawl is actively running in crawl_runs
 	active, err := s.discovery.ActiveCrawlRun(ctx, now.Add(-2*time.Hour))
 	if err == nil && active != nil {
-		st.Running = true
+		st.Running, st.Read, st.Sources = true, active.Progress.Read, active.Progress.Sources
 	}
 
 	// Check if a crawl is queued in river

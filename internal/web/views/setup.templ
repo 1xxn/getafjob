@@ -2,314 +2,233 @@ package views
 
 import (
 	"context"
-	"strconv"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
 
-// SetupSteps are the pages of the onboarding (#641): the CV, then the matches at once; the details and the search
-// are the pages the matches' checklist leads to.
-var SetupSteps = []string{"cv", "matches", "profile", "search"}
+// SetupSteps are the onboarding: the CV, a look at what was read from it, and the start of the autopilot.
+var SetupSteps = []string{"cv", "check", "start"}
 
-// setupNumbered are the steps everyone walks through, in order; the others are side trips from the checklist.
-var setupNumbered = []string{"cv", "matches"}
-
-// SetupData is what a step shows.
+// SetupData fills one step of the onboarding.
 type SetupData struct {
-	Name     string
-	Step     string
-	Form     Form
-	CVs      []DocumentRow // cv step: CVs already uploaded
-	Stations []string      // profile step: positions found in the CV, "title, company"
-	Matches  SetupMatchesData
-	Check    SetupCheck
-	Passkeys bool // matches step: the user has a passkey
-	// AutoScore is the score from which getafjob queues applications on its own; 0 when nothing runs on its own.
-	AutoScore int
+	Name string
+	Step string
+	Form Form
+	CVs  []DocumentRow // cv: files that are uploaded already
+	// check: what else was read
+	Positions, Degrees, Skills int
+	// start
+	Mail bool // the instance can send mail
+	Fits int  // open jobs that fit already
 }
 
-// SetupCheck is what the matches step lists as ways to better matches.
-type SetupCheck struct {
-	CV        string // name of the newest CV; empty: none
-	Missing   int    // profile fields forms often ask for that are empty
-	Titles    []string
-	Locations []string
-	Remote    bool
+func (d SetupData) number() int { return slices.Index(SetupSteps, d.Step) + 1 }
+
+// checkGroup is one thing a form asks for; its fields are open while something is missing.
+type checkGroup struct {
+	Key    string
+	Fields []string
+	Value  func(context.Context, Form) string // what was read, empty while something is missing
 }
 
-// SetupMatchesData is the live part of the matches step: the first ranked jobs while the search runs.
-type SetupMatchesData struct {
-	Top     []DashJob
-	Total   int
-	Rated   bool // the user has ratings at all
-	Crawl   CrawlStatusData
-	Started bool // a crawl ran or is on its way
-	// NoTitles: the user named no job title, so nothing is rated until they do.
-	NoTitles bool
-}
-
-// waiting reports whether the list may still change on its own, so it refreshes itself.
-func (d SetupMatchesData) waiting() bool {
-	return !d.NoTitles && (d.Crawl.Running || d.Crawl.Queued || !d.Rated)
-}
-
-templ setupHead(step string) {
-	<header class="wiz-head">
-		<p class="wiz-kicker">
-			for i, s := range setupNumbered {
-				if s == step {
-					{ T(ctx, "setup.title_step", "n", i+1, "total", len(setupNumbered)) }
-				}
+// joined shows the values of the fields in one line, or nothing when one is empty.
+func joined(sep string, fields ...string) func(context.Context, Form) string {
+	return func(_ context.Context, f Form) string {
+		vs := make([]string, len(fields))
+		for i, n := range fields {
+			if vs[i] = strings.TrimSpace(f.Values[n]); vs[i] == "" {
+				return ""
 			}
-			if step == "profile" || step == "search" {
-				{ T(ctx, "setup.title") }
-			}
-		</p>
-		<h1 id="wiz-title">{ T(ctx, "setup.step." + step) }</h1>
-	</header>
+		}
+		return strings.Join(vs, sep)
+	}
 }
 
-// setupSide closes a side trip: back to the matches, or save and back.
-templ setupSide() {
-	<div class="wiz-actions">
-		@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.back"), Href: "/setup/matches", Variant: "ghost", Icon: "chevron-left"})
-		<span class="wiz-gap"></span>
-		@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.save"), Type: "submit", Variant: "primary", Attrs: templ.Attributes{"data-setup-next": ""}})
-	</div>
+// lines shows a list field in one line.
+func lines(name string) func(context.Context, Form) string {
+	return func(_ context.Context, f Form) string { return strings.ReplaceAll(strings.TrimSpace(f.Values[name]), "\n", ", ") }
+}
+
+var checkGroups = []checkGroup{
+	{"titles", []string{"titles"}, lines("titles")},
+	{"places", []string{"locations"}, func(ctx context.Context, f Form) string {
+		v := lines("locations")(ctx, f)
+		if f.Checks["remote"] && v != "" {
+			v += ", " + T(ctx, "jobs.workplace.remote")
+		}
+		return v
+	}},
+	{"name", []string{"first_name", "last_name"}, joined(" ", "first_name", "last_name")},
+	{"contact", []string{"email", "phone"}, joined(", ", "email", "phone")},
+	{"home", []string{"city", "country"}, joined(", ", "city", "country")},
+	{"visa", []string{"work_countries"}, func(ctx context.Context, f Form) string {
+		v := lines("work_countries")(ctx, f)
+		if f.Checks["work_eu"] {
+			v = strings.Trim(T(ctx, "autopilot.visa.eu")+", "+v, ", ")
+		}
+		return v
+	}},
+	{"notice", []string{"notice_period"}, joined("", "notice_period")},
+	{"salary", []string{"salary_expectation"}, func(ctx context.Context, f Form) string { return Amount(ctx, strings.TrimSpace(f.Values["salary_expectation"])) }},
+}
+
+func (g checkGroup) open(ctx context.Context, f Form) bool {
+	return g.Value(ctx, f) == "" || slices.ContainsFunc(g.Fields, func(n string) bool { return f.Errors[n] != "" })
+}
+
+// split separates the groups with gaps from those that only need a look.
+func splitGroups(ctx context.Context, f Form) (gaps, known []checkGroup) {
+	for _, g := range checkGroups {
+		if g.open(ctx, f) {
+			gaps = append(gaps, g)
+		} else {
+			known = append(known, g)
+		}
+	}
+	return gaps, known
+}
+
+templ checkFields(f Form, key string) {
+	switch key {
+		case "titles":
+			@ui.Textarea(tags(ctx, f, "titles", 12000))
+		case "places":
+			@ui.Textarea(tags(ctx, f, "locations", 12000))
+			@ui.Checkbox(check(ctx, f, "remote"))
+		case "name":
+			<div class="grid-2">
+				@ui.Input(input(ctx, f, "first_name", "text", "given-name", 200))
+				@ui.Input(input(ctx, f, "last_name", "text", "family-name", 200))
+			</div>
+		case "contact":
+			<div class="grid-2">
+				@ui.Input(input(ctx, f, "email", "email", "email", 254))
+				@ui.Input(input(ctx, f, "phone", "tel", "tel", 30))
+			</div>
+		case "home":
+			<div class="grid-2">
+				@ui.Input(input(ctx, f, "city", "text", "address-level2", 200))
+				@ui.Input(input(ctx, f, "country", "text", "country-name", 200))
+			</div>
+		case "visa":
+			@visaFree(f)
+		case "notice":
+			@ui.Input(input(ctx, f, "notice_period", "text", "", 200))
+		case "salary":
+			@ui.Input(input(ctx, f, "salary_expectation", "text", "", 200))
+	}
 }
 
 templ SetupPage(d SetupData) {
-	@Layout(Page{Title: T(ctx, "setup.step."+d.Step), UserName: d.Name, Width: WidthForm, Passkeys: d.Passkeys, Focus: true}) {
-		<section class="wiz" data-setup-step={ d.Step } aria-labelledby="wiz-title">
-			@setupHead(d.Step)
-			<p class="app-hint">{ T(ctx, "setup.text." + d.Step) }</p>
+	@Layout(Page{Title: T(ctx, "setup."+d.Step), UserName: d.Name, Focus: true}) {
+		<div class="setup" data-setup-step={ d.Step }>
+			<div class="setup-steps">
+				<p class="ui-note">{ T(ctx, "setup.progress", "n", d.number(), "total", len(SetupSteps)) }</p>
+				<progress max={ itoa(len(SetupSteps)) } value={ itoa(d.number()) } aria-hidden="true"></progress>
+			</div>
+			<header class="ui-head-text">
+				<h1>{ T(ctx, "setup."+d.Step) }</h1>
+				<p class="ui-lead">{ T(ctx, "setup."+d.Step+"_text") }</p>
+			</header>
 			@formNotice(d.Form)
 			switch d.Step {
 				case "cv":
-					if len(d.CVs) > 0 {
-						<div class="wiz-card">
-							<h2>{ T(ctx, "setup.cv.existing") }</h2>
-							<ul class="wiz-list">
-								for _, c := range d.CVs {
-									<li>
-										<form method="post" action={ templ.SafeURL("/setup/cv/import/" + c.ID) }>
-											@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.cv.use", "name", c.Name), Type: "submit", Icon: "file",
-												Attrs: templ.Attributes{"data-setup-cv": c.ID}})
-										</form>
-									</li>
-								}
-							</ul>
-						</div>
-					}
-					<form method="post" action="/setup/cv" enctype="multipart/form-data" class="wiz-card stack">
-						<input type="hidden" name="kind" value="cv"/>
-						@ui.FileInput(ui.FileProps{FieldProps: ui.FieldProps{Name: "file", Label: T(ctx, "setup.cv.file"), Hint: T(ctx, "setup.cv.hint"), Required: true},
-							Accept: ".pdf,.docx,application/pdf", Choose: T(ctx, "file.choose"), Empty: T(ctx, "file.none")})
-						<div class="wiz-actions">
-							@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.cv.skip"), Href: "/setup/search", Variant: "ghost", Attrs: templ.Attributes{"data-setup-skip": ""}})
-							<span class="wiz-gap"></span>
-							@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.cv.upload"), Type: "submit", Variant: "primary", Attrs: templ.Attributes{"data-setup-next": ""}})
-						</div>
-					</form>
-				case "profile":
-					<form method="post" action="/setup/profile" class="wiz-card stack" novalidate data-dirty-guard data-t-unsaved={ T(ctx, "cand.unsaved") }>
-						<input type="hidden" name="version" value={ d.Form.Version }/>
-						<h2>{ T(ctx, "setup.profile.contact") }</h2>
-						<div class="form-grid">
-							@ui.Input(input(ctx, d.Form, "first_name", "text", "given-name", 200))
-							@ui.Input(input(ctx, d.Form, "last_name", "text", "family-name", 200))
-							@ui.Input(input(ctx, d.Form, "email", "email", "email", 254))
-							@ui.Input(input(ctx, d.Form, "phone", "tel", "tel", 30))
-							@ui.Input(input(ctx, d.Form, "postal_code", "text", "postal-code", 12))
-							@ui.Input(input(ctx, d.Form, "city", "text", "address-level2", 200))
-							@ui.Input(input(ctx, d.Form, "country", "text", "country-name", 100))
-						</div>
-						<h2>{ T(ctx, "setup.profile.work") }</h2>
-						<div class="form-grid">
-							@ui.Input(input(ctx, d.Form, "current_title", "text", "organization-title", 200))
-							@ui.Input(input(ctx, d.Form, "years_total", "text", "", 200))
-							@ui.Input(input(ctx, d.Form, "notice_period", "text", "", 200))
-							@ui.Input(input(ctx, d.Form, "earliest_start", "text", "", 200))
-							@ui.Input(input(ctx, d.Form, "salary_expectation", "text", "", 200))
-						</div>
-						@ui.Select(tri(ctx, d.Form, "work_authorized_eu"))
-						@ui.Textarea(tags(ctx, d.Form, "skills", 12000))
-						<h2>{ T(ctx, "setup.profile.stations") }</h2>
-						if len(d.Stations) == 0 {
-							<p class="app-hint">{ T(ctx, "setup.profile.no_stations") }</p>
-						} else {
-							<ul class="wiz-found" data-setup-stations>
-								for _, s := range d.Stations {
-									<li>
-										@ui.Icon("check")
-										<span>{ s }</span>
-									</li>
-								}
-							</ul>
-						}
-						<p><a href="/profile#stations">{ T(ctx, "setup.profile.edit_stations") }</a></p>
-						@setupSide()
-					</form>
-				case "search":
-					<form method="post" action="/setup/search" class="wiz-card stack" novalidate data-dirty-guard data-t-unsaved={ T(ctx, "cand.unsaved") }>
-						@ui.Textarea(tags(ctx, d.Form, "titles", 12000))
-						@ui.Textarea(tags(ctx, d.Form, "locations", 12000))
-						@ui.Checkbox(check(ctx, d.Form, "remote"))
-						@ui.Input(input(ctx, d.Form, "min_salary", "number", "", 9))
-						@setupSide()
-					</form>
-				case "matches":
-					@SetupMatches(d.Matches)
-					@setupChecklist(d.Check)
-					@setupAfter(d.AutoScore)
-					if !d.Passkeys {
-						@PasskeyNudge()
-					}
-					<div class="wiz-actions">
-						<span class="wiz-gap"></span>
-						@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.matches.home"), Href: "/"})
-						@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.matches.all"), Href: "/jobs", Variant: "primary", Attrs: templ.Attributes{"data-setup-jobs": ""}})
-					</div>
-			}
-		</section>
-	}
-}
-
-// setupChecklist lists what makes the matches better, each with its state and the page that changes it.
-templ setupChecklist(c SetupCheck) {
-	<section class="wiz-card stack" aria-labelledby="setup-check">
-		<h2 id="setup-check">{ T(ctx, "setup.check.title") }</h2>
-		<ul class="wiz-check">
-			if c.CV != "" {
-				@setupCheckItem("cv", true, c.CV, T(ctx, "setup.check.cv_change"))
-			} else {
-				@setupCheckItem("cv", false, T(ctx, "setup.check.cv_none"), T(ctx, "setup.check.cv_add"))
-			}
-			if c.Missing == 0 {
-				@setupCheckItem("profile", true, T(ctx, "setup.check.profile_done"), T(ctx, "setup.check.change"))
-			} else {
-				@setupCheckItem("profile", false, T(ctx, "setup.check.profile_missing", "n", c.Missing), T(ctx, "setup.check.profile_fill"))
-			}
-			if len(c.Titles) > 0 {
-				@setupCheckItem("search", true, c.searchSummary(ctx), T(ctx, "setup.check.change"))
-			} else {
-				@setupCheckItem("search", false, T(ctx, "setup.check.search_none"), T(ctx, "setup.check.search_add"))
-			}
-		</ul>
-	</section>
-}
-
-templ setupCheckItem(step string, done bool, text, action string) {
-	<li class="wiz-check-item" data-setup-check={ step } data-done={ boolAttr(done) }>
-		if done {
-			@ui.Icon("check")
-		} else {
-			<span class="wiz-check-open" aria-hidden="true"></span>
-		}
-		<span class="wiz-check-body">
-			<span class="wiz-check-title">
-				{ T(ctx, "setup.check." + step) }
-				if done {
-					<span class="ui-sr">{ T(ctx, "setup.check.done") }</span>
-				} else {
-					<span class="ui-sr">{ T(ctx, "setup.check.open") }</span>
-				}
-			</span>
-			<span class="wiz-check-text">{ text }</span>
-		</span>
-		@ui.Button(ui.ButtonProps{Label: action, Href: "/setup/" + step, Size: "sm", Variant: checkVariant(done)})
-	</li>
-}
-
-// checkVariant: open items ask to be done, finished ones only offer a change.
-func checkVariant(done bool) string {
-	if done {
-		return "ghost"
-	}
-	return ""
-}
-
-// searchSummary reads the search back: titles, then places and remote.
-func (c SetupCheck) searchSummary(ctx context.Context) string {
-	parts := []string{strings.Join(c.Titles, ", ")}
-	if len(c.Locations) > 0 {
-		parts = append(parts, strings.Join(c.Locations, ", "))
-	}
-	if c.Remote {
-		parts = append(parts, T(ctx, "setup.check.remote"))
-	}
-	return strings.Join(parts, " · ")
-}
-
-// setupAfter tells what runs on its own after the onboarding: nothing unless the user chose automation.
-templ setupAfter(autoScore int) {
-	<section class="wiz-card stack" aria-labelledby="setup-after" data-setup-after={ boolAttr(autoScore > 0) }>
-		<h2 id="setup-after">{ T(ctx, "setup.after.title") }</h2>
-		if autoScore > 0 {
-			<p>{ T(ctx, "setup.after.auto", "fit", autoScore) }</p>
-		} else {
-			<p>{ T(ctx, "setup.after.manual") }</p>
-		}
-		<div>
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.after.settings"), Href: "/settings/automation", Size: "sm", Icon: "settings"})
-		</div>
-	</section>
-}
-
-// SetupMatches lists the best jobs so far; it refreshes when a crawl starts or ends and when the jobs are rated.
-templ SetupMatches(d SetupMatchesData) {
-	<div
-		id="setup-matches"
-		class="wiz-card wiz-matches"
-		data-setup-matches={ strconv.Itoa(d.Total) }
-		data-waiting={ boolAttr(d.waiting()) }
-		{ HX(ctx, "hx-get", "/setup/matches", "hx-trigger", "getafjob:jobs from:body delay:700ms", "hx-swap", "outerMorph transition:false")... }
-	>
-		<div class="wiz-crawl" role="status">
-			if d.Crawl.Running {
-				@ui.StatusPill(ui.StatusProps{Label: T(ctx, "jobs.crawl_running"), Tone: ui.Info, Live: true})
-			} else if d.Crawl.Queued {
-				@ui.StatusPill(ui.StatusProps{Label: T(ctx, "jobs.crawl_queued"), Tone: ui.Info, Live: true})
-			} else if d.Crawl.LastRun != "" {
-				<span class="app-hint">{ T(ctx, "jobs.crawl_last_run", "time", d.Crawl.LastRun) }</span>
-			}
-			// Before the first search the empty state below says so; the status line only offers the button.
-			if !d.Started {
-				<form method="post" action="/setup/crawl">
-					@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.matches.crawl"), Type: "submit", Size: "sm", Icon: "search",
-						Attrs: templ.Attributes{"data-setup-crawl": ""}})
-				</form>
+					@setupCV(d)
+				case "check":
+					@setupCheck(d)
+				case "start":
+					@setupStart(d)
 			}
 		</div>
-		if len(d.Top) == 0 {
-			if d.NoTitles {
-				@ui.EmptyState(ui.EmptyProps{Icon: "search", Title: T(ctx, "setup.matches.no_titles"), Text: T(ctx, "setup.matches.no_titles_text")}) {
-					@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.matches.no_titles_link"), Href: "/setup/search", Variant: "primary",
-						Attrs: templ.Attributes{"data-setup-no-titles": ""}})
-				}
-			} else if !d.Started {
-				@ui.EmptyState(ui.EmptyProps{Icon: "search", Title: T(ctx, "setup.matches.first"), Text: T(ctx, "setup.matches.first_text")})
-			} else if d.waiting() {
-				@ui.EmptyState(ui.EmptyProps{Icon: "clock", Title: T(ctx, "setup.matches.wait"), Text: T(ctx, "setup.matches.wait_text")})
-			} else {
-				@ui.EmptyState(ui.EmptyProps{Icon: "search", Title: T(ctx, "setup.matches.none"), Text: T(ctx, "setup.matches.none_text")})
-			}
-		} else {
-			<h2>{ T(ctx, "setup.matches.found", "n", d.Total) }</h2>
-			<ul class="dash-list">
-				for _, j := range d.Top {
-					<li>
-						<a href={ templ.SafeURL("/jobs/" + i64(j.ID)) } class="dash-item" data-setup-match={ i64(j.ID) }>
-							<span class="dash-item-body">
-								<span class="dash-item-title">{ j.Title }</span>
-								<span class="dash-item-meta">{ j.Company }</span>
-							</span>
-							@Fit(j.Score)
-						</a>
-					</li>
-				}
-			</ul>
+	}
+}
+
+// setupCV goes on as soon as a file is chosen; the button is there for everyone who sends the form themselves.
+templ setupCV(d SetupData) {
+	<form method="post" action="/setup/cv" enctype="multipart/form-data" class="stack" data-autosubmit { HX(ctx, "hx-boost", "false")... }>
+		<div class="setup-drop">
+			<input id="f-file" name="file" type="file" required accept=".pdf,.docx,application/pdf" aria-describedby="f-file-hint" class="ui-file-input"/>
+			@ui.Icon("upload")
+			<label for="f-file">{ T(ctx, "setup.cv.choose") }</label>
+			<p class="ui-hint" id="f-file-hint">{ T(ctx, "setup.cv.hint") }</p>
+		</div>
+		<p class="setup-reading" role="status">
+			<span class="ui-pill ui-pill-live ui-tone-accent"><span class="ui-pill-dot" aria-hidden="true"></span>{ T(ctx, "setup.cv.reading") }</span>
+		</p>
+		<noscript>
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.next"), Type: "submit", Variant: "primary"})
+		</noscript>
+	</form>
+	<div class="actions">
+		for _, c := range d.CVs {
+			<form method="post" action={ templ.SafeURL("/setup/cv/import/" + c.ID) }>
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.cv.use", "name", c.Name), Type: "submit", Icon: "file", Attrs: templ.Attributes{"data-setup-cv": c.ID}})
+			</form>
 		}
+		@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.cv.without"), Href: "/setup/check", Variant: "ghost"})
 	</div>
+}
+
+templ setupCheck(d SetupData) {
+	{{ gaps, known := splitGroups(ctx, d.Form) }}
+	<form method="post" action="/setup/check" novalidate>
+		if len(gaps) > 0 {
+			@ui.Section(ui.SectionProps{ID: "gaps", Title: T(ctx, "setup.check.gaps"), Text: T(ctx, "setup.check.gaps_text")}) {
+				<div class="stack">
+					for _, g := range gaps {
+						<div class="stack" data-gap={ g.Key }>
+							@checkFields(d.Form, g.Key)
+						</div>
+					}
+				</div>
+			}
+		}
+		if len(known) > 0 {
+			@ui.Section(ui.SectionProps{ID: "known", Title: T(ctx, "setup.check.known")}) {
+				<div class="ui-rows">
+					for _, g := range known {
+						<details class="setup-known" data-known={ g.Key }>
+							<summary>
+								<span class="setup-known-label">{ T(ctx, "setup.check."+g.Key) }</span>
+								<span class="setup-known-value">{ g.Value(ctx, d.Form) }</span>
+								<span class="setup-known-edit">{ T(ctx, "setup.check.change") }</span>
+							</summary>
+							<div class="stack">
+								@checkFields(d.Form, g.Key)
+							</div>
+						</details>
+					}
+				</div>
+				if d.Positions+d.Degrees+d.Skills > 0 {
+					<p class="ui-note setup-also">{ T(ctx, "setup.check.also", "work", d.Positions, "edu", d.Degrees, "skills", d.Skills) }</p>
+				}
+			}
+		}
+		<div class="setup-go">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.next"), Type: "submit", Variant: "primary", Attrs: templ.Attributes{"data-setup-next": ""}})
+		</div>
+	</form>
+}
+
+templ setupStart(d SetupData) {
+	{{ f := d.Form }}
+	<form method="post" action="/setup/start" class="stack setup-start" novalidate>
+		if d.Fits > 0 {
+			<p>{ T(ctx, "setup.start.fits", "n", d.Fits) }</p>
+		}
+		@ui.Choices(ui.RadioGroupProps{Name: "mode", Legend: T(ctx, "autopilot.mode.title"), HideLegend: true, Error: f.Errors["mode"],
+			Options: modeOptions(ctx, f.Values["mode"], false)})
+		@ui.Input(dailyLimit(ctx, f))
+		@mandate(f.Checks["mandate"], time.Time{})
+		if d.Mail {
+			@ui.Checkbox(ui.CheckProps{Name: "mail_needs_you", Label: T(ctx, "setup.start.mail"), Checked: f.Checks["mail_needs_you"]})
+		}
+		<div class="setup-go">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.start.go"), Type: "submit", Variant: "primary", Attrs: templ.Attributes{"data-setup-next": ""}})
+		</div>
+		<p class="ui-note">{ T(ctx, "setup.start.note") }</p>
+	</form>
 }

@@ -35,7 +35,7 @@ func (s *Items) changed(ctx context.Context, userID uuid.UUID) {
 
 func itemPurpose(kind string, id uuid.UUID) string { return "item:" + kind + ":" + id.String() }
 
-func (s *Items) load(ctx context.Context, userID uuid.UUID, kind string, each func(id uuid.UUID, plain []byte) error) error {
+func (s *Items) load(ctx context.Context, userID uuid.UUID, kind string, each func(it StoredItem, plain []byte) error) error {
 	rows, err := s.store.Items(ctx, userID, kind)
 	if err != nil {
 		return err
@@ -45,7 +45,7 @@ func (s *Items) load(ctx context.Context, userID uuid.UUID, kind string, each fu
 		if err != nil {
 			return err
 		}
-		if err := each(r.ID, plain); err != nil {
+		if err := each(r, plain); err != nil {
 			return err
 		}
 	}
@@ -100,12 +100,12 @@ func (s *Items) save(ctx context.Context, userID uuid.UUID, kind string, id uuid
 // Answers returns the user's answer bank.
 func (s *Items) Answers(ctx context.Context, userID uuid.UUID) ([]Answer, error) {
 	var out []Answer
-	err := s.load(ctx, userID, ItemAnswer, func(id uuid.UUID, plain []byte) error {
+	err := s.load(ctx, userID, ItemAnswer, func(it StoredItem, plain []byte) error {
 		var a Answer
 		if err := json.Unmarshal(plain, &a); err != nil {
 			return err
 		}
-		a.ID = id
+		a.ID, a.Saved = it.ID, it.UpdatedAt
 		out = append(out, a)
 		return nil
 	})
@@ -137,12 +137,12 @@ func (s *Items) SaveAnswer(ctx context.Context, userID uuid.UUID, a Answer) (uui
 // TextBlocks returns the user's text blocks.
 func (s *Items) TextBlocks(ctx context.Context, userID uuid.UUID) ([]TextBlock, error) {
 	var out []TextBlock
-	err := s.load(ctx, userID, ItemText, func(id uuid.UUID, plain []byte) error {
+	err := s.load(ctx, userID, ItemText, func(it StoredItem, plain []byte) error {
 		var t TextBlock
 		if err := json.Unmarshal(plain, &t); err != nil {
 			return err
 		}
-		t.ID = id
+		t.ID = it.ID
 		out = append(out, t)
 		return nil
 	})

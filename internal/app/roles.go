@@ -15,6 +15,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
 
+	"github.com/1xxn/getafjob/internal/answers"
+	answersstore "github.com/1xxn/getafjob/internal/answers/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/application"
 	applicationstore "github.com/1xxn/getafjob/internal/application/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/discovery"
@@ -202,7 +204,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	apiv1.Mount(mux, assistAPI, discoverySvc)
 	(&web.Server{Identity: ids, Logger: logger, Profile: profiles, Documents: docs, Items: items, Stations: stations,
 		Importer: cvimport.NewImporter(docs, profiles, stations, extractor), Jobs: listings, Searches: matching.NewSavedSearches(mstore, listings), Discovery: discoverySvc,
-		PushStore: webpush.NewStore(pool), VAPIDPublicKey: vapidPub, Apps: apps, Tracking: trackingWeb, Notify: notifySvc, Assist: assistWeb, Portals: portalsSvc, Privacy: privacySvc, Shots: sealedFiles, Handoffs: gw, Events: liveEvents, StyleGuide: cfg.DevStyleGuide, TimeZone: cfg.TimeZone,
+		PushStore: webpush.NewStore(pool), VAPIDPublicKey: vapidPub, Apps: apps, Tracking: trackingWeb, Notify: notifySvc, Assist: assistWeb, Portals: portalsSvc, Privacy: privacySvc, Shots: sealedFiles, Handoffs: gw, Found: answers.NewService(answersstore.New(pool), env), Events: liveEvents, StyleGuide: cfg.DevStyleGuide, TimeZone: cfg.TimeZone,
 		System: systemFacts{pool: pool, cfg: cfg}, Ops: adminOps{pool: pool, queue: inserter},
 		Features:    views.Features{Extension: cfg.ExtensionEnabled, HomeRunner: cfg.HomeRunnerEnabled, Ntfy: cfg.NtfyEnabled, Mailbox: cfg.MailboxEnabled, EasyApply: cfg.EasyApplyEnabled},
 		Maintenance: newMaintenanceControl(pool, maint),

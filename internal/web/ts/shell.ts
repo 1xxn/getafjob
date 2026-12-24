@@ -134,7 +134,10 @@ document.addEventListener('change', (e) => {
   out.textContent = input.files?.[0]?.name ?? out.dataset.empty;
   // A form with nothing to decide after the choice (the CV of the setup) goes on by itself.
   const form = input.form;
-  if (input.files?.length && form?.hasAttribute('data-autosubmit')) form.requestSubmit();
+  if (input.files?.length && form?.hasAttribute('data-autosubmit')) {
+    form.dataset.sending = '';
+    form.requestSubmit();
+  }
 });
 
 // --- copy buttons ---

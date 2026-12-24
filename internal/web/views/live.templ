@@ -1,76 +1,30 @@
 package views
 
-// LiveScreenProps describe one live view of a run's browser. The handoff island connects every [data-live-view]
-// on the page and closes the ones that leave it, so a page can show several (grid, focus view, dock).
-type LiveScreenProps struct {
-	AppID       string
-	Size        string // thumb, dock or full
-	Controls    bool   // keyboard focus, take over input and the Continue button
-	FPS         int    // draw at most this many frames per second; 0: every frame
-	ReloadOnEnd bool   // reload the page when the run ends (application page)
-	AnswerPage  bool   // shown next to the answer form: open questions need no link there
-}
-
-templ LiveScreen(p LiveScreenProps) {
+// LiveScreen shows a run's browser. The handoff island connects it while it is on the page and its folded part is
+// open; while the run waits for the user, mouse and keyboard go to the page.
+templ LiveScreen(appID string, reloadOnEnd bool) {
 	<div
-		class={ "live-screen", "live-screen-" + p.Size }
+		class="live-screen"
 		data-live-view
-		data-app={ p.AppID }
-		if p.FPS > 0 {
-			data-fps={ itoa(p.FPS) }
-		}
-		if !p.Controls {
-			data-input="off"
-		}
-		if p.ReloadOnEnd {
+		data-app={ appID }
+		if reloadOnEnd {
 			data-on-end="reload"
 		}
 		data-t-connecting={ T(ctx, "live.connecting") }
 		data-t-waiting={ T(ctx, "live.waiting") }
 		data-t-view-only={ T(ctx, "live.view_only") }
 		data-t-your-turn={ T(ctx, "live.your_turn") }
-		if p.AnswerPage {
-			data-t-answers={ T(ctx, "live.answers_here") }
-		} else {
-			data-t-answers={ T(ctx, "live.answers") }
-		}
+		data-t-answers={ T(ctx, "live.answers") }
 		data-t-ended={ T(ctx, "live.ended") }
 		data-t-reconnecting={ T(ctx, "live.reconnecting") }
 		data-t-unavailable={ T(ctx, "live.unavailable") }
 	>
-		if p.Controls {
-			<p class="live-status" data-screen-status role="status" aria-live="polite">{ T(ctx, "live.connecting") }</p>
-		} else {
-			<p class="live-status" data-screen-status>{ T(ctx, "live.connecting") }</p>
-		}
-		<div class="screen-frame">
-			<canvas
-				data-screen
-				class="screencast"
-				width="1280"
-				height="800"
-				if p.Controls {
-					tabindex="0"
-					aria-label={ T(ctx, "live.canvas_label") }
-				} else {
-					aria-hidden="true"
-				}
-			></canvas>
+		<p class="ui-note" data-screen-status role="status" aria-live="polite">{ T(ctx, "live.connecting") }</p>
+		<div class="live-frame">
+			<canvas data-screen width="1280" height="800" tabindex="0" aria-label={ T(ctx, "live.canvas_label") }></canvas>
 		</div>
-		if p.Controls {
-			<button type="button" data-resume class="ui-btn ui-btn-primary" hidden>{ T(ctx, "handoff.continue") }</button>
-			if !p.AnswerPage {
-				<a data-answers class="ui-btn ui-btn-primary" href={ templ.SafeURL("/?app=" + p.AppID) } hidden>{ T(ctx, "live.answer_link") }</a>
-			}
-		}
+		<div>
+			<button type="button" data-resume class="ui-btn ui-btn-primary" hidden>{ T(ctx, "live.continue") }</button>
+		</div>
 	</div>
-}
-
-// QueueRow is one queued run of the queue panel.
-type QueueRow struct {
-	AppID   string
-	JobID   int64
-	Title   string
-	Company string
-	Paused  bool
 }

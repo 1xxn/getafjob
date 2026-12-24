@@ -1,6 +1,8 @@
 package views
 
 import (
+	"context"
+	"strings"
 	"time"
 
 	"github.com/1xxn/getafjob/internal/web/views/ui"
@@ -13,224 +15,543 @@ type JobRow struct {
 	Company   string
 	Location  string
 	Workplace string // remote, hybrid, onsite or empty
-	Salary    string // formatted string, e.g. "€75,000 – €90,000" or ""
-	Source    string // ATS platform (greenhouse, lever, ashby, workday, personio, etc.)
+	Salary    string // e.g. "€75,000 to €90,000"
 	ApplyMode string // form, portal or email
-	Blocked   bool
-	Age       int // days since posted or first seen, -1: unknown
-	Appeared  time.Time // when the job came out (matching.Item.Appeared); zero: unknown
+	Age       int       // days since posted or first seen, -1: unknown
+	Appeared  time.Time // when the job came out; zero: unknown
 	Score     int
-	Decision  string
-	State     string // new, saved, applying, applied, skipped, stopped, closed or empty (jobs.state.*)
-	PanelURL  string // list URL with this job open beside it
-	PanelGet  string // fragment URL of the job panel
-	Current   bool   // open beside the list
+	Fits      bool // the wishes and the score say yes
+	Blocked   bool // the user hid the company
+	Saved     bool
+	// What happens with it: its application or the plan of the autopilot, in words.
+	AppID string
+	Phase string // of the application, empty without one
+	Plan  string
+	Tone  ui.Tone
+	// ListURL is the list with this job open beside it.
+	ListURL string
 }
 
-// BlocklistItemData is a blocked employer or keyword in the UI.
-type BlocklistItemData struct {
-	ID        int64
-	Kind      string
-	Pattern   string
-	CreatedAt string
+// JobFilter is a one-click filter: a link that turns it on or off.
+type JobFilter struct {
+	Name, Value string // its part of the address
+	Label       string
+	URL         string
+	On          bool
 }
 
-// CrawlStatusData fills the crawl sync button and badge.
-type CrawlStatusData struct {
-	Running bool
-	Queued  bool
-	LastRun string
+// JobsData fills the job list.
+type JobsData struct {
+	Name      string
+	Query     string
+	Sort      string
+	Filters   []JobFilter
+	Filtered  bool
+	Clear     string // the list without filters
+	Rows      []JobRow
+	Total     int
+	Ranked    bool // the user has ranked jobs at all
+	Searching bool // a search is running
+	LastRun   string
+	SinceURL  string // asks for the jobs that came after the list was shown; empty: none
+	Open      *JobDetail
+	PageLinks []ui.PageLink
+	PrevURL   string
+	NextURL   string
 }
 
-// Reason is one translated part of a score.
+// JobDetail is one job, the same beside the list and on its own page.
+type JobDetail struct {
+	Row         JobRow
+	Reasons     []Reason // the most important first
+	Description string
+	URL         string // the posting
+	ApplyURL    string
+	Open        bool
+	Excluded    bool // the wishes rule it out: never applied to
+	Skills      JobSkills
+	CV          CVChoice
+	Back        string // where its forms return to
+}
+
+// Reason is one translated part of a fit.
 type Reason struct {
 	Text   string
 	Points int
-	Max    int    // the most a core part adds; 0 for parts that scale the score
+	Max    int    // the most a core part adds; 0 for parts that scale the fit
 	Part   string // similarity, title, skills, level, location, ...
 	Hard   bool
 }
 
-// FitReasons explains a fit like design A (#622): each core part as a bar with "10 of 40" and its reason below,
-// then filters and what scaled the score as plain lines, without a point when it changed nothing.
-templ FitReasons(rs []Reason) {
-	<ul class="fit-parts">
-		for _, r := range rs {
-			if r.Max > 0 && !r.Hard {
-				<li class="fit-part">
-					<span class="fit-part-name">{ T(ctx, "match.part."+r.Part) }</span>
-					<meter class="fit-part-bar" min="0" max={ itoa(r.Max) } value={ itoa(r.Points) } aria-hidden="true"></meter>
-					<span class="fit-part-value">{ T(ctx, "jobs.reason_of", "n", r.Points, "max", r.Max) }</span>
-					<span class="fit-part-why">{ r.Text }</span>
-				</li>
-			}
+// JobSkills are the skills a posting names, found in the profile or not.
+type JobSkills struct {
+	JobID         int64
+	Have, Missing []string
+}
+
+// CVVariant is one CV of the user.
+type CVVariant struct {
+	ID, Name, Language string
+	Selected           bool
+	Fits               bool // chosen by language and focus words
+}
+
+// CVChoice is which CV goes to a job.
+type CVChoice struct {
+	JobID    int64
+	Variants []CVVariant
+	Saved    bool
+}
+
+func (c CVChoice) name() string {
+	for _, v := range c.Variants {
+		if v.Selected {
+			return v.Name
 		}
-	</ul>
-	<ul class="job-reasons">
-		for _, r := range rs {
-			if r.Max == 0 || r.Hard {
-				<li class={ templ.KV("job-reason-hard", r.Hard) }>
-					<span>{ r.Text }</span>
-					<span class="job-reason-points">
-						if r.Hard {
-							{ T(ctx, "jobs.reason_filter") }
-						} else if r.Points != 0 {
-							{ points(r.Points) }
-						}
-					</span>
-				</li>
-			}
+	}
+	return ""
+}
+
+func fitLevel(score int) string {
+	switch {
+	case score >= 80:
+		return "strong"
+	case score >= 60:
+		return "good"
+	default:
+		return "weak"
+	}
+}
+
+// Fit is how well a job fits, as a word with three bars.
+templ Fit(score int) {
+	<span class={ "fit", "fit-" + fitLevel(score) }>
+		<span class="fit-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+		{ T(ctx, "jobs.fit." + fitLevel(score)) }
+	</span>
+}
+
+func appeared(ctx context.Context, r JobRow) string {
+	switch {
+	case !r.Appeared.IsZero() && time.Since(r.Appeared) < 24*time.Hour:
+		return Ago(ctx, r.Appeared)
+	case r.Age == 0:
+		return T(ctx, "jobs.age_today")
+	case r.Age == 1:
+		return T(ctx, "jobs.age_yesterday")
+	case r.Age > 1:
+		return T(ctx, "jobs.age_days", "days", r.Age)
+	}
+	return ""
+}
+
+// jobFacts is the line under a job title; long country lists are shortened.
+templ jobFacts(r JobRow) {
+	<span class="ui-dots">
+		<span>{ r.Company }</span>
+		if r.Location != "" {
+			<span title={ r.Location }>{ ShortLocation(ctx, r.Location) }</span>
 		}
-	</ul>
+		if r.Workplace != "" && !strings.Contains(strings.ToLower(r.Location), r.Workplace) {
+			<span>{ T(ctx, "jobs.workplace." + r.Workplace) }</span>
+		}
+		if r.Salary != "" {
+			<span>{ r.Salary }</span>
+		}
+		if when := appeared(ctx, r); when != "" {
+			<span title={ exact(ctx, r.Appeared) }>{ when }</span>
+		}
+	</span>
 }
 
-// FitData is the skill comparison next to a job: found and missing skills, the missing ones one click from the profile.
-type FitData struct {
-	JobID          int64
-	MatchingSkills []string
-	MissingSkills  []string
-	AddedSkill     string
+func exact(ctx context.Context, t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return When(ctx, t)
 }
 
-// CVVariantItem is one CV variant selectable for a job.
-type CVVariantItem struct {
-	ID          string
-	Label       string
-	Name        string
-	Language    string
-	Focus       []string
-	Selected    bool
-	Recommended bool
+func sortOptions(ctx context.Context, cur string) []ui.Option {
+	var out []ui.Option
+	for _, v := range []string{"newest", "match", "salary"} {
+		out = append(out, ui.Option{Value: v, Label: T(ctx, "jobs.sort."+v), Selected: v == cur})
+	}
+	return out
 }
 
-// CVVariantData holds the CV variant switcher data.
-type CVVariantData struct {
-	JobID      int64
-	ActionURL  string
-	Variants   []CVVariantItem
-	SelectedID string
-	Notice     string
+templ JobsPage(d JobsData) {
+	@Layout(Page{Title: T(ctx, "nav.jobs"), UserName: d.Name}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "nav.jobs")}) {
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.add"), Icon: "plus", Attrs: ui.OpenDialog("dlg-import")})
+		}
+		@JobResults(d)
+		@ui.Dialog(ui.DialogProps{ID: "dlg-import", Title: T(ctx, "jobs.add"), CloseLabel: T(ctx, "shell.close")}) {
+			<form method="post" action="/jobs/import" { HX(ctx, "hx-post", "/jobs/import", "hx-target", "#import-result", "hx-swap", "innerHTML")... }>
+				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "import-url", Name: "url", Label: T(ctx, "jobs.add_link"),
+					Hint: T(ctx, "jobs.add_hint"), Required: true}, Type: "url", MaxLength: 500, Placeholder: "https://"})
+				<div id="import-result"></div>
+				<div class="ui-dialog-actions">
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.add_go"), Type: "submit", Variant: "primary"})
+				</div>
+			</form>
+		}
+	}
 }
 
-// JobData fills the job detail page.
-type JobData struct {
-	Name             string
-	Row              JobRow
-	Reasons          []Reason
-	Description      string
-	URL              string // http(s) only, empty otherwise
-	ApplyURL         string
-	Open             bool
-	Computed         string
-	Back             string
-	Fit              FitData
-	CV               CVVariantData
-	ApplicationState string
-	ApplicationID    string
-	Notice           string
-	ApplyMode        string // form, portal or email (applymode)
-	ApplyHost        string
-}
-
-// PreviewExperience is one experience station in the pre-fill preview.
-type PreviewExperience struct {
-	Title       string
-	Company     string
-	Location    string
-	Dates       string
-	Current     bool
-	Description string
-}
-
-// PreviewEducation is one education station in the pre-fill preview.
-type PreviewEducation struct {
-	Institution string
-	Degree      string
-	Field       string
-	Dates       string
-	Grade       string
-}
-
-// PreviewAnswer is an answer bank entry mapped to form fields.
-type PreviewAnswer struct {
-	Question string
-	Answer   string
-}
-
-// PreviewGuardStatus holds safety guard evaluation results.
-type PreviewGuardStatus struct {
-	Allowed bool
-	Reason  string
-}
-
-// ApplyPreviewData holds all facts, stations, documents, and guard checks for the pre-fill preview.
-type ApplyPreviewData struct {
-	Name               string
-	JobID              int64
-	Title              string
-	Company            string
-	Location           string
-	Workplace          string
-	Score              int
-	CandidateName      string
-	CandidateEmail     string
-	CandidatePhone     string
-	CandidateLocation  string
-	CandidateLinkedIn  string
-	CandidateGitHub    string
-	CandidatePortfolio string
-	CV                 CVVariantData
-	SelectedCVName     string
-	WorkExperiences    []PreviewExperience
-	Educations         []PreviewEducation
-	Answers            []PreviewAnswer
-	Guard              PreviewGuardStatus
-	Notice             string
-	// First asks how the next applications go and how the user hears of them; nil once they chose (#667).
-	First *FirstApplyData
-}
-
-// FirstApplyData is the question of the first application.
-type FirstApplyData struct {
-	Level    string // the current level, preselected
-	MinScore int    // fit from which the next applications start on their own
-	Daily    int    // applications a day that are sent on their own at most
-	Reach    int    // open jobs that reach MinScore right now (#618)
-	Mail     bool   // the instance can send mail
-}
-
-templ CrawlStatus(c CrawlStatusData) {
-	<div
-		id="crawl-status"
-		class="crawl-status-bar"
-		{ HX(ctx, "hx-get", "/jobs/crawl/status", "hx-trigger", "getafjob:jobs from:body delay:700ms", "hx-swap", "outerMorph transition:false")... }
-	>
-		<div class="crawl-status-info">
-			if c.Running {
-				@ui.StatusPill(ui.StatusProps{Label: T(ctx, "jobs.crawl_running"), Tone: ui.Info, Live: true})
-			} else if c.Queued {
-				@ui.StatusPill(ui.StatusProps{Label: T(ctx, "jobs.crawl_queued"), Tone: ui.Info})
-			} else if c.LastRun != "" {
-				<span class="crawl-status-text">{ T(ctx, "jobs.crawl_last_run", "time", c.LastRun) }</span>
+// JobResults is the search with its results: everything a filter changes.
+templ JobResults(d JobsData) {
+	<div id="results" class="jobs">
+		<div class="jobs-list">
+			<form
+				method="get"
+				action="/jobs"
+				class="jobs-search"
+				role="search"
+				{ HX(ctx, "hx-get", "/jobs", "hx-target", "#results", "hx-swap", "outerMorph transition:false", "hx-push-url", "true",
+					"hx-sync", "this:replace", "hx-trigger", "submit, change target:select, input changed delay:400ms target:input")... }
+			>
+				<div class="search">
+					@ui.Icon("search")
+					@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "q", Label: T(ctx, "jobs.search"), HideLabel: true},
+						Type: "search", Value: d.Query, Placeholder: T(ctx, "jobs.search"), MaxLength: 200})
+				</div>
+				@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "sort", Label: T(ctx, "jobs.sort"), HideLabel: true}, Options: sortOptions(ctx, d.Sort)})
+				for _, f := range d.Filters {
+					if f.On {
+						<input type="hidden" name={ f.Name } value={ f.Value }/>
+					}
+				}
+			</form>
+			<ul class="jobs-filters" aria-label={ T(ctx, "jobs.filters") }>
+				for _, f := range d.Filters {
+					<li>
+						<a
+							href={ templ.SafeURL(f.URL) }
+							class="ui-tab"
+							if f.On {
+								aria-current="true"
+							}
+						>{ f.Label }</a>
+					</li>
+				}
+			</ul>
+			<p class="ui-note jobs-count" role="status">
+				{ T(ctx, "jobs.count", "total", d.Total) }
+				if d.Searching {
+					<span>· { T(ctx, "jobs.searching") }</span>
+				} else if d.LastRun != "" {
+					<span>· { T(ctx, "jobs.last_run", "time", d.LastRun) }</span>
+				}
+			</p>
+			if d.SinceURL != "" {
+				@JobsSince(d.SinceURL, "", 0)
+			}
+			if len(d.Rows) == 0 {
+				@jobsEmpty(d)
 			} else {
-				<span class="crawl-status-text">{ T(ctx, "jobs.crawl_never") }</span>
+				<ol class="ui-rows" aria-label={ T(ctx, "jobs.list") }>
+					for _, r := range d.Rows {
+						<li class="ui-row job-row" data-job={ i64(r.ID) } data-phase={ r.Phase }>
+							<div class="ui-row-main">
+								<a
+									href={ templ.SafeURL("/jobs/" + i64(r.ID)) }
+									class="ui-row-title"
+									data-panel-link
+									if d.Open != nil && d.Open.Row.ID == r.ID {
+										aria-current="true"
+									}
+									{ HX(ctx, "hx-get", panelURL(r), "hx-target", "#job-panel", "hx-swap", "innerHTML transition:false", "hx-push-url", r.ListURL)... }
+								>{ r.Title }</a>
+								@jobFacts(r)
+							</div>
+							<div class="ui-row-end">
+								@Fit(r.Score)
+								if r.Plan != "" {
+									<span class={ "job-plan", "ui-tone-" + string(tone(r.Tone)) }>{ r.Plan }</span>
+								} else if r.Saved {
+									<span class="job-plan ui-tone-neutral">{ T(ctx, "jobs.plan.saved") }</span>
+								}
+							</div>
+						</li>
+					}
+				</ol>
+				if len(d.PageLinks) > 0 {
+					@ui.Pagination(ui.PaginationProps{Label: T(ctx, "jobs.pages"), PrevLabel: T(ctx, "jobs.prev"), NextLabel: T(ctx, "jobs.next"),
+						PrevHref: d.PrevURL, NextHref: d.NextURL, Pages: d.PageLinks})
+				}
 			}
 		</div>
-		<form
-			method="post"
-			action="/jobs/crawl"
-			class="crawl-trigger-form"
-			{ HX(ctx, "hx-post", "/jobs/crawl", "hx-target", "#crawl-status", "hx-swap", "outerHTML")... }
-		>
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.crawl_button"), Type: "submit", Size: "sm", Icon: "refresh", Disabled: c.Running || c.Queued})
-		</form>
+		<aside id="job-panel" class="job-panel" aria-label={ T(ctx, "jobs.panel") }>
+			if d.Open != nil {
+				@JobPanel(*d.Open)
+			}
+		</aside>
 	</div>
 }
 
-templ BoardAddSuccess(company, atsPlatform string) {
-	@ui.Alert(ui.AlertProps{Tone: ui.Success, Text: T(ctx, "jobs.board_add_success", "company", company, "ats", atsPlatform)})
+func tone(t ui.Tone) ui.Tone {
+	if t == "" {
+		return ui.Neutral
+	}
+	return t
 }
 
-templ BoardAddError(msg string) {
-	@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: msg})
+func panelURL(r JobRow) string {
+	_, query, ok := strings.Cut(r.ListURL, "?")
+	if ok {
+		query = "?" + query
+	}
+	return "/jobs/" + i64(r.ID) + "/panel" + query
+}
+
+// jobsEmpty says why the list is empty and what to do about it.
+templ jobsEmpty(d JobsData) {
+	if d.Filtered {
+		@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "jobs.none"), Text: T(ctx, "jobs.none_filtered")}) {
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.clear"), Href: d.Clear})
+		}
+	} else if d.Ranked {
+		@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "jobs.none"), Text: T(ctx, "jobs.none_text")}) {
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.wishes"), Href: "/autopilot#look-for"})
+		}
+	} else {
+		@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "jobs.first"), Text: T(ctx, "jobs.first_text")}) {
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.wishes"), Href: "/autopilot#look-for"})
+		}
+	}
+}
+
+// JobsSince is the live notice above the list: asked again when jobs were ranked, it says how many new ones the
+// filters have and loads them on a click, so the list never moves by itself (ADR 0039).
+templ JobsSince(self, list string, n int) {
+	<div id="jobs-since" role="status" { HX(ctx, "hx-get", self, "hx-trigger", "getafjob:jobs from:body delay:900ms", "hx-swap", "outerMorph transition:false")... }>
+		if n > 0 {
+			<a href={ templ.SafeURL(list) } class="ui-btn ui-btn-secondary jobs-since">{ T(ctx, "jobs.since", "n", n) }</a>
+		}
+	</div>
+}
+
+// JobPanel is a job beside the list.
+templ JobPanel(d JobDetail) {
+	<section aria-labelledby="job-title" data-job-id={ i64(d.Row.ID) }>
+		<h2 id="job-title" class="job-title">{ d.Row.Title }</h2>
+		@jobFacts(d.Row)
+		@jobBody(d)
+		<p class="ui-note"><a href={ templ.SafeURL("/jobs/" + i64(d.Row.ID)) }>{ T(ctx, "jobs.own_page") }</a></p>
+	</section>
+}
+
+// JobPage is a job on its own page.
+templ JobPage(name string, d JobDetail) {
+	@Layout(Page{Title: d.Row.Title, UserName: name, Width: WidthForm}) {
+		<a href="/jobs" class="ui-back">
+			@ui.Icon("chevron-left")
+			<span>{ T(ctx, "nav.jobs") }</span>
+		</a>
+		<article data-job-id={ i64(d.Row.ID) } data-phase={ d.Row.Phase }>
+			<h1>{ d.Row.Title }</h1>
+			@jobFacts(d.Row)
+			@jobBody(d)
+		</article>
+	}
+}
+
+templ jobStep(d JobDetail, step string, b ui.ButtonProps) {
+	{{ b.Type, b.Label = "submit", T(ctx, "jobs.do."+strings.ReplaceAll(step, "-", "_")) }}
+	{{ b.Attrs = templ.Attributes{"data-action": step} }}
+	<form method="post" action={ templ.URL("/jobs/" + i64(d.Row.ID) + "/" + step) }>
+		<input type="hidden" name="back" value={ d.Back }/>
+		@ui.Button(b)
+	</form>
+}
+
+// jobBody is what both show: how it fits, what happens with it and what the user can do, then the posting.
+templ jobBody(d JobDetail) {
+	<div class="job-body">
+		<p class="job-state">
+			@Fit(d.Row.Score)
+			if d.Row.Plan != "" {
+				<span class={ "job-plan", "ui-tone-" + string(tone(d.Row.Tone)) }>{ d.Row.Plan }</span>
+			}
+		</p>
+		if !d.Open {
+			@ui.Alert(ui.AlertProps{Tone: ui.Info, Text: T(ctx, "jobs.closed")})
+		} else if d.Row.Blocked {
+			@ui.Alert(ui.AlertProps{Tone: ui.Info, Text: T(ctx, "jobs.company_hidden")}) {
+				<p><a href="/autopilot#look-for">{ T(ctx, "jobs.wishes") }</a></p>
+			}
+		} else if d.Excluded && d.Row.AppID == "" {
+			@ui.Alert(ui.AlertProps{Tone: ui.Info, Text: T(ctx, "jobs.excluded")}) {
+				<p><a href="/autopilot#look-for">{ T(ctx, "jobs.wishes") }</a></p>
+			}
+		}
+		<div class="actions">
+			if d.Row.AppID != "" {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.do.view"), Href: "/applications/" + d.Row.AppID, Variant: "primary"})
+			} else if d.Row.ApplyMode != "form" {
+				@applyByHand(d.Row.ID, d.ApplyURL, d.Row.ApplyMode == "email")
+			} else if d.Open && !d.Excluded {
+				@jobStep(d, "apply", ui.ButtonProps{Variant: "primary", Icon: "send"})
+			}
+			if d.Row.AppID == "" {
+				if !d.Row.Saved {
+					@jobStep(d, "save", ui.ButtonProps{Icon: "bookmark"})
+				}
+				@jobStep(d, "hide", ui.ButtonProps{Variant: "ghost"})
+			}
+			@ui.Menu(ui.MenuProps{ID: "job-more", Label: T(ctx, "jobs.more"), Icon: "more", IconOnly: true, AlignEnd: true}) {
+				if d.URL != "" {
+					<a href={ templ.URL(d.URL) } class="ui-menu-item" rel="noopener noreferrer external" target="_blank">
+						@ui.Icon("external")
+						<span>{ T(ctx, "jobs.do.open_posting") }</span>
+					</a>
+				}
+				if d.Row.AppID == "" && d.Row.ApplyMode == "form" {
+					@jobMenuStep(d, "applied", "check")
+				}
+				if !d.Row.Blocked {
+					@jobMenuStep(d, "hide-company", "ban")
+				}
+			}
+		</div>
+		if d.Row.AppID == "" && d.Row.ApplyMode != "form" {
+			<p class="ui-note">{ T(ctx, "jobs.by_hand_text") }</p>
+		}
+		@jobFit(d)
+		if d.Row.ApplyMode == "form" && d.CV.name() != "" {
+			@ui.Section(ui.SectionProps{ID: "job-cv", Title: T(ctx, "jobs.cv")}) {
+				@CVPicker(d.CV)
+			}
+		}
+		if d.Description != "" {
+			@ui.Section(ui.SectionProps{ID: "job-text", Title: T(ctx, "jobs.description")}) {
+				<div class="job-text">
+					for _, b := range descBlocks(d.Description) {
+						if b.List {
+							<ul>
+								for _, it := range b.Items {
+									<li>{ it }</li>
+								}
+							</ul>
+						} else {
+							<p>{ b.Text }</p>
+						}
+					}
+				</div>
+			}
+		}
+	</div>
+}
+
+templ jobMenuStep(d JobDetail, step, icon string) {
+	<form method="post" action={ templ.URL("/jobs/" + i64(d.Row.ID) + "/" + step) }>
+		<input type="hidden" name="back" value={ d.Back }/>
+		<button type="submit" class="ui-menu-item" data-action={ step }>
+			@ui.Icon(icon)
+			<span>{ T(ctx, "jobs.do."+strings.ReplaceAll(step, "-", "_")) }</span>
+		</button>
+	</form>
+}
+
+// jobFit gives the three weightiest reasons in words; the points are folded.
+templ jobFit(d JobDetail) {
+	if len(d.Reasons) > 0 {
+		@ui.Section(ui.SectionProps{ID: "job-fit", Title: T(ctx, "jobs.why")}) {
+			<ul class="job-why">
+				for _, r := range d.Reasons[:min(len(d.Reasons), 3)] {
+					<li>
+						if r.Hard {
+							@ui.Icon("ban")
+						} else {
+							@ui.Icon("check")
+						}
+						<span>{ UpperFirst(r.Text) }</span>
+					</li>
+				}
+			</ul>
+			@SkillList(d.Skills)
+			<details class="job-points">
+				<summary>{ T(ctx, "jobs.points") }</summary>
+				<ul>
+					for _, r := range d.Reasons {
+						<li>
+							<span>{ UpperFirst(r.Text) }</span>
+							<span>
+								if r.Hard {
+									{ T(ctx, "jobs.points_filter") }
+								} else if r.Max > 0 {
+									{ T(ctx, "jobs.points_of", "n", r.Points, "max", r.Max) }
+								} else if r.Points != 0 {
+									{ points(r.Points) }
+								}
+							</span>
+						</li>
+					}
+				</ul>
+			</details>
+		}
+	}
+}
+
+// SkillList names the skills of the posting the profile lacks; one click adds a skill the user has.
+templ SkillList(d JobSkills) {
+	<div id="job-skills">
+		if len(d.Missing) > 0 {
+			<p class="ui-note">{ T(ctx, "jobs.skills_missing") }</p>
+			<ul class="job-skills">
+				for _, s := range d.Missing {
+					<li>
+						<form
+							method="post"
+							action={ templ.URL("/jobs/" + i64(d.JobID) + "/skills") }
+							{ HX(ctx, "hx-post", "/jobs/"+i64(d.JobID)+"/skills", "hx-target", "#job-skills", "hx-swap", "outerHTML transition:false")... }
+						>
+							<button type="submit" name="skill" value={ s } class="ui-tab" title={ T(ctx, "jobs.skill_add", "skill", s) } data-skill={ s }>
+								@ui.Icon("plus")
+								{ s }
+							</button>
+						</form>
+					</li>
+				}
+			</ul>
+		}
+	</div>
+}
+
+// CVPicker shows the CV that goes to a job and lets the user take another one.
+templ CVPicker(d CVChoice) {
+	<div id="job-cv-choice">
+		if len(d.Variants) == 1 {
+			<p>{ d.name() }</p>
+		} else {
+			<form
+				method="post"
+				action={ templ.URL("/jobs/" + i64(d.JobID) + "/cv") }
+				{ HX(ctx, "hx-post", "/jobs/"+i64(d.JobID)+"/cv", "hx-target", "#job-cv-choice", "hx-swap", "outerHTML transition:false", "hx-trigger", "change")... }
+			>
+				<fieldset class="ui-fieldset">
+					<legend class="ui-sr">{ T(ctx, "jobs.cv") }</legend>
+					<div class="ui-options">
+						for i, v := range d.Variants {
+							<div class="ui-check">
+								<input type="radio" id={ "cv-" + itoa(i) } name="cv_id" value={ v.ID } checked?={ v.Selected }/>
+								<label for={ "cv-" + itoa(i) }>
+									{ v.Name }
+									if v.Fits {
+										<span class="ui-note">{ T(ctx, "jobs.cv_fits") }</span>
+									}
+								</label>
+							</div>
+						}
+					</div>
+				</fieldset>
+				<noscript>
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "profile.save"), Type: "submit", Size: "sm"})
+				</noscript>
+			</form>
+			if d.Saved {
+				<p class="ui-note" role="status">{ T(ctx, "flash.saved") }</p>
+			}
+		}
+	</div>
 }

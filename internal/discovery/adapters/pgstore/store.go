@@ -698,10 +698,9 @@ func (s *Store) ActiveCrawlRun(ctx context.Context, since time.Time) (*discovery
 			}
 			return err
 		}
-		out = &discovery.ActiveRun{
-			ID:        row.ID,
-			StartedAt: row.StartedAt,
-			Sources:   row.Sources,
+		out = &discovery.ActiveRun{ID: row.ID, StartedAt: row.StartedAt, Sources: row.Sources}
+		if len(row.Progress) > 0 {
+			_ = json.Unmarshal(row.Progress, &out.Progress)
 		}
 		return nil
 	})
