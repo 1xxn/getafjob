@@ -2548,13 +2548,18 @@
     white-space: pre-line;
   }
 
+  .sent-fields {
+    container-type: inline-size;
+  }
+
   .sent-fields .ui-fact > dd {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 0 var(--space-4);
   }
 
-  @media (min-width: 40rem) {
+  /* the source beside the value only where an address still fits on one line */
+  @container (min-width: 40rem) {
     .sent-fields .ui-fact > dd {
       grid-template-columns: minmax(0, 1fr) auto;
       align-items: baseline;
@@ -2563,11 +2568,6 @@
     .sent-edit {
       grid-column: 1 / -1;
     }
-  }
-
-  /* in a box on Today there is no room for a third column */
-  .need .sent-fields .ui-fact > dd {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .sent-from,

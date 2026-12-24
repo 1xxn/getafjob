@@ -9,6 +9,8 @@ employer's form and sends it. It calls you only when a site wants to see a human
 
 Run it for yourself, or for others: with invitations, a waitlist or open sign-up. One binary, PostgreSQL, Docker Compose.
 
+![Today: the autopilot is on, one form asks a question nobody else can answer](docs/images/today.png)
+
 ## How it works
 
 1. **Search.** Career pages and application systems of employers, public job feeds, the German employment agency and the
@@ -22,6 +24,10 @@ Run it for yourself, or for others: with invitations, a waitlist or open sign-up
    browser on your phone and finish that one step. An answer is asked for once.
 
 You choose how far it goes: off, "I check each one", or "Send on its own", and how many applications go out a day.
+
+| Every application keeps its proof | You say how far it goes |
+|---|---|
+| ![An application with what was sent, where each value came from, and the company's confirmation](docs/images/application.png) | ![The autopilot page: mode, limit a day, wishes](docs/images/autopilot.png) |
 
 What it never does: make up a fact about you, apply twice, solve a CAPTCHA, hide that it is a browser, or accept
 marketing, talent pools or background checks in your name. The reasons are in

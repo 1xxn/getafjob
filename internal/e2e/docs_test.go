@@ -47,38 +47,29 @@ func TestDocsScreenshots(t *testing.T) {
 	})
 	setLanguage(tab, "en")
 
-	tab.Go(demoList)
-	tab.El(".job-row")
-	onlyDemo(t, tab, ".job-row")
-	tab.Shot("job-list")
-	tab.Go("/jobs/" + tab.Text("return document.querySelector('.job-row').dataset.job"))
-	tab.El("#job-fit")
-	tab.Shot("job-detail")
-	tab.Go("/autopilot")
-	tab.El(".ap-form")
-	tab.Shot("settings")
-
-	// A form asks for the privacy consent the demo user gave no permission for; then one that waits to be checked.
+	// A form asks for the privacy consent the demo user gave no permission for; with it the next one goes out.
+	setAutopilot(tab, "autonomous", false)
 	startListed(t, tab)
 	tab.Go("/")
 	tab.WaitWithin(90*time.Second, "document.querySelector('[data-need=\"questions\"]')")
 	onlyDemo(t, tab, "[data-need]")
-	tab.Shot("needs-input")
-	setAutopilot(tab, "approve", true)
-	startListed(t, tab)
-	tab.Go("/")
-	tab.WaitWithin(120*time.Second, "document.querySelector('[data-need=\"review\"]')")
-	tab.Click(`[data-need="review"] .need-look > summary`)
-	tab.WaitFor("document.querySelector('[data-need=\"review\"] .sent-fields')")
-	onlyDemo(t, tab, "[data-need]")
-	tab.Shot("approvals")
+	tab.Shot("today")
+	setAutopilot(tab, "autonomous", true)
+	tab.Go("/autopilot")
+	tab.El(".ap-form")
+	tab.Eval(`document.querySelector('input[name="daily_limit"]').value = '10'; return true`) // the journeys allow one a day
+	tab.Shot("autopilot")
+	app := startListed(t, tab)
+	waitSent(t, tab, app, 120*time.Second)
+	onlyDemo(t, tab, ".ui-head")
+	tab.Shot("application")
 }
 
 // demoList leaves out the fixture jobs of the journeys, which are no engineers.
 const demoList = "/jobs?q=engineer"
 
 // startListed applies to the first listed demo job that takes an application: two at one company are the limit.
-func startListed(t *testing.T, tab *Tab) {
+func startListed(t *testing.T, tab *Tab) string {
 	t.Helper()
 	tab.Go(demoList)
 	var ids []string
@@ -90,8 +81,9 @@ func startListed(t *testing.T, tab *Tab) {
 		if tab.Has(applicationLink) {
 			app := linkedApplication(tab)
 			t.Cleanup(func() { giveUp(tab, app) })
-			return
+			return app
 		}
 	}
 	t.Fatal("no listed demo job takes an application; reset the dev database")
+	return ""
 }
