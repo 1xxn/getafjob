@@ -80,7 +80,7 @@ func TestFillAriaWidgetsTogglesAndRichText(t *testing.T) {
 	x := &Executor{Docs: f.docs}
 	st, _ := extract(f)
 	_, done, err := x.Fill(st, Plan{Origins: []string{f.url}, Values: []Value{
-		f.field("aria_radio", "Late", "true", "answer#21"),
+		f.field("radio", "Preferred shift", "Late", "answer#21"),
 		f.field("aria_checkbox", "Share my profile", "false", "answer#22"),
 		f.field("aria_checkbox", "Email updates", "false", "answer#23"),
 		f.field("richtext", "Motivation", "I build reliable backends in Go.", "textblock#2"),
