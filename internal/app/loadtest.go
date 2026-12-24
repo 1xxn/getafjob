@@ -115,11 +115,10 @@ func adminLoadTest(ctx context.Context, args []string, env Env) int {
 			{Path: "/jobs?workplace=remote", Weight: 15},
 			{Path: "/jobs?decision=all&page=2", Weight: 15},
 			{Path: "/applications", Weight: 10},
-			{Path: "/applications?view=list", Weight: 10},
-			{Path: "/activity", Weight: 5},
+			{Path: "/applications?phase=sent", Weight: 10},
 			{Path: "/notifications/bell", Weight: 15},
 			{Path: "/profile", Weight: 10},
-			{Path: "/settings/search", Weight: 5},
+			{Path: "/autopilot", Weight: 5},
 			{Path: "/healthz", Weight: 5},
 		}
 		if sampleJobID > 0 {

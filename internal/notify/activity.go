@@ -31,11 +31,8 @@ type ActivityItem struct {
 	Unread        bool
 }
 
-// Link is where the entry leads: the inbox for a run that waits, the application otherwise.
+// Link is where the entry leads: the application, which asks for what it needs.
 func (a ActivityItem) Link() string {
-	if a.Kind == KindState && a.State == "needs_input" {
-		return "/?app=" + a.ApplicationID.String()
-	}
 	return "/applications/" + a.ApplicationID.String()
 }
 
