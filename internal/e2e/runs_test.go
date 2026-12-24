@@ -86,10 +86,10 @@ func waitSent(t *testing.T, tab *Tab, app string, within time.Duration) {
 func setAutopilot(tab *Tab, mode string, mandate bool) {
 	tab.t.Helper()
 	tab.Go("/autopilot")
-	tab.Click(`label:has(input[name="mode"][value="` + mode + `"])`)
+	tab.Click(`.ui-choice:has(input[name="mode"][value="` + mode + `"])`) // anywhere on the card
 	tab.Type(`input[name="daily_limit"]`, "1")
 	if (tab.Eval(`return document.querySelector('input[name="mandate"]').checked`) == "true") != mandate {
-		tab.Click(`label:has(input[name="mandate"])`)
+		tab.Click(`input[name="mandate"]`)
 	}
 	saveAutopilot(tab)
 	tab.WaitFor("document.querySelector('input[name=\"mode\"]:checked')?.value === '" + mode + "'")
