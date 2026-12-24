@@ -129,8 +129,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	notifySvc, _, vapidPub := newNotifyService(ctx, pool, env, cfg, logger)
 	astore := applicationstore.New(pool).WithSealer(env)
 	apps := application.NewService(astore).WithPlanLimit(cfg.PerMonth).WithOnSettings(next.Answered).
-		WithOnMandate(func(ctx context.Context, userID uuid.UUID, given bool) error {
-			code := map[bool]string{true: "application.mandate_given", false: "application.mandate_withdrawn"}[given]
+		WithOnConsent(func(ctx context.Context, userID uuid.UUID, c application.Consent, given bool) error {
+			code := "application." + string(c) + map[bool]string{true: "_given", false: "_withdrawn"}[given]
 			return ids.Record(ctx, userID, code, map[string]any{"version": application.MandateVersion})
 		})
 	items := profile.NewItems(pstore, env).WithOnChange(next.Answered)
@@ -206,7 +206,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		System: systemFacts{pool: pool, cfg: cfg}, Ops: adminOps{pool: pool, queue: inserter},
 		Features:    views.Features{Extension: cfg.ExtensionEnabled, HomeRunner: cfg.HomeRunnerEnabled, Ntfy: cfg.NtfyEnabled, Mailbox: cfg.MailboxEnabled},
 		Maintenance: newMaintenanceControl(pool, maint),
-		Public:      web.Public{SignUp: cfg.SignUp, Operator: publicOperator(cfg.Operator)}}).Register(mux)
+		Public:      web.Public{SignUp: cfg.SignUp, Operator: publicOperator(cfg.Operator), Model: cfg.AnthropicKey != ""}}).Register(mux)
 
 	h := httpx.Instrument(httpx.RequestLog(httpx.Protect(maintenanceAPI(maint, httpx.Routes(mux)), maxBody, cfg.PublicURL.Scheme == "https",
 		httpx.Upload{Path: "/documents", Max: web.MaxUpload}, httpx.Upload{Path: "/setup/cv", Max: web.MaxUpload}), logger))

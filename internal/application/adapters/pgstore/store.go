@@ -689,6 +689,7 @@ func (s *Store) Settings(ctx context.Context, userID uuid.UUID) (st application.
 			EasyApplyTermsAcceptedAt: r.EasyApplyTermsAcceptedAt,
 			Mandate:                  r.MandateAt,
 			Paused:                   r.PausedAt,
+			Assist:                   r.AssistAt,
 			Saved:                    true,
 		}
 		return nil
@@ -724,6 +725,7 @@ func (s *Store) SaveSettings(ctx context.Context, userID uuid.UUID, st applicati
 			EasyApplyTermsAcceptedAt: st.EasyApplyTermsAcceptedAt,
 			MandateAt:                st.Mandate,
 			PausedAt:                 st.Paused,
+			AssistAt:                 st.Assist,
 			UpdatedAt:                at,
 		})
 	})

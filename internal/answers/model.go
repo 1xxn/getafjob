@@ -15,8 +15,8 @@ type Model interface {
 	Complete(ctx context.Context, rules string, input []byte, schema map[string]any) ([]byte, error)
 }
 
-// Assisted asks the language model for what the other solvers left open: one call per page, and nothing it says
-// counts before code has checked it. It never sees questions about salary, work permits, legal statements, consents,
+// Assisted asks the language model for what the other solvers left open, for users who allowed it: one call per page,
+// and nothing it says counts before code has checked it. It never sees questions about salary, work permits, legal statements, consents,
 // health or personal data, and never the name, contact data, birth date or links of the user.
 type Assisted struct{ Model Model }
 
@@ -109,7 +109,7 @@ const (
 // Solve implements Solver.
 func (s Assisted) Solve(ctx context.Context, k Knowledge, qs []Question) ([]*Answer, error) {
 	out := make([]*Answer, len(qs))
-	if s.Model == nil {
+	if s.Model == nil || !k.Assist {
 		return out, nil
 	}
 	var in modelInput
@@ -220,9 +220,6 @@ func forModel(k Knowledge, id int, q Question) (modelQuestion, bool) {
 		}
 		m.Write = q.Input == "textarea" || q.Input == "richtext" || writeRx.MatchString(label)
 		if m.Write {
-			if !k.Drafts {
-				return modelQuestion{}, false
-			}
 			m.Language = "en"
 			if german(label, k.Job.Language) {
 				m.Language = "de"

@@ -682,7 +682,7 @@
   "legal.privacy.recipients.title": "Wer sie bekommt",
   "legal.privacy.recipients.text": "Die Arbeitgeber, bei denen du dich bewirbst, und die Anbieter ihrer Formulare. Für ihren Umgang mit einer Bewerbung sind sie selbst verantwortlich. Manche sitzen außerhalb der EU, wenn der Arbeitgeber dort sitzt.\n\nFirmen, die vertraglich für uns arbeiten: Hosting, Mailversand und Datensicherung. Niemand kauft deine Daten, und es gibt hier keine Werbe- oder Analysedienste.",
   "legal.privacy.model.title": "Sprachmodell",
-  "legal.privacy.model.text": "Manche Formularfragen werden mit dem Sprachmodell Claude von Anthropic in den USA beantwortet. Es bekommt die Frage und die Teile deines Profils, die für die Antwort nötig sind, ohne deinen Namen und deine Kontaktdaten. Rechtliche Fragen, Gehalt, Gesundheit und ähnliche Daten gehen nie dorthin. Die Daten werden nicht zum Training genutzt.",
+  "legal.privacy.model.text": "Nur wenn du es in den Einstellungen des Autopiloten erlaubst (Art. 6 Abs. 1 lit. a DSGVO), beantwortet das Sprachmodell Claude von Anthropic in den USA Formularfragen, die sonst offen bleiben. Es bekommt die Frage, die Stellenanzeige und deine Kenntnisse, Stationen, Abschlüsse, Sprachen und Arbeitswünsche, aber nicht deinen Namen und deine Kontaktdaten. Fragen zu Gehalt, Arbeitserlaubnis, Gesundheit, rechtlichen Erklärungen und Ähnlichem gehen nie dorthin. Anthropic kann Anfragen 30 Tage aufbewahren und nutzt sie nicht zum Training. Du kannst es jederzeit abschalten.",
   "legal.privacy.sources.title": "Woher sie kommen",
   "legal.privacy.sources.text": "Von dir. Jobanzeigen kommen von öffentlichen Seiten, Antworten nur aus einem Postfach, das du selbst verbindest.",
   "legal.privacy.retention.title": "Wie lange",

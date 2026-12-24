@@ -54,9 +54,6 @@ func TestProfileAnswersForms(t *testing.T) {
 			t.Errorf("%q = %q, want %q", c.q.Label, v, c.want)
 		}
 	}
-	if k.Drafts {
-		t.Error("texts are written without the user's permission")
-	}
 }
 
 // Without a key there is no model; with one nothing is sent or logged at start.

@@ -93,6 +93,18 @@ Before you open it: have imprint, terms and privacy policy checked by a lawyer, 
 process data for you (hosting, mail, backup), set up SPF, DKIM and DMARC for the sending domain, and keep backups in
 another place. `admin waitlist invite 20` lets the first twenty in, `admin user-plan` gives one user another limit.
 
+### Let Claude answer what is left
+
+Rules answer most form questions. With an API key of the Claude API, Claude answers part of the rest for users who allow
+it in their settings; [configuration.md](configuration.md) says what it gets. Put the key into `anthropic_api_key` next
+to the other secrets and deploy with the overlay:
+
+```bash
+export COMPOSE_FILES="-f deploy/compose.yaml -f deploy/compose.prod.yaml -f deploy/compose.model.yaml"
+```
+
+The privacy policy names it by itself. You need a data processing agreement with Anthropic.
+
 ## 4. Backup & Restore
 
 [deploy/backup.sh](deploy/backup.sh) and [deploy/restore.sh](deploy/restore.sh) create and restore encrypted `restic` snapshots of PostgreSQL (`pg_dump`) and the blob volume (using host `restic` if installed or the pinned `restic/restic` container):

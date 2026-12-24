@@ -51,6 +51,8 @@ type Settings struct {
 	Mandate *time.Time
 	// Paused is when the user paused the autopilot; it then starts nothing the user did not ask for. Nil: running.
 	Paused *time.Time
+	// Assist is when the user allowed the language model to answer questions from their profile. Nil: nothing goes to it.
+	Assist *time.Time
 	// Saved: the user chose their settings once (not stored); false while the defaults apply, so the first
 	// application asks (#667).
 	Saved bool

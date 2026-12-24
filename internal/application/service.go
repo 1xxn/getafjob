@@ -37,8 +37,8 @@ type Service struct {
 	now      func() time.Time
 	vetted   func(ctx context.Context, jobID int64, origin string) bool
 	perMonth int // applications in PlanWindow for users without a plan of their own; 0: no limit
-	// onMandate runs when the user gives or withdraws the mandate, for the record.
-	onMandate func(ctx context.Context, userID uuid.UUID, given bool) error
+	// onConsent runs when the user gives or withdraws one of the consents of the settings, for the record.
+	onConsent func(ctx context.Context, userID uuid.UUID, c Consent, given bool) error
 	// onSettings runs after saved settings, so a changed autopilot takes effect at once.
 	onSettings func(ctx context.Context, userID uuid.UUID)
 }
@@ -53,10 +53,19 @@ func (s *Service) WithOriginCheck(vetted func(ctx context.Context, jobID int64, 
 	return s
 }
 
-// WithOnMandate registers fn to record that the user gave or withdrew the mandate; settings whose change cannot be
+// Consent is something the user allows in the settings.
+type Consent string
+
+// The consents.
+const (
+	ConsentMandate Consent = "mandate" // getafjob acts for them in a form
+	ConsentAssist  Consent = "assist"  // the language model reads parts of their profile
+)
+
+// WithOnConsent registers fn to record that the user gave or withdrew a consent; settings whose change cannot be
 // recorded are not saved.
-func (s *Service) WithOnMandate(fn func(ctx context.Context, userID uuid.UUID, given bool) error) *Service {
-	s.onMandate = fn
+func (s *Service) WithOnConsent(fn func(ctx context.Context, userID uuid.UUID, c Consent, given bool) error) *Service {
+	s.onConsent = fn
 	return s
 }
 
@@ -301,14 +310,19 @@ func (s *Service) SaveSettings(ctx context.Context, userID uuid.UUID, st Setting
 	if err := st.Validate(); err != nil {
 		return err
 	}
-	if s.onMandate != nil {
+	if s.onConsent != nil {
 		before, err := s.store.Settings(ctx, userID)
 		if err != nil {
 			return err
 		}
-		if given := st.Mandate != nil; given != (before.Mandate != nil) {
-			if err := s.onMandate(ctx, userID, given); err != nil {
-				return err
+		for _, c := range []struct {
+			what    Consent
+			was, is *time.Time
+		}{{ConsentMandate, before.Mandate, st.Mandate}, {ConsentAssist, before.Assist, st.Assist}} {
+			if given := c.is != nil; given != (c.was != nil) {
+				if err := s.onConsent(ctx, userID, c.what, given); err != nil {
+					return err
+				}
 			}
 		}
 	}

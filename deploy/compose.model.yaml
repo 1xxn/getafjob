@@ -1,0 +1,17 @@
+# Optional overlay: Claude answers the form questions no rule can, for users who allow it (docs/deployment.md).
+#
+#   COMPOSE_FILES="-f deploy/compose.yaml -f deploy/compose.prod.yaml -f deploy/compose.model.yaml" ./deploy/deploy.sh ...
+#
+# It needs the API key in anthropic_api_key next to the other secrets.
+services:
+  serve:
+    environment:
+      GETAFJOB_ANTHROPIC_API_KEY_FILE: /run/secrets/anthropic_api_key
+      GETAFJOB_ANSWER_MODEL: ${GETAFJOB_ANSWER_MODEL:-claude-opus-5-6}
+      GETAFJOB_ANSWER_EFFORT: ${GETAFJOB_ANSWER_EFFORT:-medium}
+      GETAFJOB_ANSWER_FALLBACKS: ${GETAFJOB_ANSWER_FALLBACKS:-true}
+    secrets: [anthropic_api_key]
+
+secrets:
+  anthropic_api_key:
+    file: ${GETAFJOB_SECRETS_DIR:-./secrets}/anthropic_api_key

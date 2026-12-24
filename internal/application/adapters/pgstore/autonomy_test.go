@@ -27,11 +27,13 @@ func TestAutonomySettingsAndApprovals(t *testing.T) {
 	}
 
 	// 2. Save settings
+	allowed := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
 	newSettings := application.Settings{
 		Level:        application.LevelAutonomous,
 		MinScore:     90,
 		DailyLimit:   10,
 		RunnerChoice: application.RunnerServer,
+		Assist:       &allowed,
 	}
 	if err := svc.SaveSettings(ctx, max, newSettings); err != nil {
 		t.Fatalf("SaveSettings() err = %v", err)
@@ -40,7 +42,11 @@ func TestAutonomySettingsAndApprovals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Settings() err = %v", err)
 	}
+	if settings.Assist == nil || !settings.Assist.Equal(allowed) || settings.Mandate != nil {
+		t.Fatalf("consents = %v, %v; want only the language model", settings.Assist, settings.Mandate)
+	}
 	want := newSettings
+	want.Assist, settings.Assist = nil, nil
 	want.Saved = true // stored settings count as chosen, the defaults do not (#667)
 	if settings != want {
 		t.Fatalf("Settings() = %+v, want %+v", settings, want)

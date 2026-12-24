@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -382,23 +383,23 @@ func TestPlannerHonorsThePlan(t *testing.T) {
 	}
 }
 
-// Giving and withdrawing the mandate is recorded, other changes of the settings are not.
-func TestMandateIsRecorded(t *testing.T) {
+// Giving and withdrawing a consent is recorded, other changes of the settings are not.
+func TestConsentsAreRecorded(t *testing.T) {
 	u, now := uuid.New(), time.Now()
-	var got []bool
-	svc := application.NewService(newFakePlannerStore()).WithOnMandate(func(_ context.Context, _ uuid.UUID, given bool) error {
-		got = append(got, given)
+	var got []string
+	svc := application.NewService(newFakePlannerStore()).WithOnConsent(func(_ context.Context, _ uuid.UUID, c application.Consent, given bool) error {
+		got = append(got, fmt.Sprintf("%s %t", c, given))
 		return nil
 	})
 	st := application.Settings{Level: application.LevelAutonomous, MinScore: 60, DailyLimit: 5, RunnerChoice: application.RunnerServer}
-	for _, m := range []*time.Time{nil, &now, &now, nil} {
-		st.Mandate = m
+	for _, x := range [][2]*time.Time{{nil, nil}, {&now, nil}, {&now, &now}, {&now, &now}, {nil, &now}, {nil, nil}} {
+		st.Mandate, st.Assist = x[0], x[1]
 		if err := svc.SaveSettings(t.Context(), u, st); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if !slices.Equal(got, []bool{true, false}) {
-		t.Fatalf("recorded %v, want given, then withdrawn", got)
+	if want := []string{"mandate true", "assist true", "mandate false", "assist false"}; !slices.Equal(got, want) {
+		t.Fatalf("recorded %q, want %q", got, want)
 	}
 }
 
