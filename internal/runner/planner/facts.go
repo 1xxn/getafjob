@@ -1,6 +1,7 @@
 package planner
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strconv"
@@ -143,16 +144,9 @@ func (p *Planner) years(f browser.Field, q question, _ page) (executor.Value, bo
 		return executor.Value{}, false
 	}
 	if f.InputType == "number" || len(f.Options) > 0 {
-		v = strings.TrimSpace(cmpOr(n, v))
+		v = strings.TrimSpace(cmp.Or(n, v))
 	}
 	return p.from(key, v)
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 var (
@@ -286,7 +280,6 @@ func formatDate(t time.Time, f browser.Field, _ question, language, as string) s
 
 var (
 	currentPayRx = regexp.MustCompile(`\b(current|currently|aktuell\w*|derzeit\w*|bisherig\w*|momentan\w*|present|previous|last|gegenwaertig\w*)\b`)
-	wantedPayRx  = regexp.MustCompile(`\b(expect\w*|desired|target\w*|looking|seeking|requirements?|next|new|\w*vorstellung\w*|\w*wunsch\w*|\w*erwartung\w*)\b`)
 	yearlyRx     = regexp.MustCompile(`\b(annual\w*|year\w*|per annum|annum|p a|jahr\w*|jaehrlich\w*|brutto ?jahr\w*|\w*jahres\w*|yearly)\b`)
 	otherPaceRx  = regexp.MustCompile(`\b(month\w*|monat\w*|\w*monats\w*|mensual|mensile|maand|hour\w*|stunden\w*|daily|day|tagessatz|week|weekly)\b`)
 	currencyRx   = regexp.MustCompile(`(?i)€|\beuros?\b|\beur\b`)

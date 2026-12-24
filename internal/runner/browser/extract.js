@@ -225,6 +225,7 @@
     while (c && !members.every((m) => c.contains(m))) c = c.parentElement;
     for (let hops = 0; c && c !== document.body && c.tagName !== "FORM" && hops < 8; hops++, c = c.parentElement) {
       if (hasOther(c, members)) return null;
+      if (names.some((n) => n === c || n.contains(c))) continue; // still inside the text of an option
       const t = textOutside(c, names);
       if (!unmark(t)) continue;
       if (t.length > 1500) return null;
@@ -254,6 +255,13 @@
 
   const labelOf = (el, box) => {
     const parts = labelsOf(el);
+    if (!parts.length) {
+      // Parts of a date share the label of the box they stand in; the empty choice says which part it is.
+      for (let c = el.parentElement, hops = 0; c && hops < 5 && !parts.length; hops++, c = c.parentElement) {
+        const l = c.id && document.querySelector(`label[for="${CSS.escape(c.id)}"]`);
+        if (l && unmark(textOf(l))) parts.push(clean(`${unmark(textOf(l))} ${el.tagName === "SELECT" && el.options.length && el.options[0].value === "" ? el.options[0].text.replace(/[.…]+/g, "") : ""}`));
+      }
+    }
     if (!parts.length && box && box.question) parts.push(box.question.slice(0, 300));
     const ph = el.getAttribute("placeholder");
     if (ph && !parts.join(" ").includes(ph)) parts.push(`(placeholder: ${ph})`);
@@ -264,7 +272,7 @@
   // required reads every way a form marks a field: attributes, the text or style of its labels, a mark of its own in the
   // box, and the label of a group of inputs that belong together (first and last name).
   const requiredOf = (el, members, box) => {
-    if (members.some((m) => m.required || m.getAttribute("aria-required") === "true" || m.getAttribute("data-required") === "true")) return true;
+    if ([el, ...members].some((m) => m.required || m.getAttribute("aria-required") === "true" || m.getAttribute("data-required") === "true")) return true;
     const own = members.length > 1 ? [] : labelEls(el);
     const texts = own.map(textOf);
     if (members.length <= 1) texts.push(el.getAttribute("aria-label") || "");
@@ -394,9 +402,9 @@
       html_id: el.id || "", invalid: members.some((m) => m.getAttribute("aria-invalid") === "true") || !!error, error, ...data, id });
   };
   // A group of radios or checkboxes, native or drawn; checked tells whether one is chosen.
-  const pushGroup = (kind, members, question, box, checked, id) => {
+  const pushGroup = (kind, members, question, box, checked, id, el = members[0]) => {
     const options = members.map((m) => ({ id: tag(m), label: optionLabel(m).slice(0, 300), checked: checked(m) }));
-    push(members[0], members, box, { id, kind, label: question, options, name: "", html_id: "",
+    push(el, members, box, { id, kind, label: question, options, name: "", html_id: "",
       value: options.filter((o) => o.checked).map((o) => o.label).join("; ") });
   };
   const checkedInput = (m) => m.checked;
@@ -440,12 +448,14 @@
           members = group ? group.boxes : [el];
         }
         if (type === "checkbox" && !group && members.length <= 1) {
-          const box = boxOf([el], []);
+          let box = boxOf([el], []);
           let label = labelOf(el, box);
           // "Yes" or "I agree" says nothing without the text it stands under
           if (label.split(/\s+/).length <= 4) {
-            const question = groupQuestion([el], [optionEl(el)].filter(Boolean), box);
-            if (question && question !== label && !question.includes(label) && !label.includes(question)) label = clean(`${question} | ${label}`).slice(0, 300);
+            const own = [optionEl(el)].filter(Boolean);
+            const around = boxOf([el], own);
+            const question = groupQuestion([el], own, around);
+            if (question && question !== label && !question.includes(label) && !label.includes(question)) [box, label] = [around || box, clean(`${question} | ${label}`).slice(0, 300)];
           }
           push(el, [el], box, { kind: "checkbox", label, value: el.checked ? "checked" : "" });
           continue;
@@ -481,7 +491,7 @@
       textField(el, { kind: "textarea", value: el.value || "", max_length: el.maxLength > 0 ? el.maxLength : 0 });
     } else if (t === "SELECT") {
       if (!visible(el) && !(el.parentElement && visible(el.parentElement))) continue;
-      const options = Array.from(el.options).slice(0, 250).map((o) => ({ label: clean(o.text), value: o.value })).filter((o) => o.value !== "" || !PLACEHOLDER_RX.test(o.label));
+      const options = Array.from(el.options).slice(0, 250).map((o) => ({ label: clean(o.text), value: o.value })).filter((o) => o.value !== "" || !PLACEHOLDER_RX.test(o.label) && !/(\.\.\.|…)$/.test(o.label));
       const chosen = Array.from(el.selectedOptions).filter((o) => o.value !== "" && !PLACEHOLDER_RX.test(clean(o.text)));
       textField(el, { kind: "select", multiple: !!el.multiple, options, value: chosen.map((o) => clean(o.text)).join("; ") });
     } else if (el.isContentEditable && el.getAttribute("contenteditable") !== null && !(el.parentElement && el.parentElement.isContentEditable)) {
@@ -489,6 +499,15 @@
     } else {
       const role = el.getAttribute && el.getAttribute("role");
       // Workday: selects are <button aria-haspopup="listbox"> without any role attribute
+      // Teamtailor: a dropdown is a button that opens a menu of radio or checkbox items
+      const menu = t === "BUTTON" && el.getAttribute("aria-controls") && visible(el) ? lookup(el.getRootNode(), el.getAttribute("aria-controls")) : null;
+      const items = menu ? Array.from(menu.querySelectorAll('[role="menuitemradio"], [role="menuitemcheckbox"]')) : [];
+      if (items.length) {
+        const box = boxOf(items, items);
+        const multi = items.some((m) => m.getAttribute("role") === "menuitemcheckbox");
+        pushGroup(multi ? "checkbox_group" : "radio", items, groupQuestion(items, items, box) || labelOf(el, box), box, checkedAria, tag(el), el);
+        continue;
+      }
       const listButton = !!el.getAttribute && el.getAttribute("aria-haspopup") === "listbox" && (role === "button" || t === "BUTTON");
       if ((!role && !listButton) || !visible(el)) continue;
       if ((role === "combobox" || listButton) && t !== "INPUT") {

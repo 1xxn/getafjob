@@ -210,13 +210,15 @@ func (s *State) measure(id string) (point, error) {
 }
 
 // Choose sets a radio, checkbox or toggle with a click. Some drawn widgets lay another element over the box that takes no
-// clicks: when the state did not change, the element itself is activated, as the keyboard would.
+// clicks, others keep the choices in a closed menu: then the element itself is activated, as the keyboard would.
 func (s *State) Choose(id string, on bool, wait time.Duration) error {
 	f, err := s.FrameOf(id)
 	if err != nil {
 		return err
 	}
-	if _, err := s.Click(id, wait); err != nil && !errors.Is(err, ErrNotVisible) {
+	_, err = s.Click(id, wait)
+	hidden := errors.Is(err, ErrNotVisible)
+	if err != nil && !hidden {
 		return err
 	}
 	for deadline := time.Now().Add(min(wait, 1500*time.Millisecond)); ; time.Sleep(pollEvery) {
@@ -224,7 +226,7 @@ func (s *State) Choose(id string, on bool, wait time.Duration) error {
 		if err != nil || v.Nil() || v.Bool() == on {
 			return nil //nolint:nilerr // the page changed; the caller verifies the field
 		}
-		if time.Now().After(deadline) {
+		if hidden || time.Now().After(deadline) {
 			break
 		}
 	}
