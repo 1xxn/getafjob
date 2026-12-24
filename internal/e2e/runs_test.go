@@ -91,8 +91,14 @@ func setAutopilot(tab *Tab, mode string, mandate bool) {
 	if (tab.Eval(`return document.querySelector('input[name="mandate"]').checked`) == "true") != mandate {
 		tab.Click(`label:has(input[name="mandate"])`)
 	}
+	saveAutopilot(tab)
+	tab.WaitFor("document.querySelector('input[name=\"mode\"]:checked')?.value === '" + mode + "'")
+}
+
+// saveAutopilot presses Save and waits for the server's answer.
+func saveAutopilot(tab *Tab) {
+	tab.t.Helper()
 	tab.Eval("document.querySelector('.ap-form').dataset.e2e = 'old'; return true")
 	tab.Click(`.ap-form [data-save]`)
-	tab.WaitWithin(15*time.Second, "!document.querySelector('.ap-form[data-e2e]') && document.querySelector('.ui-toast') && "+
-		"document.querySelector('input[name=\"mode\"]:checked')?.value === '"+mode+"'")
+	tab.WaitWithin(15*time.Second, "!document.querySelector('.ap-form[data-e2e]') && document.querySelector('.ui-toast')")
 }

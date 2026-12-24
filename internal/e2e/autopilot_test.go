@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// The mode, the permission and the pause: what is set stays set, Today shows it, and the permission can be taken back.
+// The mode, the permission, the pause and the statements: what is set stays set, Today shows it, and it can be taken back.
 func TestAutopilot(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 1440, 900, "light")
 	t.Cleanup(func() { setAutopilot(tab, "suggest", false) }) // journeys start their own runs
@@ -33,6 +33,21 @@ func TestAutopilot(t *testing.T) {
 	}
 	setAutopilot(tab, "suggest", false)
 	tab.WaitWithin(10*time.Second, "document.querySelector('[data-autopilot=\"off\"]')")
+
+	// A statement for all employers holds until its tick goes.
+	name := tab.Text(`return document.querySelector('#statements input[type="checkbox"]').name`)
+	tick := `#statements input[name="` + name + `"]`
+	ticked := func() bool { return tab.Eval("return document.querySelector('"+tick+"').checked") == "true" }
+	was := ticked()
+	for _, want := range []bool{!was, was} {
+		tab.Click(tick)
+		saveAutopilot(tab)
+		tab.Go("/autopilot")
+		if ticked() != want {
+			t.Fatalf("statement %s after a reload: %v, want %v", name, ticked(), want)
+		}
+		tab.Shot("statements")
+	}
 
 	phone := OpenIn(t, Demo(t), 375, 812, "dark")
 	phone.Go("/autopilot")

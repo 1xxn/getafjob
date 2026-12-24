@@ -315,9 +315,12 @@ templ jobsEmpty(d JobsData) {
 			@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.wishes"), Href: "/autopilot#look-for"})
 		}
 	} else {
-		@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "jobs.first"), Text: T(ctx, "jobs.first_text")}) {
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.wishes"), Href: "/autopilot#look-for"})
-		}
+		// nothing to move yet, so the first jobs come in by themselves
+		<div id="jobs-first" { HX(ctx, "hx-get", "/jobs", "hx-target", "#results", "hx-trigger", "getafjob:jobs from:body delay:900ms", "hx-swap", "outerMorph transition:false")... }>
+			@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "jobs.first"), Text: T(ctx, "jobs.first_text")}) {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.wishes"), Href: "/autopilot#look-for"})
+			}
+		</div>
 	}
 }
 

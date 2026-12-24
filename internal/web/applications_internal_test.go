@@ -128,6 +128,12 @@ func TestApplicationsList(t *testing.T) {
 	add(application.Parked, "Failed Job", "next page: no button")
 	srv := &Server{Apps: application.NewService(st), Logger: slog.Default()}
 
+	// The empty list listens as well: the first application appears in it.
+	none := &Server{Apps: application.NewService(&fakeAppStore{userID: u.ID}), Logger: slog.Default()}
+	if body := getPage(none.applicationsPage, u, "/applications", nil).Body.String(); !strings.Contains(body, `id="apps"`) || !strings.Contains(body, "getafjob:app from:body") {
+		t.Error("the empty list does not follow live changes")
+	}
+
 	body := getPage(srv.applicationsPage, u, "/applications", nil).Body.String()
 	if strings.Contains(body, "Saved Job") {
 		t.Error("a job the user only saved is in the list")
