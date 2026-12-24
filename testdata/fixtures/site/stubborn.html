@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Stubborn form</title>
+<style>[role=listbox]{border:1px solid #999;width:240px}[role=option]{padding:4px}.hidden{display:none}</style></head>
+<body>
+<h1>Apply: Platform Engineer</h1>
+<form id="f">
+  <div><label for="name">Full name *</label><input id="name" name="name" required></div>
+  <!-- optional and never takes a value -->
+  <div><label for="phone">Phone</label><input id="phone" name="phone"></div>
+  <!-- optional list without the applicant's country -->
+  <div class="combo" data-options="France|Spain"><label for="country">Country</label><input id="country" role="combobox" aria-expanded="false" aria-autocomplete="list"></div>
+  <!-- required list that words the values its own way -->
+  <div class="combo" data-options="Within two weeks|Between one and two months|Later than that"><label for="notice">Notice period *</label><input id="notice" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-required="true"></div>
+  <!-- required list whose question only makes sense with its choices -->
+  <div class="combo" data-options="Yes|No"><label for="visa">Visa sponsorship *</label><input id="visa" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-required="true"></div>
+  <!-- shows a further question when it is answered with yes -->
+  <fieldset><legend>Do you have a driver's license? *</legend>
+    <label><input type="radio" name="car" value="y" required> Yes</label><label><input type="radio" name="car" value="n"> No</label></fieldset>
+  <div id="more" class="hidden"><label for="since">City *</label><input id="since" name="city"></div>
+  <button type="submit">Submit application</button>
+</form>
+<script>
+  document.getElementById("phone").addEventListener("input", (e) => { setTimeout(() => { e.target.value = ""; }, 200); });
+  for (const c of document.querySelectorAll(".combo")) {
+    const input = c.querySelector("input");
+    let list = null;
+    const close = () => { if (list) list.remove(); list = null; input.setAttribute("aria-expanded", "false"); };
+    const open = () => {
+      close();
+      list = document.createElement("div"); list.setAttribute("role", "listbox");
+      for (const o of c.dataset.options.split("|").filter((o) => o.toLowerCase().includes(input.value.toLowerCase()))) {
+        const d = document.createElement("div"); d.setAttribute("role", "option"); d.textContent = o;
+        d.addEventListener("mousedown", (e) => { e.preventDefault(); input.value = o; input.dataset.chosen = o; close(); });
+        list.append(d);
+      }
+      input.setAttribute("aria-expanded", "true"); c.append(list);
+    };
+    input.addEventListener("focus", open); input.addEventListener("input", open);
+    input.addEventListener("blur", () => { input.value = input.dataset.chosen || ""; close(); });
+  }
+  for (const r of document.querySelectorAll("[name=car]")) r.addEventListener("change", () => {
+    document.getElementById("more").classList.toggle("hidden", document.querySelector("[name=car]:checked").value !== "y");
+    document.getElementById("since").required = true;
+  });
+  document.getElementById("f").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const val = (id) => document.getElementById(id).value;
+    await fetch("/submit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: val("name"), phone: val("phone"),
+      country: val("country"), notice: val("notice"), visa: val("visa"), car: document.querySelector("[name=car]:checked").value, city: val("since") }) });
+    document.body.innerHTML = "<h1>Thank you for applying</h1>";
+  });
+</script>
+</body>
+</html>
