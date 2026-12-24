@@ -32,6 +32,17 @@ func TestButtonTexts(t *testing.T) {
 	}
 }
 
+func TestFieldQuestion(t *testing.T) {
+	for label, want := range map[string]string{
+		"Phone | (placeholder: +49 30 123)": "Phone", "(placeholder: Your e-mail)": "Your e-mail", "Name": "Name", "": "field_7",
+	} {
+		q := FieldQuestion(browser.Field{Label: label, Name: "field_7", Hint: "h", Invalid: true, Error: "Please fill this in"})
+		if q.Label != want || q.Hint != "Please fill this in h" {
+			t.Errorf("%q: %+v, want %q", label, q, want)
+		}
+	}
+}
+
 // Only a clear send or next text is clicked; any other form button parks the run, so a click never sends an
 // application past the register, and a submit-type helper button (add position) is never taken for "next".
 func TestFormButton(t *testing.T) {

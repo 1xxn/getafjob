@@ -120,6 +120,9 @@ func (x *Executor) Fill(st *browser.State, p Plan) (*browser.State, []Filled, er
 			}
 			failed = append(failed, fail)
 			if !untouched(err) {
+				if f, ok := st.Field(v.FieldID); ok && errors.Is(err, ErrNotVerified) && (f.Kind == "text" || f.Kind == "textarea") {
+					_ = st.Type(v.FieldID, "") // half a value is worse than none
+				}
 				_ = st.Leave(v.FieldID)
 				if next, err = st.Refresh(); err != nil {
 					return st, done, errors.Join(failed, err)

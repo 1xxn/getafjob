@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/1xxn/getafjob/internal/runner/browser"
+	"github.com/1xxn/getafjob/internal/runner/engine"
 	"github.com/1xxn/getafjob/internal/runner/executor"
 )
 
@@ -35,9 +36,7 @@ var (
 
 // cleanLabel removes what marks a field as required and what the extraction adds.
 func cleanLabel(label string) string {
-	label, _, _ = strings.Cut(label, "(placeholder:")
-	label = strings.TrimRight(strings.TrimSpace(label), "| ")
-	return strings.TrimSpace(markRx.ReplaceAllString(label, " "))
+	return strings.TrimSpace(markRx.ReplaceAllString(engine.PlainLabel(label), " "))
 }
 
 // SameQuestion compares labels the way the answer bank needs it: a mark for required fields makes no other question.
