@@ -316,13 +316,12 @@ type secretNoticeKey struct{}
 // secret into the URL, and with it into the history, logs and referrers; the answer is never cached.
 func (s *Server) showSecret(w http.ResponseWriter, r *http.Request, u *identity.User, notice string) {
 	w.Header().Set("HX-Replace-Url", "/settings/connections")
-	r = r.WithContext(context.WithValue(r.Context(), secretNoticeKey{}, notice))
 	f, err := s.connectionsForm(r.Context(), u)
 	if err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
-	s.renderConnections(w, r, u, http.StatusOK, f)
+	s.renderConnections(w, r.WithContext(context.WithValue(r.Context(), secretNoticeKey{}, notice)), u, http.StatusOK, f)
 }
 
 func (s *Server) assistPair(w http.ResponseWriter, r *http.Request, u *identity.User) {

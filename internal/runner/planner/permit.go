@@ -283,7 +283,7 @@ var (
 
 // relocation answers whether the user would move for the job.
 func (p *Planner) relocation(f browser.Field, q question) (v executor.Value, ok, asked bool) {
-	if !relocateRx.MatchString(q.core) && !(liveRx.MatchString(q.core) && relocateRx.MatchString(q.label) && !q.others) {
+	if !relocateRx.MatchString(q.core) && (!liveRx.MatchString(q.core) || !relocateRx.MatchString(q.label) || q.others) {
 		return v, false, false
 	}
 	fact := p.K.Profile["work.willing_to_relocate"]

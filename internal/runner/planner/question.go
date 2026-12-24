@@ -76,14 +76,14 @@ func readQuestion(f browser.Field) question {
 		}
 		s := strings.TrimSpace(strings.ReplaceAll(protected[start:end], "\x01", "."))
 		if executor.Normalize(s) != "" {
-			if strings.Contains(mark, "?") {
+			switch {
+			case strings.Contains(mark, "?"):
 				asked = append(asked, s)
-			} else if strings.Contains(mark, ":") && q.list == "" && len(asked) == 0 && yesNoRx.MatchString(executor.Normalize(s)) {
+			case strings.Contains(mark, ":") && q.list == "" && len(asked) == 0 && yesNoRx.MatchString(executor.Normalize(s)):
 				asked = append(asked, s) // "Are you based in one of these countries: ...?"
 				q.list = strings.ReplaceAll(protected[next:], "\x01", ".")
-				start = len(protected)
-				continue
-			} else {
+				next = len(protected)
+			default:
 				plain = append(plain, s)
 			}
 		}

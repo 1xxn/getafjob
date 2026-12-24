@@ -310,7 +310,7 @@ func (p *Planner) salary(f browser.Field, q question, _ page) (executor.Value, b
 	}
 	foreign, euro := foreignRx.MatchString(raw), currencyRx.MatchString(raw)
 	named := sayMoneyRx.MatchString(q.all)
-	if foreign && !euro && !(named && len(f.Options) == 0) {
+	if foreign && !euro && (!named || len(f.Options) > 0) {
 		return executor.Value{}, false
 	}
 	if len(f.Options) > 0 {
