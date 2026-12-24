@@ -38,7 +38,7 @@ func languagesIn(text string) []string {
 }
 
 var (
-	speakRx = regexp.MustCompile(`\b(level\w*|proficien\w*|fluen\w*|skills?|speak\w*|spoken|\w*kenntnis\w*|\w*niveau\w*|sprachlevel|sprich\w*|sprech\w*|communicat\w*|conversation|bilingual|native|rate|languages?|\w*sprach\w*|fliessend\w*|comfortable|professional(ly)?|c[12]|b[12]|spreek)\b`)
+	speakRx = regexp.MustCompile(`\b(level\w*|proficien\w*|fluen\w*|skills?|speak\w*|spoken|\w*kenntnis\w*|\w*niveau\w*|sprachlevel|sprich\w*|sprech\w*|communicat\w*|conversation|bilingual|native|rate|languages?|\w*sprach\w*|fliessend\w*|comfortable|professional(ly)?|c[12]|b[12]|spreek|livello|conoscenza|nivel|niveau)\b`)
 	// notSpeakRx: an adjective that is about the country, or a language of programs.
 	notSpeakRx    = regexp.MustCompile(`\b(citizen\w*|permit|visa|passport|authori[sz]\w*|arbeitsmarkt|tax|law|programming|coding|dialects?|teach\w*|market|salary|holiday|scale of|from 1|1 (to|bis) 10|1 10)\b`)
 	otherTongueRx = regexp.MustCompile(`\b(other|additional|further|weitere\w*|andere\w*|besides|in addition to|neben)\b`)
@@ -61,6 +61,8 @@ var levelWords = []struct {
 	lo, hi float64
 }{
 	{regexp.MustCompile(`\b(no (\w+ )?(proficiency|skills|knowledge|english|german)|(do not|don t) speak|none|keine|kein|nenhum|not at all|don t speak any)\b`), 0, 0},
+	{regexp.MustCompile(`\b(but|aber) (not (speak|spoken)|nicht sprechen)\b`), 1, 3},
+	{regexp.MustCompile(`\b(not (fully )?fluent\w*|nicht fliessend)\b`), 3, 4},
 	{regexp.MustCompile(`\b(near native|nahezu muttersprach\w*|annaehernd mutter\w*|fast muttersprach\w*)\b`), 6, 6},
 	{regexp.MustCompile(`\b(native|bilingual|mother tongue|first language|mutters?prach\w*|muttersprachler\w*|madrelingua)\b`), 7, 7},
 	{regexp.MustCompile(`\b(full professional|fully professional)\b`), 5, 6},
@@ -130,6 +132,23 @@ func spokenLanguage(p *person, r *reading) (*Answer, bool) {
 	if a, claimed := p.whichLanguages(r); claimed {
 		return a, true
 	}
+	if allTonguesRx.MatchString(r.ask) && r.free() && r.q.Input != "date" && !notSpeakRx.MatchString(r.label) {
+		var vs, bs []string
+		for _, l := range p.k.Languages {
+			if lo, _, ok := parseLevel(words(l.Level)); has(r.ask, `\b(fluent\w*|fliessend)\b`) && (!ok || lo < 5) {
+				continue
+			}
+			v := l.Name
+			if l.Level != "" {
+				v += " (" + l.Level + ")"
+			}
+			vs, bs = append(vs, v), append(bs, "language:"+l.Name)
+		}
+		return derived(strings.Join(vs, ", "), len(vs) > 0, bs...)
+	}
+	if moreTonguesRx.MatchString(r.ask) && r.free() && r.q.Input != "date" {
+		return p.moreLanguages(r)
+	}
 	langs := languagesIn(r.ask)
 	if len(langs) == 0 {
 		langs = languagesIn(r.label)
@@ -187,6 +206,44 @@ func spokenLanguage(p *person, r *reading) (*Answer, bool) {
 	}
 	v, ok := r.pickLevel(lo, hi)
 	return derived(v, ok, basis)
+}
+
+var (
+	allTonguesRx  = regexp.MustCompile(`^((which|what) (\w+ )?languages? (do|can|are) you (speak|spoken)?|languages? (spoken|skills?|and (their )?levels?|you speak)$|(please )?list (all )?(the )?languages you speak|welche sprachen (sprichst|sprechen)|sprachkenntnisse$)\b`)
+	moreTonguesRx = regexp.MustCompile(`\bdo you speak any (other|additional) languages\b|\bsprichst du (noch )?(weitere|andere) sprachen\b`)
+)
+
+// moreLanguages answers whether the user speaks more languages than the ones the question names. Who listed at least
+// two had the chance to name the others.
+func (p *person) moreLanguages(r *reading) (*Answer, bool) {
+	named := languagesIn(r.label)
+	if len(named) == 0 || len(p.k.Languages) < 2 {
+		return nil, true
+	}
+	floor := 3.0
+	if has(r.label, `\b(fluent\w*|fliessend)\b`) {
+		floor = 5
+	}
+	var vs, bs []string
+	for _, l := range p.k.Languages {
+		ks := languagesIn(words(l.Name))
+		if len(ks) != 1 {
+			return nil, true
+		}
+		if slices.Contains(named, ks[0]) {
+			continue
+		}
+		switch lo, hi, ok := parseLevel(words(l.Level)); {
+		case !ok || lo < floor && hi >= floor:
+			return nil, true
+		case lo >= floor:
+			vs, bs = append(vs, l.Name+" ("+l.Level+")"), append(bs, "language:"+l.Name)
+		}
+	}
+	if len(vs) == 0 {
+		return derived(r.say("No", "Nein"), true, "languages")
+	}
+	return derived(strings.Join(vs, ", "), true, bs...)
 }
 
 // levelAsked is the lowest rank that counts as a yes, and the rank from which it is certain.

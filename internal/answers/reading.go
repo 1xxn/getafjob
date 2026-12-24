@@ -82,6 +82,9 @@ func sentences(s string) []string {
 		if s[m[0]] == '.' && abbrevRx.MatchString(s[from:m[0]]) {
 			continue
 		}
+		if s[m[0]] != '?' && s[m[0]] != '\n' && strings.Count(s[from:m[0]], "(") > strings.Count(s[from:m[0]], ")") {
+			continue // "(ie: employee or contractor)"
+		}
 		if t := strings.TrimSpace(s[from:m[1]]); t != "" {
 			out = append(out, t)
 		}

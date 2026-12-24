@@ -106,7 +106,8 @@ type Job struct {
 // Station is a position or a degree of the user.
 type Station struct {
 	Name, Title, Location, Start, End string
-	Degree, Field                     string // of a degree; Title holds both
+	Workplace                         string // of a position: remote, hybrid, onsite or empty
+	Degree, Field, Grade              string // of a degree; Title holds degree and field
 	Current                           bool
 	Bullets                           []string
 }

@@ -18,6 +18,8 @@ var (
 	condOtherRx = regexp.MustCompile(`\b(office|position|role|job|apply|applying|willing|near|commut\w*|require|need)\b`)
 	condOutRx   = regexp.MustCompile(`^non\b|\b(outside|not (based|located|living|residing)|ausserhalb)\b`)
 
+	condRemoteRx = regexp.MustCompile(`(?i)^\W*(?:if|for)\b[^,:?]{0,40}\bremote(?:ly)?\b[^,:?]{0,25}[,:]\s*(.+)$`)
+
 	condWorkedRx    = regexp.MustCompile(`^if you (have )?(previously |already |ever |currently )?(been employed|worked|work|were employed) (by|for|at|with|here)\b`)
 	condClearanceRx = regexp.MustCompile(`^if you (currently |already )?(hold|have|possess) .{0,20}\bclearance\b`)
 	condVisaRx      = regexp.MustCompile(`^if you (currently |already )?(hold|have|are on|possess) (a |an )?(valid )?(work )?(visa|permit)\b|\b(visa (are you|do you) (currently )?(on|hold)|until when is your current (visa|permit)|your current (visa|permit) (valid|expir\w*))\b`)
@@ -45,6 +47,11 @@ func conditional(p *person, r *reading) (*Answer, bool) {
 			}
 			return nil, true
 		}
+	}
+	if m := condRemoteRx.FindStringSubmatch(r.q.Label); m != nil && remoteRx.MatchString(p.jobWords) && p.fact("preferences.remote") == "true" {
+		q := r.q // "If applying for remote work, where will you live?"
+		q.Label = m[1]
+		return p.one(read(q, p.k.Job.Language)), true
 	}
 	switch {
 	case condWorkedRx.MatchString(r.label):
@@ -126,6 +133,7 @@ var usPersonRx = regexp.MustCompile(`^are you an? (us|u s) person\b`)
 // citizenAskRx asks whether the user is a citizen; permits are a matter of workRights.
 var (
 	citizenAskRx  = regexp.MustCompile(`^(are|bist|sind|do|hast|haben|besitzt|besitzen|is) .{0,60}\b(citizens?|nationals?|staats(buerger|angehoerig)\w*|passport)\b`)
+	citizenOptRx  = regexp.MustCompile(`^(i am an? |i m an? )?(non |not an? )?[a-z ]{2,40} (citizens?|nationals?)$`)
 	residentAskRx = regexp.MustCompile(`\b(residents?|resident|refugee|asylee|green card|niederlassung\w*)\b`)
 )
 
@@ -140,6 +148,14 @@ func citizenship(p *person, r *reading) (*Answer, bool) {
 			return derived(v, ok, why)
 		}
 		return nil, true
+	}
+	if own := p.nationalityOf(); own != nil && r.q.Choice() && !slices.ContainsFunc(r.opts, func(o string) bool { return !citizenOptRx.MatchString(o) }) {
+		// "EU national" or "non-EU national"
+		v, ok := r.only(func(i int, o string) bool {
+			inside := slices.ContainsFunc(areasIn(r.q.Options[i]), func(a area) bool { return a.holds(own) })
+			return len(areasIn(r.q.Options[i])) > 0 && inside != has(o, `\b(non|not|outside|other)\b`)
+		})
+		return derived(v, ok, key)
 	}
 	if !citizenAskRx.MatchString(r.ask) || sensitiveRx.MatchString(r.label) ||
 		has(r.ask, `\b(permit|authori[sz]\w*|visa|visum|right|legally|\w*erlaubnis|sponsor\w*|berechtigt|eligible|welche|what|which|opt|additional|other)\b`) {

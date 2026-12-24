@@ -23,13 +23,13 @@ func applicant() Knowledge {
 		Skills:    []string{"Go", "TypeScript", "React", "Kubernetes", "Docker", "PostgreSQL", "AWS", "Terraform", "Python", "SQL", "Git", "CI/CD"},
 		Languages: []Language{{Name: "German", Level: "native"}, {Name: "English", Level: "C1"}},
 		Work: []Station{
-			{Name: "Beispiel Software GmbH", Title: "Senior Software Engineer", Location: "Berlin", Start: "2022-03", Current: true,
+			{Name: "Beispiel Software GmbH", Title: "Senior Software Engineer", Location: "Berlin", Workplace: "hybrid", Start: "2022-03", Current: true,
 				Bullets: []string{"Build payment services in Go on Kubernetes and AWS", "Run PostgreSQL and Terraform in production"}},
 			{Name: "Muster IT AG", Title: "Software Engineer", Location: "Hamburg", Start: "2018-10", End: "2022-02",
 				Bullets: []string{"Web applications with TypeScript and React", "Reports in Python and SQL"}},
 		},
 		Education: []Station{
-			{Name: "Universität Beispielstadt", Title: "Master Computer Science", Degree: "Master", Field: "Computer Science", Start: "2016-10", End: "2018-09"},
+			{Name: "Universität Beispielstadt", Title: "Master Computer Science", Degree: "Master", Field: "Computer Science", Grade: "1.7", Start: "2016-10", End: "2018-09"},
 			{Name: "Hochschule Musterstadt", Title: "Bachelor Computer Science", Degree: "Bachelor", Field: "Computer Science", Start: "2013-10", End: "2016-09"},
 		},
 		Job: Job{Company: "Example Corp", Title: "Backend Engineer", Location: "Berlin, Germany", Source: "greenhouse:example", Language: "en"},
