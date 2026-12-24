@@ -3,6 +3,7 @@ package answers
 import (
 	"context"
 	"strings"
+	"time"
 )
 
 // Same takes the saved answer to the same question.
@@ -11,6 +12,7 @@ type Same struct{}
 // Solve implements Solver.
 func (Same) Solve(_ context.Context, k Knowledge, qs []Question) ([]*Answer, error) {
 	out := make([]*Answer, len(qs))
+	var p *person
 	for i, q := range qs {
 		label := folded(q.Label)
 		for _, s := range k.Saved {
@@ -18,6 +20,15 @@ func (Same) Solve(_ context.Context, k Knowledge, qs []Question) ([]*Answer, err
 				continue
 			}
 			if v, ok := pick(q, s.Answer); ok {
+				// "Do you need sponsorship?" was answered for another job: the facts decide where they can.
+				if JobBound(q.Label) {
+					if p == nil {
+						p = newPerson(k, time.Now())
+					}
+					if p.derive(q) != nil {
+						break
+					}
+				}
 				out[i] = &Answer{Value: v, Method: MethodBank, Basis: savedPrefix + s.Question}
 			}
 			break
