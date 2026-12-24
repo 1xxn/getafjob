@@ -60,7 +60,7 @@ func TestAutopilotIsNotTurnedOnByAnUpdate(t *testing.T) {
 	url := dbtest.Start(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	sqlDB, err := sql.Open("pgx", string(url.Reveal()))
+	sqlDB, err := sql.Open("pgx", url.Reveal())
 	if err != nil {
 		t.Fatal(err)
 	}
