@@ -48,6 +48,9 @@ func linkedApplication(tab *Tab) string {
 func startRun(t *testing.T, tab *Tab, page string) string {
 	t.Helper()
 	tab.Go("/jobs/" + freshJob(t, page))
+	for tab.Has(applicationLink) { // an earlier journey's autopilot was faster
+		tab.Go("/jobs/" + freshJob(t, page))
+	}
 	tab.Click(`.actions [data-action="apply"]`)
 	tab.WaitWithin(15*time.Second, "document.querySelector(`"+applicationLink+"`)")
 	app := linkedApplication(tab)

@@ -59,7 +59,7 @@ func TestPointAtUsesOnlyTheFixtureSite(t *testing.T) {
 
 func TestFreshPostingsHaveCompaniesOfTheirOwn(t *testing.T) {
 	base, _ := url.Parse("http://fixtures:8080")
-	got := Fresh(8, "t1", base, time.Now())
+	got := Fresh(len(freshJobs)+1, "t1", base, time.Now())
 	if last := got[len(freshJobs)-1]; !strings.HasPrefix(last.URL, "http://fixtures:8080/posting.html?") || last.Title == got[0].Title {
 		t.Errorf("posting %+v: want a title of its own on posting.html", last)
 	}
