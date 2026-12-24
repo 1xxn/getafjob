@@ -260,16 +260,25 @@ func referral(p *person, r *reading) (*Answer, bool) {
 	if !asksYesNo || has(r.ask, `\b(senior leader|decision|client|vendor|refer (you|me) to (a|your))\b`) {
 		return nil, true
 	}
-	via := channelsOf(words(p.fact("work.heard_from")))
-	if slices.Contains(via, "employee") || slices.Contains(via, "friend") || p.fact("work.heard_from") == "" && p.k.Job.Source == "" {
+	referred, basis := p.wasReferred()
+	if referred != no {
 		return nil, true
-	}
-	basis := "job:source"
-	if len(via) > 0 {
-		basis = "fact:work.heard_from"
 	}
 	v, ok := r.yesNo(false, false)
 	return derived(v, ok, basis)
+}
+
+// wasReferred says no when the job was found without anybody's help; who helped, only the user knows.
+func (p *person) wasReferred() (tri, string) {
+	said := p.fact("work.heard_from")
+	via := channelsOf(words(said))
+	switch {
+	case slices.Contains(via, "employee"), slices.Contains(via, "friend"), said == "" && p.k.Job.Source == "":
+		return unknown, ""
+	case len(via) > 0:
+		return no, "fact:work.heard_from"
+	}
+	return no, "job:source"
 }
 
 // Education.

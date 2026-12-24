@@ -19,8 +19,12 @@ type Derived struct {
 type rule func(p *person, r *reading) (a *Answer, claimed bool)
 
 // rules in the order they are asked: the narrow ones first.
-var rules = []rule{demographics, standing, untouched, identity, referral, employedHere, heardFrom, workRights, salary, startAndNotice, spokenLanguage,
-	education, relocationAndOffice, travel, livingPlace, offeredLocation, currentJob, experience, birthAndNationality, licenseAndRemote}
+var rules []rule
+
+func init() { // conditional asks the rules again
+	rules = []rule{demographics, conditional, standing, citizenship, untouched, identity, referral, employedHere, heardFrom, workRights, salary, startAndNotice, spokenLanguage,
+		education, relocationAndOffice, travel, livingPlace, offeredLocation, currentJob, experience, birthAndNationality, licenseAndRemote}
+}
 
 // Solve implements Solver.
 func (d Derived) Solve(_ context.Context, k Knowledge, qs []Question) ([]*Answer, error) {
@@ -41,11 +45,29 @@ func (p *person) derive(q Question) *Answer {
 	if q.Input == "file" || q.Input == "password" || strings.TrimSpace(q.Label) == "" {
 		return nil
 	}
+	if ask, ok := beforeDetails(q.Label); ok { // "Were you referred? If yes, by whom?"
+		c := q
+		c.Label = ask
+		if a := p.derive(c); a != nil && (q.Choice() || stance(words(a.Value)) < 0) {
+			return a
+		}
+	}
 	r := read(q, p.k.Job.Language)
 	if r.asks > 1 {
 		return p.severalAsks(q, r)
 	}
-	return p.one(r)
+	a := p.one(r)
+	if a == nil && r.asks == 0 && len(strings.Fields(r.label)) <= 4 && strings.Count(q.Hint, "?") == 1 && !untouchable(r) {
+		// "Visa", and the question itself stands below.
+		for _, s := range sentences(q.Hint) {
+			if strings.Contains(s, "?") {
+				c := q
+				c.Label, c.Hint = s, q.Label
+				return p.one(read(c, p.k.Job.Language))
+			}
+		}
+	}
+	return a
 }
 
 func (p *person) one(r *reading) *Answer {
@@ -145,6 +167,11 @@ var (
 	// ownOnlyRx: the question is about somebody else.
 	somebodyRx = regexp.MustCompile(`\b(emergency contact|notfallkontakt|references?|referees?|referrer|who referred|person (that|who) referred|employee who|name of (the |your )?(manager|supervisor|recruiter|person|employee|referr\w*|contact)|von wem|vorgesetzte\w*|line manager|spouse|parents?|guardian|erziehungsberechtigte\w*|ansprechpartner\w*|contact person)\b`)
 )
+
+// untouchable reports a label that is about something no rule may answer.
+func untouchable(r *reading) bool {
+	return sensitiveRx.MatchString(r.label) || somebodyRx.MatchString(r.label) || demographicRx.MatchString(r.label) || followUpRx.MatchString(r.label)
+}
 
 // untouched claims what no rule may answer.
 func untouched(_ *person, r *reading) (*Answer, bool) {

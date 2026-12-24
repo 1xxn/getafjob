@@ -15,7 +15,7 @@ var (
 	// needsRx: the question asks whether they need help; everything else asks whether they may work.
 	needsRx = regexp.MustCompile(`\b((require|need|requires?|needing|benoetig\w*|brauch\w*) .{0,140}\b(sponsor\w*|visa|visum|immigration|work permit|permit|work authori[sz]ation|assistance|support|unterstuetzung|arbeitserlaubnis)|sponsor you|special work authori[sz]ation|commence .{0,30}immigration|on a visa|(sponsorship|visa) (required|needed))\b`)
 	// mayRx: words that ask for the right itself.
-	mayRx = regexp.MustCompile(`\b(authori[sz]ed|authori[sz]ation to work|legally|legal right|right to work|eligible|eligibility|entitled|allowed to work|permitted|permission|able to .{0,10}work|valid .{0,20}(permit|visa)|have .{0,20}(work|working) (permit|authori[sz]ation\w*|rights)|working permit|berechtigt|arbeitserlaubnis|arbeitsberechtigung|arbeitsgenehmigung|zugang zum|staats(buerger|angehoerig)\w*|passport|citizen\w*)\b`)
+	mayRx = regexp.MustCompile(`\b(authori[sz]ed|authori[sz]ation to work|legally|legal right|right to work|eligible|eligibility|entitled|allowed to work|permitted|permission|able to .{0,10}work|valid .{0,20}(permit|visa)|have .{0,20}(work|working) (permit|authori[sz]ation\w*|rights)|working permit|berechtigt|aufenthalts\w*|arbeitserlaubnis|arbeitsberechtigung|arbeitsgenehmigung|zugang zum|staats(buerger|angehoerig)\w*|passport|citizen\w*)\b`)
 	// withoutRx: "authorized to work without sponsorship" and "and do not require a visa" still ask for the right.
 	withoutRx = regexp.MustCompile(`\b(without .{0,60}(sponsor\w*|visa|permit|restriction\w*)|(do not|don t|not) (require|need) .{0,40}(sponsor\w*|visa)|ohne .{0,40}(visum|sponsor\w*|visa))\b`)
 	// kindRx: the type of a permit, its end or its papers; only the user knows.
@@ -143,10 +143,13 @@ func workRights(p *person, r *reading) (*Answer, bool) {
 		}
 		ask = r.label
 	}
-	if a, claimed := p.citizenship(r, ask); claimed {
-		return a, true
+	if v, basis, ok := p.rightsInWords(r); ok {
+		return derived(v, true, basis...)
 	}
-	if strings.Contains(ask, "nationalit") || kindRx.MatchString(ask) || has(ask, `\b(citizen|national) of\b|\bu s citizen\b`) {
+	if v, basis, ok := p.tiedToVisa(r); ok {
+		return derived(v, true, basis...)
+	}
+	if strings.Contains(ask, "nationalit") && !r.q.Choice() || kindRx.MatchString(ask) && !r.q.Choice() || has(ask, `\b(citizen|national) of\b|\bu s citizen\b`) && r.simplePolar() {
 		return nil, true
 	}
 	raw := match(`\((Skip|skip|e\.g|E\.G|For example|for example)[^)]*\)?`).ReplaceAllString(r.raw, "")
@@ -155,7 +158,7 @@ func workRights(p *person, r *reading) (*Answer, bool) {
 		raw = match(`(?i)\b(EU|EEA|EFTA)\b[- ]?`).ReplaceAllString(raw, "")
 	}
 	areas := areasIn(raw)
-	residence := residenceRx.MatchString(ask) || has(ask, `\bthat location\b`)
+	residence := residenceRx.MatchString(ask) || has(ask, `\bthat location\b`) || workFromRx.MatchString(ask) && p.worksFromHome()
 	if len(areas) == 0 && !residence && raw == r.raw {
 		if areas = areasIn(r.q.Label); r.asks > 0 && has(r.label, `^(non )?us applicants`) {
 			return nil, true
@@ -187,7 +190,7 @@ func workRights(p *person, r *reading) (*Answer, bool) {
 			return nil, true
 		}
 		areas, basis = []area{{code: p.home.code}}, []string{"fact:personal.country"}
-	case choseRx.MatchString(ask):
+	case choseRx.MatchString(ask) && len(p.jobCountries()) != 1:
 		return nil, true
 	default:
 		areas, basis = p.jobCountries(), []string{"job:location"}
@@ -221,8 +224,14 @@ func workRights(p *person, r *reading) (*Answer, bool) {
 	if r.free() && r.asks == 0 && len(strings.Fields(ask)) > 3 && !has(ask, `^(do|are|will|would|have|can|bist|sind|hast|haben)\b`) {
 		return nil, true
 	}
+	if has(ask, `\b(permanent|indefinite|unlimited|dauerhaft\w*|unbefristet\w*)\b`) && !p.citizenIn(areas) {
+		return nil, true // the user said that they may work there, not for how long
+	}
 	needs := needsRx.MatchString(ask) && (!withoutRx.MatchString(ask) || !mayRx.MatchString(ask))
-	if v, ok := p.rightsOption(r, may); ok {
+	if v, ok := p.rightsOption(r, may, areas); ok {
+		if optCitizenRx.MatchString(words(v)) || has(words(v), `\bmy nationality\b`) {
+			basis = append(basis, "fact:personal.nationality")
+		}
 		return derived(v, true, basis...)
 	}
 	if r.q.Choice() && !r.polar() {
@@ -240,30 +249,17 @@ func workRights(p *person, r *reading) (*Answer, bool) {
 	return derived(v, ok, basis...)
 }
 
-// citizenship answers "are you an EU citizen", which a work permit does not make true.
-func (p *person) citizenship(r *reading, ask string) (*Answer, bool) {
-	if !has(ask, `\b(citizen\w*|passport|staats(buerger|angehoerig)\w*)\b`) || has(ask, `\b(permit|authori[sz]\w*|visa|visum|right|legal\w*|\w*erlaubnis|sponsor\w*|berechtigt|eligible|welche|what|which)\b`) {
-		return nil, false
-	}
-	own := countryByName(p.fact("personal.nationality"), true)
-	areas := areasIn(r.raw)
-	if own == nil || !r.simplePolar() || len(areas) != 1 || !strings.HasPrefix(areas[0].letters, "E") {
-		return nil, true
-	}
-	v, ok := r.yesNo(strings.Contains(own.regions, "E"), false)
-	return derived(v, ok, "fact:personal.nationality")
-}
-
 var (
-	optNeedRx    = regexp.MustCompile(`\b(sponsor\w*|visa|visum|permit|support|assistance|erlaubnis|genehmigung)\b`)
-	optRefuseRx  = regexp.MustCompile(`\b(not|no|don t|without|never|nein|nicht|kein\w*|ohne|neither)\b`)
-	optLaterRx   = regexp.MustCompile(`\b(future|later|zukunft|spaeter|temporary|renew\w*|extend|expire\w*|befristet)\b`)
-	optCitizenRx = regexp.MustCompile(`\b(citizen\w*|national|nationals|nationality|passport|staats(buerger|angehoerig)\w*|swiss nationals?)\b`)
-	optMayRx     = regexp.MustCompile(`\b(authori[sz]ed|unrestricted|entitled|right to work|eligible|legally|any employer|berechtigt)\b`)
+	optNeedRx      = regexp.MustCompile(`\b(sponsor\w*|visa|visum|permit|support|assistance|erlaubnis|genehmigung)\b`)
+	optRefuseRx    = regexp.MustCompile(`\b(not|no|don t|without|never|nein|nicht|kein\w*|ohne|neither)\b`)
+	optLaterRx     = regexp.MustCompile(`\b(future|later|zukunft|spaeter|temporary|renew\w*|extend|expire\w*|befristet)\b`)
+	optCitizenRx   = regexp.MustCompile(`\b(citizen\w*|national|nationals|nationality|passport|staats(buerger|angehoerig)\w*|swiss nationals?)\b`)
+	optNoCitizenRx = regexp.MustCompile(`\b(non|not|family|spouse|partner|former|another|different)\b`)
+	optMayRx       = regexp.MustCompile(`\b(authori[sz]ed|unrestricted|entitled|right to work|eligible|legally|any employer|berechtigt)\b`)
 )
 
 // rightsOption picks from options that describe a status instead of yes or no.
-func (p *person) rightsOption(r *reading, may tri) (string, bool) {
+func (p *person) rightsOption(r *reading, may tri, areas []area) (string, bool) {
 	if !r.q.Choice() {
 		return "", false
 	}
@@ -284,40 +280,20 @@ func (p *person) rightsOption(r *reading, may tri) (string, bool) {
 		}
 	}
 	if citizens > 0 {
-		own := countryByName(p.fact("personal.nationality"), true)
-		if own == nil {
-			return "", false
-		}
-		if v, ok := r.only(func(_ int, o string) bool {
-			if !optCitizenRx.MatchString(o) || has(o, `\b(non|not|family|spouse)\b`) {
-				return false
-			}
-			for _, w := range append([]string{words(own.en), words(own.de)}, own.people...) {
-				if strings.Contains(" "+o+" ", " "+w+" ") {
-					return true
-				}
-			}
-			return false
-		}); ok {
+		if v, ok := p.citizenOption(r, areas); ok {
 			return v, true
 		}
-		if !strings.ContainsAny(own.regions, "EAS") {
-			return "", false
-		}
-		return r.only(func(_ int, o string) bool {
-			return optCitizenRx.MatchString(o) && !has(o, `\b(non|not|family|spouse)\b`) &&
-				has(o, `\b(eu|eea|ewr|efta)\b`)
-		})
 	}
 	if may != yes {
 		// Not free to work there: the one option that says so. More than one asks when or how, which is theirs to say.
 		return r.only(func(_ int, o string) bool {
-			return has(o, `\b(require|requires|need|benoetige)\b`) && !optRefuseRx.MatchString(o)
+			return has(o, `\b(require|requires|need|needs|would need|seeking|benoetige)\b.*\b(sponsor\w*|visa|visum|support|assistance|work authori[sz]ation|permit|now)\b|\bnot (currently )?(legally )?authori[sz]ed\b`) &&
+				!has(o, `\b(do not|don t|not|no|never|without|will not|nicht|kein\w*) ((and|or|will|now|currently|a|any|the|not) ){0,4}(require|need|benoetig\w*|sponsor\w*)\b|\b(may|might) (require|need)\b|\bbased on a valid\b`)
 		})
 	}
 	// Free to work: the option that states the right, or no need, with no condition attached.
 	return r.only(func(_ int, o string) bool {
-		if optLaterRx.MatchString(o) && !optRefuseRx.MatchString(o) || openOptRx.MatchString(o) {
+		if optLaterRx.MatchString(o) && !optRefuseRx.MatchString(o) || openOptRx.MatchString(o) || optCitizenRx.MatchString(o) || has(o, `\bmy nationality\b`) {
 			return false
 		}
 		need, refuse := optNeedRx.MatchString(o), optRefuseRx.MatchString(o)
@@ -331,4 +307,104 @@ func (p *person) rightsOption(r *reading, may tri) (string, bool) {
 		}
 		return optMayRx.MatchString(o)
 	})
+}
+
+// citizenOption picks the option that names the user's citizenship, or the one for citizens of the country asked about.
+func (p *person) citizenOption(r *reading, areas []area) (string, bool) {
+	own := p.nationalityOf()
+	if own == nil {
+		return "", false
+	}
+	named := func(o string) (mine, others bool) {
+		for i := range countries {
+			c := &countries[i]
+			for _, w := range append([]string{words(c.en), words(c.de)}, c.people...) {
+				if w != "" && strings.Contains(" "+o+" ", " "+w+" ") || c.code == "US" && has(o, `\b(us|u s) citizen`) {
+					mine, others = mine || c.code == own.code, others || c.code != own.code
+				}
+			}
+		}
+		return mine, others
+	}
+	citizen := func(o string) bool { return optCitizenRx.MatchString(o) && !optNoCitizenRx.MatchString(o) }
+	if v, ok := r.only(func(_ int, o string) bool { mine, _ := named(o); return mine && citizen(o) }); ok {
+		return v, true
+	}
+	if !p.citizenIn(areas) {
+		return "", false
+	}
+	home := len(areas) > 0 && areas[0].code == own.code
+	return r.only(func(_ int, o string) bool {
+		if !citizen(o) {
+			return false
+		}
+		if has(o, `\b(eu|eea|ewr|efta)\b|\bmy nationality\b`) {
+			return true
+		}
+		_, others := named(o)
+		return home && !others
+	})
+}
+
+// citizenIn reports areas the user may work in for good, as a citizen of them or of the EU.
+func (p *person) citizenIn(areas []area) bool {
+	own := p.nationalityOf()
+	if own == nil || len(areas) == 0 {
+		return false
+	}
+	for _, a := range areas {
+		c := countryByCode(a.code)
+		free := strings.ContainsAny(own.regions, "EAS") && (c != nil && strings.ContainsAny(c.regions, "EAS") || c == nil && !strings.ContainsAny(a.letters, "Bx") && strings.Contains(a.letters, "E"))
+		if a.code != own.code && !free {
+			return false
+		}
+	}
+	return true
+}
+
+var (
+	workFromRx     = regexp.MustCompile(`\b(country|location|place) (where|in which|from which|you) .{0,12}(intend|plan\w*|want|will|would)\b`)
+	rightsStatusRx = regexp.MustCompile(`\b(work authori[sz]ation|right to work|visa|immigration|work permit|residency) status\b|\bstatus of your (work permit|visa|right to work)\b|\b(type|kind) of (a )?(work|working|residence) (permit|authori[sz]ation)\b|\bbasis .{0,30}\b(right to work|authori[sz]ed)\b`)
+)
+
+// worksFromHome reports a remote job that names no town: the user would do it from where they live.
+func (p *person) worksFromHome() bool {
+	return remoteRx.MatchString(p.jobWords) && len(p.jobSpots) == 0 && p.home != nil
+}
+
+// rightsInWords describes the right to work where a form wants the status in words. Only a citizen's needs no papers.
+func (p *person) rightsInWords(r *reading) (string, []string, bool) {
+	if !r.free() || r.q.Input == "date" || !rightsStatusRx.MatchString(r.label) || has(r.label, `\b(expir\w*|proof|number|valid until)\b`) {
+		return "", nil, false
+	}
+	areas := areasIn(r.q.Label)
+	if len(areas) == 0 {
+		if areas = p.jobCountries(); (residenceRx.MatchString(r.label) || workFromRx.MatchString(r.label) && p.worksFromHome()) && p.home != nil {
+			areas = []area{{code: p.home.code}}
+		}
+	}
+	if may, why := p.rightsIn(areas); may == yes && p.citizenIn(areas) {
+		own := p.nationalityOf()
+		v := r.say("Citizen of "+own.en+", no visa or sponsorship needed", "Staatsangehörigkeit "+own.de+", kein Visum nötig")
+		if areas[0].code != own.code {
+			v = r.say("EU citizen ("+own.en+"), no visa or sponsorship needed", "EU-Staatsangehörigkeit ("+own.de+"), kein Visum nötig")
+		}
+		return v, []string{"fact:personal.nationality", why}, true
+	}
+	return "", nil, false
+}
+
+// tiedToVisa answers "is your work authorization linked to a work visa": a citizen's is not, and who has none has no
+// linked one either.
+func (p *person) tiedToVisa(r *reading) (string, []string, bool) {
+	if !r.simplePolar() || !r.q.Choice() || !has(r.ask, `\b(work authori[sz]ation|right to work|permission to work) (linked|tied|based|dependent) (to|on)\b.*\b(visa|permit)\b`) {
+		return "", nil, false
+	}
+	areas := p.jobCountries()
+	may, why := p.rightsIn(areas)
+	if may != no && !(may == yes && p.citizenIn(areas)) {
+		return "", nil, false
+	}
+	v, ok := r.yesNo(false, false)
+	return v, []string{why, "job:location"}, ok
 }
