@@ -1332,6 +1332,7 @@
   "autopilot.visa.others": "Other countries",
   "autopilot.from_profile": "Salary, notice period and start date come from your",
   "autopilot.optional": "Only some forms ask for these",
+  "autopilot.sent_over": "{n} sent in the last 24 hours, limit {limit}",
   "statement.title": "Statements employers ask for",
   "statement.text": "Tick what is true for every company you apply to. What stays open it asks you.",
   "statement.relatives": "No relative, partner or close friend of mine works at a company I apply to or at one of its business partners.",

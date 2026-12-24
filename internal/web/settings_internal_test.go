@@ -223,6 +223,17 @@ func TestFitWordsKeepTheScore(t *testing.T) {
 	}
 }
 
+// Jobs the user started count too: past the limit the line does not claim "12 of 1".
+func TestSentPastTheLimit(t *testing.T) {
+	u := &identity.User{ID: uuid.New()}
+	for sent, want := range map[int]string{1: "1 of 2 sent in the last 24 hours", 12: "12 sent in the last 24 hours, limit 2"} {
+		st := &fakeAppStore{userID: u.ID, sent: sent, settings: &application.Settings{Level: application.LevelAutonomous, MinScore: 60, DailyLimit: 2}}
+		if body := getPage(settingsServer(st, views.Features{}).autopilotPage, u, "/autopilot", nil).Body.String(); !strings.Contains(body, want) {
+			t.Errorf("%d sent: page lacks %q", sent, want)
+		}
+	}
+}
+
 func TestAutopilotPause(t *testing.T) {
 	u := &identity.User{ID: uuid.New()}
 	given := time.Now()

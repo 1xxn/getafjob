@@ -2565,6 +2565,11 @@
     }
   }
 
+  /* in a box on Today there is no room for a third column */
+  .need .sent-fields .ui-fact > dd {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .sent-from,
   .sent-edit > summary {
     color: var(--text-3);
