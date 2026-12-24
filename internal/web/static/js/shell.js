@@ -221,12 +221,17 @@ document.addEventListener("input", (e) => {
   const form = e.target.closest?.("[data-live] form");
   if (form) form.dataset.dirty = "1";
 });
+var roomForPanel = matchMedia("(min-width: 68.76rem)");
 document.addEventListener("click", (e) => {
   const link = e.target.closest?.("[data-panel-link]");
   if (!link) return;
+  if (!roomForPanel.matches) {
+    e.stopImmediatePropagation();
+    return;
+  }
   for (const a of document.querySelectorAll("[data-panel-link][aria-current]")) a.removeAttribute("aria-current");
   link.setAttribute("aria-current", "true");
-});
+}, true);
 document.addEventListener("click", (e) => {
   e.target.closest("[data-dismiss]")?.closest(".ui-toast")?.remove();
 });

@@ -221,6 +221,8 @@ WHERE m.user_id = $1 AND j.status = 'open'
   AND ($5::text = '' OR j.source = $5::text)
   AND (NOT $6::boolean OR EXISTS (SELECT 1 FROM applications a
     WHERE a.user_id = m.user_id AND a.job_id = j.id AND a.state = 'matched'))
+  -- What the user hid or left out stays out of every list.
+  AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.user_id = m.user_id AND a.job_id = j.id AND a.state = 'skipped')
   -- The minimum salary is in EUR: only jobs that state a salary in EUR pass it.
   AND ($7::integer = 0 OR (coalesce(j.salary_currency, 'EUR') = 'EUR'
     AND coalesce(j.salary_max, j.salary_min, 0) >= $7::integer))

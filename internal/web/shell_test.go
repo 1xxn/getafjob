@@ -16,8 +16,7 @@ func TestAppShell(t *testing.T) {
 
 	page := a.do(http.MethodGet, "/jobs", nil, cookie, nil)
 	body := page.Body.String()
-	for _, want := range []string{`hx-boost:inherited="true"`, `id="live-dock"`, `id="palette"`, `id="confirm-dialog"`,
-		`href="/jobs" class="shell-link" aria-current="page"`, "/static/js/shell.js"} {
+	for _, want := range []string{`hx-boost:inherited="true"`, `id="confirm-dialog"`, `aria-current="page"`, `href="/autopilot"`, "/static/js/shell.js"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("shell lacks %s", want)
 		}
@@ -61,7 +60,7 @@ func TestAppShell(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &counts); err != nil || rec.Code != http.StatusOK {
 		t.Fatalf("counts: %d %v", rec.Code, err)
 	}
-	if _, ok := counts["approvals"]; !ok {
+	if _, ok := counts["needs_you"]; !ok {
 		t.Fatalf("counts: %v", counts)
 	}
 	if rec := a.do(http.MethodGet, "/shell/counts", nil, "", nil); rec.Code != http.StatusUnauthorized {
@@ -78,23 +77,23 @@ func cookies(session, extra string, hdr map[string]string) map[string]string {
 	return out
 }
 
-func TestDashboard(t *testing.T) {
+// Someone new sees the way into the onboarding; the body of Today refreshes on its own.
+func TestTodayForSomeoneNew(t *testing.T) {
 	a := newApp(t)
 	cookie := signedIn(t, a)
 	page := a.do(http.MethodGet, "/", nil, cookie, nil)
 	body := page.Body.String()
-	// A fresh user without profile, jobs or applications is led to the setup.
-	for _, want := range []string{`<h1>Start</h1>`, `class="shell-user-name">Max Mustermann</span>`, `href="/setup"`, "Set up your profile"} {
+	for _, want := range []string{`data-autopilot="setup"`, `href="/setup"`, `id="today"`} {
 		if !strings.Contains(body, want) {
-			t.Errorf("dashboard lacks %s", want)
+			t.Errorf("Today lacks %s", want)
 		}
 	}
 	checkNonces(t, page)
-	part := a.do(http.MethodGet, "/dashboard", nil, cookie, nil)
-	if part.Code != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(part.Body.String()), `<div id="start-list"`) {
-		t.Fatalf("dashboard fragment: %d %.80s", part.Code, part.Body.String())
+	part := a.do(http.MethodGet, "/", nil, cookie, map[string]string{"HX-Request": "true", "HX-Request-Type": "partial"})
+	if body := strings.TrimSpace(part.Body.String()); part.Code != http.StatusOK || !strings.HasPrefix(body, `<div id="today"`) || strings.Contains(body, "<html") {
+		t.Fatalf("fragment: %d %.80s", part.Code, body)
 	}
-	if rec := a.do(http.MethodGet, "/dashboard", nil, "", nil); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("signed out fragment: %d", rec.Code)
+	if rec := a.do(http.MethodGet, "/", nil, "", nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("signed out: %d", rec.Code)
 	}
 }

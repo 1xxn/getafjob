@@ -350,3 +350,17 @@ func TestSendRecordsTheYes(t *testing.T) {
 		}
 	}
 }
+
+// Every source of a value has words; the raw one stays internal.
+func TestSourceKey(t *testing.T) {
+	for in, want := range map[string]string{"profile.personal.city": "profile", "answer#01ab": "answer", "document#x": "document", "textblock#x": "answer", "": "input", "user": "input", "resolved#x": "derived"} {
+		if got := sourceKey(in, ""); got != "apps.from."+want || T(t.Context(), got) == got {
+			t.Errorf("sourceKey(%q) = %q, want %s", in, got, want)
+		}
+	}
+	for _, m := range []answers.Method{answers.MethodConsent, answers.MethodBank, answers.MethodAI, answers.MethodDerived} {
+		if got := sourceKey("resolved#x", m); T(t.Context(), got) == got {
+			t.Errorf("%s: no words for %q", m, got)
+		}
+	}
+}

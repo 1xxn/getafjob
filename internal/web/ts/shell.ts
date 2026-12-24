@@ -292,13 +292,20 @@ document.addEventListener('input', (e) => {
   if (form) form.dataset.dirty = '1';
 });
 
-// The open row of the job list follows the panel: a click marks it at once, before the panel arrives.
+// The open row of the job list follows the panel: a click marks it at once, before the panel arrives. Without room
+// for the panel the link simply opens the page of the job; htmx, bound to the link, does not see the click then.
+const roomForPanel = matchMedia('(min-width: 68.76rem)');
+
 document.addEventListener('click', (e) => {
   const link = (e.target as Element).closest?.('[data-panel-link]');
   if (!link) return;
+  if (!roomForPanel.matches) {
+    e.stopImmediatePropagation();
+    return;
+  }
   for (const a of document.querySelectorAll('[data-panel-link][aria-current]')) a.removeAttribute('aria-current');
   link.setAttribute('aria-current', 'true');
-});
+}, true);
 
 // --- toasts ---
 
