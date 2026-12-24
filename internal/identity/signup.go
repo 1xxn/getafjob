@@ -103,9 +103,14 @@ func (s *Service) SignUp(ctx context.Context, r SignUpRequest) error {
 	if err := s.store.CreateInvitation(ctx, NewInvitation{Email: email, Role: RoleUser, Hash: hash, ExpiresAt: expires}, audit); err != nil {
 		return err
 	}
+	// The mail goes to the address as it was stored, never to the request's own text.
+	inv, err := s.store.InvitationByHash(ctx, hash)
+	if err != nil {
+		return err
+	}
 	l := i18n.Parse(string(r.Locale))
 	body := i18n.T(l, "mail.signup.body", map[string]any{"link": s.link("/invite/", token), "expires": s.stamp(l, expires)})
-	if err := s.mailer.Send(ctx, Mail{To: email, Subject: i18n.T(l, "mail.signup.subject", nil), Text: body}); err != nil {
+	if err := s.mailer.Send(ctx, Mail{To: inv.Email, Subject: i18n.T(l, "mail.signup.subject", nil), Text: body}); err != nil {
 		return fmt.Errorf("send sign-up link: %w", err)
 	}
 	return nil
