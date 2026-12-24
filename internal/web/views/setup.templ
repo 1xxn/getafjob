@@ -26,6 +26,20 @@ type SetupData struct {
 	Fits int  // open jobs that fit already
 }
 
+// alsoRead names what else the CV held.
+func (d SetupData) alsoRead(ctx context.Context) string {
+	var out []string
+	for _, x := range []struct {
+		key string
+		n   int
+	}{{"work", d.Positions}, {"edu", d.Degrees}, {"skills", d.Skills}} {
+		if x.n > 0 {
+			out = append(out, T(ctx, "setup.check.also."+x.key, "n", x.n))
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
 func (d SetupData) number() int { return slices.Index(SetupSteps, d.Step) + 1 }
 
 // checkGroup is one thing a form asks for; its fields are open while something is missing.
@@ -215,7 +229,7 @@ templ setupCheck(d SetupData) {
 					}
 				</div>
 				if d.Positions+d.Degrees+d.Skills > 0 {
-					<p class="ui-note setup-also">{ T(ctx, "setup.check.also", "work", d.Positions, "edu", d.Degrees, "skills", d.Skills) }</p>
+					<p class="ui-note setup-also">{ T(ctx, "setup.check.also", "what", d.alsoRead(ctx)) }</p>
 				}
 			}
 		}

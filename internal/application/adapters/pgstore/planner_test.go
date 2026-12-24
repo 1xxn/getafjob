@@ -179,7 +179,8 @@ func TestPgstorePlannerAndPacing(t *testing.T) {
 	}
 }
 
-// The autopilot picks only jobs a run can finish: no job boards without a form, no LinkedIn without Easy Apply. Of
+// The autopilot picks only jobs a run can finish: no job boards without a form, no LinkedIn without Easy Apply. A job
+// that reads like the profile under another title is for the user to pick. Of
 // equally good ones the newest goes first, and one company gets no more than it may get in the window.
 func TestPlannerPicksJobsWithAForm(t *testing.T) {
 	pool, st, svc, now := setup(t)
@@ -205,6 +206,13 @@ func TestPlannerPicksJobsWithAForm(t *testing.T) {
 	newer := add("https://jobs.example.org/2", "Muster", time.Hour)
 	add("https://www.stepstone.de/stellenangebote--3", "Beispiel", time.Hour)
 	add("https://de.linkedin.com/jobs/view/4", "Probe", time.Hour)
+	other := add("https://jobs.example.org/8", "Fremd", time.Hour)
+	if err := db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE matches SET reasons = '[{"code": "similarity.high", "points": 40}, {"code": "title.none", "points": 0}]' WHERE job_id = $1`, other)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	cands, err := st.PlannerCandidates(ctx, u, 60)
 	if err != nil || len(cands) != 2 || cands[0].JobID != newer || cands[1].JobID != older {
 		t.Fatalf("candidates = %+v, %v; want the newer, then the older form", cands, err)
