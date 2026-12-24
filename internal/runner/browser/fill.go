@@ -29,6 +29,7 @@ var setJS = `(arg) => {
   const proto = el.tagName === "SELECT" ? HTMLSelectElement.prototype
     : el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, "value").set.call(el, arg.value);
+  el.setAttribute("data-gaj-set", "1");
   el.dispatchEvent(new Event("input", { bubbles: true }));
   el.dispatchEvent(new Event("change", { bubbles: true }));
   return true;

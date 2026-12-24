@@ -61,6 +61,7 @@ type Field struct {
 	Section      string   `json:"section,omitempty"`
 	Multiple     bool     `json:"multiple,omitempty"`
 	Invalid      bool     `json:"invalid,omitempty"`
+	Error        string   `json:"error,omitempty"` // what the form says is wrong with the value
 	MaxLength    int      `json:"max_length,omitempty"`
 	Options      []Option `json:"options,omitempty"`
 }
