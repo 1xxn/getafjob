@@ -102,7 +102,8 @@ func TestPushOffer(t *testing.T) {
 		if tab.Eval("return "+visible) == "true" {
 			t.Error("the offer is there although this browser cannot take push messages")
 		}
-		t.Skip("this browser takes no push messages")
+		t.Log("this browser takes no push messages")
+		return
 	}
 	tab.WaitFor(visible)
 	tab.Axe("push offer")
