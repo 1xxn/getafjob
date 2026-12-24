@@ -89,3 +89,28 @@ func TestBell(t *testing.T) {
 		tab.WaitFor("document.getElementById('bell').dataset.unread === '0'")
 	}
 }
+
+// Today offers push messages once per browser. "Not now" takes the offer away for good; a browser that cannot take them
+// never shows it.
+func TestPushOffer(t *testing.T) {
+	tab := OpenIn(t, Demo(t), 1440, 900, "light")
+	visible := `document.querySelector('[data-push-offer]')?.checkVisibility() === true`
+	tab.Go("/")
+	tab.Eval("localStorage.removeItem('push-later'); return true")
+	tab.Go("/")
+	if tab.Eval("return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && Notification.permission === 'default'") != "true" {
+		if tab.Eval("return "+visible) == "true" {
+			t.Error("the offer is there although this browser cannot take push messages")
+		}
+		t.Skip("this browser takes no push messages")
+	}
+	tab.WaitFor(visible)
+	tab.Axe("push offer")
+	tab.Shot("offer")
+	tab.Click(`[data-push-later]`)
+	tab.WaitFor("!(" + visible + ")")
+	tab.Go("/")
+	if tab.Eval("return "+visible) == "true" {
+		t.Error("the offer is back after a reload")
+	}
+}

@@ -15,10 +15,9 @@ import (
 )
 
 // From the invitation to the first application nobody touched: the CV fills the profile, one look at what is missing,
-// start. The autopilot then finds the one job with the wanted title, accepts the privacy notice under the mandate,
+// start. The autopilot then picks the job with the wanted title (admin demo -fresh adds one), accepts the privacy notice under the mandate,
 // sends the form, and the application shows what was sent, from where, with pictures as proof.
 func TestOnboarding(t *testing.T) {
-	job := freshJob(t, "posting.html") // the first one has the title Haskell Engineer
 	tab := Open(t, 1440, 900, "light")
 	tab.Go("/")
 	tab.Click(`[data-autopilot="setup"] a[href="/setup"]`)
@@ -73,19 +72,18 @@ func TestOnboarding(t *testing.T) {
 	tab.WaitWithin(15*time.Second, "location.pathname === '/' && document.querySelector('[data-autopilot=\"on\"]')")
 	tab.Shot("4-today")
 
-	// Nobody presses anything from here on.
-	app := ""
-	for deadline := time.Now().Add(50 * time.Second); app == "" && time.Now().Before(deadline); time.Sleep(time.Second) {
-		tab.Go("/jobs/" + job)
-		if tab.Has(applicationLink) {
-			app = linkedApplication(tab)
-		}
+	// Nobody presses anything from here on: the application joins the list and moves to "sent" while the page is open.
+	tab.Go("/applications")
+	tab.Mark()
+	sentRow := `.app-row[data-phase="sent"]`
+	tab.WaitWithin(75*time.Second, "document.querySelector('"+sentRow+"')")
+	tab.Same("the live refresh")
+	if title := tab.Text("return document.querySelector('" + sentRow + " .ui-row-title').innerText"); title != "Haskell Engineer" {
+		t.Errorf("the autopilot picked %q, not the job with the wanted title", title)
 	}
-	if app == "" {
-		tab.FullShot("not-planned")
-		t.Fatal("the autopilot did not pick the job")
-	}
-	waitSent(t, tab, app, 60*time.Second)
+	tab.Shot("5-applications")
+	app := tab.Text("return document.querySelector('" + sentRow + "').dataset.app")
+	waitSent(t, tab, app, 20*time.Second)
 	tab.Eval("document.getElementById('proof').scrollIntoView(); return true")
 	tab.WaitFor("[...document.querySelectorAll('#proof img')].length === 2 && [...document.querySelectorAll('#proof img')].every(i => i.complete && i.naturalWidth > 0)")
 	sent := tab.Text("return document.querySelector('.sent-fields').innerText")
@@ -95,7 +93,7 @@ func TestOnboarding(t *testing.T) {
 		}
 	}
 	tab.Axe("sent application")
-	tab.FullShot("5-sent")
+	tab.FullShot("6-sent")
 	tab.Go("/")
 	if got := tab.Text("return document.querySelector('.ap-line-count').innerText"); !strings.HasPrefix(got, "1 of 1 ") {
 		t.Errorf("Today counts %q", got)

@@ -171,16 +171,16 @@ var questionPages = []string{"posting.html", "recruitee_application.html"}
 // Companies returns the invented company names the postings use.
 func Companies() []string { return slices.Clone(companies) }
 
-// freshJobs are the postings of the end to end journeys, one per journey that starts a run. The first has a title no
-// other posting has, so the autopilot of a user who looks for it has one job to pick.
+// freshJobs are the postings of the end to end journeys, one per journey that starts a run.
 var freshJobs = []struct{ title, page string }{
-	{"Haskell Engineer", "posting.html"}, // two steps in a frame, asks for the privacy consent
-	{"Go Developer", "question.html"},    // these two ask the same question no profile answers
+	{"Go Developer", "posting.html"},  // two steps in a frame, asks for the privacy consent
+	{"Go Developer", "question.html"}, // these two ask the same question no profile answers
 	{"Go Developer", "question.html"},
 	{"Go Developer", "captcha_gate.html"},             // only a person gets past the first page
 	{"Go Developer", "greenhouse_header_submit.html"}, // every value is known
 	{"Go Developer", "security_code.html"},            // asks for a code from a mail
-	{"Go Developer", "posting.html"},
+	// A title no other posting has: the autopilot of a user who looks for it has one job to pick.
+	{"Haskell Engineer", "posting.html"},
 }
 
 // Fresh returns n postings on the fixture site at base, freshJobs in turn, each at a company of its own named after

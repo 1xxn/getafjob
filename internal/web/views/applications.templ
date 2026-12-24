@@ -59,11 +59,7 @@ templ AppsPage(d AppsData) {
 		@ui.PageHead(ui.HeadProps{Title: T(ctx, "nav.applications")}) {
 			@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.add"), Icon: "plus", Attrs: ui.OpenDialog("dlg-add")})
 		}
-		if !d.Any {
-			@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "apps.empty"), Text: T(ctx, "apps.empty_text")}) {
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.to_jobs"), Href: "/jobs", Variant: "primary"})
-			}
-		} else {
+		if d.Any {
 			<form
 				method="get"
 				action="/applications"
@@ -79,8 +75,8 @@ templ AppsPage(d AppsData) {
 				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "q", Label: T(ctx, "apps.search"), HideLabel: true},
 					Type: "search", Value: d.Query, Placeholder: T(ctx, "apps.search"), MaxLength: 200})
 			</form>
-			@AppsList(d)
 		}
+		@AppsList(d)
 		@ui.Dialog(ui.DialogProps{ID: "dlg-add", Title: T(ctx, "apps.add"), CloseLabel: T(ctx, "shell.close")}) {
 			<form method="post" action="/applications/add">
 				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "add-url", Name: "url", Label: T(ctx, "apps.add_link"), Hint: T(ctx, "apps.add_hint"), Required: true},
@@ -93,11 +89,17 @@ templ AppsPage(d AppsData) {
 	}
 }
 
-// AppsList is the part that the search, the phases and live changes replace.
+// AppsList is the part that the search, the phases and live changes replace; the first application appears in it too.
 templ AppsList(d AppsData) {
 	<div id="apps" data-live { HX(ctx, "hx-get", d.Self, "hx-trigger", "getafjob:app from:body delay:700ms", "hx-swap", "outerMorph transition:false")... }>
-		@ui.Tabs(T(ctx, "apps.phases"), phaseTabs(ctx, d))
-		if len(d.Rows) == 0 {
+		if d.Any {
+			@ui.Tabs(T(ctx, "apps.phases"), phaseTabs(ctx, d))
+		}
+		if !d.Any {
+			@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "apps.empty"), Text: T(ctx, "apps.empty_text")}) {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.to_jobs"), Href: "/jobs", Variant: "primary"})
+			}
+		} else if len(d.Rows) == 0 {
 			@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "apps.none"), Text: T(ctx, "apps.none_text")}) {
 				@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.show_all"), Href: "/applications"})
 			}
