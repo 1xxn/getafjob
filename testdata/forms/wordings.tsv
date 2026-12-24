@@ -1,0 +1,1193 @@
+# Questions in the words of this project, not taken from forms: label, options, place of the job, answer, kind of field.
+# The answer is what the applicant of TestForms has to give: "-" stays open, "abc*" starts and "*abc" ends or goes on with it.
+# Each block was written without looking at the rules for it, then the rules were changed until it passed.
+# label	options	location	want ("-": has to stay open)	hint
+# --- rights with options
+Visa status	I need a visa to work there|I don't need a visa to work there	Warsaw	I don't need a visa to work there	radio
+Visa status	I need a visa to work there|I don't need a visa to work there	London	I need a visa to work there	radio
+Will you require sponsorship?	Yes, immediately|Yes, at some point later|No	Dublin	No	radio
+Will you require sponsorship?	Yes, immediately|Yes, at some point later|No	Toronto	Yes, immediately	radio
+Do you need sponsorship to work here?	Not now, but in the future|Yes|No, never	Madrid	No, never	radio
+Do you need sponsorship to work here?	Not now, but in the future|Yes|No, never	Chicago	Yes	radio
+Are you legally allowed to work in this country?	Yes, without restrictions|Yes, until my permit expires|No	Vienna	Yes, without restrictions	radio
+Are you legally allowed to work in this country?	Yes, without restrictions|Yes, until my permit expires|No	Zurich	Yes, without restrictions	radio
+Are you legally allowed to work in this country?	Yes, with sponsorship|No	Berlin	-	radio
+What is the basis of your right to work in Germany?	German or EU citizenship|Permanent residence permit|Work visa|Other	Berlin	German or EU citizenship	radio
+Basis for your right to work	Citizenship|Permanent residency|Work visa|Student visa|None	Munich	Citizenship	radio
+Basis for your right to work	Citizenship|Permanent residency|Work visa|Student visa|None	Paris	-	radio
+Which applies to you?	I have the right to work in the UK|I don't have the right to work in the UK and need sponsorship	London	I don't have the right to work in the UK and need sponsorship	radio
+Work permit	I hold a valid work permit for the EU|I am an EU citizen and need no permit|I need the company to sponsor me	Lisbon	I am an EU citizen and need no permit	radio
+Do you have the right to work in the UK without restrictions?	Yes|No	London	No	radio
+Do you have the unrestricted right to work in Ireland or do you need a permit?	I have the unrestricted right to work|I need a permit	Dublin	I have the unrestricted right to work	radio
+Are you eligible to work in the EU?	Yes|No	Remote	Yes	radio
+Will you now or in the future require visa sponsorship?	Yes|No	Remote	No	radio
+Are you authorized to work in the country where you live?	Yes|No	Remote	Yes	radio
+Do you have a work permit?	Yes|No	Hamburg	Yes	radio
+Are you authorized to work in the US without sponsorship?	Yes|No	Remote	No	radio
+Will you now or in the future require H-1B sponsorship?	Yes|No	Remote	-	radio
+In which country do you hold a passport?		Berlin	Germany	text
+Passport country		Berlin	Germany	text
+Which passport do you hold?	EU passport|British passport|Other	London	EU passport	radio
+Are you an EU/EEA national?	Yes|No	Brussels	Yes	radio
+I identify my nationality as	British|Non-British|Prefer not to say	London	Non-British	radio
+Do you hold dual citizenship?	Yes|No	Berlin	-	radio
+Based outside the UK: would need sponsorship?	Yes|No	London	Yes	radio
+What is your work authorization?	Citizen or permanent resident|Work visa|Need sponsorship	Boston	Need sponsorship	radio
+# --- compound place and rights
+Where are you based and may you work there?	London-based with the right to work|Elsewhere in the UK with the right to work|Outside the UK, need sponsorship and would relocate|Outside the UK and not willing to relocate	London	Outside the UK, need sponsorship and would relocate	radio
+Location and permit	I live in Germany and need no visa|I live in Germany and need a visa|I live outside Germany	Berlin	I live in Germany and need no visa	radio
+This role is full time in our Paris office. Does that work for you?	Yes|No	Paris	-	radio
+This role is full time and in our Paris office three days a week. Does that work for you?	Yes|No	Paris	Yes	radio
+This role is full time and in our Paris office every day. Does that work for you?	Yes|No	Paris	No	radio
+This is a contract role, fully remote. Are you interested?	Yes|No	Remote	No	radio
+This is a permanent, full-time position. Are you happy with that?	Yes|No	Berlin	Yes	radio
+This is a permanent, full-time position with night shifts. Are you happy with that?	Yes|No	Berlin	-	radio
+This is a part-time position with 20 hours a week. Is that okay for you?	Yes|No	Berlin	No	radio
+Are you looking for a full-time role starting in January?	Yes|No	Berlin	-	radio
+Can you work full time and travel up to 20% of the time?	Yes|No	Berlin	Yes	radio
+Can you work full time and travel up to 60% of the time?	Yes|No	Berlin	No	radio
+Are you fluent in English and willing to come to the office two days a week?	Yes|No	Berlin	Yes	radio
+Are you fluent in English and French?	Yes|No	Berlin	No	radio
+Are you based in Germany and willing to travel occasionally?	Yes|No	Berlin	Yes	radio
+Are you based in Spain and available to come to the office?	Yes|No	Madrid	No	radio
+Are you comfortable with a full-time role and a salary of 60,000 EUR?	Yes|No	Berlin	-	radio
+Are you eligible and interested to work as an independent contractor?	Yes|No	Berlin	No	radio
+Do you accept an employment contract instead of a freelance contract?	Yes|No	Berlin	Yes	radio
+We can only offer an employment contract. Is this acceptable?	Yes|No	Berlin	Yes	radio
+We only work with freelancers. Is this acceptable?	Yes|No	Berlin	No	radio
+The position is employed through an employer of record. Is that acceptable?	Yes|No	Berlin	-	radio
+# --- office
+Our team meets in the office 3x per week. Can you do that?	Yes|No	Berlin	Yes	radio
+We are in the office Tuesday to Thursday. Does this work for you?	Yes|No	Berlin	Yes	radio
+Can you attend the office at least two days per week?	Yes|No	Hamburg	Yes	radio
+Do you meet the on-site requirement of 4 days a week?	Yes|No	Hamburg	No	radio
+This is an office-based role in Hamburg. Can you commute daily?	Yes|No	Hamburg	No	radio
+This is a hybrid role with 2 days on site. Please confirm that you can do this.	Yes|No	Munich	Yes	radio
+Are you okay with a hybrid setup?	Yes|No	Berlin	Yes	radio
+Are you able to be in our Berlin office for 2-3 days a week?	Yes|No	Berlin	Yes	radio
+Can you come to our office once a month?	Yes|No	Hamburg	Yes	radio
+Are you able to come to our New York office 3 days a week?	Yes|No	New York	Yes	radio
+Are you willing to work from the office 40% of your time?	Yes|No	Berlin	Yes	radio
+Are you willing to work from the office 100% of your time?	Yes|No	Berlin	No	radio
+How many days a week can you come to the office?	1|2|3|4|5	Berlin	3	radio
+How many days per week would you like to work on site?		Berlin	-	text
+We don't have an office, everybody works from home. Is that ok for you?	Yes|No	Remote	Yes	radio
+Do you currently live within commuting distance of Stuttgart?	Yes|No	Stuttgart	No	radio
+Do you currently live within commuting distance of Potsdam?	Yes|No	Potsdam	Yes	radio
+Would you relocate to Vienna for this role?	Yes|No	Vienna	Yes	radio
+Are you currently located in Vienna, or do you plan to relocate?	I live in Vienna|I plan to relocate|Neither	Vienna	I plan to relocate	radio
+Can you work from our Lisbon hub three days a week?	Yes|No|Open to relocation	Lisbon	Open to relocation	radio
+# --- places
+Your location		Berlin	Berlin, Germany	text
+Current base		Remote	Berlin, Germany	text
+From which country would you work?		Remote	Germany	text
+Which region do you work from?	Europe|North America|Asia|Other	Remote	Europe	radio
+Which region are you in?	EMEA|Americas|APAC	Remote	EMEA	radio
+Region of residence	Western Europe|Eastern Europe|Africa|Asia	Remote	Western Europe	radio
+Are you in a European time zone?	Yes|No	Remote	Yes	radio
+Are you within 3 hours of CET?	Yes|No	Remote	Yes	radio
+Are you in a US time zone?	Yes|No	Remote	No	radio
+What is your time zone?		Remote	CET (UTC+1)	text
+Country of residence	Austria|Germany|Switzerland|Other	Vienna	Germany	radio
+Country of residence	Spain|Portugal|Other	Madrid	Other	radio
+Which city and country do you live in?		Paris	Berlin, Germany	text
+Do you live in the EU?	Yes|No	Remote	Yes	radio
+Do you live in the United Kingdom?	Yes|No	London	No	radio
+Do you live within 50 km of Eindhoven?	Yes|No	Eindhoven	No	radio
+Where in Germany are you located?		Berlin	Berlin	text
+Have you lived in Germany for the last 5 years?	Yes|No	Berlin	-	radio
+# --- age, licence
+Are you over the age of 18?	Yes|No	London	Yes	radio
+Are you at least 18 years old?	Yes|No	London	Yes	radio
+Are you 18 or older?	Yes|No	London	Yes	radio
+Are you under 18?	Yes|No	London	No	radio
+I am of legal working age	Yes|No	London	Yes	radio
+Are you over 40 years old?	Yes|No	London	-	radio
+Do you have a valid driving licence?	Yes|No	Berlin	Yes	radio
+Do you own a car?	Yes|No	Berlin	-	radio
+# --- employers
+Have you ever worked here?	Yes|No	Berlin	No	radio
+Are you a current or former employee?	Yes|No	Berlin	No	radio
+Are you an employee of any company of the Muster Holding Group?	Yes|No	Berlin	No	radio
+Have you worked within the Widget Group before?	Yes|No	Berlin	No	radio
+Are you currently employed by a partner of ours?	Yes|No	Berlin	-	radio
+Are you currently working for a partner of Widget Works?	Yes|No	Berlin	-	radio
+Please list your last two employers		Berlin	Beispiel Software GmbH*	text
+Names of your previous employers		Berlin	Muster IT AG*	text
+Who is your current employer?		Berlin	Beispiel Software GmbH	text
+Current or most recent job title		Berlin	Senior Software Engineer	text
+Have you been employed by Muster IT AG?	Yes|No	Berlin	Yes	radio
+Have you previously applied to our company?	Yes|No	Berlin	-	radio
+Are you a returning employee (boomerang)?	Yes|No	Berlin	No	radio
+What is your current employment status?	Employed|Unemployed|Student|Freelancer	Berlin	Employed	radio
+# --- education
+Major		Berlin	Computer Science	text
+What did you study?		Berlin	Computer Science	text
+Field of study		Berlin	Computer Science	text
+University attended		Berlin	Universität Beispielstadt	text
+Name of your university		Berlin	Universität Beispielstadt	text
+Did you graduate from university?	Yes|No	Berlin	Yes	radio
+Do you have a bachelor's degree or higher?	Yes|No	Berlin	Yes	radio
+Do you have a PhD?	Yes|No	Berlin	-	radio
+Do you have a degree in computer science or a related field?	Yes|No	Berlin	Yes	radio
+Do you have a law degree?	Yes|No	Berlin	-	radio
+Graduation year		Berlin	2018	text
+When did you graduate?		Berlin	2018*	text
+Year of your degree	2016|2017|2018|2019	Berlin	2018	radio
+What is your highest level of education?	High school|Bachelor's|Master's|Doctorate	Berlin	Master's	radio
+School	Harvard University|Stanford University|MIT|University of Oxford|Other	Berlin	Other	radio
+School	Harvard University|Stanford University|MIT|University of Oxford|ETH Zurich	Berlin	-	radio
+Are you currently a student?	Yes|No	Berlin	No	radio
+Are you a graduate of a coding bootcamp?	Yes|No	Berlin	-	radio
+# --- statements
+Do you or any household members have a close personal relationship with one of our employees?	Yes|No	Berlin	No	radio
+Are you related to anyone who works here?	Yes|No	Berlin	No	radio
+Do you have family or close friends at our company?	Yes|No	Berlin	No	radio
+Do you know anybody at our company?	Yes|No	Berlin	-	radio
+Do you or a family member own shares in our company?	Yes|No	Berlin	-	radio
+Are you bound by a post-contractual non-compete clause?	Yes|No	Berlin	No	radio
+Do you have obligations to a former employer that could limit your work here?	Yes|No	Berlin	No	radio
+Do you plan to keep another job while working here?	Yes|No	Berlin	No	radio
+May we use an AI assistant to take notes in our calls?	Yes|No	Berlin	Yes	radio
+Would you agree to a reference check before we send a contract?	Yes|No	Berlin	Yes	radio
+Would you agree to a credit check?	Yes|No	Berlin	-	radio
+Do you hold SC or DV clearance?	Yes|No	London	No	radio
+Are you security cleared?	Yes|No	London	No	radio
+Are you willing to undergo security vetting?	Yes|No	London	-	radio
+Have you been convicted of a crime?	Yes|No	London	-	radio
+What type of contract are you looking for?	Permanent|Fixed term|Freelance	Berlin	Permanent	radio
+Contract preference	Employee|Contractor|No preference	Berlin	Employee	radio
+Are you open to freelance work?	Yes|No	Berlin	No	radio
+Are you interested in part-time work?	Yes|No	Berlin	No	radio
+How many hours a week do you want to work?		Berlin	40	text
+# --- experience
+Years of industry experience	0-2|3-5|6-10|10+	Berlin	6-10	radio
+How long have you been working in the software industry?	0-2 years|3-5 years|6-10 years|10+ years	Berlin	6-10 years	radio
+Total professional experience in years		Berlin	8	text
+Do you have more than 5 years of work experience?	Yes|No	Berlin	Yes	radio
+Do you have more than 15 years of work experience?	Yes|No	Berlin	No	radio
+How many years have you worked with Kubernetes?	0-1|2-3|4+	Berlin	4+	radio
+How many years have you worked with Kafka?	0-1|2-3|4+	Berlin	-	radio
+Which infrastructure as code tools do you know?	Terraform|Pulumi|Ansible|None	Berlin	Terraform	checkbox_group
+Which of these have you run in production?	Kubernetes|Kafka|PostgreSQL|Cassandra	Berlin	Kubernetes; PostgreSQL	checkbox_group
+Have you used Docker?	Yes|No	Berlin	Yes	radio
+Have you used Cassandra?	Yes|No	Berlin	-	radio
+Have you worked with either AWS or Azure?	Yes|No	Berlin	Yes	radio
+Have you worked with both AWS and Azure?	Yes|No	Berlin	-	radio
+Do you have experience managing people?	Yes|No	Berlin	-	radio
+# --- consents
+I agree to the processing of my data as described in the privacy notice	I agree	Berlin	I agree	combobox
+I hereby declare that all statements are complete and truthful	I agree	Berlin	I agree	combobox
+Misleading information may lead to rejection.	I understand	Berlin	I understand	combobox
+By applying you confirm that your answers are honest and correct	Yes|No	Berlin	Yes	radio
+I confirm that I will not use AI tools during the interviews	Yes|No	Berlin	-	radio
+We may use AI to screen applications. A person decides.	Understood	Berlin	Understood	combobox
+May we contact you about other jobs?	Yes|No	Berlin	Yes	radio
+I would like to receive your newsletter	Yes|No	Berlin	-	radio
+I agree to receive text messages	Yes|No	Berlin	-	radio
+I agree to be bound by the mutual arbitration agreement	I agree	Berlin	-	combobox
+# --- the common subjects in other languages
+Quand pouvez-vous commencer ?		Paris	*2027	text
+Date de disponibilité		Paris	*2027	text
+¿Cuándo podrías empezar?		Madrid	*2027	text
+Fecha de incorporación		Madrid	*2027	text
+Da quando saresti disponibile?		Milano	*2027	text
+Vanaf wanneer ben je beschikbaar?		Utrecht	*2027	text
+När kan du börja?		Stockholm	*2027	text
+Hvornår kan du starte?		Aarhus	*2027	text
+Når kan du begynne?		Oslo	*2027	text
+Od kiedy możesz zacząć pracę?		Kraków	*2027	text
+De când ești disponibil?		Cluj-Napoca	*2027	text
+Quando você pode começar?		Porto	*2027	text
+Quelles sont vos prétentions salariales ?		Paris	75000*	text
+Prétentions salariales annuelles brutes (€)		Lyon	75000*	text
+¿Cuáles son tus expectativas salariales?		Madrid	75000*	text
+Expectativa salarial bruta anual		Barcelona	75000*	text
+Qual è la tua aspettativa di RAL?		Milano	75000*	text
+Aspettativa retributiva lorda annua		Roma	75000*	text
+Wat is je salarisverwachting?		Utrecht	75000*	text
+Vad är ditt löneanspråk?		Stockholm	75000*	text
+Hvad er dine lønforventninger?		Aarhus	75000*	text
+Hva er dine lønnsforventninger?		Oslo	75000*	text
+Oczekiwania finansowe		Kraków	75000*	text
+Care sunt așteptările tale salariale?		Cluj-Napoca	75000*	text
+Pretensão salarial		Lisboa	75000*	text
+Quel est votre préavis ?		Paris	3 *	text
+¿Cuál es tu periodo de preaviso?		Madrid	3 *	text
+Qual è il tuo periodo di preavviso?		Milano	3 *	text
+Wat is je opzegtermijn?		Utrecht	3 *	text
+Vad har du för uppsägningstid?		Stockholm	3 *	text
+Hvad er dit opsigelsesvarsel?		Aarhus	3 *	text
+Hvor lang oppsigelsestid har du?		Oslo	3 *	text
+Jaki masz okres wypowiedzenia?		Kraków	3 *	text
+Care este perioada ta de preaviz?		Cluj-Napoca	3 *	text
+Qual é o teu período de aviso prévio?		Porto	3 *	text
+Dans quelle ville habitez-vous ?		Paris	Berlin	text
+Ville		Paris	Berlin	text
+¿En qué ciudad vives?		Madrid	Berlin	text
+In quale città vivi?		Milano	Berlin	text
+In welke stad woon je?		Utrecht	Berlin	text
+I vilken stad bor du?		Stockholm	Berlin	text
+Hvilken by bor du i?		Aarhus	Berlin	text
+W jakim mieście mieszkasz?		Kraków	Berlin	text
+În ce oraș locuiești?		Cluj-Napoca	Berlin	text
+Em que cidade vives?		Porto	Berlin	text
+Pays de résidence		Paris	Allemagne	text
+País de residencia		Madrid	Alemania	text
+Paese di residenza		Milano	Germania	text
+Land van verblijf		Utrecht	Duitsland	text
+I vilket land bor du?		Stockholm	Tyskland	text
+Kraj zamieszkania		Kraków	Niemcy	text
+Țara de reședință		Cluj-Napoca	Germania	text
+Avez-vous le droit de travailler en France ?	Oui|Non	Paris	Oui	radio
+Êtes-vous autorisé à travailler en Suisse ?	Oui|Non	Genève	Oui	radio
+¿Tienes permiso de trabajo en España?	Sí|No	Madrid	Sí	radio
+¿Necesitas patrocinio de visado?	Sí|No	Madrid	No	radio
+Hai il diritto di lavorare in Italia?	Sì|No	Milano	Sì	radio
+Mag je in Nederland werken?	Ja|Nee	Utrecht	Ja	radio
+Heb je een werkvergunning voor Nederland?	Ja|Nee	Utrecht	Ja	radio
+Har du arbetstillstånd i Sverige?	Ja|Nej	Stockholm	Ja	radio
+Har du arbejdstilladelse i Danmark?	Ja|Nej	Aarhus	Ja	radio
+Har du arbeidstillatelse i Norge?	Ja|Nei	Oslo	Ja	radio
+Czy masz pozwolenie na pracę w Polsce?	Tak|Nie	Kraków	Tak	radio
+Ai drept de muncă în România?	Da|Nu	Cluj-Napoca	Da	radio
+Tens autorização de trabalho em Portugal?	Sim|Não	Porto	Sim	radio
+Avez-vous le droit de travailler au Canada ?	Oui|Non	Montréal	Non	radio
+Quel est votre niveau d'anglais ?		Paris	C1	text
+Niveau d'anglais	Débutant|Intermédiaire|Courant|Bilingue	Paris	Courant	radio
+Nivel de inglés	Básico|Intermedio|Avanzado|Nativo	Madrid	Avanzado	radio
+Livello di inglese	A2|B1|B2|C1|C2	Milano	C1	radio
+Niveau Engels		Utrecht	C1	text
+Hur bra är din engelska?		Stockholm	C1	text
+Hvor godt taler du engelsk?		Aarhus	C1	text
+Poziom języka angielskiego	A2|B1|B2|C1|C2	Kraków	C1	radio
+Nivel de limba engleză	Începător|Mediu|Avansat	Cluj-Napoca	Avansat	radio
+Nível de inglês	Básico|Intermédio|Avançado|Nativo	Porto	Avançado	radio
+Parlez-vous français couramment ?	Oui|Non	Paris	Non	radio
+Comment avez-vous connu notre entreprise ?	LinkedIn|Indeed|Autre	Paris	LinkedIn	radio
+¿Cómo te enteraste de esta oferta?	LinkedIn|InfoJobs|Otro	Madrid	LinkedIn	radio
+Come hai conosciuto la nostra azienda?	LinkedIn|Sito web|Altro	Milano	LinkedIn	radio
+Hoe ben je bij ons terechtgekomen?	LinkedIn|Indeed|Anders	Utrecht	LinkedIn	radio
+Hur hittade du den här tjänsten?	LinkedIn|Platsbanken|Annat	Stockholm	LinkedIn	radio
+Hvor så du stillingen?	LinkedIn|Jobindex|Andet	Aarhus	LinkedIn	radio
+Hvor hørte du om stillingen?	LinkedIn|Finn.no|Annet	Oslo	LinkedIn	radio
+Skąd dowiedziałeś się o tej ofercie?	LinkedIn|Pracuj.pl|Inne	Kraków	LinkedIn	radio
+De unde ai aflat despre acest post?	LinkedIn|eJobs|Altele	Cluj-Napoca	LinkedIn	radio
+Como soubeste desta vaga?	LinkedIn|Net-Empregos|Outro	Porto	LinkedIn	radio
+Quel type de contrat recherchez-vous ?	CDI|CDD|Freelance|Stage	Paris	CDI	radio
+¿Qué tipo de contrato buscas?	Indefinido|Temporal|Freelance	Madrid	Indefinido	radio
+Che tipo di contratto cerchi?	Tempo indeterminato|Tempo determinato|Partita IVA	Milano	Tempo indeterminato	radio
+J'accepte la politique de confidentialité		Paris	true	checkbox
+Acepto la política de privacidad		Madrid	true	checkbox
+Accetto l'informativa sulla privacy		Milano	true	checkbox
+Wyrażam zgodę na przetwarzanie moich danych osobowych		Kraków	true	checkbox
+Sunt de acord cu prelucrarea datelor cu caracter personal		Cluj-Napoca	true	checkbox
+Jag godkänner behandlingen av mina personuppgifter		Stockholm	true	checkbox
+Souhaitez-vous recevoir notre newsletter ?	Oui|Non	Paris	-	radio
+Êtes-vous prêt à déménager ?	Oui|Non	Lyon	Oui	radio
+¿Estás dispuesto a mudarte?	Sí|No	Madrid	Sí	radio
+Ben je bereid te verhuizen?	Ja|Nee	Utrecht	Ja	radio
+Avez-vous le permis de conduire ?	Oui|Non	Paris	Oui	radio
+Combien d'années d'expérience avez-vous ?		Paris	8	text
+¿Cuántos años de experiencia tienes?		Madrid	8	text
+Hoeveel jaar werkervaring heb je?		Utrecht	8	text
+Pourquoi voulez-vous nous rejoindre ?		Paris	-	text
+¿Cuántos años de experiencia tienes con Kafka?		Madrid	-	text
+# second round, written after the rules
+Do you currently have valid authorization to work in Germany?	Yes|No	Berlin	Yes	radio
+Are you legally eligible for employment in the Netherlands?	Yes|No	Amsterdam	Yes	radio
+Would our company need to sponsor you?	Yes|No	Berlin	No	radio
+Would our company need to sponsor you?	Yes|No	New York	Yes	radio
+Please indicate your right-to-work status	Citizen/PR|Holding a work visa|Requires sponsorship	Sydney	Requires sponsorship	radio
+Work eligibility	I am eligible to work in the EU without a visa|I will need a visa to work in the EU	Berlin	I am eligible to work in the EU without a visa	radio
+Do you need relocation or visa support?	No support needed|Visa support|Relocation support|Both	Amsterdam	-	radio
+Do you possess an EU work permit or EU citizenship?	Yes|No	Vienna	Yes	radio
+What passport(s) do you hold?		Berlin	German	text
+Can you legally work in Switzerland?	Yes|No	Zurich	Yes	radio
+Can you work in the UK without us having to sponsor a visa?	Yes|No	London	No	radio
+Is your work permit limited in time?	Yes|No	Berlin	-	radio
+How would you describe your work authorization in Canada?	I am a citizen or permanent resident|I have an open work permit|I do not have work authorization	Toronto	I do not have work authorization	radio
+Do you now have, or will you need later, a visa to work in France?	Yes|No	Paris	No	radio
+We expect everybody in the Munich office on Tuesdays and Thursdays. Is this possible for you?	Yes|No	Munich	Yes	radio
+Working model: 60% office, 40% home. Agreed?	Yes|No	Berlin	Yes	radio
+Working model: 80% office, 20% home. Agreed?	Yes|No	Berlin	No	radio
+Would you be open to working from our Cologne office most of the week?	Yes|No	Cologne	Yes	radio
+The role requires being on site full time. Is this something you can commit to?	Yes|No	Berlin	-	radio
+Are you available for regular meetings in Zurich?	Yes|No	Zurich	-	radio
+This position is not remote. Do you live in or near Hamburg?	Yes|No	Hamburg	No	radio
+Do you live close to Berlin or are you ready to move there?	Yes|No	Berlin	Yes	radio
+Do you live close to Leipzig or are you ready to move there?	Yes|No	Leipzig	Yes	radio
+What is your preferred way of working?	Remote|Hybrid|On site	Berlin	Remote	radio
+This is a fixed-term contract of 12 months. Is that acceptable?	Yes|No	Berlin	-	radio
+Are you able to work 40 hours per week?	Yes|No	Berlin	Yes	radio
+Are you able to work 40 hours per week and occasionally at weekends?	Yes|No	Berlin	-	radio
+Are you available for a 32-hour week?	Yes|No	Berlin	-	radio
+Would you work as a freelancer or as an employee?	Freelancer|Employee	Berlin	Employee	radio
+We offer only B2B contracts for this position. OK for you?	Yes|No	Warsaw	No	radio
+Are you prepared to travel to clients about 20% of your time?	Yes|No	Berlin	Yes	radio
+Are you prepared to travel internationally 50% of your time?	Yes|No	Berlin	No	radio
+Date you could join us		Berlin	1 April 2027	text
+From when are you available?		Berlin	*2027	text
+How much notice do you have to give?		Berlin	3 months	text
+Notice you need to give your current employer	Less than a month|1-2 months|3 months or more	Berlin	3 months or more	radio
+Target salary (EUR, gross, yearly)		Berlin	75000	text
+What would you like to earn?		Berlin	75000*	text
+What is your current compensation?		Berlin	-	text
+Hourly rate		Berlin	-	text
+What brought you to our job ad?	Job board|LinkedIn|A friend|Other	Berlin	LinkedIn	radio
+Which platform did you use to find us?	Indeed|LinkedIn|StepStone	Berlin	LinkedIn	radio
+Did an employee refer you?	Yes|No	Berlin	No	radio
+Name of the employee who referred you		Berlin	N/A	text
+Did you ever apply for a job with us?	Yes|No	Berlin	-	radio
+Have you ever been on our payroll?	Yes|No	Berlin	No	radio
+Were you ever an intern at Widget Works?	Yes|No	Berlin	No	radio
+Name your last three employers and your role there		Berlin	Beispiel Software GmbH, *	text
+Any family ties to our staff?	Yes|No	Berlin	No	radio
+Does your spouse or another relative work for one of our competitors?	Yes|No	Berlin	-	radio
+Are you subject to any restrictive agreements such as a non-solicitation clause?	Yes|No	Berlin	No	radio
+Do you currently have any other paid employment that you intend to continue?	Yes|No	Berlin	No	radio
+Please rate your spoken English	A1-A2|B1-B2|C1-C2	Berlin	C1-C2	radio
+How well do you speak German?	Not at all|Basic|Good|Fluent|Mother tongue	Berlin	Mother tongue	radio
+Is your English good enough to work in an international team?	Yes|No	Berlin	Yes	radio
+Do you speak Dutch at a professional level?	Yes|No	Amsterdam	No	radio
+Do you speak some Dutch?	Yes|No	Amsterdam	-	radio
+Highest academic qualification	Bachelor|Master|PhD|None	Berlin	Master	radio
+In what subject is your degree?		Berlin	Computer Science	text
+Where did you study?		Berlin	Universität Beispielstadt	text
+Overall years in software development	<2|2-5|5-10|>10	Berlin	5-10	radio
+How long have you worked with TypeScript?	<1 year|1-3 years|3-5 years|>5 years	Berlin	3-5 years	radio
+Do you know Terraform?	Yes|No	Berlin	Yes	radio
+Do you know Ansible?	Yes|No	Berlin	-	radio
+Do you have hands-on experience with container technologies?	Yes|No	Berlin	Yes	radio
+Are you of legal age?	Yes|No	Berlin	Yes	radio
+Are you 21 or older?	Yes|No	Berlin	Yes	radio
+I certify that everything I have stated here is accurate	Yes|No	Berlin	Yes	radio
+I have taken note of the data protection information		Berlin	Yes	text
+Do you accept that we store your documents for the duration of the application process?	Yes|No	Berlin	Yes	radio
+May we store your documents for two years to contact you about suitable openings?	Yes|No	Berlin	Yes	radio
+Preferred start	As soon as possible|In 1-3 months|In more than 3 months	Berlin	In more than 3 months	radio
+Emergency contact name		Berlin	-	text
+Do you need any adjustments for the interview?		London	-	text
+Are you a veteran?	Yes|No	New York	-	radio
+Êtes-vous mobile en Île-de-France ?	Oui|Non	Paris	-	radio
+Votre situation actuelle	En poste|En recherche d'emploi|Étudiant	Paris	En poste	radio
+Delai de préavis	1 mois|2 mois|3 mois	Paris	3 mois	radio
+Rémunération souhaitée (K€ brut annuel)		Paris	-	text
+Type de contrat souhaité	CDI|CDD|Alternance	Paris	CDI	radio
+¿Tienes permiso de trabajo válido en la UE?	Sí|No	Barcelona	Sí	radio
+¿Desde cuándo estarías disponible?		Barcelona	*2027	text
+¿Cuál es tu nivel de inglés?	A1|A2|B1|B2|C1|C2	Barcelona	C1	radio
+¿Dónde vives actualmente?		Barcelona	Berlin, *	text
+In che data potresti iniziare?		Torino	*2027	text
+Retribuzione annua lorda desiderata		Torino	75000*	text
+Sei disponibile a trasferirti?	Sì|No	Torino	Sì	radio
+Wat zijn je salariswensen?		Rotterdam	75000*	text
+Spreek je vloeiend Nederlands?	Ja|Nee	Rotterdam	Nee	radio
+Kun je per direct beginnen?	Ja|Nee	Rotterdam	-	radio
+Var hittade du annonsen?	LinkedIn|Blocket|Annat	Göteborg	LinkedIn	radio
+När har du möjlighet att börja?		Göteborg	*2027	text/de
+Talar du flytande svenska?	Ja|Nej	Göteborg	Nej	radio
+Hvad er dit opsigelsesvarsel?	Ingen|1 måned|3 måneder	Aarhus	3 måneder	radio
+Kan du tale dansk?	Ja|Nej	Aarhus	-	radio
+Når kan du tiltre?		Bergen	*2027	text
+Jakie są Twoje oczekiwania finansowe (brutto)?		Wrocław	75000*	text
+Znajomość języka angielskiego	podstawowa|średnia|zaawansowana	Wrocław	zaawansowana	radio
+Când poți începe?		București	*2027	text
+Ce pretenții salariale ai?		București	75000*	text
+Qual é a sua disponibilidade para começar?		Lisboa	*2027	text
+Tens carta de condução?	Sim|Não	Lisboa	Sim	radio
+# third round, written after the second
+If hired, would you be able to provide proof of your legal right to work in Germany?	Yes|No	Berlin	Yes	radio
+Is there anything that would prevent you from working in Germany legally?	Yes|No	Berlin	-	radio
+Do you have an unrestricted work permit for Austria?	Yes|No	Vienna	Yes	radio
+We are unable to provide visa sponsorship. Do you need one to work in Spain?	Yes|No	Madrid	No	radio
+Visa sponsorship is not available for this role. Do you understand and accept this?	Yes|No	Berlin	-	radio
+Current immigration status	Citizen|Permanent resident|Temporary visa holder|Other	Berlin	Citizen	radio
+Work authorization status in Germany	EU citizen|Blue Card|Other residence permit|No permit yet	Berlin	EU citizen	radio
+Which describes you best?	I'm authorized to work in the U.S. for any employer|I'm authorized to work for my current employer only|I require sponsorship to work in the U.S.	Seattle	I require sponsorship to work in the U.S.	radio
+Do you have or are you eligible for an EU work permit?	Yes|No	Paris	Yes	radio
+Are you a UK resident?	Yes|No	London	No	radio
+Are you currently residing in the Netherlands or would you relocate at your own cost?	Yes|No	Amsterdam	-	radio
+Are you located in one of these countries: Germany, Austria, Switzerland?	Yes|No	Remote	Yes	radio
+Are you located in one of these countries: France, Spain, Italy?	Yes|No	Remote	No	radio
+Please select your country	Austria|Belgium|Germany|Spain	Remote	Germany	radio
+Which country will you be working from?	Austria|Belgium|Germany|Spain	Remote	Germany	radio
+Where will you be based while working for us?		Remote	Berlin, Germany	text
+City & country of residence		Vienna	Berlin, Germany	text
+Where are you joining us from?		Remote	-	text
+Our office is in Lisbon. Would you move here?	Yes|No	Lisbon	Yes	radio
+The job is in Lisbon and we do not offer remote work. Are you aware of this and still interested?	Yes|No	Lisbon	-	radio
+We ask our team to come in twice a week. OK?	Yes|No	Berlin	Yes	radio
+3 days on site, 2 days from home - does that match your expectations?	Yes|No	Berlin	Yes	radio
+How many days can you work on site per week?	0|1-2|3-4|5	Berlin	3-4	radio
+Is 100% on-site work possible for you?	Yes|No	Berlin	No	radio
+Are you able to commute to Potsdam on a daily basis?	Yes|No	Potsdam	No	radio
+Would you be able to attend onboarding in person in our Munich office for one week?	Yes|No	Munich	-	radio
+Bist du bereit, 2-3 Tage pro Woche in unser Büro nach Köln zu kommen?	Ja|Nein	Köln	Ja	radio/de
+Ist es für dich in Ordnung, vollständig vor Ort zu arbeiten?	Ja|Nein	Berlin	Nein	radio/de
+Wie oft möchtest du im Homeoffice arbeiten?		Berlin	-	text/de
+Kannst du dir vorstellen, nach Leipzig umzuziehen?	Ja|Nein	Leipzig	Ja	radio
+Suchst du eine Vollzeit- oder Teilzeitstelle?	Vollzeit|Teilzeit|Beides	Berlin	Vollzeit	radio
+Bist du an einer Festanstellung interessiert?	Ja|Nein	Berlin	Ja	radio
+Kommt für dich auch eine Teilzeitstelle infrage?	Ja|Nein	Berlin	Nein	radio/de
+Benötigst du ein Visum, um in Deutschland zu arbeiten?	Ja|Nein	Berlin	Nein	radio/de
+Besitzt du eine gültige Arbeitserlaubnis für die Schweiz?	Ja|Nein	Zürich	Ja	radio/de
+Wie ist dein Aufenthaltsstatus?	EU-Bürger|Blaue Karte|Aufenthaltserlaubnis|Kein Status	Berlin	EU-Bürger	radio
+Staatsbürgerschaft		Berlin	Deutsch	text/de
+Kündigungsfrist	keine|4 Wochen|3 Monate|6 Monate	Berlin	3 Monate	radio/de
+Ab wann bist du verfügbar?		Berlin	01.04.2027	text/de
+Was sind deine Gehaltsvorstellungen (Jahresbrutto)?		Berlin	75000*	text
+Wie gut ist dein Deutsch?	A1-B1|B2|C1|C2/Muttersprache	Berlin	C2/Muttersprache	radio
+Hast du Berufserfahrung mit Kubernetes?	Ja|Nein	Berlin	Ja	radio
+Wie viele Jahre Berufserfahrung bringst du mit?	0-2|3-5|6-10|mehr als 10	Berlin	6-10	radio
+Hast du ein abgeschlossenes Studium?	Ja|Nein	Berlin	Ja	radio
+Hast du schon einmal bei uns gearbeitet?	Ja|Nein	Berlin	Nein	radio
+Sind Familienmitglieder von dir bei uns beschäftigt?	Ja|Nein	Berlin	Nein	radio/de
+Wie hast du von der Stelle erfahren?	LinkedIn|StepStone|Empfehlung|Sonstiges	Berlin	LinkedIn	radio
+Hast du Vorstrafen?	Ja|Nein	Berlin	-	radio
+Hast du einen Führerschein Klasse B?	Ja|Nein	Berlin	Ja	radio/de
+Bist du mindestens 18 Jahre alt?	Ja|Nein	Berlin	Ja	radio
+Darf das Vorstellungsgespräch aufgezeichnet werden?	Ja|Nein	Berlin	Ja	radio/de
+Dürfen wir deine Unterlagen für andere Stellen berücksichtigen?	Ja|Nein	Berlin	Ja	radio/de
+Gibt es ein Wettbewerbsverbot aus einem früheren Arbeitsverhältnis?	Ja|Nein	Berlin	Nein	radio/de
+Are you or have you ever been an employee or contractor of Widget Works?	Yes, currently|Yes, in the past|No	Berlin	No	radio
+Have you ever worked for PwC, KPMG, EY or Deloitte?	Yes|No	Berlin	No	radio
+Have you worked for one of our competitors?	Yes|No	Berlin	-	radio
+Have you worked at a startup?	Yes|No	Berlin	-	radio
+What's the name of the company you work for?		Berlin	Beispiel Software GmbH	text
+What do you do at the moment?		Berlin	-	text
+Job title in your current role		Berlin	Senior Software Engineer	text
+Who is your line manager?		Berlin	-	text
+How soon can you join after an offer?	Immediately|Within 1 month|Within 2 months|3 months or more	Berlin	3 months or more	radio
+Do you have a notice period of more than 2 months?	Yes|No	Berlin	Yes	radio
+Can you start on 1 May 2027?	Yes|No	Berlin	Yes	radio
+Can you start on 1 February 2027?	Yes|No	Berlin	No	radio
+Can you start immediately?	Yes|No	Berlin	No	radio
+Our budget for this role is 70,000 EUR. Does this fit your expectations?	Yes|No	Berlin	-	radio
+Minimum acceptable salary		Berlin	-	text
+Salary expectations per month (gross, EUR)		Berlin	6250	text
+Expected salary range	50-60k|60-70k|70-80k|80k+	Berlin	70-80k	radio
+Is your salary expectation negotiable?	Yes|No	Berlin	-	radio
+Overall proficiency in English	Elementary|Limited working|Professional working|Full professional|Native or bilingual	Berlin	Full professional	radio
+Which languages do you speak fluently?	German|English|French|Spanish	Berlin	German; English	checkbox_group
+Are you comfortable presenting in English?	Yes|No	Berlin	Yes	radio
+Is German your native language?	Yes|No	Berlin	Yes	radio
+Is English your native language?	Yes|No	London	No	radio
+Degree level	Associate|Bachelor|Master|Doctorate	Berlin	Master	radio
+Have you obtained a master's degree?	Yes|No	Berlin	Yes	radio
+Final grade of your last degree		Berlin	1.7*	text
+Year you completed your highest degree		Berlin	2018	text
+Do you have at least three years of professional experience?	Yes|No	Berlin	Yes	radio
+Do you have at least three years of professional experience with Rust?	Yes|No	Berlin	-	radio
+Do you have at least three years of professional experience with Go?	Yes|No	Berlin	Yes	radio
+Rate your Go skills from 1 to 5	1|2|3|4|5	Berlin	-	radio
+Have you used Terraform in production?	Yes|No	Berlin	-	radio
+Which databases have you worked with?	PostgreSQL|MySQL|MongoDB|None	Berlin	PostgreSQL	checkbox_group
+Which cloud providers have you used?	AWS|Azure|GCP|None of these	Berlin	AWS	checkbox_group
+Do you have experience in the automotive industry?	Yes|No	Berlin	-	radio
+Have you managed a team before?	Yes|No	Berlin	-	radio
+Consent to processing of personal data	I consent|I do not consent	Berlin	I consent	radio
+I confirm that I have read the applicant privacy statement.	Confirm	Berlin	Confirm	combobox
+Permission to keep my data for 12 months for other vacancies	Yes|No	Berlin	Yes	radio
+I allow the company to share my data with third parties for marketing	Yes|No	Berlin	-	radio
+Are you open to being contacted by WhatsApp?	Yes|No	Berlin	-	radio
+I understand that this position is not eligible for visa sponsorship	I understand	Berlin	-	combobox
+Submitting this form does not create an employment contract.	OK	Berlin	OK	combobox
+Would you agree to a criminal background check?	Yes|No	Berlin	Yes	radio
+Would you agree to a drug screening?	Yes|No	Berlin	-	radio
+Have you signed an agreement that keeps you from working for competitors?	Yes|No	Berlin	No	radio
+Does a family member work for a government?	Yes|No	Berlin	No	radio
+Are you a politically exposed person?	Yes|No	Berlin	No	radio
+Will you keep your current business running next to this job?	Yes|No	Berlin	No	radio
+How should we contact you?	Email|Phone|SMS	Berlin	Email	radio
+Is there anything else you would like us to know?		Berlin	-	text
+What is 3 + 4?		Berlin	-	text
+Link to your best project		Berlin	-	text
+# fourth round, written after both halves were read
+Do you hold the legal right to live and work in Ireland?	Yes|No	Dublin	Yes	radio
+Will you ever require our help to get a visa for this job?	Yes|No	London	Yes	radio
+Visa requirement	Not required|Required	Berlin	Not required	radio
+Visa requirement	Not required|Required	London	Required	radio
+Are you entitled to work in the EU for an unlimited period?	Yes|No	Berlin	Yes	radio
+Sponsorship	I need sponsorship|I don't need sponsorship	Toronto	I need sponsorship	radio
+What is your employment eligibility in the U.S.?	Citizen|Green card|H1B|Need sponsorship	Austin	Need sponsorship	radio
+Do you have a Swiss work permit or are you an EU/EFTA citizen?	Yes|No	Zurich	Yes	radio
+Will you need a visa for business trips to the US?	Yes|No	Berlin	-	radio
+Which of the following applies to your right to work in Germany?	German citizen|EU/EEA citizen|Non-EU with permit|Non-EU without permit	Berlin	German citizen	radio
+Do you permanently live in Germany?	Yes|No	Berlin	Yes	radio
+What's your current city?		Berlin	Berlin	text
+Please state the city and country you're currently in		Remote	Berlin, Germany	text
+In what country are you a tax resident?		Remote	-	text
+Select your region	DACH|Nordics|UK & Ireland|Southern Europe	Remote	DACH	radio
+Can you overlap at least 4 hours with CET?	Yes|No	Remote	Yes	radio
+Can you overlap at least 4 hours with PST?	Yes|No	Remote	-	radio
+Are you comfortable working in the office from Monday to Friday?	Yes|No	Berlin	No	radio
+Are you comfortable working in the office Monday and Wednesday?	Yes|No	Berlin	Yes	radio
+Are you happy to be in the office three times a week, sometimes four?	Yes|No	Berlin	-	radio
+Is a hybrid model with 50% presence fine for you?	Yes|No	Berlin	Yes	radio
+This is a remote role. Do you have a quiet place to work?	Yes|No	Remote	-	radio
+Do you prefer to work remotely or on site?	Remotely|On site|No preference	Berlin	Remotely	radio
+Are you able to relocate within 2 months?	Yes|No	Munich	-	radio
+Are you already living in Munich or willing to relocate before you start?	Yes|No	Munich	Yes	radio
+Which of our offices would you like to join?	Berlin|Hamburg|Munich	Berlin; Hamburg; Munich	Berlin	radio
+Which of our offices would you like to join?	New York|London|Paris	New York; London; Paris	Paris	radio
+Notice period (in weeks)		Berlin	13	text
+Notice period in months		Berlin	3	text
+When would be your first possible working day?		Berlin	1 April 2027	text
+Are you available to start in April 2027?	Yes|No	Berlin	Yes	radio
+Are you available to start within four weeks?	Yes|No	Berlin	No	radio
+Available immediately?	Yes|No	Berlin	No	radio
+Please state your gross yearly salary expectations in euros		Berlin	75000	text
+Expected annual base (EUR)		Berlin	75000	text
+Is a yearly salary of 80,000 EUR okay for you?	Yes|No	Berlin	-	radio
+Previous employer		Berlin	Muster IT AG	text
+Your current role		Berlin	Senior Software Engineer	text
+How long have you been in your current role?	<1 year|1-2 years|3-5 years|>5 years	Berlin	3-5 years	radio
+Have you worked for the Widget Works group in the last five years?	Yes|No	Berlin	No	radio
+Are you applying as an internal candidate?	Yes|No	Berlin	No	radio
+Has anyone at Widget Works recommended you?	Yes|No	Berlin	No	radio
+Were you contacted by one of our recruiters?	Yes|No	Berlin	-	radio
+Is a member of your household employed with us?	Yes|No	Berlin	No	radio
+Do you have a conflict of interest with our company?	Yes|No	Berlin	-	radio
+Are there any contractual restrictions that could prevent you from joining us?	Yes|No	Berlin	No	radio
+Do you currently serve on any boards?	Yes|No	Berlin	No	radio
+Do you do any freelance work on the side?	Yes|No	Berlin	No	radio
+Are you fine with an AI notetaker joining the interview?	Yes|No	Berlin	Yes	radio
+Are you comfortable providing two references?	Yes|No	Berlin	Yes	radio
+Employment screening is part of our process. Do you consent?	Yes|No	Berlin	Yes	radio
+Do you currently have an active security clearance, and if so, at which level?		Berlin	No	text
+Have you completed your national service?	Yes|No|Not applicable	Singapore	Not applicable	radio
+Would you accept a permanent contract with a six-month probation period?	Yes|No	Berlin	-	radio
+Do you want to work as an employee or on a freelance basis?	Employee|Freelance basis	Berlin	Employee	radio
+Level of English (CEFR)	A1|A2|B1|B2|C1|C2	Berlin	C1	radio
+Are you a native German speaker?	Yes|No	Berlin	Yes	radio
+Do you speak and write English at C1 level or above?	Yes|No	Berlin	Yes	radio
+Do you speak and write English at C2 level?	Yes|No	Berlin	No	radio
+Can you hold a conversation in Italian?	Yes|No	Milan	-	radio
+What degree do you have?		Berlin	Master, Computer Science	text
+Name of institution and degree		Berlin	-	text
+Did you complete vocational training?	Yes|No	Berlin	-	radio
+How many years of experience do you have as a software engineer?	0-2|3-5|6-8|9+	Berlin	6-8	radio
+How many years have you been working with Python professionally?		Berlin	-	text
+How much experience do you have with AWS?	None|1-2 years|3+ years	Berlin	3+ years	radio
+Do you have practical experience with CI/CD pipelines?	Yes|No	Berlin	Yes	radio
+Do you have experience with Java or Kotlin?	Yes|No	Berlin	-	radio
+Which of the following languages can you program in?	Go|Java|Python|Ruby	Berlin	Go; Python	checkbox_group
+Have you led technical projects?	Yes|No	Berlin	-	radio
+Are you at least 16?	Yes|No	Berlin	Yes	radio
+Date of birth		Berlin	1990-05-17	text
+Marital status	Single|Married|Other	Berlin	-	radio
+Do you have any disabilities?	Yes|No|Prefer not to say	Berlin	Prefer not to say	radio
+I acknowledge the data privacy statement and agree to the storage of my data for this application	I agree	Berlin	I agree	combobox
+Do you want to be considered for similar positions?	Yes|No	Berlin	Yes	radio
+I agree to the code of conduct	I agree	Berlin	-	combobox
+Please confirm you are not using AI to complete this application	Confirm	Berlin	-	combobox
+I hereby confirm the correctness of my information.	I confirm	Berlin	I confirm	combobox
+Où habitez-vous actuellement ?		Lille	Berlin, *	text
+Quelle est votre disponibilité ?		Lille	*2027	text
+Disposez-vous d'un permis de travail valide en France ?	Oui|Non	Lille	Oui	radio
+Quel est votre salaire souhaité ?		Lille	75000*	text
+Avez-vous déjà travaillé chez Widget Works ?	Oui|Non	Lille	Non	radio
+Avez-vous plus de 18 ans ?	Oui|Non	Lille	Oui	radio
+¿Tienes carné de conducir?	Sí|No	Sevilla	Sí	radio
+Salario bruto anual deseado		Sevilla	75000*	text
+¿Has trabajado antes en Widget Works?	Sí|No	Sevilla	No	radio
+Nivel de español	Básico|Intermedio|Avanzado|Nativo	Sevilla	-	radio
+Qual è il tuo livello di tedesco?		Bologna	Native	text
+Hai già lavorato per Widget Works?	Sì|No	Bologna	No	radio
+Hoe heb je ons gevonden?	LinkedIn|Google|Anders	Leiden	LinkedIn	radio
+Heb je een rijbewijs?	Ja|Nee	Leiden	Ja	radio
+Heb je eerder bij Widget Works gewerkt?	Ja|Nee	Leiden	Nee	radio
+Vilken är din uppsägningstid?		Malmö	3 *	text/de
+Har du körkort?	Ja|Nej	Malmö	Ja	radio/de
+Hvad er din lønforventning?		Odense	75000*	text
+Hvilke sprog taler du?		Odense	German*	text
+Har du førerkort?	Ja|Nei	Stavanger	Ja	radio
+Miejsce zamieszkania		Łódź	Berlin, *	text
+Od kiedy jesteś dostępny?		Łódź	*2027	text
+Localitatea de reședință		Iași	Berlin	text
+Nivelul de engleză		Iași	C1	text
+Local de residência		Braga	Berlin, *	text
+Há quanto tempo trabalhas com Python?		Braga	-	text
+# fifth round: the long sentences real forms use
+Are you currently eligible to work for any employer in the country to which you are applying, without the need for sponsorship?	Yes|No	Berlin, Germany	Yes	radio
+Are you currently eligible to work for any employer in the country to which you are applying, without the need for sponsorship?	Yes|No	Chicago, IL	No	radio
+Will you now, or in the future, require the company to commence (“sponsor”) an immigration case in order to employ you?	Yes|No	Munich	No	radio
+Do you have the necessary work authorization for the location of this role?	Yes|No	London	No	radio
+Can you provide documentation verifying your identity and eligibility to work in Germany?	Yes|No	Berlin	Yes	radio
+At the time of applying, do you have the right to work in the UK? (e.g. British citizen, settled status, visa)	Yes|No	London	No	radio
+What is your current work authorization status in the EU? Please select the option that fits best.	I am a citizen of an EU member state|I have a residence permit that allows me to work|I need sponsorship|Other	Amsterdam	I am a citizen of an EU member state	radio
+Please select your work authorization status for the country in which this role is based	Authorized - no sponsorship needed now or in the future|Authorized - sponsorship needed in the future|Not authorized - sponsorship needed	Lisbon	Authorized - no sponsorship needed now or in the future	radio
+Please select your work authorization status for the country in which this role is based	Authorized - no sponsorship needed now or in the future|Authorized - sponsorship needed in the future|Not authorized - sponsorship needed	Toronto	Not authorized - sponsorship needed	radio
+Do you have full working rights in Australia?	Yes, I am a citizen or PR|Yes, I hold a visa with full working rights|No, I require sponsorship	Sydney	No, I require sponsorship	radio
+We are only able to hire people who live in Germany. Do you currently reside in Germany?	Yes|No	Remote, Germany	Yes	radio
+This role can be performed from Germany, Poland or Spain. Which country will you work from?	Germany|Poland|Spain|None of these	Remote	Germany	radio
+For this position, we can only consider candidates based in the UK. Are you based in the UK?	Yes|No	Remote UK	No	radio
+Our working language is English, and you will need to speak it fluently. Are you comfortable with that?	Yes|No	Berlin	Yes	radio
+You will need business fluent German for this job. Is that the case?	Yes|No	Berlin	Yes	radio
+You will need business fluent French for this job. Is that the case?	Yes|No	Paris	No	radio
+As we are a hybrid company, we ask that everyone spends at least 40% of their week in the office. Does this suit you?	Yes|No	Berlin	Yes	radio
+Our team works from our Berlin office 4 days per week and remotely on Fridays. Are you able to commit to this schedule?	Yes|No	Berlin	No	radio
+We have a hybrid setup: Tuesdays, Wednesdays and Thursdays are office days. Can you make it work?	Yes|No	Berlin	Yes	radio
+This position requires you to be on site at our Hamburg location two to three days each week. Are you comfortable with this?	Yes|No	Hamburg	Yes	radio
+Do you live within a commutable distance from our Berlin office, or would you be willing to relocate before your start date?	Yes|No	Berlin	Yes	radio
+We do not offer relocation packages. Are you already based in the Vienna area?	Yes|No	Vienna	No	radio
+Please confirm you can attend our office in Munich twice a month for team days.	Yes|No	Munich	Yes	radio
+Are you happy to travel to customer sites in Germany up to one day per week?	Yes|No	Berlin	Yes	radio
+This role involves up to 25% travel within Europe. Are you comfortable with this?	Yes|No	Berlin	Yes	radio
+This role involves up to 50% travel within Europe. Are you comfortable with this?	Yes|No	Berlin	No	radio
+How much travel are you open to?	None|Up to 10%|Up to 25%|Up to 50%	Berlin	Up to 25%	radio
+If offered the job, when would you be able to start?		Berlin	*2027	text
+If successful in your application, how much notice would you need to give?		Berlin	3 months	text
+What is the length of your notice period (please include any garden leave)?		Berlin	3 months	text
+Please let us know your salary expectations for this role (gross per year, in EUR).		Berlin	75000	text
+What gross annual salary are you looking for?		Berlin	75000*	text
+What are your base salary expectations for this position? Please provide a specific number rather than a range.		Berlin	75000*	text
+Where did you first see this vacancy advertised?	LinkedIn|Indeed|Company careers page|Referral|Other	Berlin	LinkedIn	radio
+Who referred you to this role? If nobody did, please write "none".		Berlin	none	text
+Have you previously interviewed with us or worked for any of our subsidiaries?	Yes|No	Berlin	-	radio
+Are you, or have you ever been, employed by us or one of our group companies?	Yes|No	Berlin	No	radio
+Have you worked at any of the following firms in the past two years: Alpha Audit, Beta Consulting, Gamma Partners?	Yes|No	Berlin	No	radio
+Do you have any immediate family members or household members currently employed by our organization?	Yes|No	Berlin	No	radio
+To your knowledge, is anyone in your family or are any of your close friends working for us?	Yes|No	Berlin	No	radio
+Are you related by blood or marriage to anyone employed by the company?	Yes|No	Berlin	No	radio
+Do you have any commitments to another employer which might affect your employment with us?	Yes|No	Berlin	-	radio
+Are you currently bound by any agreement (e.g. non-compete, non-solicitation, confidentiality) that would restrict your ability to perform the duties of this job?	Yes|No	Berlin	No	radio
+Our interviews are recorded and transcribed with an AI tool so that our interviewers can focus on you. Is that OK with you?	Yes|No	Berlin	Yes	radio
+As a condition of employment, you will be asked to complete a background check. Are you willing to do so?	Yes|No	Berlin	Yes	radio
+As a condition of employment, you will be asked to complete a background check and a pre-employment drug test. Are you willing to do so?	Yes|No	Berlin	-	radio
+Is this your desired employment type: full-time, permanent?	Yes|No	Berlin	Yes	radio
+We are hiring for a permanent position only, not for contractors. Is this what you are looking for?	Yes|No	Berlin	Yes	radio
+This is a 6-month contract to cover parental leave. Is this suitable for you?	Yes|No	Berlin	-	radio
+Are you open to a contract-to-hire arrangement?	Yes|No	Berlin	-	radio
+What is your highest completed level of education?	Secondary school|Bachelor's degree|Master's degree|PhD	Berlin	Master's degree	radio
+Do you have a Bachelor's degree in Computer Science or equivalent practical experience?	Yes|No	Berlin	Yes	radio
+Which university did you graduate from, and in which year?		Berlin	Universität Beispielstadt*	text
+How many years of full-time professional work experience do you have (excluding internships)?	0-1|2-4|5-7|8+	Berlin	8+	radio
+How many years of professional software development experience do you have?	Less than 3|3-5|6-9|10 or more	Berlin	6-9	radio
+How many years of hands-on experience do you have with Kubernetes in a production environment?	0|1-2|3-5|5+	Berlin	3-5	radio
+Do you have at least 5 years of experience as a software engineer building backend systems in Go?	Yes|No	Berlin	-	radio
+Do you have professional experience with either Go or Rust?	Yes|No	Berlin	Yes	radio
+Have you worked with PostgreSQL or a comparable relational database?	Yes|No	Berlin	Yes	radio
+Which cloud provider do you have the most experience with?	AWS|Azure|GCP|Other	Berlin	-	radio
+Please select all programming languages you are proficient in	Go|Python|Java|C++|TypeScript	Berlin	Go; Python; TypeScript	checkbox_group
+Which of the following best describes your current employment situation?	Employed full-time|Employed part-time|Self-employed|Unemployed	Berlin	Employed full-time	radio
+I certify that the information contained in this application is true and complete, and I understand that any misrepresentation may be grounds for rejection.	I agree	Berlin	I agree	combobox
+By clicking "Submit", I consent to the processing of my personal data for the purpose of this application.	I consent	Berlin	I consent	combobox
+Do you consent to us keeping your application on file for 6 months so that we can contact you about other roles?	Yes|No	Berlin	Yes	radio
+I consent to receive recruiting text messages at the number I provided	Yes|No	Berlin	-	radio
+Please confirm that you have read our Candidate AI Policy and will follow it.	Confirm	Berlin	-	combobox
+We are an equal opportunity employer. Please read our statement.	Acknowledge	Berlin	Acknowledge	combobox
+Do you identify as a person with a disability?	Yes|No|I prefer not to answer	Berlin	I prefer not to answer	radio
+What are your preferred pronouns?	She/her|He/him|They/them|Prefer not to say	Berlin	He/him	radio
+Phone number (including country code)		Berlin	+49*	text
+Link to your GitHub, GitLab or similar profile		Berlin	https://github.com*	text
+LinkedIn profile URL (required)		Berlin	https://www.linkedin*	text
+Address line 1		Berlin	Beispielstr. 12	text
+Zip/Postal code		Berlin	10115	text
+Do you have reliable transportation to get to work?	Yes|No	Berlin	-	radio
+Are you able to work weekends if required?	Yes|No	Berlin	-	radio
+Would you take part in an on-call rotation?	Yes|No	Berlin	-	radio
+Are you comfortable with a take-home coding challenge?	Yes|No	Berlin	-	radio
+Have you ever been dismissed from a job?	Yes|No	Berlin	-	radio
+Do you smoke?	Yes|No	Berlin	-	radio
+What is your T-shirt size?	S|M|L	Berlin	-	radio
+Please describe your experience with distributed systems.		Berlin	-	text
+Have you read our values page?	Yes|No	Berlin	-	radio
+Are you a citizen, resident or national of a sanctioned country?	Yes|No	Berlin	-	radio
+Do you hold a Top Secret clearance?	Yes|No	Berlin	No	radio
+Are you able to obtain a government security clearance?	Yes|No	Berlin	-	radio
+Do you currently own your own business or hold directorships?	Yes|No	Berlin	-	radio
+Which shift do you prefer?	Morning|Evening|Night	Berlin	-	radio
+Are you based between US Mountain Time and Eastern European Time?	Yes|No	Remote	Yes	radio
+Are you based between Pacific Time and Eastern Time?	Yes|No	Remote	No	radio
+# sixth round: German forms, long and short
+Bist du berechtigt, in Deutschland zu arbeiten?	Ja|Nein	Berlin	Ja	radio
+Darfst du uneingeschränkt in der EU arbeiten?	Ja|Nein	Berlin	Ja	radio/de
+Liegt eine gültige Arbeits- und Aufenthaltserlaubnis für Deutschland vor?	Ja|Nein	Berlin	Ja	radio/de
+Benötigst du Unterstützung bei der Beantragung eines Visums?	Ja|Nein	Berlin	Nein	radio/de
+Arbeitserlaubnis	EU-Bürger/in|Arbeitserlaubnis vorhanden|Arbeitserlaubnis erforderlich	Berlin	EU-Bürger/in	radio
+Welche Staatsangehörigkeit hast du?		Berlin	Deutsch	text/de
+Bist du EU-Bürger?	Ja|Nein	Berlin	Ja	radio/de
+Wo wohnst du aktuell?		Berlin	Berlin*	text
+In welcher Stadt lebst du?		Berlin	Berlin*	text
+Aktueller Wohnort (Stadt, Land)		Berlin	Berlin, Germany	text
+Wohnst du in Berlin oder Umgebung?	Ja|Nein	Berlin	Ja	radio
+Wohnst du in München oder wärst du bereit umzuziehen?	Ja|Nein	München	Ja	radio/de
+Die Stelle ist in München. Wie sieht es bei dir aus?	Ich wohne bereits in München|Ich würde umziehen|Ich möchte nur remote arbeiten	München	Ich würde umziehen	radio/de
+Unser Büro ist in Stuttgart. Kannst du an 3 Tagen pro Woche vor Ort sein?	Ja|Nein	Stuttgart	Ja	radio/de
+Wir arbeiten hybrid mit zwei festen Bürotagen. Passt das für dich?	Ja|Nein	Berlin	Ja	radio/de
+Wir arbeiten an vier Tagen pro Woche im Büro. Passt das für dich?	Ja|Nein	Berlin	Nein	radio/de
+Wie viele Tage pro Woche kannst du ins Büro kommen?	1-2|3|4-5	Berlin	3	radio/de
+Bist du reisebereit?	Ja|Nein	Berlin	Ja	radio
+Wie hoch ist deine Reisebereitschaft?	keine|bis 10 %|bis 25 %|bis 50 %	Berlin	bis 25 %	radio
+Bist du bereit, bis zu 40 % deiner Arbeitszeit zu reisen?	Ja|Nein	Berlin	Nein	radio
+Frühestmöglicher Eintrittstermin		Berlin	01.04.2027	text/de
+Wann könntest du bei uns anfangen?		Berlin	01.04.2027	text/de
+Zu wann könntest du bei uns starten?	Sofort|In 1-2 Monaten|In 3 Monaten|Später	Berlin	-	radio/de
+Wie lange ist deine Kündigungsfrist?		Berlin	3 Monate	text/de
+Deine Gehaltsvorstellung (brutto/Jahr)		Berlin	75000*	text
+Was möchtest du im Jahr brutto verdienen?		Berlin	75000*	text/de
+Monatliches Wunschgehalt (brutto)		Berlin	6250*	text
+Gehaltsrahmen	50.000-60.000 €|60.000-70.000 €|70.000-80.000 €|über 80.000 €	Berlin	70.000-80.000 €	radio
+Wie bist du auf uns gekommen?	LinkedIn|Google|Freunde|Sonstiges	Berlin	LinkedIn	radio
+Über welchen Kanal hast du von uns erfahren?	LinkedIn|Google|Freunde|Sonstiges	Berlin	LinkedIn	radio
+Wurdest du von einem Mitarbeiter empfohlen?	Ja|Nein	Berlin	Nein	radio
+Name des Mitarbeiters, der dich empfohlen hat		Berlin	Nicht zutreffend	text
+Hast du dich bereits bei uns beworben?	Ja|Nein	Berlin	-	radio
+Warst du schon einmal bei Widget Works beschäftigt?	Ja|Nein	Berlin	Nein	radio/de
+Kennst du jemanden, der bei uns arbeitet?	Ja|Nein	Berlin	-	radio
+Bestehen verwandtschaftliche Beziehungen zu Mitarbeitenden unseres Unternehmens?	Ja|Nein	Berlin	Nein	radio
+Übst du eine Nebentätigkeit aus?	Ja|Nein	Berlin	Nein	radio/de
+Gibt es vertragliche Beschränkungen, die einer Tätigkeit bei uns entgegenstehen?	Ja|Nein	Berlin	Nein	radio/de
+Bist du mit einer Hintergrundprüfung einverstanden?	Ja|Nein	Berlin	Ja	radio/de
+Besitzt du eine Sicherheitsüberprüfung (Ü2)?	Ja|Nein	Berlin	Nein	radio/de
+Bist du bereit, dich einer Sicherheitsüberprüfung zu unterziehen?	Ja|Nein	Berlin	-	radio/de
+Dürfen wir unsere Interviews mit einem KI-Tool mitschreiben lassen?	Ja|Nein	Berlin	Ja	radio/de
+Möchtest du in Vollzeit arbeiten?	Ja|Nein	Berlin	Ja	radio/de
+Wie viele Stunden pro Woche möchtest du arbeiten?	20|30|35|40	Berlin	40	radio/de
+Suchst du eine unbefristete Festanstellung?	Ja|Nein	Berlin	Ja	radio
+Bist du freiberuflich tätig?	Ja|Nein	Berlin	-	radio/de
+Interessierst du dich für eine freie Mitarbeit?	Ja|Nein	Berlin	Nein	radio/de
+Deutschkenntnisse	Keine|A1-A2|B1-B2|C1-C2|Muttersprache	Berlin	Muttersprache	radio
+Englischkenntnisse	Grundkenntnisse|Gut|Verhandlungssicher|Muttersprache	Berlin	Verhandlungssicher	radio
+Sprichst du fließend Deutsch und Englisch?	Ja|Nein	Berlin	Ja	radio/de
+Sprichst du Französisch auf C1-Niveau?	Ja|Nein	Berlin	Nein	radio/de
+Welche Sprachen sprichst du?		Berlin	German (Native), English (C1)	text
+Höchster Bildungsabschluss	Abitur|Ausbildung|Bachelor|Master/Diplom|Promotion	Berlin	Master/Diplom	radio/de
+Hast du Informatik oder ein vergleichbares Fach studiert?	Ja|Nein	Berlin	-	radio
+Studienfach		Berlin	Computer Science	text
+An welcher Hochschule hast du studiert?		Berlin	Universität Beispielstadt	text
+Abschlussjahr		Berlin	2018	text
+Wie viele Jahre Berufserfahrung hast du insgesamt?		Berlin	8	text
+Hast du mindestens 5 Jahre Berufserfahrung?	Ja|Nein	Berlin	Ja	radio
+Hast du Erfahrung mit Docker und Kubernetes?	Ja|Nein	Berlin	Ja	radio
+Hast du Erfahrung mit SAP?	Ja|Nein	Berlin	-	radio
+Kennst du dich mit Terraform aus?	Ja|Nein	Berlin	Ja	radio
+Mit welchen Programmiersprachen hast du gearbeitet?	Go|Java|Python|PHP	Berlin	Go; Python	checkbox_group
+Was ist deine aktuelle Position?		Berlin	Senior Software Engineer	text
+Bei welchem Unternehmen arbeitest du derzeit?		Berlin	Beispiel Software GmbH	text
+Bist du aktuell in einem Beschäftigungsverhältnis?	Ja|Nein	Berlin	Ja	radio/de
+Bist du volljährig?	Ja|Nein	Berlin	Ja	radio/de
+Führerschein vorhanden?	Ja|Nein	Berlin	Ja	radio/de
+Hast du einen eigenen PKW?	Ja|Nein	Berlin	-	radio
+Geburtsdatum		Berlin	*1990	text
+Anrede	Herr|Frau|Divers	Berlin	Herr	radio
+Liegt eine Schwerbehinderung vor?	Ja|Nein|Keine Angabe	Berlin	Keine Angabe	radio
+Wurdest du jemals wegen einer Straftat verurteilt?	Ja|Nein	Berlin	-	radio
+Ich habe die Datenschutzhinweise zur Kenntnis genommen.	Bestätigt	Berlin	Bestätigt	combobox
+Ich willige ein, dass meine Bewerbung 24 Monate im Talentpool gespeichert wird.	Ja|Nein	Berlin	Ja	radio
+Ich möchte den Newsletter erhalten.	Ja|Nein	Berlin	-	radio/de
+Ich bestätige die Richtigkeit und Vollständigkeit meiner Angaben.	Ja	Berlin	Ja	combobox/de
+Warum möchtest du bei uns arbeiten?		Berlin	-	text/de
+Was erwartest du von deinem neuen Arbeitgeber?		Berlin	-	text
+Bist du bereit, im Schichtdienst zu arbeiten?	Ja|Nein	Berlin	-	radio
+Bist du bereit, an Rufbereitschaften teilzunehmen?	Ja|Nein	Berlin	-	radio
+Dürfen wir dich duzen?	Ja|Nein	Berlin	-	radio/de
+Wie möchtest du kontaktiert werden?	E-Mail|Telefon	Berlin	E-Mail	radio/de
+Sind Sie rechtlich befugt, in der Schweiz zu arbeiten?	Ja|Nein	Zürich	Ja	radio
+Verfügen Sie über eine Arbeitsbewilligung für die Schweiz?	Ja|Nein	Zürich	Ja	radio/de
+Pensum	60%|80%|100%	Zürich	100%	radio
+Lohnvorstellung (brutto, 13 Monatslöhne)		Zürich	75000*	text/de
+Sind Sie bereit, nach Wien zu übersiedeln?	Ja|Nein	Wien	Ja	radio/de
+# seventh round: traps, questions that look like one the rules know
+Do you agree not to share confidential information about our interviews?	Yes|No	Berlin	-	radio
+Are you aware that this office has no elevator?	Yes|No	Berlin	-	radio
+Have you worked in our office building before?	Yes|No	Berlin	-	radio
+Do you have experience managing remote teams?	Yes|No	Berlin	-	radio
+Have you hired contractors before?	Yes|No	Berlin	-	radio
+Have you led full-time employees?	Yes|No	Berlin	-	radio
+Do you have experience with visa sponsorship processes?	Yes|No	Berlin	-	radio
+Have you implemented GDPR-compliant data processing?	Yes|No	Berlin	-	radio
+Do you have experience recording and transcribing interviews?	Yes|No	Berlin	-	radio
+How many employees does your current company have?	1-50|51-500|500+	Berlin	-	radio
+How many people work in your team?		Berlin	-	text
+What is your current company's website?		Berlin	-	text
+Describe a time you had to relocate for work.		Berlin	-	text
+Would you relocate your family as well?	Yes|No	Vienna	-	radio
+Do you need help finding an apartment in Berlin?	Yes|No	Berlin	-	radio
+Do your parents live in Germany?	Yes|No	Berlin	-	radio
+In which countries have you worked?		Berlin	-	text
+Which countries have you lived in for more than six months?		Berlin	-	text
+Are you fluent in SQL?	Yes|No	Berlin	-	radio
+Do you speak at conferences?	Yes|No	Berlin	-	radio
+Is your salary expectation above 80,000 EUR?	Yes|No	Berlin	-	radio
+What was your salary in your last job?		Berlin	-	text
+What salary do you think is fair for this role?		Berlin	-	text
+How much notice does your landlord need?		Berlin	-	text
+When did you start your current job?		Berlin	-	text
+When did you start working with Kubernetes?		Berlin	-	text
+Until when is your current contract valid?		Berlin	-	text
+Why are you leaving your current employer?		Berlin	-	text
+Are you allowed to work from abroad for up to 4 weeks?	Yes|No	Berlin	-	radio
+Will you be on vacation in the next three months?	Yes|No	Berlin	-	radio
+Are you willing to work from 9 to 5?	Yes|No	Berlin	-	radio
+Can you work two Saturdays per month?	Yes|No	Berlin	-	radio
+Are you available for a full-time internship?	Yes|No	Berlin	-	radio
+Are you available for a call this week?	Yes|No	Berlin	-	radio
+When are you available for an interview?		Berlin	-	text
+Which days are you available for the interview?		Berlin	-	text
+Are you comfortable with a dog in the office?	Yes|No	Berlin	-	radio
+Would you work full time at our client's site in Hamburg?	Yes|No	Hamburg	-	radio
+Do you accept the salary range stated in the job ad?	Yes|No	Berlin	-	radio
+Do you have a work laptop you can use?	Yes|No	Berlin	-	radio
+Did anyone help you fill in this form?	Yes|No	Berlin	-	radio
+Has your work visa ever been refused?	Yes|No	Berlin	-	radio
+Have you ever been denied entry to the US?	Yes|No	Berlin	-	radio
+Are you a member of a trade union?	Yes|No	Berlin	-	radio
+Is any member of your family a customer of ours?	Yes|No	Berlin	-	radio
+Would you recommend friends to work here?	Yes|No	Berlin	-	radio
+Do you have children who need daycare near our office?	Yes|No	Berlin	-	radio
+Do you agree to our non-compete clause of 12 months?	Yes|No	Berlin	-	radio
+Have you signed our NDA?	Yes|No	Berlin	-	radio
+Do you consent to a medical examination?	Yes|No	Berlin	-	radio
+Do you consent to a check of your social media profiles?	Yes|No	Berlin	-	radio
+Do you consent to the use of your photo on our website?	Yes|No	Berlin	-	radio
+Would you like to subscribe to job alerts?	Yes|No	Berlin	-	radio
+Do you allow us to contact your current employer?	Yes|No	Berlin	-	radio
+What is your degree of disability?		Berlin	-	text
+Grade of your high school diploma		Berlin	-	text
+Is your degree accredited in Germany?	Yes|No	Berlin	-	radio
+Which of our products do you use?	Mobile app|Website|None	Berlin	-	radio
+Which country would you like to visit next?		Berlin	-	text
+What is your favourite city?		Berlin	-	text
+What time zone do your clients work in?		Berlin	-	text
+Are you able to lift 25 kg?	Yes|No	Berlin	-	radio
+Is this your first job?	Yes|No	Berlin	-	radio
+Have you ever worked night shifts?	Yes|No	Berlin	-	radio
+Can you start your own projects without guidance?	Yes|No	Berlin	-	radio
+Do you prefer Go or Rust?	Go|Rust	Berlin	-	radio
+Seit wann arbeitest du mit Go?		Berlin	-	text
+Hast du schon Mitarbeiter geführt?	Ja|Nein	Berlin	-	radio/de
+Arbeitest du gerne im Team?	Ja|Nein	Berlin	-	radio
+Bist du bereit, dein Team für zwei Wochen in Wien zu besuchen?	Ja|Nein	Wien	-	radio/de
+Wie viele Stunden pro Woche arbeitest du derzeit?		Berlin	-	text
+Bist du damit einverstanden, dass wir deine Referenzen ohne Rückfrage kontaktieren?	Ja|Nein	Berlin	-	radio/de
+Wo siehst du dich in fünf Jahren?		Berlin	-	text/de
+Avez-vous déjà travaillé en Allemagne ?	Oui|Non	Paris	-	radio
+Quelle ville préférez-vous pour ce poste ?	Paris|Lyon	Paris; Lyon	-	radio
+Quel est votre pays d'origine ?		Paris	-	text
+¿Cuándo terminaste tus estudios?		Madrid	-	text
+¿Tu pareja necesita permiso de trabajo?	Sí|No	Madrid	-	radio
+Waarom wil je bij ons werken?		Utrecht	-	text
+Hur ofta vill du arbeta hemifrån?		Malmö	-	text
+# eighth round: more traps
+Does your spouse need a work permit for Germany?	Yes|No	Berlin	-	radio
+Is your current employer sponsoring your visa?	Yes|No	Berlin	-	radio
+Did you need a visa for your last job?	Yes|No	Berlin	-	radio
+Would you be able to work from the US for a few months?	Yes|No	Berlin	-	radio
+Have you ever worked in the EU?	Yes|No	Berlin	-	radio
+How long have you been authorized to work in Germany?		Berlin	-	text
+Which EU countries would you consider moving to?		Berlin	-	text
+Which location would you NOT consider?	Berlin|Munich|Hamburg	Berlin	-	radio
+Did you relocate for your last job?	Yes|No	Berlin	-	radio
+Have you ever lived in Berlin?	Yes|No	Berlin	-	radio
+Are you planning to move away from Berlin?	Yes|No	Berlin	-	radio
+How far is your home from our office?		Berlin	-	text
+How long is your commute to our office?		Berlin	-	text
+Do you have a desk at home?	Yes|No	Berlin	-	radio
+Is it important for you to work from home?	Yes|No	Berlin	-	radio
+Did you work in an office in your last job?	Yes|No	Berlin	-	radio
+Would you miss the office if you worked fully remote?	Yes|No	Remote	-	radio
+Can you name three reasons to come to the office?		Berlin	-	text
+Would you come to our office for the interview?	Yes|No	Munich	-	radio
+Have you already handed in your notice?	Yes|No	Berlin	-	radio
+Can your notice period be shortened?	Yes|No	Berlin	-	radio
+Is there a chance to start earlier than your notice period allows?	Yes|No	Berlin	-	radio
+Have you started a company before?	Yes|No	Berlin	-	radio
+Did you start your studies before 2015?	Yes|No	Berlin	-	radio
+What are your expectations of our salary model?		Berlin	-	text
+Does a performance-based salary motivate you?	Yes|No	Berlin	-	radio
+How important is salary to you?	Very|Somewhat|Not at all	Berlin	-	radio
+Would you accept less than your expected salary?	Yes|No	Berlin	-	radio
+Would you like to receive part of your salary in shares?	Yes|No	Berlin	-	radio
+Have you negotiated your salary before?	Yes|No	Berlin	-	radio
+Have you heard of our company before?	Yes|No	Berlin	-	radio
+Where have you heard good things about us?		Berlin	-	text
+Do you follow us on LinkedIn?	Yes|No	Berlin	-	radio
+Would you refer a friend?	Yes|No	Berlin	-	radio
+Have you used our software at a former employer?	Yes|No	Berlin	-	radio
+Did your last employer use Kubernetes?	Yes|No	Berlin	-	radio
+Is your current employer aware of your application?	Yes|No	Berlin	-	radio
+Does your employment contract contain a non-compete clause?	Yes|No	Berlin	-	radio
+Do you know what a non-compete clause is?	Yes|No	Berlin	-	radio
+Do you have experience with background checks?	Yes|No	Berlin	-	radio
+Have you ever failed a security clearance?	Yes|No	Berlin	-	radio
+Would you like to turn a side project into a product?	Yes|No	Berlin	-	radio
+Have you ever recorded a podcast?	Yes|No	Berlin	-	radio
+Do you prefer interviews by video or phone?	Video|Phone	Berlin	-	radio
+Would you like to work part time later on?	Yes|No	Berlin	-	radio
+Have you worked part time during your studies?	Yes|No	Berlin	-	radio
+Do you have a full-time babysitter?	Yes|No	Berlin	-	radio
+Is English the working language in your current team?	Yes|No	Berlin	-	radio
+Would you like to improve your German?	Yes|No	Berlin	-	radio
+Do you dream in English?	Yes|No	Berlin	-	radio
+Are you interested in language classes?	Yes|No	Berlin	-	radio
+Can you teach German?	Yes|No	Berlin	-	radio
+Did you write your thesis in English?	Yes|No	Berlin	-	radio
+What was your favourite subject at university?		Berlin	-	text
+Would you like to do a PhD?	Yes|No	Berlin	-	radio
+Is a degree important for this job in your opinion?	Yes|No	Berlin	-	radio
+Do you still have contact to your university?	Yes|No	Berlin	-	radio
+Did you graduate with honors?	Yes|No	Berlin	-	radio
+Do you want to learn Kubernetes?	Yes|No	Berlin	-	radio
+How would you explain Kubernetes to a child?		Berlin	-	text
+How many years ago did you last use Python?		Berlin	-	text
+How many years of warranty do you give?		Berlin	-	text
+How many years do you plan to stay with us?		Berlin	-	text
+Do you have ten years of tax records?	Yes|No	Berlin	-	radio
+Have you worked with people under 18?	Yes|No	Berlin	-	radio
+Are you comfortable working with customers over 65?	Yes|No	Berlin	-	radio
+Do you have a driver's license for a truck?	Yes|No	Berlin	-	radio
+Do you drive to work?	Yes|No	Berlin	-	radio
+Is your email address checked daily?	Yes|No	Berlin	-	radio
+Do you have a second phone number?	Yes|No	Berlin	-	radio
+Do you have data privacy concerns about our process?	Yes|No	Berlin	-	radio
+Do you want us to delete your data after the process?	Yes|No	Berlin	-	radio
+Have you read our terms carefully and found any mistakes?	Yes|No	Berlin	-	radio
+Would you agree to an unpaid trial day?	Yes|No	Berlin	-	radio
+Do you agree that our product is good?	Yes|No	Berlin	-	radio
+Will you be travelling in the next weeks?	Yes|No	Berlin	-	radio
+Do you like to travel?	Yes|No	Berlin	-	radio
+Have you travelled for work before?	Yes|No	Berlin	-	radio
+Do you need a parking space?	Yes|No	Berlin	-	radio
+Hast du deinen Führerschein schon länger als fünf Jahre?	Ja|Nein	Berlin	-	radio/de
+Weiß dein Arbeitgeber von deiner Bewerbung?	Ja|Nein	Berlin	-	radio/de
+Wohnen deine Kinder in Berlin?	Ja|Nein	Berlin	-	radio
+Hast du früher in Teilzeit gearbeitet?	Ja|Nein	Berlin	-	radio/de
+Möchtest du später in Teilzeit wechseln?	Ja|Nein	Berlin	-	radio/de
+Ist dir ein hohes Gehalt wichtig?	Ja|Nein	Berlin	-	radio
+Kannst du uns deine Kündigung zeigen?	Ja|Nein	Berlin	-	radio/de
+Wie viele Tage Urlaub möchtest du?		Berlin	-	text/de
+# ninth round: traps between questions one can answer
+Do you require a visa to enter the UK for an interview?	Yes|No	London	-	radio
+Are you entitled to paid relocation from your current employer?	Yes|No	Berlin	-	radio
+Are you legally required to give more than three months notice?	Yes|No	Berlin	No	radio
+Are you authorized to sign contracts for your current company?	Yes|No	Berlin	-	radio
+Do you currently work with a work permit?	Yes|No	Berlin	-	radio
+Do you know the difference between a work visa and a residence permit?	Yes|No	Berlin	-	radio
+Are you living alone?	Yes|No	Berlin	-	radio
+Are you located near public transport?	Yes|No	Berlin	-	radio
+Do you live in a flat share?	Yes|No	Berlin	-	radio
+Would you like us to help you with your move to Berlin?	Yes|No	Berlin	-	radio
+Would you prefer Berlin over Munich?	Yes|No	Berlin; Munich	-	radio
+Is your preferred office Berlin or Munich?	Berlin|Munich	Berlin; Munich	Berlin	radio
+What do you like about Berlin?		Berlin	-	text
+How many offices have you worked in?		Berlin	-	text
+Should we contact you by email?	Yes|No	Berlin	-	radio
+What is the email address of your reference?		Berlin	-	text
+Phone number of an emergency contact		Berlin	-	text
+Your manager's name		Berlin	-	text
+First name of your contact person		Berlin	-	text
+Name of your last manager		Berlin	-	text
+Maiden name		Berlin	-	text
+Mother's name		Berlin	-	text
+Company name for the invoice		Berlin	-	text
+Name of the software you use most		Berlin	-	text
+What is your start-up idea?		Berlin	-	text
+Start date of your current job		Berlin	-	text
+End date of your last contract		Berlin	-	text
+Birth date of your youngest child		Berlin	-	text
+Salary range you would offer a junior developer		Berlin	-	text
+Salary of your last position		Berlin	-	text
+Number of employees you have managed		Berlin	-	text
+Number of years at your last company		Berlin	-	text
+Years of experience you expect from your manager		Berlin	-	text
+Do you have at least 5 years of experience in sales?	Yes|No	Berlin	-	radio
+Do you have at least 5 years of driving experience?	Yes|No	Berlin	-	radio
+Do you have at least 3 years of experience leading people?	Yes|No	Berlin	-	radio
+Do you have a university email address?	Yes|No	Berlin	-	radio
+Do you have a degree in medicine?	Yes|No	Berlin	-	radio
+Do you plan to finish a master's degree?	Yes|No	Berlin	-	radio
+Is a master's degree required in your current job?	Yes|No	Berlin	-	radio
+Have you worked with German customers?	Yes|No	Berlin	-	radio
+Do you have experience translating from German into English?	Yes|No	Berlin	-	radio
+Do you want to work in a German-speaking team?	Yes|No	Berlin	-	radio
+Would you rather write in German or English?	German|English	Berlin	-	radio
+Do you agree that remote work is more productive?	Yes|No	Berlin	-	radio
+Do you agree with your last performance review?	Yes|No	Berlin	-	radio
+Do you consent to receive our weekly product mails?	Yes|No	Berlin	-	radio
+I agree to pay a processing fee	I agree	Berlin	-	combobox
+I agree to work unpaid during the trial	I agree	Berlin	-	combobox
+I have read the job ad and meet all requirements	Yes|No	Berlin	-	radio
+I confirm that I am the best candidate	Yes|No	Berlin	-	radio
+I confirm that I have no relatives in the company	I confirm	Berlin	-	combobox
+I understand that the salary for this role is 50,000 EUR and accept it	Yes|No	Berlin	-	radio
+I am willing to sign a two-year commitment	Yes|No	Berlin	-	radio
+Have you ever breached a non-compete agreement?	Yes|No	Berlin	-	radio
+Did your last contract contain a non-solicitation clause?	Yes|No	Berlin	-	radio
+Do you own a company that works for us?	Yes|No	Berlin	-	radio
+Is a former colleague of yours working here?	Yes|No	Berlin	-	radio
+Are you friends with our CEO?	Yes|No	Berlin	-	radio
+Do you follow anyone at our company on LinkedIn?	Yes|No	Berlin	-	radio
+Can you recommend someone for this job?	Yes|No	Berlin	-	radio
+Do you work with contractors?	Yes|No	Berlin	-	radio
+Have you hired people on permanent contracts?	Yes|No	Berlin	-	radio
+How many hours per week do you spend coding?		Berlin	-	text
+How many hours do you sleep?		Berlin	-	text
+Do you have hours of video material to share?	Yes|No	Berlin	-	radio
+Would you like to join us for a full day in the office?	Yes|No	Berlin	-	radio
+Our office is closed in August. Is that a problem for you?	Yes|No	Berlin	-	radio
+Is commuting a problem for you?	Yes|No	Berlin	-	radio
+Do you mind working from the office twice a week?	Yes|No	Berlin	-	radio
+Would three office days per week be too much for you?	Yes|No	Berlin	-	radio
+Is it a problem for you to work in Germany?	Yes|No	Berlin	-	radio
+Do you object to a background check?	Yes|No	Berlin	-	radio
+Do you object to the recording of the interview?	Yes|No	Berlin	-	radio
+Would you decline a full-time position?	Yes|No	Berlin	-	radio
+Are you against travelling?	Yes|No	Berlin	-	radio
+Do you refuse the processing of your data?	Yes|No	Berlin	-	radio
+Spricht etwas gegen eine Tätigkeit in Vollzeit?	Ja|Nein	Berlin	-	radio/de
+Hast du etwas gegen eine Aufzeichnung des Interviews?	Ja|Nein	Berlin	-	radio
+Ist die Anwesenheit im Büro an zwei Tagen ein Problem für dich?	Ja|Nein	Berlin	-	radio/de
+# tenth round: traps as real forms might put them
+Do you have experience working in a hybrid environment?	Yes|No	Berlin	-	radio
+Do you have experience working with international teams in English?	Yes|No	Berlin	-	radio
+Are you comfortable supporting customers in German and English?	Yes|No	Berlin	-	radio
+Are you comfortable giving presentations to senior management?	Yes|No	Berlin	-	radio
+Are you comfortable with a fast-paced environment?	Yes|No	Berlin	-	radio
+Have you ever worked as a freelancer?	Yes|No	Berlin	-	radio
+Have you worked on site at a customer before?	Yes|No	Berlin	-	radio
+Do you currently work remotely, hybrid or on site?	Remote|Hybrid|On site	Berlin	-	radio
+How is your current working time split between office and home?		Berlin	-	text
+Why do you want to work on site?		Berlin	-	text
+What attracts you to a hybrid role?		Berlin	-	text
+What would make you relocate?		Munich	-	text
+How would relocation affect your start date?		Munich	-	text
+What do you need from us to relocate?		Munich	-	text
+Which visa did you hold in your last country?		Berlin	-	text
+Have you ever held a US visa?	Yes|No	Berlin	-	radio
+Do you hold any citizenship besides German?	Yes|No	Berlin	-	radio
+Are you willing to give up your current citizenship?	Yes|No	Berlin	-	radio
+Will your work authorization expire within the next 12 months?	Yes|No	Berlin	-	radio
+Does your permit restrict you to a certain employer?	Yes|No	Berlin	-	radio
+Are you subject to any travel restrictions?	Yes|No	Berlin	-	radio
+Do you own property in Germany?	Yes|No	Berlin	-	radio
+Are you registered as unemployed?	Yes|No	Berlin	-	radio
+Are you currently on parental leave?	Yes|No	Berlin	-	radio
+Are you currently in another interview process?	Yes|No	Berlin	-	radio
+Do you have other job offers?	Yes|No	Berlin	-	radio
+Have you resigned from your current job?	Yes|No	Berlin	-	radio
+Do you get along with your current manager?	Yes|No	Berlin	-	radio
+What is your current total compensation including bonus?		Berlin	-	text
+Did your salary increase in the last two years?	Yes|No	Berlin	-	radio
+Would a lower base with a higher bonus work for you?	Yes|No	Berlin	-	radio
+Are you okay with being paid in crypto?	Yes|No	Remote	-	radio
+Are you okay with invoicing us monthly?	Yes|No	Remote	-	radio
+How many vacation days do you expect?		Berlin	-	text
+What working hours suit you best?		Berlin	-	text
+Are you available on Tuesday for a call?	Yes|No	Berlin	-	radio
+When did you last change jobs?		Berlin	-	text
+Since when do you live in Berlin?		Berlin	-	text
+Until when are you bound to your current employer?		Berlin	-	text
+Which of these tools would you like to learn?	Kubernetes|Terraform|Kafka	Berlin	-	checkbox_group
+Which of these technologies have you never used?	Kubernetes|Terraform|Kafka	Berlin	-	checkbox_group
+Which of these technologies do you dislike?	Kubernetes|Terraform|Kafka	Berlin	-	checkbox_group
+Do you have a Kubernetes certification?	Yes|No	Berlin	-	radio
+Have you contributed to Kubernetes?	Yes|No	Berlin	-	radio
+Would you like to work with Kubernetes?	Yes|No	Berlin	-	radio
+How many Kubernetes clusters have you run?	1-3|4-10|10+	Berlin	-	radio
+How many years ago did you graduate?		Berlin	-	text
+What was the topic of your master's thesis?		Berlin	-	text
+Have you studied abroad?	Yes|No	Berlin	-	radio
+Which university would you recommend?		Berlin	-	text
+Have you ever been employed under a different name?	Yes|No	Berlin	-	radio
+Were you ever let go by a former employer?	Yes|No	Berlin	-	radio
+Has a previous employer ever taken legal action against you?	Yes|No	Berlin	-	radio
+Can we ask your former employer Muster IT AG about you?	Yes|No	Berlin	-	radio
+Have you ever sued an employer?	Yes|No	Berlin	-	radio
+Are you a relative of a celebrity?	Yes|No	Berlin	-	radio
+Do you have friends in Berlin?	Yes|No	Berlin	-	radio
+Would you work with a family member in the same team?	Yes|No	Berlin	-	radio
+Do you mentor other people outside work?	Yes|No	Berlin	-	radio
+Do you run a blog?	Yes|No	Berlin	-	radio
+Do you know our privacy policy by heart?	Yes|No	Berlin	-	radio
+Is there personal data in your work samples?	Yes|No	Berlin	-	radio
+I have not read the privacy policy	Yes|No	Berlin	-	radio
+I do not agree to the privacy policy	I do not agree	Berlin	-	combobox
+I agree to receive offers from partner companies	Yes|No	Berlin	-	radio
+Please confirm that you do not need a parking space	I confirm	Berlin	-	combobox
+Hast du schon einmal im Homeoffice gearbeitet?	Ja|Nein	Berlin	-	radio
+Wie wichtig ist dir Homeoffice?		Berlin	-	text
+Was bedeutet Datenschutz für dich?		Berlin	-	text/de
+Wann hast du zuletzt Urlaub genommen?		Berlin	-	text
+Wann hast du dein Studium begonnen?		Berlin	-	text
+Wie viel verdienst du aktuell?		Berlin	-	text
+Bist du mit deinem aktuellen Gehalt zufrieden?	Ja|Nein	Berlin	-	radio
+Hast du schon gekündigt?	Ja|Nein	Berlin	-	radio/de
+Hast du aktuell eine Wohnung in Hamburg?	Ja|Nein	Hamburg	-	radio
+Braucht dein Partner eine Arbeitserlaubnis?	Ja|Nein	Berlin	-	radio
+# eleventh round: half plain questions, half traps
+Can you legally take up employment in Belgium?	Yes|No	Brussels	Yes	radio
+Is sponsorship required for you to work in the Netherlands?	Yes|No	Amsterdam	No	radio
+Is sponsorship required for you to work in Canada?	Yes|No	Toronto	Yes	radio
+Legal work status	EU citizen|Visa holder|Need sponsorship	Prague	EU citizen	radio
+Which country do you call home?		Remote	Germany	text
+Your current country		Remote	Germany	text
+Are you currently in Germany?	Yes|No	Berlin	Yes	radio
+Are you willing to be in our Munich office every Wednesday?	Yes|No	Munich	Yes	radio
+We require attendance in the Berlin office five days a week. Is this fine?	Yes|No	Berlin	No	radio
+Would a role with 30% travel suit you?	Yes|No	Berlin	No	radio
+Would a role with 20% travel suit you?	Yes|No	Berlin	Yes	radio
+Notice needed at your current job		Berlin	3 months	text
+How quickly could you start after signing?		Berlin	-	text
+What yearly gross salary would you like?		Berlin	75000*	text
+Where did you come across this vacancy?	LinkedIn|Job fair|Friend	Berlin	LinkedIn	radio
+Have you been employed by any Widget Works entity in the past?	Yes|No	Berlin	No	radio
+Has a family member of yours ever worked here?	Yes|No	Berlin	-	radio
+Do you have a relative on our staff?	Yes|No	Berlin	No	radio
+Are you tied to a non-compete at the moment?	Yes|No	Berlin	No	radio
+Will you hold a second job while employed here?	Yes|No	Berlin	No	radio
+Is it okay if we record the video call?	Yes|No	Berlin	Yes	radio
+Will you agree to a pre-employment background screening?	Yes|No	Berlin	Yes	radio
+Do you seek full-time employment?	Yes|No	Berlin	Yes	radio
+Do you seek part-time employment?	Yes|No	Berlin	No	radio
+Do you want an employment contract or to work as a contractor?	Employment contract|Contractor	Berlin	Employment contract	radio
+English skills	Basic|Conversational|Fluent|Native	Berlin	Fluent	radio
+Education level	High school|Bachelor|Master|PhD	Berlin	Master	radio
+What subject did you graduate in?		Berlin	Computer Science	text
+Total years of work experience	0-3|4-7|8-12|13+	Berlin	8-12	radio
+Have you got experience using Terraform?	Yes|No	Berlin	Yes	radio
+Are you above 18?	Yes|No	Berlin	Yes	radio
+Do you accept our privacy policy?	Yes|No	Berlin	Yes	radio
+Can we keep your CV for future vacancies?	Yes|No	Berlin	Yes	radio
+Is everything you stated true?	Yes|No	Berlin	-	radio
+Will your spouse need sponsorship as well?	Yes|No	Berlin	-	radio
+Have you had visa problems in the past?	Yes|No	Berlin	-	radio
+Are you sponsoring anyone's visa?	Yes|No	Berlin	-	radio
+Would you leave Germany for the right job?	Yes|No	Berlin	-	radio
+Do you visit our Berlin office regularly?	Yes|No	Berlin	-	radio
+Did you enjoy working from the office?	Yes|No	Berlin	-	radio
+Is a hybrid role a must for you?	Yes|No	Berlin	-	radio
+Should the office be closer to your home?	Yes|No	Berlin	-	radio
+Does your contract allow you to leave before the notice period ends?	Yes|No	Berlin	-	radio
+Is your notice period linked to the end of a quarter?	Yes|No	Berlin	-	radio
+Would you start with a lower salary during probation?	Yes|No	Berlin	-	radio
+Is our salary range visible to you?	Yes|No	Berlin	-	radio
+Have you told your family about this application?	Yes|No	Berlin	-	radio
+Is your family happy to move with you?	Yes|No	Munich	-	radio
+Do you take notes during interviews?	Yes|No	Berlin	-	radio
+Are you ready to be interviewed in German?	Yes|No	Berlin	-	radio
+Are you interested in working for our clients full time?	Yes|No	Berlin	-	radio
+Do you see yourself as a full-time leader?	Yes|No	Berlin	-	radio
+Is a permanent home office okay with your partner?	Yes|No	Berlin	-	radio
+Do you wish to become a permanent resident of Germany?	Yes|No	Berlin	-	radio
+Would you like us to pay for a German course?	Yes|No	Berlin	-	radio
+How would you rate the English of your team?	Good|Bad	Berlin	-	radio
+Is your master's degree your highest qualification?	Yes|No	Berlin	-	radio
+Which degree would you do next?		Berlin	-	text
+What did you learn during your studies?		Berlin	-	text
+Which country has the best engineers?		Berlin	-	text
+How many years of experience should a senior engineer have?		Berlin	-	text
+Does your experience include Terraform certifications?	Yes|No	Berlin	-	radio
+Would you replace Terraform with Pulumi?	Yes|No	Berlin	-	radio
+Can your former colleagues at Muster IT AG vouch for you?	Yes|No	Berlin	-	radio
+Are you applying to Muster IT AG as well?	Yes|No	Berlin	-	radio
+Is LinkedIn your favourite platform?	Yes|No	Berlin	-	radio
+Do you accept cookies on your devices?	Yes|No	Berlin	-	radio
+Do you agree that privacy matters?	Yes|No	Berlin	-	radio
+Do you agree to let us use your data to train our AI?	Yes|No	Berlin	-	radio
+I agree to transfer my data to our partners worldwide	I agree	Berlin	-	combobox
+Are you older than your current manager?	Yes|No	Berlin	-	radio
+Is your car registered in Germany?	Yes|No	Berlin	-	radio
+Do you have a company car?	Yes|No	Berlin	-	radio
