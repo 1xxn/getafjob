@@ -51,6 +51,7 @@ func TestHistory(t *testing.T) {
 		{"Which university did you attend?", "Example College|Beispielstadt|Sample University|Test School|Other", "", nil},
 
 		{"Preferred method of communication", "Email|Phone", "Email", nil},
+		{"How should we communicate with you?", "Email|Phone Call|Text Message|WhatsApp", "Email", nil},
 		{"Are you represented by yourself or a recruiting agency?", "I represent myself|I am represented by an agency", "I represent myself", nil},
 		{"Which programming languages do you know?", "", "Go, TypeScript, Python", nil},
 		{"Which programming language do you know best?", "", "", nil},

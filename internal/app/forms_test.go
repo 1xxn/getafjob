@@ -25,9 +25,9 @@ import (
 // What a complete profile with the mandate reaches on the 438 real forms of testdata/forms without a language model and
 // without saved answers. Better numbers may be written here, worse ones fail the test.
 const (
-	formsDone  = 169 // forms the autopilot fills in alone
-	formsOpen  = 860 // required questions left for the user
-	formsWrong = 1   // answers judged wrong
+	formsDone  = 222 // forms the autopilot fills in alone
+	formsOpen  = 637 // required questions left for the user
+	formsWrong = 0   // answers judged wrong
 )
 
 type corpusForm struct {
