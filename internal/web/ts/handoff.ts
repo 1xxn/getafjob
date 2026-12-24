@@ -225,9 +225,25 @@ function bindViews(): void {
 // A view inside a folded part connects when the part opens and closes with it.
 document.addEventListener('toggle', bindViews, true);
 
-// The notification settings turn push messages on for this device; the button says when it worked.
+// Push messages reach the user while a browser still waits for them. Today offers them once per browser; the
+// notification settings have the same button for later.
+const PUSH_LATER = 'push-later';
+
+// The mark sits on the root element, so a live update of Today does not hide and show the offer again.
+function offerPush(): void {
+  const able = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const open = able && Notification.permission === 'default' && localStorage.getItem(PUSH_LATER) === null;
+  document.documentElement.toggleAttribute('data-offer-push', open);
+}
+
 document.addEventListener('click', (e) => {
-  const push = (e.target as Element).closest<HTMLElement>('#btn-push');
+  const at = e.target as Element;
+  if (at.closest('[data-push-later]')) {
+    localStorage.setItem(PUSH_LATER, '1');
+    offerPush();
+    return;
+  }
+  const push = at.closest<HTMLElement>('[data-push]');
   if (!push) return;
   enablePush().then(
     (on) => {
@@ -238,10 +254,14 @@ document.addEventListener('click', (e) => {
   );
 });
 
-
-document.addEventListener('htmx:after:settle', bindViews);
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', bindViews);
-} else {
+function bind(): void {
   bindViews();
+  offerPush();
+}
+
+document.addEventListener('htmx:after:settle', bind);
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bind);
+} else {
+  bind();
 }

@@ -1380,6 +1380,9 @@
   "today.first.rank": "Ranking the jobs for you",
   "today.first.apply": "Your first application",
   "today.first_text": "This takes a while the first time. You can close this page.",
+  "today.push": "Hear at once when something needs you",
+  "today.push_text": "A page with a check waits for you for a few minutes only. A message on this device gets you there in time.",
+  "today.push_on": "Get messages here",
   "setup.check.typed": "About you",
   "setup.check.filled": "Filled in already"
 }

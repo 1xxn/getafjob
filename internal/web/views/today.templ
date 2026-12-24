@@ -48,6 +48,7 @@ type TodayData struct {
 	Planned      int
 	Since        Visit
 	Jobs         []JobRow // new strong ones
+	Push         bool     // the instance can send push messages
 	PasskeyNudge bool
 }
 
@@ -138,6 +139,17 @@ templ TodayBody(d TodayData) {
 							}
 						</ul>
 					}
+				}
+				if d.Push && !d.Setup {
+					// shown by the script when this browser can take push messages and nobody decided yet
+					<div data-push-offer>
+						@ui.Section(ui.SectionProps{ID: "push-offer", Title: T(ctx, "today.push"), Text: T(ctx, "today.push_text")}) {
+							<div class="actions">
+								@ui.Button(ui.ButtonProps{Label: T(ctx, "today.push_on"), Icon: "bell", Size: "sm", Attrs: templ.Attributes{"data-push": "", "data-done": T(ctx, "notify.set.this_device_on")}})
+								@ui.Button(ui.ButtonProps{Label: T(ctx, "passkey.nudge_dismiss"), Variant: "ghost", Size: "sm", Attrs: templ.Attributes{"data-push-later": ""}})
+							</div>
+						}
+					</div>
 				}
 				if d.PasskeyNudge {
 					@ui.Section(ui.SectionProps{ID: "passkey", Title: T(ctx, "passkey.nudge_title"), Text: T(ctx, "passkey.nudge")}) {

@@ -192,8 +192,20 @@ function bindViews() {
   }
 }
 document.addEventListener("toggle", bindViews, true);
+var PUSH_LATER = "push-later";
+function offerPush() {
+  const able = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const open = able && Notification.permission === "default" && localStorage.getItem(PUSH_LATER) === null;
+  document.documentElement.toggleAttribute("data-offer-push", open);
+}
 document.addEventListener("click", (e) => {
-  const push = e.target.closest("#btn-push");
+  const at = e.target;
+  if (at.closest("[data-push-later]")) {
+    localStorage.setItem(PUSH_LATER, "1");
+    offerPush();
+    return;
+  }
+  const push = at.closest("[data-push]");
   if (!push) return;
   enablePush().then(
     (on) => {
@@ -204,9 +216,13 @@ document.addEventListener("click", (e) => {
     // denied or cut off: the button stays, the user can try again
   );
 });
-document.addEventListener("htmx:after:settle", bindViews);
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", bindViews);
-} else {
+function bind() {
   bindViews();
+  offerPush();
+}
+document.addEventListener("htmx:after:settle", bind);
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", bind);
+} else {
+  bind();
 }
