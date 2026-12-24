@@ -34,7 +34,7 @@ var matters = []matter{
 		regexp.MustCompile(`\b(suchst|moechtest du eine? neben|looking for|minijob)\b`), exclusive},
 	{"recording",
 		regexp.MustCompile(`\b(record(ing|ings|s|ed)?|transcri(be|bes|bed|ption|ptions|bing)|note ?tak(er|ers|ing)|aufzeichn\w*|aufgezeichnet|transkri\w*)\b.*\b(interview\w*|calls?|conversations?|gespraech\w*|meetings?)\b|\b(interview\w*|calls?|conversations?|gespraech\w*|vorstellungsgespraech\w*)\b.*\b(record(ing|ings|s|ed)?|transcri(be|bes|bed|ption|ptions|bing)|note ?tak(er|ers|ing)|aufzeichn\w*|aufgezeichnet|transkri\w*)\b`),
-		regexp.MustCompile(`\b(permission|integrity|fraud|deepfake|record a|please record|loom|marketing|criminal|experience|did you|have you|i will not|prohibit\w*)\b`), agreed},
+		regexp.MustCompile(`\b(permission|integrity|fraud|deepfake|record a|please record|loom|marketing|criminal|experience (in|with|recording)|did you|have you|i will not|prohibit\w*)\b`), agreed},
 	{"checks",
 		regexp.MustCompile(`\b(background (checks?|screening|investigations?)|reference checks?|criminal (records?|background) checks?|references and criminal|zuverlaessigkeitsueberpruefung|hintergrundueberpruefung|fuehrungszeugnis .{0,40}(vorleg|einreich)\w*)\b`),
 		regexp.MustCompile(`\b(credit|financ\w*|drugs?|alcohol|medical|health|clearance|federal|obtain|convicted|have you (ever )?(been|had)|fingerprint\w*|polygraph)\b`), agreed},

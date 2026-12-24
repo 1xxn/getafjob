@@ -142,6 +142,32 @@ CM|Cameroon|Kamerun|M|cmr|cameroonian,kamerunisch
 ZA|South Africa|Südafrika|M|zaf|south african,südafrikanisch
 CU|Cuba|Kuba|L|cub|cuban,kubanisch
 KP|North Korea|Nordkorea|P|dprk,prk|north korean
+HN|Honduras|Honduras|L|hnd|honduran
+GT|Guatemala|Guatemala|L|gtm|guatemalan
+SV|El Salvador|El Salvador|L|slv|salvadoran
+NI|Nicaragua|Nicaragua|L|nic|nicaraguan
+DO|Dominican Republic|Dominikanische Republik|L|dom rep|dominican
+PY|Paraguay|Paraguay|L|pry|paraguayan
+BO|Bolivia|Bolivien|L|bol|bolivian
+JM|Jamaica|Jamaika|L|jam|jamaican
+TZ|Tanzania|Tansania|M|tza|tanzanian
+UG|Uganda|Uganda|M|uga|ugandan
+SN|Senegal|Senegal|M|sen|senegalese
+RW|Rwanda|Ruanda|M|rwa|rwandan
+ZW|Zimbabwe|Simbabwe|M|zwe|zimbabwean
+KW|Kuwait|Kuwait|M|kwt|kuwaiti
+BH|Bahrain|Bahrain|M|bhr|bahraini
+OM|Oman|Oman|M|omn|omani
+YE|Yemen|Jemen|M|yem|yemeni
+SD|Sudan|Sudan|M|sdn|sudanese
+LY|Libya|Libyen|M|lby|libyan
+KH|Cambodia|Kambodscha|P|khm|cambodian
+MM|Myanmar|Myanmar|P|mmr,burma|burmese
+KG|Kyrgyzstan|Kirgisistan|P|kgz|kyrgyz
+TJ|Tajikistan|Tadschikistan|P|tjk|tajik
+MN|Mongolia|Mongolei|P|mng|mongolian
+MC|Monaco|Monaco|x|mco|monegasque
+AD|Andorra|Andorra|x|andorra|andorran
 `
 
 // regions a form asks for, as the letters of countryTable.

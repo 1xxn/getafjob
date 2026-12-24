@@ -40,6 +40,8 @@ func TestClassifyConsent(t *testing.T) {
 		{Question{Label: "We use AI tools to help sort applications. People decide.", Input: "radio", Options: []string{"Acknowledged"}}, ConsentNotice},
 		{Question{Label: "I understand that Example Corp may use AI tools in the interview process.", Input: "radio", Options: []string{"Yes"}}, ConsentNotice},
 		{Question{Label: "You may have to show proof of your right to work later.", Input: "checkbox", Options: []string{"Acknowledged"}}, ConsentNotice},
+		{box("I acknowledge the following disclaimer: These questions are intended to check export rules and to inform about visa and relocation."), ConsentNotice},
+		{box("I acknowledge the following disclaimer: These questions are intended to check export rules, and I agree to be bound by them."), ConsentNone},
 		{Question{Label: "Our AI policy for candidates", Hint: "You must not use AI tools in interviews.", Input: "checkbox", Options: []string{"Acknowledged"}}, ConsentNone},
 		{Question{Label: "Next steps", Input: "checkbox", Options: []string{"I understand that mails follow and I have marked the sender as safe."}}, ConsentNone},
 		{Question{Label: "The salary for this role is 40,000.", Input: "radio", Options: []string{"Acknowledged"}}, ConsentNone},

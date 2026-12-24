@@ -54,6 +54,7 @@ var (
 		`j accepte|je (consens|declare|certifie|reconnais)|acepto|he leido|consiento|declaro|concordo|aceito|dichiaro|accetto|acconsento|autorizzo|godkann\w*|samtycker|bekrefter|samtykker|erklaerer|bekraefter|accepterer|hyvaks\w*|lukenut|akceptuje|zgadzam|wyrazam)\b`)
 	// demandRx: the text binds the applicant to something, so it is no mere notice.
 	demandRx = regexp.MustCompile(`\b(agree\w*|consent\w*|authori[sz]e\w*|must|not (use|share|disclose|record)|prohibit\w*|forbid\w*|permitted|permission|polic(y|ies)|guidelines?|confidential\w*|nda|embargo\w*|sanction\w*|waive\w*|release|liab\w*|certify|terminat\w*|disqualif\w*|salary|references?|relocat\w*|on ?site|office|bound|obligat\w*|comply|commit\w*|einverstanden|verpflicht\w*)\b`)
+	bindRx   = regexp.MustCompile(`\b(agree\w*|consent\w*|authori[sz]e\w*|must|waive\w*|release|liab\w*|certify|bound|obligat\w*|commit\w*)\b`)
 	// noteOptRx is an option that only takes note; purposeRx a text that only says what questions are for.
 	noteOptRx = regexp.MustCompile(`^(acknowledged?|understood|noted|got it|ok(ay)?|i understand|i acknowledge|verstanden|zur kenntnis genommen|i (acknowledge|confirm)( that)? i have (read|received)\b.*)$`)
 	purposeRx = regexp.MustCompile(`\b(these|the following|following) (questions?|information) (\w+ )?(is|are|will be) (intended|used|asked|collected)\b`)
@@ -112,7 +113,7 @@ func ClassifyConsent(q Question) Consent {
 		return ConsentLater
 	case len(options) == 1 && noteOptRx.MatchString(folded(options[0])) && !privacy && !terms && !truth && !demandRx.MatchString(text),
 		len(options) == 1 && yesRx.MatchString(folded(options[0])) && strings.HasPrefix(text, "i understand ") && !privacy && !truth && !demandRx.MatchString(text),
-		purposeRx.MatchString(text) && has(text, `^i (understand|acknowledge)\b`) && !demandRx.MatchString(text) && !truth:
+		purposeRx.MatchString(text) && has(text, `^i (understand|acknowledge)\b`) && !bindRx.MatchString(text) && !truth:
 		return ConsentNotice
 	case !privacy && !terms && !truth, !agree && !privacy && !(terms && box):
 		return ConsentNone

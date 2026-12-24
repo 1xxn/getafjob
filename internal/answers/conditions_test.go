@@ -1,6 +1,9 @@
 package answers
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestConditions(t *testing.T) {
 	const na = "Yes|No|N/A - I live outside the United States"
@@ -28,8 +31,33 @@ func TestConditions(t *testing.T) {
 		{"Are you a U.S. citizen? If yes, please explain.", "", "No", nil},
 		{"Are you a German citizen? If so, please provide your passport number.", "", "", nil}, // a yes needs the rest
 		{"Have you worked with Ceph? If so, for how long?", "", "", nil},                       // the profile does not name it, which is no "no"
+		{"Falls du von Mitarbeitenden empfohlen wurdest, von wem? (Name?)", "", "Nicht zutreffend", nil},
 		{"If yes, please describe your experience in detail.", "", "", nil},
 	})
+}
+
+func TestFollowUps(t *testing.T) {
+	yn, countries := []string{"Yes", "No"}, []string{"N/A", "France", "Germany", "India"}
+	for _, c := range []struct {
+		first, second Question
+		want          string
+	}{
+		{Question{Label: "Are you a U.S. citizen, permanent resident or refugee?", Options: yn},
+			Question{Label: "If no, please identify your most recent country of citizenship or permanent residency. If yes, select 'N/A'.", Options: countries}, "Germany"},
+		{Question{Label: "Are you a German citizen or permanent resident?", Options: yn},
+			Question{Label: "If no, please identify your most recent country of citizenship or permanent residency.", Options: countries}, "N/A"},
+		{Question{Label: "Do you live in Germany?", Options: yn}, Question{Label: "If no, please identify your most recent country of citizenship or permanent residency.", Options: countries}, ""},
+		{Question{Label: "Have you worked with Ceph clusters?", Options: yn}, Question{Label: "If yes, which Ceph clusters?", Options: countries}, ""},
+	} {
+		c.first.Input, c.second.Input, c.first.Required, c.second.Required = "radio", "select", true, true
+		got, err := Solve(t.Context(), []Solver{Derived{Now: func() time.Time { return today }}}, applicant(), []Question{c.first, c.second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := value(got[1]); v != c.want {
+			t.Errorf("%q after %q = %q, want %q", c.second.Label, c.first.Label, v, c.want)
+		}
+	}
 }
 
 // The question may stand in the hint below a label that is only a heading.
