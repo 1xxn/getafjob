@@ -207,7 +207,7 @@ func forModel(k Knowledge, id int, q Question) (modelQuestion, bool) {
 	case legalStatementRx.MatchString(label), idRx.MatchString(label), somebodyRx.MatchString(label), followUpRx.MatchString(label):
 	case birthRx.MatchString(label), nationalityRx.MatchString(label), titleOfRx.MatchString(label), adultRx.MatchString(label), ageRx.MatchString(label):
 	case contactLabels[fillerRx.ReplaceAllString(label, "")] != "", contactLabels[label] != "", streetRx.MatchString(label), whereRx.MatchString(label) && !writeRx.MatchString(label):
-	case neverRx.MatchString(text), neverRx.MatchString(options), elsewhereRx.MatchString(label), beyondRx.MatchString(folded(q.Label + " " + q.Hint + " " + strings.Join(q.Options, " "))):
+	case neverRx.MatchString(text), neverRx.MatchString(options), elsewhereRx.MatchString(label), goneRx.MatchString(folded(q.Label + " " + q.Hint + " " + strings.Join(q.Options, " "))), laterRx.MatchString(folded(q.Label + " " + strings.Join(q.Options, " "))):
 	case addressedRx.MatchString(text), rightsRx.MatchString(options), addressedRx.MatchString(options), sensitiveRx.MatchString(options), demographicRx.MatchString(options):
 	default:
 		m := modelQuestion{ID: id, Question: clipRunes(q.Label, maxModelLabel), Hint: clipRunes(q.Hint, maxModelLabel), Section: clipRunes(q.Section, 200),

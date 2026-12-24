@@ -18,8 +18,33 @@ func TestClassifyConsent(t *testing.T) {
 		{box("Ich akzeptiere die Nutzungsbedingungen"), ConsentTerms},
 		{box("I certify that the information I have provided is true and complete"), ConsentTruth},
 		{box("Hiermit bestätige ich die Richtigkeit meiner Angaben"), ConsentTruth},
-		{box("I agree that my data is kept in the talent pool for future opportunities"), ConsentBeyond},
-		{box("Ich willige ein, dass meine Daten für weitere Stellen gespeichert werden"), ConsentBeyond},
+		{box("I agree that my data is kept in the talent pool for future opportunities"), ConsentLater},
+		{box("Ich willige ein, dass meine Daten für weitere Stellen gespeichert werden"), ConsentLater},
+		{box("Example Corp has my consent to retain my data to consider me for employment and for up to 2 years thereafter."), ConsentLater},
+		{Question{Label: "Please email me about future job openings", Input: "radio", Options: []string{"Yes", "No"}}, ConsentLater},
+		{Question{Label: "I would like to hear about other job opportunities via SMS.", Input: "radio", Options: []string{"Yes", "No"}}, ConsentBeyond},
+		{box("Keep my data in the talent pool and send me your newsletter"), ConsentBeyond},
+		{box("En envoyant ma candidature, je déclare avoir lu la Politique de confidentialité."), ConsentPrivacy},
+		{box("När jag skickar in ansökan godkänner jag Integritetspolicy."), ConsentPrivacy},
+		{box("Ved å sende inn søknaden bekrefter jeg å ha lest Retningslinjer for personvern."), ConsentPrivacy},
+		{box("Jeg har læst Privatlivspolitik og bekræfter det."), ConsentPrivacy},
+		{box("Olen lukenut ja ymmärtänyt: Tietosuojakäytäntö."), ConsentPrivacy},
+		{box("Ik ga akkoord met de opslag van mijn persoonsgegevens."), ConsentPrivacy},
+		{box("He leído y acepto la política de privacidad."), ConsentPrivacy},
+		{box("Declaro que li a política de privacidade."), ConsentPrivacy},
+		{box("Ho letto e accetto l'informativa sulla privacy."), ConsentPrivacy},
+		{box("Acepto que usen mis datos personales para marketing."), ConsentBeyond},
+		{box("Ja, ik ga akkoord met de Algemene Voorwaarden."), ConsentTerms},
+		{Question{Label: "Ich habe die Datenschutzhinweise gelesen und akzeptiere sie.", Input: "text"}, ConsentPrivacy},
+		{Question{Label: "I have worked with privacy policies and accept challenges. How?", Input: "textarea"}, ConsentNone},
+		{Question{Label: "We use AI tools to help sort applications. People decide.", Input: "radio", Options: []string{"Acknowledged"}}, ConsentNotice},
+		{Question{Label: "I understand that Example Corp may use AI tools in the interview process.", Input: "radio", Options: []string{"Yes"}}, ConsentNotice},
+		{Question{Label: "You may have to show proof of your right to work later.", Input: "checkbox", Options: []string{"Acknowledged"}}, ConsentNotice},
+		{Question{Label: "Our AI policy for candidates", Hint: "You must not use AI tools in interviews.", Input: "checkbox", Options: []string{"Acknowledged"}}, ConsentNone},
+		{Question{Label: "Next steps", Input: "checkbox", Options: []string{"I understand that mails follow and I have marked the sender as safe."}}, ConsentNone},
+		{Question{Label: "The salary for this role is 40,000.", Input: "radio", Options: []string{"Acknowledged"}}, ConsentNone},
+		{box("I agree to the nondisclosure agreement and the privacy policy"), ConsentBeyond},
+		{box("I have read the arbitration agreement and certify that my answers are true"), ConsentBeyond},
 		{box("I consent to a background check and the processing of my personal data"), ConsentBeyond},
 		{box("I agree to receive marketing messages under the privacy policy"), ConsentBeyond},
 		{box("I am willing to relocate"), ConsentNone},
@@ -57,6 +82,26 @@ func TestMandate(t *testing.T) {
 			if v := value(a); v != w {
 				t.Errorf("mandate %v, %q: %q, want %q", mandate, qs[i].Label, v, w)
 			}
+		}
+	}
+}
+
+// Keeping the data for later jobs is the user's own choice, on top of the mandate.
+func TestMandateLaterJobs(t *testing.T) {
+	qs := []Question{
+		{Label: "Data Consent", Hint: "May we keep your data to consider you for future roles?", Input: "radio", Options: []string{"I agree", "No, I do not agree"}, Required: true},
+		{Label: "Data Consent", Hint: "May we keep your data to consider you for future roles?", Input: "radio", Options: []string{"I agree", "No, I do not agree"}},
+	}
+	for pool, want := range map[string]string{"true": "I agree", "false": "", "": ""} {
+		got, err := Solve(context.Background(), []Solver{Mandate{}}, Knowledge{Mandate: true, Facts: map[string]string{"preferences.talent_pool": pool}}, qs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := value(got[0]); v != want {
+			t.Errorf("talent pool %q: %q, want %q", pool, v, want)
+		}
+		if got[1] != nil {
+			t.Errorf("an optional consent was given: %q", got[1].Value)
 		}
 	}
 }
