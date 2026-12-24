@@ -423,7 +423,10 @@ func (p *person) whichLanguages(r *reading) (*Answer, bool) {
 		if len(ks) != 1 {
 			continue
 		}
-		if l, lo, _, ok := p.speaks(ks[0]); ok && lo >= floor {
+		if l, lo, hi, ok := p.speaks(ks[0]); ok && lo >= floor {
+			if from, to, leveled := parseLevel(o); leveled && (from > hi || to < lo) {
+				continue // "English - Basic / A2": one level of a language they speak better
+			}
 			vs, bs = append(vs, r.q.Options[i]), append(bs, "language:"+l.Name)
 		}
 	}

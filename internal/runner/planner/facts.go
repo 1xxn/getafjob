@@ -355,11 +355,14 @@ func (p *Planner) salary(f browser.Field, q question, _ page) (executor.Value, b
 
 var noRx = regexp.MustCompile(`(?i)^(no|none|nein|kein\w*|-)$`)
 
+// placedLicenseRx finds a license of one country or state ("a valid CA driver's license"): the profile says nothing about it.
+var placedLicenseRx = regexp.MustCompile(`(?:^|[^A-Za-z])(US|USA|U\.S\.?|UK|U\.K\.?|[A-CF-Z][A-Z]|D[A-DF-Z]|E[A-TV-Z]|American|British|Canadian|Australian|Indian|Texas|California|Florida|New York|Illinois|Washington)(?:'s)?\s+(?:[Ss]tate\s+)?(?:issued\s+)?(?i:driv)`)
+
 // license answers a question for the driving licence; a class that is not the user's stays open.
 func (p *Planner) license(f browser.Field, q question, _ page) (executor.Value, bool) {
 	const key = "work.drivers_license"
 	v, ok := p.fact(key)
-	if !ok {
+	if !ok || placedLicenseRx.MatchString(f.Label) {
 		return executor.Value{}, false
 	}
 	if len(f.Options) == 0 && !q.yesNo() {
