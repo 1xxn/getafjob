@@ -9,7 +9,7 @@ import (
 
 var (
 	relocateRx  = regexp.MustCompile(`\b(relocat\w*|umzieh\w*|umzuzieh\w*|umzug\w*|mobility relocation|move (to|there)|moving to|locate to|zu ziehen)\b`)
-	helpRx      = regexp.MustCompile(`\brelocation (assistance|support|package|sponsorship|budget|bonus|allowance)|support with relocation|require relocation\b`)
+	helpRx      = regexp.MustCompile(`\brelocation (assistance|support|package|sponsorship|budget|bonus|allowance)|support with relocation\b`)
 	commuteRx   = regexp.MustCompile(`\b(commut\w*|pendel\w*|reachable|daily distance)\b`)
 	officeRx    = regexp.MustCompile(`\b(offices?|on ?site|on site|in person|vor ort|buero\w*|hybrid\w*|in office|headquarters|hq|praesenz\w*|studio)\b`)
 	daysRx      = regexp.MustCompile(`\b(\d(?: \d)?|one|two|three|four|five|once|twice|ein(?:en|e|mal)?|zwei|drei|vier|fuenf|zweimal|dreimal) (?:\d )?(?:full |x )?(days?|tage?n?|times?|x|mal)?\s?(?:in the office |in person |onsite |on site |in office |vor ort |im office |im buero )?(a|per|each|every|pro|die|x)? ?(week|woche|w)\b`)
@@ -20,11 +20,14 @@ var (
 	weekdayRx   = regexp.MustCompile(`\b(mon|tue|tues|wed|thu|thur|thurs|fri|monday|tuesday|wednesday|thursday|friday|montag|dienstag|mittwoch|donnerstag|freitag)s?\b`)
 	fewRx       = regexp.MustCompile(`\b(a )?couple of times a week\b`)
 	shareRx     = regexp.MustCompile(`(\d{1,3}) ?%`)
-	liveRx      = regexp.MustCompile(`\b((are|is|bist|sind|wer) (you |du |sie )?.{0,30}(based|located|living|residing|resident|wohnhaft|local|ansaessig)|(do|does) you .{0,20}(live|reside)|wohnst|wohnen|lebst|leben|reside in|live in|based in|located in|residing in|aktuell wohnhaft)\b`)
+	liveRx      = regexp.MustCompile(`\b((are|is|bist|sind|wer) (you |du |sie )?.{0,30}(based|located|living|residing|resident|wohnhaft|local|ansaessig)|(do|does) you .{0,20}(live|reside)|wohnst|wohnen|lebst|leben|reside in|live in|based in|located in|residing in|residents? (in|of)|aktuell wohnhaft|woon je|woont u|bor du|risiedi|habites tu|habitez vous|vives en)\b`)
 	nearRx      = regexp.MustCompile(`\b(near|around|area|within|commut\w*|umgebung|naehe|region|metro|greater|raum|or around)\b`)
 	thereRx     = regexp.MustCompile(`\b((this|the|our|that) (job s |company s |designated |advertised |posted |specified )?(job )?(location|office|offices|city|studio|position|role|site)|(city|country|location) (where|in which|for) .{0,20}(role|job|position)|required location|job location|for this (role|position|job)|to (the|our) office)\b`)
 	stateRx     = regexp.MustCompile(`\b(following states|which state|us state|what state)\b`)
 )
+
+// unknownPlaceRx finds a place a question names.
+var unknownPlaceRx = regexp.MustCompile(`\b(?:in|im|i|en|à|near|bei|around)\s+(?:der |the |de |het )?[A-ZÄÖÜ][a-zäöüß]{2,}`)
 
 // atHome says whether the user lives in one of the places a question names (near: or close to one).
 func (p *person) atHome(spots []spot, areas []area, near bool) tri {
@@ -145,15 +148,18 @@ func placeOptionOf(o string) placeOption {
 	return optUnclear
 }
 
-// describesPlace reports options that tell living near and moving apart.
+// describesPlace reports options that tell living near from moving there or living elsewhere.
 func describesPlace(r *reading) bool {
-	here, move := false, false
+	here, other := false, false
 	for _, o := range r.opts {
 		k := placeOptionOf(o)
-		here, move = here || k == optHere, move || k == optMove
+		here, other = here || k == optHere, other || k == optMove || notLocalRx.MatchString(o)
 	}
-	return here && move
+	return here && other
 }
+
+// notLocalRx: an option for people who live elsewhere.
+var notLocalRx = regexp.MustCompile(`\b(not (currently )?(local|located|based|living|within|in (a )?commut\w*)|do not (currently )?(live|reside)|don t (currently )?(live|reside))\b`)
 
 // relocationAndOffice answers whether the user lives where the job is, can come in, or would move.
 func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
@@ -205,14 +211,33 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 			return nil, true
 		}
 	}
+	if lives && !named && unknownPlaceRx.MatchString(r.raw) && p.home != nil &&
+		(slices.ContainsFunc(spots, func(s spot) bool { return s.code == p.home.code }) || slices.ContainsFunc(areas, func(a area) bool { return a.holds(p.home) })) {
+		return nil, true // "Do you live in Lower Franconia?": the job's town does not settle that
+	}
 	near := nearRx.MatchString(r.ask) || office || commutes
 	here := p.atHome(spots, areas, near)
 	move := p.wouldMove(spots, areas)
 
-	if !office && has(r.ask, `\b(need to|have to|require) relocat`) {
-		if p.atHome(spots, areas, true) == yes && len(spots) > 0 {
+	if !office && has(r.ask, `\b(need to|have to|need|require) (to )?relocat`) {
+		if len(spots) == 0 || remoteRx.MatchString(p.jobWords) {
+			return nil, true
+		}
+		switch p.atHome(spots, areas, true) {
+		case yes:
 			v, ok := r.yesNo(false, true)
 			return derived(v, ok, basis...)
+		case no:
+			if r.simplePolar() {
+				v, ok := r.yesNo(true, false)
+				return derived(v, ok, basis...)
+			}
+			if t := p.factTri("work.willing_to_relocate"); t != unknown { // "Yes, and I am willing to" or "..., but not"
+				v, ok := r.only(func(_ int, o string) bool {
+					return stance(o) > 0 && has(o, `\b(willing|open|happy|prepared|ready)\b`) && has(o, `\b(not|unwilling)\b`) == (t == no)
+				})
+				return derived(v, ok, append(basis, "fact:work.willing_to_relocate")...)
+			}
 		}
 		return nil, true
 	}
@@ -230,6 +255,13 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 		case move == no:
 			want = optNeither
 			basis = append(basis, "fact:work.willing_to_relocate")
+		}
+		if want == optUnclear && p.atHome(spots, areas, true) == no {
+			// They live far away, and one option says just that.
+			v, ok := r.only(func(_ int, o string) bool {
+				return notLocalRx.MatchString(o) && placeOptionOf(o) != optMove && len(strings.Fields(o)) < 12
+			})
+			return derived(v, ok, basis...)
 		}
 		if want == optUnclear {
 			return nil, true
@@ -533,10 +565,13 @@ func (p *person) timeZone(r *reading) (*Answer, bool) {
 }
 
 var (
-	offeredRx  = regexp.MustCompile(`\b(locations?|standorte?\w*|office\w*|einsatzort|arbeitsort|wunschort|where would you|where do you (want|prefer)|wo moechtest|based in|einsatzorte|preferred work location|entities|travailler)\b`)
+	offeredRx  = regexp.MustCompile(`\b(locations?|standorte?\w*|office\w*|einsatzort|arbeitsort|wunschort|where would you|where do you (want|prefer)|wo moechtest|based in|einsatzorte|preferred work location|entities|travailler|localisations?|steder|sijainnit|orter|platser|lokalizacje|localizaciones|ubicaciones|locaties|willing to relocate)\b`)
 	applyingRx = regexp.MustCompile(`\b(applying (for|to)|apply for|bewirbst|bewerben|advertised|selected)\b`)
 	remoteRx   = regexp.MustCompile(`\b(remote|home ?office|homeoffice|telearbeit|telework\w*|remotely|work from home|anywhere)\b`)
 )
+
+// maxPlaces is how many places a list may offer and still be the job's own, not a list of the world.
+const maxPlaces = 6
 
 // offeredLocation picks from the places a job is offered in.
 func offeredLocation(p *person, r *reading) (*Answer, bool) {
@@ -606,6 +641,28 @@ func offeredLocation(p *person, r *reading) (*Answer, bool) {
 	for _, f := range order {
 		if a, ok := f(); ok {
 			return a, true
+		}
+	}
+	// Among places far away: the only one the user may work in and would move to; in a list to tick, each such place
+	// of the job.
+	if p.factTri("work.willing_to_relocate") == yes && !slices.ContainsFunc(os, func(o opt) bool { return len(o.spots) == 0 && len(o.areas) == 0 }) {
+		var vs []string
+		sure := true
+		for _, o := range os {
+			may := unknown
+			switch {
+			case len(o.spots) > 0:
+				may, _ = p.mayWorkIn(countryByCode(o.spots[0].code))
+			case o.areas[0].code != "":
+				may, _ = p.mayWorkIn(countryByCode(o.areas[0].code))
+			}
+			if may == yes {
+				vs = append(vs, r.q.Options[o.i])
+			}
+			sure = sure && may != unknown
+		}
+		if sure && (len(vs) == 1 || r.q.Input == "checkbox_group" && len(os) <= maxPlaces) {
+			return derived(strings.Join(vs, "; "), len(vs) > 0, "fact:work.willing_to_relocate", "fact:work.work_countries")
 		}
 	}
 	if p.fact("preferences.remote") == "true" {
