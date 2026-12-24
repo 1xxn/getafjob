@@ -13,7 +13,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
@@ -31,8 +30,9 @@ type SetupData struct {
 	// check: what else was read
 	Positions, Degrees, Skills int
 	// start
-	Mail bool // the instance can send mail
-	Fits int  // open jobs that fit already
+	Mail  bool // the instance can send mail
+	Model bool // the server has a language model
+	Fits  int  // open jobs that fit already
 }
 
 func (d SetupData) number() int { return slices.Index(SetupSteps, d.Step) + 1 }
@@ -783,9 +783,15 @@ func setupStart(d SetupData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = mandate(f.Checks["mandate"], time.Time{}).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = consent("mandate", f.Checks["mandate"], nil).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
+		}
+		if d.Model {
+			templ_7745c5c3_Err = consent("assist", f.Checks["assist"], nil).Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 		}
 		if d.Mail {
 			templ_7745c5c3_Err = ui.Checkbox(ui.CheckProps{Name: "mail_needs_you", Label: T(ctx, "setup.start.mail"), Checked: f.Checks["mail_needs_you"]}).Render(ctx, templ_7745c5c3_Buffer)
@@ -808,7 +814,7 @@ func setupStart(d SetupData) templ.Component {
 		var templ_7745c5c3_Var27 string
 		templ_7745c5c3_Var27, templ_7745c5c3_Err = templ.JoinStringErrs(T(ctx, "setup.start.note"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `setup.templ`, Line: 244, Col: 49}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `setup.templ`, Line: 247, Col: 49}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var27))
 		if templ_7745c5c3_Err != nil {

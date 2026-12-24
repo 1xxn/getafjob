@@ -26,19 +26,23 @@ const (
 // euCountries is how a profile says "the EU, the EEA and Switzerland" (profile.Work.WorkCountries).
 const euCountries = "EU"
 
-func (s *Server) settings(ctx context.Context, u *identity.User) application.Settings {
-	if s.Apps != nil {
-		if st, err := s.Apps.Settings(ctx, u.ID); err == nil {
-			return st
-		}
+// settings are the user's settings. An error never turns into the defaults: a page saved on top of them would
+// overwrite what the user chose.
+func (s *Server) settings(ctx context.Context, u *identity.User) (application.Settings, error) {
+	if s.Apps == nil {
+		return application.DefaultSettings, nil
 	}
-	return application.DefaultSettings
+	return s.Apps.Settings(ctx, u.ID)
 }
 
 // autopilotState is the autopilot in one line: what it did in the last 24 hours, does now and does next.
 func (s *Server) autopilotState(ctx context.Context, u *identity.User) (views.AutopilotState, error) {
-	st := s.settings(ctx, u)
-	a := views.AutopilotState{Mode: "off", Limit: st.DailyLimit}
+	a := views.AutopilotState{Mode: "off"}
+	st, err := s.settings(ctx, u)
+	if err != nil {
+		return a, err
+	}
+	a.Limit = st.DailyLimit
 	switch {
 	case st.On() && st.Paused != nil:
 		a.Mode = "paused"
@@ -48,10 +52,11 @@ func (s *Server) autopilotState(ctx context.Context, u *identity.User) (views.Au
 	if s.Apps == nil {
 		return a, nil
 	}
-	var err error
-	if a.Sent, err = s.Apps.SentRecently(ctx, u.ID); err != nil {
+	use, err := s.Apps.Usage(ctx, u.ID)
+	if err != nil {
 		return a, err
 	}
+	a.Sent, a.Month, a.PerMonth = use.Today, use.Month, use.PerMonth
 	if c := views.ShellFrom(ctx).Counts; c != nil {
 		if n := c(); n != nil {
 			a.Running = n.Running
@@ -82,20 +87,26 @@ func (s *Server) autopilotPage(w http.ResponseWriter, r *http.Request, u *identi
 		s.failed(w, r, u, err)
 		return
 	}
-	s.renderAutopilot(w, r, u, http.StatusOK, autopilotForm(snap, s.settings(r.Context(), u), blocked))
+	st, err := s.settings(r.Context(), u)
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	s.renderAutopilot(w, r, u, http.StatusOK, autopilotForm(snap, st, blocked))
 }
 
 func (s *Server) renderAutopilot(w http.ResponseWriter, r *http.Request, u *identity.User, status int, f views.Form) {
 	ctx := r.Context()
-	d := views.AutopilotData{Name: u.DisplayName, Form: f}
-	var err error
-	if d.State, err = s.autopilotState(ctx, u); err != nil {
+	d := views.AutopilotData{Name: u.DisplayName, Form: f, Model: s.Public.Model}
+	st, err := s.settings(ctx, u)
+	if err == nil {
+		d.State, err = s.autopilotState(ctx, u)
+	}
+	if err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
-	if at := s.settings(ctx, u).Mandate; at != nil {
-		d.Mandate = *at
-	}
+	d.Mandate, d.Assist = st.Mandate, st.Assist
 	if s.Apps != nil {
 		if d.Strong, err = s.Apps.Reach(ctx, u.ID, strongFit); err == nil {
 			d.Good, err = s.Apps.Reach(ctx, u.ID, goodFit)
@@ -151,7 +162,7 @@ func autopilotForm(snap profile.Snapshot, st application.Settings, blocked []mat
 		"salutation": pe.Salutation, "birth_date": pe.BirthDate, "nationality": pe.Nationality} {
 		f.Values[k] = v
 	}
-	f.Checks["mandate"], f.Checks["work_eu"] = st.Mandate != nil, slices.Contains(places, euCountries)
+	f.Checks["mandate"], f.Checks["assist"], f.Checks["work_eu"] = st.Mandate != nil, st.Assist != nil, slices.Contains(places, euCountries)
 	f.Checks["diversity_self"], f.Checks["talent_pool"] = snap.Preferences.Diversity == "answer", snap.Preferences.TalentPool
 	return f
 }
@@ -193,9 +204,9 @@ func readVisaFree(r *http.Request, wk *profile.Work) {
 	}
 }
 
-// readMandate keeps the time the user gave the mandate, starts it with a new tick and ends it without one.
-func readMandate(r *http.Request, old *time.Time) *time.Time {
-	if r.PostFormValue("mandate") != "on" {
+// readConsent keeps the time the user gave a consent, starts it with a new tick and ends it without one.
+func readConsent(r *http.Request, name string, old *time.Time) *time.Time {
+	if r.PostFormValue(name) != "on" {
 		return nil
 	}
 	if old != nil {
@@ -205,8 +216,8 @@ func readMandate(r *http.Request, old *time.Time) *time.Time {
 	return &now
 }
 
-// readMode applies the posted mode and daily limit; it returns the fields that are wrong.
-func readMode(r *http.Request, st application.Settings) (application.Settings, []string) {
+// readMode applies the posted mode, daily limit and consents; it returns the fields that are wrong.
+func (s *Server) readMode(r *http.Request, st application.Settings) (application.Settings, []string) {
 	var bad []string
 	switch m := application.Level(r.PostFormValue("mode")); m {
 	case application.LevelSuggest, application.LevelApprove, application.LevelAutonomous:
@@ -219,7 +230,10 @@ func readMode(r *http.Request, st application.Settings) (application.Settings, [
 	} else {
 		bad = append(bad, "daily_limit")
 	}
-	st.Mandate = readMandate(r, st.Mandate)
+	st.Mandate = readConsent(r, "mandate", st.Mandate)
+	if s.Public.Model { // without a model the page does not ask
+		st.Assist = readConsent(r, "assist", st.Assist)
+	}
 	return st, bad
 }
 
@@ -236,7 +250,12 @@ func (s *Server) autopilotSave(w http.ResponseWriter, r *http.Request, u *identi
 		return
 	}
 	v := func(name string) string { return strings.TrimSpace(r.PostFormValue(name)) }
-	st, bad := readMode(r, s.settings(ctx, u))
+	st, err := s.settings(ctx, u)
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	st, bad := s.readMode(r, st)
 	// A score set in between stays as long as its fit word does.
 	switch strong := v("fit") == "strong"; {
 	case strong && st.MinScore < strongFit:

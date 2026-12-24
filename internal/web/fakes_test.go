@@ -33,6 +33,8 @@ type fakeAppStore struct {
 	approved  uuid.UUID
 	tokenHash []byte
 	sent      int
+	perMonth  int   // the user's plan; 0: none
+	err       error // of reading the settings
 }
 
 func (f *fakeAppStore) Create(context.Context, uuid.UUID, int64, application.State, time.Time) (uuid.UUID, error) {
@@ -125,6 +127,9 @@ func (f *fakeAppStore) ClearScreenshot(context.Context, uuid.UUID, int64) error 
 }
 
 func (f *fakeAppStore) Settings(context.Context, uuid.UUID) (application.Settings, error) {
+	if f.err != nil {
+		return application.Settings{}, f.err
+	}
 	if f.settings != nil {
 		return *f.settings, nil
 	}
@@ -164,6 +169,14 @@ func (f *fakeAppStore) PlanUsers(context.Context) ([]uuid.UUID, error) {
 
 func (f *fakeAppStore) ActiveApplicationsCount(context.Context, uuid.UUID) (int, error) {
 	return 0, nil
+}
+
+func (f *fakeAppStore) Plan(context.Context, uuid.UUID) (application.Plan, bool, error) {
+	return application.Plan{PerMonth: f.perMonth}, f.perMonth > 0, nil
+}
+
+func (f *fakeAppStore) SetPlan(context.Context, uuid.UUID, application.Plan, time.Time) error {
+	return nil
 }
 
 func (f *fakeAppStore) RetryDue(context.Context, time.Time) ([]application.Ref, error) {

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -93,6 +94,77 @@ func TestAutopilotSave(t *testing.T) {
 	}
 	if st.settings.DailyLimit != 7 {
 		t.Errorf("a wrong form was stored: %+v", st.settings)
+	}
+}
+
+// The language model answers only after its own tick, and the page asks for it only when the server has one. Saving
+// without the question leaves the consent alone.
+func TestAutopilotAssist(t *testing.T) {
+	u := &identity.User{ID: uuid.New()}
+	st := &fakeAppStore{userID: u.ID, settings: &application.Settings{Level: application.LevelAutonomous, MinScore: 60, DailyLimit: 10}}
+	srv := settingsServer(st, views.Features{})
+	asks := func() bool {
+		return strings.Contains(getPage(srv.autopilotPage, u, "/autopilot", nil).Body.String(), `name="assist"`)
+	}
+	postForm(srv.autopilotSave, u, autopilotValues(map[string]string{"assist": "on"}), nil)
+	if asks() || st.settings.Assist != nil {
+		t.Fatal("asks without a model")
+	}
+	srv.Public.Model = true
+	if !asks() {
+		t.Fatal("does not ask with a model")
+	}
+	postForm(srv.autopilotSave, u, autopilotValues(map[string]string{"mandate": "on"}), nil)
+	if st.settings.Assist != nil {
+		t.Fatal("the mandate allows the model too")
+	}
+	postForm(srv.autopilotSave, u, autopilotValues(map[string]string{"assist": "on"}), nil)
+	if st.settings.Assist == nil || !strings.Contains(getPage(srv.autopilotPage, u, "/autopilot", nil).Body.String(), `data-since="assist"`) {
+		t.Fatal("the consent was not kept")
+	}
+	srv.Public.Model = false
+	postForm(srv.autopilotSave, u, autopilotValues(nil), nil)
+	if st.settings.Assist == nil {
+		t.Fatal("a page without the question withdrew the consent")
+	}
+	srv.Public.Model = true
+	postForm(srv.autopilotSave, u, autopilotValues(nil), nil)
+	if st.settings.Assist != nil {
+		t.Fatal("the consent cannot be withdrawn")
+	}
+}
+
+// Settings that cannot be read are an error on every page that saves them, never a reason to store the defaults.
+func TestUnreadableSettingsAreNotOverwritten(t *testing.T) {
+	u := &identity.User{ID: uuid.New()}
+	was := application.Settings{Level: application.LevelAutonomous, MinScore: 85, DailyLimit: 25}
+	st := &fakeAppStore{userID: u.ID, settings: &was, err: errors.New("no connection")}
+	f := views.Features{Mailbox: true}
+	srv := settingsServer(st, f)
+	for name, h := range map[string]func(http.ResponseWriter, *http.Request, *identity.User){
+		"autopilot": srv.autopilotSave, "setup": srv.setupSaveStart, "connections": with(f, srv.connectionsSave), "pause": srv.autopilotPause} {
+		if rec := postForm(h, u, autopilotValues(nil), nil); rec.Code != http.StatusInternalServerError || st.settings != &was {
+			t.Errorf("%s: %d, settings %+v", name, rec.Code, st.settings)
+		}
+	}
+}
+
+// A plan shows what is left of it, and says when nothing more goes out.
+func TestAutopilotShowsThePlan(t *testing.T) {
+	u := &identity.User{ID: uuid.New()}
+	st := &fakeAppStore{userID: u.ID, sent: 5, settings: &application.Settings{Level: application.LevelAutonomous, MinScore: 60, DailyLimit: 10}}
+	srv := settingsServer(st, views.Features{})
+	page := func() string { return getPage(srv.autopilotPage, u, "/autopilot", nil).Body.String() }
+	if strings.Contains(page(), "data-plan") {
+		t.Error("a plan shows without one")
+	}
+	st.perMonth = 30
+	if !strings.Contains(page(), "5 of 30 from your plan") {
+		t.Error("the plan does not show")
+	}
+	st.perMonth = 5
+	if !strings.Contains(page(), "Your plan is used up.") {
+		t.Error("nothing says that the plan is used up")
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
@@ -22,7 +21,8 @@ type SetupData struct {
 	// check: what else was read
 	Positions, Degrees, Skills int
 	// start
-	Mail bool // the instance can send mail
+	Mail  bool // the instance can send mail
+	Model bool // the server has a language model
 	Fits int  // open jobs that fit already
 }
 
@@ -234,7 +234,10 @@ templ setupStart(d SetupData) {
 		@ui.Choices(ui.RadioGroupProps{Name: "mode", Legend: T(ctx, "autopilot.mode.title"), HideLegend: true, Error: f.Errors["mode"],
 			Options: modeOptions(ctx, f.Values["mode"], false)})
 		@ui.Input(dailyLimit(ctx, f))
-		@mandate(f.Checks["mandate"], time.Time{})
+		@consent("mandate", f.Checks["mandate"], nil)
+		if d.Model {
+			@consent("assist", f.Checks["assist"], nil)
+		}
 		if d.Mail {
 			@ui.Checkbox(ui.CheckProps{Name: "mail_needs_you", Label: T(ctx, "setup.start.mail"), Checked: f.Checks["mail_needs_you"]})
 		}
