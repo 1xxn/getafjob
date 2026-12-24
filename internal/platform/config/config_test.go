@@ -293,3 +293,26 @@ func TestPortalSearches(t *testing.T) {
 		t.Error("unknown portal accepted")
 	}
 }
+
+func TestAnswerModel(t *testing.T) {
+	load := func(kv ...string) (Config, error) {
+		env := map[string]string{}
+		for i := 0; i < len(kv); i += 2 {
+			env[Prefix+kv[i]] = kv[i+1]
+		}
+		return Load(Source{LookupEnv: func(k string) (string, bool) { v, ok := env[k]; return v, ok }})
+	}
+	c, err := load()
+	if err != nil || c.AnthropicKey != "" || c.AnswerModel != "claude-opus-5-6" || c.AnswerEffort != "medium" || !c.AnswerFallbacks {
+		t.Errorf("defaults: %q %q %v, %v", c.AnswerModel, c.AnswerEffort, c.AnswerFallbacks, err)
+	}
+	c, err = load("ANTHROPIC_API_KEY", " key-1 ", "ANSWER_MODEL", "claude-sonnet-5-6", "ANSWER_EFFORT", "High", "ANSWER_FALLBACKS", "off")
+	if err != nil || c.AnthropicKey.Reveal() != "key-1" || c.AnswerModel != "claude-sonnet-5-6" || c.AnswerEffort != "high" || c.AnswerFallbacks {
+		t.Errorf("set: %+v, %v", c, err)
+	}
+	for _, bad := range [][2]string{{"ANTHROPIC_API_KEY", "a secret b"}, {"ANSWER_MODEL", "gpt"}, {"ANSWER_MODEL", ""}, {"ANSWER_EFFORT", "ultra"}, {"ANSWER_FALLBACKS", "maybe"}} {
+		if _, err := load(bad[0], bad[1]); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%s=%q: %v", bad[0], bad[1], err)
+		}
+	}
+}

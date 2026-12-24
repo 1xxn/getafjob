@@ -150,10 +150,14 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		data := runData{profiles: profiles, items: items, docs: docs, stations: profile.NewStations(pstore, env), jobs: astore, apps: astore, portals: portalsSvc, now: time.Now,
 			fixture: devFixtureHost(cfg, logger)}
 		apps.WithOriginCheck(data.VettedOrigin)
+		model, err := newAnswerModel(cfg, logger)
+		if err != nil {
+			return err
+		}
 		gw = &gateway.Server{Runs: application.NewRuns(apps, astore), Apps: apps, Shots: sealedFiles,
 			Secret: cfg.RunnerSecret.Reveal(), HomeRunners: cfg.HomeRunnerEnabled, Logger: logger, Notify: appNotifier.YourTurn, NotifyApproval: appNotifier.ApprovalAsked, ATSMetrics: atsMetrics,
 			Portals: portalsSvc, Paused: paused(maint), Ended: next.Ended,
-			Data: data, Answers: newAnswerDesk(pool, env, data, apps)}
+			Data: data, Answers: newAnswerDesk(pool, env, data, apps, loadEmbedder(cfg, logger), model)}
 		go gw.ReapLost(ctx)
 	}
 
@@ -301,16 +305,17 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	appNotifier := newNotifyAppNotifier(notifySvc, apps, cfg.TimeZone)
 	alerts := newJobAlert{settings: apps, jobs: matching.NewListings(mstore), progress: notifystore.New(pool),
 		notify: notifySvc, logger: logger}
+	emb := loadEmbedder(cfg, logger)
 	river.AddWorker(workers, &matchWorker{logger: logger, notify: pageNotifier(pool, logger), alert: alerts.alert,
 		svc: matching.NewService(profileCriteria{svc: profile.NewService(pstore, env), store: pstore}, mstore, mstore).
-			WithEmbedder(loadEmbedder(cfg, logger)).WithFeedback(mstore)})
+			WithEmbedder(emb).WithFeedback(mstore)})
 	river.AddWorker(workers, &handoffWorker{svc: apps, notifier: appNotifier, logger: logger})
 	river.AddWorker(workers, &dailySummaryWorker{svc: notifySvc, logger: logger})
 	river.AddWorker(workers, &searchAlertWorker{searches: matching.NewSavedSearches(mstore, matching.NewListings(mstore)),
 		notify: notifySvc, logger: logger})
 	river.AddWorker(workers, &emailBundleWorker{svc: notifySvc, logger: logger})
 	desk := newAnswerDesk(pool, env, runData{profiles: profile.NewService(pstore, env), items: items, docs: docs,
-		stations: profile.NewStations(pstore, env), jobs: astore, apps: astore, now: time.Now}, apps)
+		stations: profile.NewStations(pstore, env), jobs: astore, apps: astore, now: time.Now}, apps, emb, nil) // it only checks, and a check asks no model
 	river.AddWorker(workers, &planWorker{svc: apps, desk: desk, logger: logger})
 	tstore := trackingstore.New(pool)
 	tcipher := trackingcrypto.NewCipher(env)
