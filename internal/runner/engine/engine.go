@@ -391,9 +391,6 @@ func (e *Engine) remember(before, after *browser.State, filled []executor.Filled
 	if e.shown == nil {
 		e.shown = map[string]string{}
 	}
-	if e.bad == nil {
-		e.bad = map[string][]string{}
-	}
 	again := false
 	for _, x := range filled {
 		f, ok := after.Field(x.FieldID)
@@ -402,7 +399,7 @@ func (e *Engine) remember(before, after *browser.State, filled []executor.Filled
 		}
 		e.shown[fieldKey(f)] = f.Value
 		if x.Value.Text != "" && f.Value == "" && x.Shown != "" && len(x.Value.Files) == 0 { // the page took it away again
-			e.bad[fieldKey(f)] = append(e.bad[fieldKey(f)], valueText(x.Value))
+			e.markBad(fieldKey(f), valueText(x.Value))
 			again = true
 		}
 	}
@@ -415,11 +412,18 @@ func (e *Engine) remember(before, after *browser.State, filled []executor.Filled
 		if len(x.Options) > 0 && len(f.Options) == 0 && len(e.options[k]) == 0 {
 			e.keepOptions(k, x.Options) // the planner may know another word for the value
 		} else {
-			e.bad[k] = append(e.bad[k], valueText(x.Value))
+			e.markBad(k, valueText(x.Value))
 		}
 		again = true
 	}
 	return again
+}
+
+func (e *Engine) markBad(key, value string) {
+	if e.bad == nil {
+		e.bad = map[string][]string{}
+	}
+	e.bad[key] = append(e.bad[key], value)
 }
 
 func (e *Engine) keepOptions(key string, labels []string) {
@@ -478,6 +482,17 @@ func asks(qs []Question, id string) bool {
 	return slices.ContainsFunc(qs, func(q Question) bool { return q.FieldID == id })
 }
 
+// addQuestion asks for a field the form does not go on without, whatever its marks say; a row of boxes for one code is
+// asked once.
+func addQuestion(qs []Question, f browser.Field) []Question {
+	q := OpenQuestion(f)
+	if q.Kind == "security_code" && slices.ContainsFunc(qs, func(o Question) bool { return o.Kind == q.Kind }) {
+		return qs
+	}
+	q.Required = true
+	return append(qs, q)
+}
+
 func valueText(v executor.Value) string {
 	return strings.Join(append(append([]string{v.Text}, v.Options...), v.Files...), "\x00")
 }
@@ -504,9 +519,7 @@ func (e *Engine) plan(ctx context.Context, st *browser.State) (executor.Plan, []
 			switch {
 			case first && refused[k] && !e.keep(f, v):
 				tried[k] = true
-				q := OpenQuestion(f)
-				q.Required = true
-				mine = append(mine, q)
+				mine = addQuestion(mine, f)
 				return true
 			case tried[k], slices.Contains(e.bad[k], valueText(v)):
 				return true
@@ -525,12 +538,10 @@ func (e *Engine) plan(ctx context.Context, st *browser.State) (executor.Plan, []
 		})
 		for _, f := range st.Fields() {
 			k := fieldKey(f)
-			if has[f.ID] || tried[k] || asks(qs, f.ID) || !refused[k] && !(f.Required && len(e.bad[k]) > 0) {
+			if has[f.ID] || tried[k] || asks(qs, f.ID) || !refused[k] && !((f.Required || IsSecurityCode(f)) && len(e.bad[k]) > 0) {
 				continue
 			}
-			q := OpenQuestion(f)
-			q.Required = true // whatever the form's marks say, it does not go on without
-			qs = append(qs, q)
+			qs = addQuestion(qs, f)
 		}
 		if first && e.resolve(ctx, st, qs) {
 			continue
@@ -670,6 +681,11 @@ func (e *Engine) submit(ctx context.Context, p *rod.Page, page int, st *browser.
 	_ = e.checkpoint(ctx, p, page, StepVerify, after, nil, &eff, dialogs)
 	switch res {
 	case resultRefused:
+		for _, f := range st.Fields() { // a one-time code is good for one try
+			if v := strings.TrimSpace(f.Value); IsSecurityCode(f) && v != "" {
+				e.markBad(fieldKey(f), v)
+			}
+		}
 		if err := e.Coord.Bounced(ctx, detail); err != nil {
 			return err
 		}

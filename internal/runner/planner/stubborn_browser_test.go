@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
 
 	"github.com/1xxn/getafjob/internal/runner/browser"
@@ -41,10 +42,9 @@ func (s *server) Resolve(_ context.Context, _ string, qs []engine.Question) ([]e
 	return out, nil
 }
 
-// One field never ends the run: optional ones that do not take their value stay empty, a required list without the
-// value goes to the server and then to the user with its real choices, and a field that only appears with an answer is
-// filled too.
-func TestNoFieldEndsTheRun(t *testing.T) {
+// startRun opens a fixture for an engine with the real planner and records what the page sends.
+func startRun(t *testing.T, fixture string, k Knowledge, c engine.Coordinator) (*engine.Engine, *Planner, *rod.Page, func() map[string]any) {
+	t.Helper()
 	dir := os.Getenv("GETAFJOB_FIXTURES_DIR")
 	if dir == "" {
 		dir = filepath.Join("..", "..", "..", "testdata", "fixtures", "site")
@@ -59,28 +59,36 @@ func TestNoFieldEndsTheRun(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&sub)
 	})
 	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	b, err := browser.Launch(context.Background(), browser.Options{Bin: os.Getenv("GETAFJOB_BROWSER_BIN")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = b.Close(context.Background()) }()
-	k := know
-	k.Origins, k.Answers = []string{srv.URL}, nil
-	k.Profile = maps.Clone(know.Profile)
-	k.Profile["work.drivers_license"] = "B"
+	t.Cleanup(func() { _ = b.Close(context.Background()) })
 	p, err := b.Page(proto.TargetCreateTarget{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p = p.Timeout(90 * time.Second)
-	if err := p.Navigate(srv.URL + "/stubborn.html"); err != nil {
+	if err := p.Navigate(srv.URL + "/" + fixture); err != nil {
 		t.Fatal(err)
 	}
 	_ = p.WaitLoad()
-	c := &server{}
+	k.Origins, k.Answers = []string{srv.URL}, nil
 	pl := &Planner{K: k}
 	e := &engine.Engine{Exec: &executor.Executor{Wait: time.Second}, Planner: pl, Coord: c, Wait: 3 * time.Second, FillBeforeAsk: true}
+	return e, pl, p, func() map[string]any { mu.Lock(); defer mu.Unlock(); return sub }
+}
+
+// One field never ends the run: optional ones that do not take their value stay empty, a required list without the
+// value goes to the server and then to the user with its real choices, and a field that only appears with an answer is
+// filled too.
+func TestNoFieldEndsTheRun(t *testing.T) {
+	k := know
+	k.Profile = maps.Clone(know.Profile)
+	k.Profile["work.drivers_license"] = "B"
+	c := &server{}
+	e, pl, p, sent := startRun(t, "stubborn.html", k, c)
 	if err := e.Run(t.Context(), p); !errors.Is(err, engine.ErrAsked) {
 		t.Fatalf("run: %v", err)
 	}
@@ -98,10 +106,31 @@ func TestNoFieldEndsTheRun(t *testing.T) {
 	if err := e.Run(t.Context(), p); err != nil || !c.submitted {
 		t.Fatalf("after the answer: %v, asked %+v", err, c.asked)
 	}
-	mu.Lock()
-	defer mu.Unlock()
 	want := map[string]any{"name": "Max Mustermann", "phone": "", "country": "", "notice": "Later than that", "visa": "No", "car": "y", "city": "Berlin"}
-	if !maps.Equal(sub, want) {
+	if sub := sent(); !maps.Equal(sub, want) {
 		t.Fatalf("sent %v, want %v", sub, want)
+	}
+}
+
+// bouncing takes a refused submit and lets the run go on.
+type bouncing struct{ server }
+
+func (b *bouncing) Bounced(context.Context, string) error { return nil }
+
+// The code from an e-mail is answered as text: it goes into the boxes of the form, once; a wrong one is asked again.
+func TestSecurityCodeAsText(t *testing.T) {
+	c := &bouncing{}
+	e, pl, p, sent := startRun(t, "code_boxes.html", know, c)
+	for i, code := range []string{"WRNG", "A1B2"} {
+		if err := e.Run(t.Context(), p); !errors.Is(err, engine.ErrAsked) || len(c.asked) != 1 || c.asked[0].Kind != "security_code" {
+			t.Fatalf("run %d: %v, asked %+v", i, err, c.asked)
+		}
+		pl.K.Code = code
+	}
+	if err := e.Run(t.Context(), p); err != nil || !c.submitted {
+		t.Fatalf("with the code: %v, asked %+v", err, c.asked)
+	}
+	if got := sent()["tries"]; got != "WRNG,A1B2" {
+		t.Fatalf("codes sent: %v", got)
 	}
 }

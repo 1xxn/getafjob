@@ -74,3 +74,13 @@ func TestWebAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestCodeAnswersAreNoSavedAnswers(t *testing.T) {
+	asked := []engine.Question{{Kind: "field", Label: "Notice period"}, {Kind: "security_code", Label: "Security code *"}}
+	if !isCode(asked, "Security code") || isCode(asked, "Notice period") || isCode(asked[:1], "Security code") {
+		t.Error("only the answer to the code question is a code")
+	}
+	if !isCode(asked[1:], "") {
+		t.Error("the only question of the run is the code")
+	}
+}
