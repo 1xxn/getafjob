@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -142,6 +143,20 @@ var (
 // queues the application again.
 const ParkApproval = "waiting for your approval"
 
+// ParkSignIn starts the park reason of a run that would need an account; the host follows.
+const ParkSignIn = "sign-in: an account is needed on "
+
+func hostOf(st *browser.State) string {
+	if len(st.Frames) == 0 {
+		return ""
+	}
+	u, err := url.Parse(st.Frames[0].URL)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
 // maxPages bounds a multi-page flow (hostile pages can loop), maxBounces the submits a form may refuse in one run.
 const (
 	maxPages   = 12
@@ -191,6 +206,8 @@ func parkReasonCode(reason string) string {
 		return "approval"
 	case strings.HasPrefix(reason, "fill:"):
 		return "fill"
+	case strings.HasPrefix(reason, "sign-in"):
+		return "sign_in"
 	case strings.HasPrefix(reason, "next page:"):
 		return "next_page"
 	case strings.HasPrefix(reason, "submit:") || strings.HasPrefix(reason, "submit had no effect") || strings.HasPrefix(reason, "the form rejected"):
@@ -273,6 +290,9 @@ func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
 		}
 		if qs := captcha(st); len(qs) > 0 && len(st.Fields()) == 0 { // a check in front of the form
 			return e.ask(ctx, qs)
+		}
+		if hasPassword(st) && !hasForm(st) {
+			return e.park(ctx, p, ParkSignIn+hostOf(st))
 		}
 		st, plan, qs, err := e.fillPage(ctx, p, page, st, dialogs)
 		if err != nil {

@@ -348,6 +348,7 @@ func TestPrepareReachesTheForm(t *testing.T) {
 		"external_posting.html":         "/greenhouse_header_submit.html", // external link to the employer form
 		"jobboard_external.html":        "/greenhouse_header_submit.html", // shadow-DOM cookie modal + external link
 		"greenhouse_header_submit.html": "/greenhouse_header_submit.html",
+		"interested_posting.html":       "/greenhouse_header_submit.html", // "I'm interested" next to a job alert box
 	}
 	for fixture, want := range cases {
 		t.Run(fixture, func(t *testing.T) {
@@ -381,6 +382,36 @@ func TestPrepareGivesUpWithoutAForm(t *testing.T) {
 	r := start(t, "clicks.html")
 	if _, err := r.engine(nil).Prepare(t.Context(), r.page); !errors.Is(err, ErrNoForm) {
 		t.Fatalf("prepare: %v", err)
+	}
+}
+
+func TestPrepareNamesASignIn(t *testing.T) {
+	r := start(t, "signin_gate.html")
+	if _, err := r.engine(nil).Prepare(t.Context(), r.page); !errors.Is(err, ErrSignIn) {
+		t.Fatalf("prepare: %v", err)
+	}
+	e := r.engine(planner{})
+	if err := e.Run(t.Context(), r.page); !errors.Is(err, ErrParked) || !strings.HasPrefix(r.coord.calls[len(r.coord.calls)-1], "park:sign-in: ") {
+		t.Fatalf("run: %v, calls %v", err, r.coord.calls)
+	}
+}
+
+// A check for humans in front of the form goes to the user; Prepare goes on where they left the page.
+func TestPrepareAsksForACaptchaOnTheWay(t *testing.T) {
+	r := start(t, "captcha_gate.html")
+	e := r.engine(nil)
+	e.Wait = time.Second
+	p, err := e.Prepare(t.Context(), r.page)
+	if !errors.Is(err, ErrAsked) || len(r.coord.asked) != 1 || r.coord.asked[0].Kind != "captcha" {
+		t.Fatalf("prepare: %v, asked %+v", err, r.coord.asked)
+	}
+	p.MustEval("() => window.solve()")
+	_ = p.WaitLoad()
+	if p, err = e.Prepare(t.Context(), p); err != nil {
+		t.Fatalf("after the check: %v", err)
+	}
+	if info, err := p.Info(); err != nil || !strings.HasSuffix(info.URL, "/greenhouse_header_submit.html") {
+		t.Fatalf("at %v", info)
 	}
 }
 

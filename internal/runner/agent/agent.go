@@ -276,11 +276,29 @@ func (a *Agent) RunOne(ctx context.Context, run *runnerv1.Run) error {
 		}
 	}
 	form, err := e.Prepare(ctx, p)
+	for errors.Is(err, engine.ErrAsked) { // a check for humans in front of the form
+		if form != nil && form != p {
+			stopStream()
+			p, stopStream = form, a.startLiveScreencast(ctx, form, tok)
+		}
+		_, ok, herr := a.handoff(ctx, p, c, run)
+		if herr != nil {
+			return herr
+		}
+		if !ok {
+			endState = "stopped"
+			return nil
+		}
+		form, err = e.Prepare(ctx, p)
+	}
 	if err != nil {
 		endState = "parked"
 		reasonCode := "no_form"
-		if errors.Is(err, engine.ErrEmailApply) {
+		switch {
+		case errors.Is(err, engine.ErrEmailApply):
 			reasonCode = "email_apply"
+		case errors.Is(err, engine.ErrSignIn):
+			reasonCode = "sign_in"
 		}
 		runLog.WarnContext(ctx, "run prepare failed", "step", engine.StepPrepare, "reason_code", reasonCode)
 		lastPage := p
@@ -682,7 +700,9 @@ func noFormReason(pageURL string, err error) string {
 	switch {
 	case errors.Is(err, engine.ErrEmailApply):
 		return "external: apply by email on " + host
-	case errors.Is(err, engine.ErrNoForm) && applymode.IsPortal(host):
+	case errors.Is(err, engine.ErrSignIn) && !applymode.IsPortal(host):
+		return engine.ParkSignIn + host
+	case (errors.Is(err, engine.ErrNoForm) || errors.Is(err, engine.ErrSignIn)) && applymode.IsPortal(host):
 		return "external: " + host + " shows the posting but no application form; apply there or mark it as applied"
 	case errors.Is(err, engine.ErrNoForm):
 		return "no application form found on " + host
