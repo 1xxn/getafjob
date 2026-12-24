@@ -61,16 +61,49 @@ func TestFormButton(t *testing.T) {
 	}
 }
 
+// Only a message that clearly refuses the form may lead to another submit.
+func TestNewErrors(t *testing.T) {
+	state := func(msgs ...string) *browser.State { return &browser.State{Frames: []*browser.Frame{{Errors: msgs}}} }
+	for msg, want := range map[string]bool{
+		"Please upload your resume. Your application was not sent.":                true,
+		"This field is required":                                                   true,
+		"Bitte die Pflichtfelder ausfüllen":                                        true,
+		"Deine Bewerbung wurde nicht gesendet":                                     true,
+		"Please check your email":                                                  false,
+		"Thank you! Please select a time for a call":                               false,
+		"Your application has been received. Required documents can follow.":       false,
+		"Ihre Bewerbung ist eingegangen. Bitte bestätigen Sie Ihre E-Mail-Adresse": false,
+		"We use cookies": false,
+	} {
+		if got := len(newErrors(state(), state(msg))) == 1; got != want {
+			t.Errorf("%q refuses = %v, want %v", msg, got, want)
+		}
+	}
+	if got := newErrors(state("This field is required"), state("This field is required")); len(got) != 0 {
+		t.Errorf("a message from before the click counts: %v", got)
+	}
+}
+
 func TestConfirmation(t *testing.T) {
 	yes := []browser.Frame{
 		{Headings: []string{"Vielen Dank für Ihre Bewerbung!"}},
 		{Text: "Thank you for applying. Your application has been received."},
 		{URL: "https://jobs.example.org/apply/confirmation"},
 		{Text: "Wir haben deine Bewerbung erhalten."},
+		{Text: "Thanks for applying! We will be in touch."},
+		{Headings: []string{"Application submitted"}},
+		{Text: "Your application was successfully submitted."},
+		{Text: "We've received your application"},
+		{Text: "Danke für deine Bewerbung"},
+		{Text: "Deine Bewerbung wurde erfolgreich übermittelt"},
 	}
 	no := []browser.Frame{
 		{Headings: []string{"Apply: Backend Engineer"}, Text: "Please fill in the form."},
 		{Text: "Thank you for your interest in our company."},
+		{Text: "Your application was not submitted."},
+		{Text: "Deine Bewerbung wurde nicht gesendet."},
+		{Text: "Application form. Submitted documents are kept for six months."},
+		{Text: "Applications are received until May."},
 	}
 	for _, f := range yes {
 		if !confirmation(&browser.State{Frames: []*browser.Frame{&f}}) {
