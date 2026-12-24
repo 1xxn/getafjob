@@ -2271,6 +2271,10 @@
     font-size: var(--text-md);
   }
 
+  :root:not([data-offer-push]) [data-push-offer] {
+    display: none;
+  }
+
   .need-code {
     display: flex;
     flex-wrap: wrap;

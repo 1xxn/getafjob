@@ -1213,7 +1213,7 @@ func TestSetupProposesNoCompanyAsTitle(t *testing.T) {
 
 // Without anything to do Today is calm; new strong jobs come best first, others stay in Jobs.
 func TestTodayCalm(t *testing.T) {
-	a := newApp(t)
+	a := newApp(t, func(s *web.Server) { s.VAPIDPublicKey = "key" })
 	session := signedIn(t, a)
 	u, err := a.ids.UserByEmail(t.Context(), "max.mustermann@example.com")
 	if err != nil {
@@ -1233,7 +1233,7 @@ func TestTodayCalm(t *testing.T) {
 	}
 	startAutopilot(t, a, session, "approve")
 	home := a.do(http.MethodGet, "/", nil, session, nil).Body.String()
-	for _, want := range []string{"Nothing needs you right now.", "Principal Go Developer", "New strong fits"} {
+	for _, want := range []string{"Nothing needs you right now.", "Principal Go Developer", "New strong fits", "data-push-offer"} {
 		if !strings.Contains(home, want) {
 			t.Errorf("Today lacks %q in:\n%s", want, home)
 		}

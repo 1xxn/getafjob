@@ -68,7 +68,7 @@ func oldInbox(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) today(w http.ResponseWriter, r *http.Request, u *identity.User) (views.TodayData, error) {
 	ctx := r.Context()
-	d := views.TodayData{Name: u.DisplayName}
+	d := views.TodayData{Name: u.DisplayName, Push: s.VAPIDPublicKey != ""}
 	snap, err := s.Profile.Get(ctx, u.ID)
 	if err != nil {
 		return d, err

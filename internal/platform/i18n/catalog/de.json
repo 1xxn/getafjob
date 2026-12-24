@@ -1380,6 +1380,9 @@
   "today.first.rank": "Jobs werden für dich geordnet",
   "today.first.apply": "Deine erste Bewerbung",
   "today.first_text": "Beim ersten Mal dauert das etwas. Du kannst diese Seite schließen.",
+  "today.push": "Erfahre sofort, wenn dich etwas braucht",
+  "today.push_text": "Eine Seite mit einer Prüfung wartet nur ein paar Minuten auf dich. Mit einer Nachricht auf diesem Gerät bist du rechtzeitig da.",
+  "today.push_on": "Nachrichten hier bekommen",
   "setup.check.typed": "Über dich",
   "setup.check.filled": "Schon ausgefüllt"
 }
