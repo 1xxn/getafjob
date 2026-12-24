@@ -190,14 +190,22 @@ func realOptions(opts []browser.Option) []string {
 
 var emptyListRx = regexp.MustCompile(`(?i)^(no (options|results|matches)( found)?|loading.*|keine (optionen|ergebnisse|treffer).*|type to search.*|start typing.*|select(\.\.\.|…)?|please select|bitte (aus)?wählen)$`)
 
-// match finds the option for a value or one of its other forms.
-func match(v Value, options []string) (int, bool) {
+// MatchValue finds the option for a value or one of its other forms and returns the form that matched. The city of a
+// "city, country" does not match a place of the same name elsewhere.
+func MatchValue(v Value, options []string) (at int, form string, ok bool) {
+	city, country, isPlace := strings.Cut(v.Text, ",")
+	g := synonymGroup(normalize(country))
 	for _, t := range append([]string{v.Text}, v.Alt...) {
-		if i, ok := Match(t, options); ok {
-			return i, true
+		i, ok := Match(t, options)
+		if !ok {
+			continue
 		}
+		if isPlace && g >= groupCountries && t == strings.TrimSpace(city) && strings.Contains(options[i], ",") && !names(normalize(options[i]), synonyms[g]) {
+			continue
+		}
+		return i, t, true
 	}
-	return -1, false
+	return -1, "", false
 }
 
 func (x *Executor) wait() time.Duration {
@@ -245,7 +253,7 @@ func (x *Executor) fill(st *browser.State, p Plan, v Value) (*browser.State, err
 		}
 		err = st.SetValue(v.FieldID, v.Text)
 	case "select":
-		i, ok := match(v, labels(f.Options))
+		i, _, ok := MatchValue(v, labels(f.Options))
 		if !ok {
 			return st, &optionError{v.Text, labels(f.Options)}
 		}
@@ -277,7 +285,7 @@ func (x *Executor) fill(st *browser.State, p Plan, v Value) (*browser.State, err
 		err = st.Choose(v.FieldID, on, x.wait())
 		want = map[bool]string{true: "checked", false: ""}[on]
 	case "radio":
-		i, ok := match(v, labels(f.Options))
+		i, _, ok := MatchValue(v, labels(f.Options))
 		if !ok {
 			return st, &optionError{v.Text, labels(f.Options)}
 		}
@@ -370,7 +378,8 @@ func (x *Executor) combobox(st *browser.State, v Value) (string, error) {
 	if _, err := st.Click(v.FieldID, x.wait()); err != nil {
 		return "", err
 	}
-	typed := false
+	typed, again := false, len(v.Alt) == 0
+	start := time.Now()
 	var offered []string // the whole list, before typing filters it
 	deadline := time.Now().Add(2 * x.wait())
 	for {
@@ -378,7 +387,7 @@ func (x *Executor) combobox(st *browser.State, v Value) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if i, ok := match(v, labels(opts)); ok {
+		if i, _, ok := MatchValue(v, labels(opts)); ok {
 			if _, err := st.Click(opts[i].ID, x.wait()); err == nil {
 				return opts[i].Label, nil
 			} else if !errors.Is(err, browser.ErrUnknownID) && !errors.Is(err, browser.ErrNotVisible) {
@@ -392,6 +401,14 @@ func (x *Executor) combobox(st *browser.State, v Value) (string, error) {
 			typed = true
 			if f, ok := st.Field(v.FieldID); ok && isTypable(f) {
 				if err := st.Type(v.FieldID, v.Text); err != nil {
+					return "", err
+				}
+			}
+		}
+		if !again && time.Since(start) > x.wait() { // no suggestion for "Berlin, Germany": try "Berlin"
+			again = true
+			if f, ok := st.Field(v.FieldID); ok && isTypable(f) {
+				if err := st.Type(v.FieldID, v.Alt[0]); err != nil {
 					return "", err
 				}
 			}

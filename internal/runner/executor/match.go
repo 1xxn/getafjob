@@ -4,6 +4,7 @@ package executor
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -146,6 +147,9 @@ func Match(want string, options []string) (int, bool) {
 			return i, true
 		}
 	}
+	if i, ok := place(want, norms); ok {
+		return i, true
+	}
 	if i, ok, handled := quantity(want, options); handled {
 		return i, ok
 	}
@@ -173,6 +177,34 @@ func Match(want string, options []string) (int, bool) {
 		return at, true
 	}
 	return -1, false
+}
+
+// place finds "Berlin, Germany" among suggestions such as "Berlin, State of Berlin, Germany": they start with the city and
+// name the country; of several the shortest is the city itself.
+func place(want string, norms []string) (int, bool) {
+	city, country, ok := strings.Cut(want, ",")
+	city = normalize(city)
+	g := synonymGroup(normalize(country))
+	if !ok || city == "" || g < groupCountries || g >= groupLanguages {
+		return -1, false
+	}
+	at, best, tie := -1, 0, false
+	for i, o := range norms {
+		if !strings.HasPrefix(o+" ", city+" ") {
+			continue
+		}
+		rest := " " + strings.TrimPrefix(o, city) + " "
+		if !slices.ContainsFunc(synonyms[g], func(s string) bool { return strings.Contains(rest, " "+s+" ") }) {
+			continue
+		}
+		switch n := len(strings.Fields(o)); {
+		case at < 0 || n < best:
+			at, best, tie = i, n, false
+		case n == best:
+			tie = true
+		}
+	}
+	return at, at >= 0 && !tie
 }
 
 var (

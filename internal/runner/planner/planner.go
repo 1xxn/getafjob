@@ -157,14 +157,12 @@ func choose(f browser.Field, v executor.Value) (executor.Value, bool) {
 		}
 		return v, true
 	}
-	for _, t := range append([]string{v.Text}, v.Alt...) {
-		if i, ok := executor.Match(t, labels); ok {
-			v.Text, v.Alt = t, nil
-			if f.Kind == "checkbox_group" {
-				v.Options = []string{labels[i]}
-			}
-			return v, true
+	if i, form, ok := executor.MatchValue(v, labels); ok {
+		v.Text, v.Alt = form, nil
+		if f.Kind == "checkbox_group" {
+			v.Options = []string{labels[i]}
 		}
+		return v, true
 	}
 	return v, false
 }
