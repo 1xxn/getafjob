@@ -35,9 +35,8 @@ func profileForm(snap profile.Snapshot) views.Form {
 			"years_relevant": w.YearsRelevant, "notice_period": w.NoticePeriod, "earliest_start": w.EarliestStart,
 			"salary_expectation": w.SalaryExpectation, "workplace_preferred": w.WorkplacePreferred,
 			"drivers_license": w.DriversLicense, "summary": p.Summary, "skills": joinLines(p.Skills),
-			"work_authorized_eu": string(w.WorkAuthorizedEU), "needs_sponsorship": string(w.NeedsSponsorship),
-			"willing_to_relocate": string(w.WillingToRelocate),
-			"languages":           joinLines(langs), "certifications": joinLines(p.Certifications),
+			"needs_sponsorship": string(w.NeedsSponsorship),
+			"languages":         joinLines(langs), "certifications": joinLines(p.Certifications),
 		},
 	}
 }
@@ -45,7 +44,6 @@ func profileForm(snap profile.Snapshot) views.Form {
 // readProfile applies the form to p; experience and education are not on this form and stay as they are.
 func readProfile(r *http.Request, p profile.Profile) profile.Profile {
 	v := func(name string) string { return strings.TrimSpace(r.PostFormValue(name)) }
-	tri := func(name string) profile.Tri { return profile.ParseTri(r.PostFormValue(name)) }
 	pe, wk := p.Personal, p.Work // what this form does not show stays as it is
 	p.Personal = profile.Personal{FirstName: v("first_name"), LastName: v("last_name"), Email: v("email"), Phone: v("phone"),
 		Street: v("street"), PostalCode: v("postal_code"), City: v("city"), Country: v("country"), LinkedIn: v("linkedin"),
@@ -54,8 +52,8 @@ func readProfile(r *http.Request, p profile.Profile) profile.Profile {
 	p.Work = profile.Work{CurrentTitle: v("current_title"), CurrentEmployer: v("current_employer"), YearsTotal: v("years_total"),
 		YearsRelevant: v("years_relevant"), NoticePeriod: v("notice_period"), EarliestStart: v("earliest_start"),
 		SalaryExpectation: v("salary_expectation"), WorkplacePreferred: v("workplace_preferred"),
-		DriversLicense: v("drivers_license"), WorkAuthorizedEU: tri("work_authorized_eu"),
-		NeedsSponsorship: tri("needs_sponsorship"), WillingToRelocate: tri("willing_to_relocate"),
+		DriversLicense: v("drivers_license"), NeedsSponsorship: profile.ParseTri(r.PostFormValue("needs_sponsorship")),
+		WorkAuthorizedEU: wk.WorkAuthorizedEU, WillingToRelocate: wk.WillingToRelocate,
 		WorkCountries: wk.WorkCountries, OfficeDays: wk.OfficeDays, Travel: wk.Travel, HeardFrom: wk.HeardFrom}
 	p.Summary = strings.TrimSpace(r.PostFormValue("summary"))
 	p.Skills = profile.Lines(r.PostFormValue("skills"))
@@ -134,41 +132,79 @@ func (s *Server) profilePage(w http.ResponseWriter, r *http.Request, u *identity
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	notice := ""
-	switch {
-	case r.URL.Query().Get("saved") == "1":
-		notice = views.T(r.Context(), "profile.saved")
-	case r.URL.Query().Get("imported") == "1":
-		notice = views.T(r.Context(), "profile.imported")
-	}
-	s.renderProfile(w, r, u, http.StatusOK, notice, false)
+	s.renderProfile(w, r, u, http.StatusOK, nil)
 }
 
-func (s *Server) renderProfile(w http.ResponseWriter, r *http.Request, u *identity.User, status int, notice string, failed bool) {
+// profileInvalid shows the page with a message; a reload stays on the profile.
+func (s *Server) profileInvalid(w http.ResponseWriter, r *http.Request, u *identity.User, status int, key string) {
+	w.Header().Set("HX-Replace-Url", "/profile")
+	s.renderProfile(w, r, u, status, &views.Form{Notice: views.T(r.Context(), key), Failed: true})
+}
+
+// renderProfile shows the profile; f carries a message and, after an error in the facts, the typed values.
+func (s *Server) renderProfile(w http.ResponseWriter, r *http.Request, u *identity.User, status int, f *views.Form) {
+	ctx := r.Context()
+	snap, err := s.Profile.Get(ctx, u.ID)
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	_, visa := snap.Profile.Work.MayWork()
+	d := views.ProfileData{Name: u.DisplayName, Form: profileForm(snap), Missing: snap.Profile.Missing(), MissingVisa: !visa, Placeholders: profile.Placeholders}
+	if f != nil {
+		if f.Values != nil {
+			d.Form.Values = f.Values
+		}
+		d.Form.Notice, d.Form.Failed, d.Form.Errors = f.Notice, f.Failed, f.Errors
+	}
+	d.Form.Values["open"] = r.URL.Query().Get("open")
+	if d.Work, d.Education, err = s.stationRows(ctx, u.ID); err == nil {
+		if d.Documents, err = s.documentRows(ctx, u); err == nil {
+			d.Answers, err = s.answerRows(ctx, u)
+		}
+	}
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	s.render(w, r, status, views.ProfilePage(d))
+}
+
+// profileFacts fills the facts the top of the page asks for; what was left empty stays open.
+func (s *Server) profileFacts(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	if u == nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
 	snap, err := s.Profile.Get(r.Context(), u.ID)
 	if err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
-	f := profileForm(snap)
-	f.Notice, f.Failed = notice, failed
-	expRows, eduRows, err := s.stationRows(r.Context(), u.ID)
-	if err != nil {
+	p := snap.Profile
+	for _, name := range p.Missing() {
+		v := strings.TrimSpace(r.PostFormValue(name))
+		if v != "" && !p.SetFact("personal."+name, v) {
+			p.SetFact("work."+name, v)
+		}
+	}
+	if r.PostFormValue("visa") == "1" {
+		readVisaFree(r, &p.Work)
+	}
+	switch err := s.Profile.SaveProfile(r.Context(), u.ID, p, snap.Version); {
+	case err == nil:
+		s.flash(w, "flash.saved")
+		http.Redirect(w, r, "/profile", http.StatusSeeOther)
+	case errors.Is(err, profile.ErrInvalid):
+		f := profileForm(profile.Snapshot{Profile: p, Version: snap.Version})
+		f.Errors, f.Notice, f.Failed = fieldErrors(r, err), views.T(r.Context(), "profile.invalid"), true
+		w.Header().Set("HX-Replace-Url", "/profile")
+		s.renderProfile(w, r, u, http.StatusUnprocessableEntity, &f)
+	case errors.Is(err, profile.ErrConflict):
+		s.profileInvalid(w, r, u, http.StatusConflict, "profile.conflict")
+	default:
 		s.failed(w, r, u, err)
-		return
 	}
-	// After adding a station the page focuses the new (last) entry's first field.
-	switch r.URL.Query().Get("added") {
-	case "experience":
-		if len(expRows) > 0 {
-			f.Values["focus"] = "f-title-" + expRows[len(expRows)-1].ID
-		}
-	case "education":
-		if len(eduRows) > 0 {
-			f.Values["focus"] = "f-degree-" + eduRows[len(eduRows)-1].ID
-		}
-	}
-	s.render(w, r, status, views.ProfilePage(u.DisplayName, s.candidateHead(r.Context(), u, "profile"), f, expRows, eduRows))
 }
 
 // stationFailed shows the profile again when a station was refused for a reason the user can fix (an empty or too
@@ -177,16 +213,15 @@ func (s *Server) stationFailed(w http.ResponseWriter, r *http.Request, u *identi
 	var ve *profile.ValidationError
 	switch {
 	case errors.Is(err, profile.ErrTooManyStations):
-		w.Header().Set("HX-Replace-Url", "/profile")
-		s.renderProfile(w, r, u, http.StatusUnprocessableEntity, views.T(r.Context(), "profile.station.too_many"), true)
+		s.profileInvalid(w, r, u, http.StatusUnprocessableEntity, "profile.station.too_many")
 	case errors.As(err, &ve):
-		w.Header().Set("HX-Replace-Url", "/profile")
-		s.renderProfile(w, r, u, http.StatusUnprocessableEntity, views.T(r.Context(), "profile.station.invalid"), true)
+		s.profileInvalid(w, r, u, http.StatusUnprocessableEntity, "profile.station.invalid")
 	default:
 		s.failed(w, r, u, err)
 	}
 }
 
+// profileSave stores the form without a script; with one it saves itself.
 func (s *Server) profileSave(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -200,208 +235,97 @@ func (s *Server) profileSave(w http.ResponseWriter, r *http.Request, u *identity
 	version, _ := strconv.ParseInt(r.PostFormValue("version"), 10, 64)
 	p := readProfile(r, snap.Profile)
 	err = s.Profile.SaveProfile(r.Context(), u.ID, p, version)
-	expRows, eduRows, _ := s.stationRows(r.Context(), u.ID)
 	switch {
 	case err == nil:
-		http.Redirect(w, r, "/profile?saved=1", http.StatusSeeOther)
+		s.flash(w, "flash.saved")
+		http.Redirect(w, r, "/profile", http.StatusSeeOther)
 	case errors.Is(err, profile.ErrInvalid):
 		f := profileForm(profile.Snapshot{Profile: p, Version: version})
 		f.Errors, f.Notice, f.Failed = fieldErrors(r, err), views.T(r.Context(), "profile.invalid"), true
-		s.render(w, r, http.StatusUnprocessableEntity, views.ProfilePage(u.DisplayName, s.candidateHead(r.Context(), u, "profile"), f, expRows, eduRows))
+		s.renderProfile(w, r, u, http.StatusUnprocessableEntity, &f)
 	case errors.Is(err, profile.ErrConflict):
-		f := profileForm(snap)
-		f.Notice, f.Failed = views.T(r.Context(), "profile.conflict"), true
-		s.render(w, r, http.StatusConflict, views.ProfilePage(u.DisplayName, s.candidateHead(r.Context(), u, "profile"), f, expRows, eduRows))
+		s.profileInvalid(w, r, u, http.StatusConflict, "profile.conflict")
 	default:
 		s.failed(w, r, u, err)
 	}
 }
 
-func (s *Server) experienceAdd(w http.ResponseWriter, r *http.Request, u *identity.User) {
+// Positions and degrees share their handlers; kind is "experience" or "education".
+
+func (s *Server) stationID(w http.ResponseWriter, r *http.Request, u *identity.User) (uuid.UUID, bool) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
+		return uuid.Nil, false
 	}
-	if s.Stations == nil {
+	id := uuid.Nil
+	var err error
+	if v := r.PathValue("id"); v != "" {
+		id, err = uuid.Parse(v)
+	}
+	if err != nil || s.Stations == nil {
 		s.notFound(w, r, u)
-		return
+		return uuid.Nil, false
 	}
-	we := profile.WorkExperience{
-		Title:              strings.TrimSpace(r.PostFormValue("title")),
-		Company:            strings.TrimSpace(r.PostFormValue("company")),
-		Location:           strings.TrimSpace(r.PostFormValue("location")),
-		WorkplaceType:      strings.TrimSpace(r.PostFormValue("workplace_type")),
-		StartDate:          strings.TrimSpace(r.PostFormValue("start_date")),
-		EndDate:            strings.TrimSpace(r.PostFormValue("end_date")),
-		IsCurrent:          r.PostFormValue("is_current") == "on",
-		DescriptionBullets: profile.Lines(r.PostFormValue("bullets")),
-	}
-	_, err := s.Stations.SaveWorkExperience(r.Context(), u.ID, we)
-	if err != nil {
-		s.stationFailed(w, r, u, err)
-		return
-	}
-	// The new entry is the last one; the page focuses its first field.
-	http.Redirect(w, r, "/profile?saved=1&added=experience", http.StatusSeeOther)
+	return id, true
 }
 
-func (s *Server) experienceSave(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
+func (s *Server) saveStation(r *http.Request, u *identity.User, kind string, id uuid.UUID) (uuid.UUID, error) {
+	if kind == "experience" {
+		return s.Stations.SaveWorkExperience(r.Context(), u.ID, readExperience(r, id))
 	}
-	if s.Stations == nil {
-		s.notFound(w, r, u)
-		return
-	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		s.notFound(w, r, u)
-		return
-	}
-	_, err = s.Stations.SaveWorkExperience(r.Context(), u.ID, readExperience(r, id))
-	if err != nil {
-		s.stationFailed(w, r, u, err)
-		return
-	}
-	http.Redirect(w, r, "/profile?saved=1#stations", http.StatusSeeOther)
+	return s.Stations.SaveEducation(r.Context(), u.ID, readEducation(r, id))
 }
 
-func (s *Server) experienceMove(direction string) func(http.ResponseWriter, *http.Request, *identity.User) {
+// stationSave adds an entry (no id) or stores one without a script.
+func (s *Server) stationSave(kind string) func(http.ResponseWriter, *http.Request, *identity.User) {
 	return func(w http.ResponseWriter, r *http.Request, u *identity.User) {
-		if u == nil {
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
+		id, ok := s.stationID(w, r, u)
+		if !ok {
 			return
 		}
-		if s.Stations == nil {
+		if _, err := s.saveStation(r, u, kind, id); err != nil {
+			s.stationFailed(w, r, u, err)
+			return
+		}
+		s.flash(w, "flash.saved")
+		http.Redirect(w, r, "/profile#"+stationPart(kind), http.StatusSeeOther)
+	}
+}
+
+func stationPart(kind string) string {
+	if kind == "experience" {
+		return "stations"
+	}
+	return "education"
+}
+
+// stationStep moves an entry up or down, or deletes it.
+func (s *Server) stationStep(kind string) func(http.ResponseWriter, *http.Request, *identity.User) {
+	return func(w http.ResponseWriter, r *http.Request, u *identity.User) {
+		id, ok := s.stationID(w, r, u)
+		if !ok {
+			return
+		}
+		var err error
+		switch step := r.PathValue("step"); {
+		case step == "delete" && kind == "experience":
+			err = s.Stations.DeleteWorkExperience(r.Context(), u.ID, id)
+		case step == "delete":
+			err = s.Stations.DeleteEducation(r.Context(), u.ID, id)
+		case step != "up" && step != "down":
 			s.notFound(w, r, u)
 			return
+		case kind == "experience":
+			err = s.Stations.MoveWorkExperience(r.Context(), u.ID, id, step)
+		default:
+			err = s.Stations.MoveEducation(r.Context(), u.ID, id, step)
 		}
-		id, err := uuid.Parse(r.PathValue("id"))
 		if err != nil {
-			s.notFound(w, r, u)
-			return
-		}
-		if err := s.Stations.MoveWorkExperience(r.Context(), u.ID, id, direction); err != nil {
 			s.failed(w, r, u, err)
 			return
 		}
-		http.Redirect(w, r, "/profile#stations", http.StatusSeeOther)
+		http.Redirect(w, r, "/profile#"+stationPart(kind), http.StatusSeeOther)
 	}
-}
-
-func (s *Server) experienceDelete(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	if s.Stations == nil {
-		s.notFound(w, r, u)
-		return
-	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		s.notFound(w, r, u)
-		return
-	}
-	if err := s.Stations.DeleteWorkExperience(r.Context(), u.ID, id); err != nil {
-		s.failed(w, r, u, err)
-		return
-	}
-	http.Redirect(w, r, "/profile#stations", http.StatusSeeOther)
-}
-
-func (s *Server) educationAdd(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	if s.Stations == nil {
-		s.notFound(w, r, u)
-		return
-	}
-	e := profile.EducationStation{
-		Degree:       strings.TrimSpace(r.PostFormValue("degree")),
-		Institution:  strings.TrimSpace(r.PostFormValue("institution")),
-		FieldOfStudy: strings.TrimSpace(r.PostFormValue("field_of_study")),
-		StartDate:    strings.TrimSpace(r.PostFormValue("start_date")),
-		EndDate:      strings.TrimSpace(r.PostFormValue("end_date")),
-		IsCurrent:    r.PostFormValue("is_current") == "on",
-		Grade:        strings.TrimSpace(r.PostFormValue("grade")),
-	}
-	_, err := s.Stations.SaveEducation(r.Context(), u.ID, e)
-	if err != nil {
-		s.stationFailed(w, r, u, err)
-		return
-	}
-	// The new entry is the last one; the page focuses its first field.
-	http.Redirect(w, r, "/profile?saved=1&added=education", http.StatusSeeOther)
-}
-
-func (s *Server) educationSave(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	if s.Stations == nil {
-		s.notFound(w, r, u)
-		return
-	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		s.notFound(w, r, u)
-		return
-	}
-	_, err = s.Stations.SaveEducation(r.Context(), u.ID, readEducation(r, id))
-	if err != nil {
-		s.stationFailed(w, r, u, err)
-		return
-	}
-	http.Redirect(w, r, "/profile?saved=1#stations", http.StatusSeeOther)
-}
-
-func (s *Server) educationMove(direction string) func(http.ResponseWriter, *http.Request, *identity.User) {
-	return func(w http.ResponseWriter, r *http.Request, u *identity.User) {
-		if u == nil {
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
-			return
-		}
-		if s.Stations == nil {
-			s.notFound(w, r, u)
-			return
-		}
-		id, err := uuid.Parse(r.PathValue("id"))
-		if err != nil {
-			s.notFound(w, r, u)
-			return
-		}
-		if err := s.Stations.MoveEducation(r.Context(), u.ID, id, direction); err != nil {
-			s.failed(w, r, u, err)
-			return
-		}
-		http.Redirect(w, r, "/profile#stations", http.StatusSeeOther)
-	}
-}
-
-func (s *Server) educationDelete(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	if s.Stations == nil {
-		s.notFound(w, r, u)
-		return
-	}
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		s.notFound(w, r, u)
-		return
-	}
-	if err := s.Stations.DeleteEducation(r.Context(), u.ID, id); err != nil {
-		s.failed(w, r, u, err)
-		return
-	}
-	http.Redirect(w, r, "/profile#stations", http.StatusSeeOther)
 }
 
 // readExperience reads a position from its form.
@@ -475,53 +399,11 @@ func (s *Server) stationAutosave(kind string) func(http.ResponseWriter, *http.Re
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		id, err := uuid.Parse(r.PathValue("id"))
-		if err != nil || s.Stations == nil {
-			s.notFound(w, r, u)
+		id, ok := s.stationID(w, r, u)
+		if !ok {
 			return
 		}
-		if kind == "experience" {
-			_, err = s.Stations.SaveWorkExperience(r.Context(), u.ID, readExperience(r, id))
-		} else {
-			_, err = s.Stations.SaveEducation(r.Context(), u.ID, readEducation(r, id))
-		}
+		_, err := s.saveStation(r, u, kind, id)
 		s.saveState(w, r, id.String(), err, 0)
-	}
-}
-
-// stationOrder stores the order of all positions or degrees after a drag (one id per entry, top first).
-func (s *Server) stationOrder(kind string) func(http.ResponseWriter, *http.Request, *identity.User) {
-	return func(w http.ResponseWriter, r *http.Request, u *identity.User) {
-		if u == nil {
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
-			return
-		}
-		if s.Stations == nil || r.ParseForm() != nil {
-			s.notFound(w, r, u)
-			return
-		}
-		var ids []uuid.UUID
-		for _, raw := range r.PostForm["id"] {
-			id, err := uuid.Parse(raw)
-			if err != nil {
-				s.notFound(w, r, u)
-				return
-			}
-			ids = append(ids, id)
-		}
-		var err error
-		if kind == "experience" {
-			err = s.Stations.ReorderWorkExperiences(r.Context(), u.ID, ids)
-		} else {
-			err = s.Stations.ReorderEducations(r.Context(), u.ID, ids)
-		}
-		switch {
-		case errors.Is(err, profile.ErrStationNotFound):
-			http.Redirect(w, r, "/profile#stations", http.StatusSeeOther) // changed meanwhile: show what is stored
-		case err != nil:
-			s.failed(w, r, u, err)
-		default:
-			http.Redirect(w, r, "/profile#stations", http.StatusSeeOther)
-		}
 	}
 }

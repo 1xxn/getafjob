@@ -253,4 +253,3 @@ func (s *Server) dismissPasskeyNudge(w http.ResponseWriter, r *http.Request, u *
 		SameSite: http.SameSiteLaxMode})
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
-

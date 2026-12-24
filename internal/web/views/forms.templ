@@ -1,0 +1,161 @@
+package views
+
+import (
+	"context"
+	"strconv"
+
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// SaveState is the answer to an autosave: the status line of one form and, for the profile, its new version.
+type SaveState struct {
+	ID      string // profile, or the station's ID
+	State   string // saved, invalid, conflict, error; empty before the first save
+	Text    string
+	Version int64 // > 0: the form's version input is replaced too
+}
+
+// autosave makes a form save itself while the user types (800 ms after the last key) and when a field is left;
+// a newer save replaces one still running.
+func autosave(ctx context.Context, url, id string) templ.Attributes {
+	return HX(ctx, "hx-post", url, "hx-trigger", "input delay:800ms, change", "hx-target", "#save-"+id,
+		"hx-swap", "outerHTML transition:false", "hx-sync", "this:replace")
+}
+
+// Form carries the values and errors of a form; Errors hold translated texts by field name.
+type Form struct {
+	Values  map[string]string
+	Checks  map[string]bool
+	Errors  map[string]string
+	Version string
+	Notice  string
+	Failed  bool // Notice is an error
+}
+
+// input builds the props of a one-line field labelled with profile.field.<name>.
+func input(ctx context.Context, f Form, name, typ, autocomplete string, maxLen int) ui.InputProps {
+	return ui.InputProps{FieldProps: ui.FieldProps{Name: name, Label: T(ctx, "profile.field."+name), Error: f.Errors[name]},
+		Type: typ, Value: f.Values[name], Autocomplete: autocomplete, MaxLength: maxLen}
+}
+
+// area builds the props of a multi-line field with a hint (profile.hint.<name>).
+func area(ctx context.Context, f Form, name string, maxLen int) ui.TextareaProps {
+	return ui.TextareaProps{FieldProps: ui.FieldProps{Name: name, Label: T(ctx, "profile.field."+name),
+		Hint: T(ctx, "profile.hint."+name), Error: f.Errors[name]}, Value: f.Values[name], MaxLength: maxLen}
+}
+
+// tags builds a list field: a textarea with one entry per line that the tags script turns into a one-line input
+// with removable chips. Without JavaScript the textarea stays as it is; the submitted value is the same.
+func tags(ctx context.Context, f Form, name string, maxLen int) ui.TextareaProps {
+	p := area(ctx, f, name, maxLen)
+	p.Rows = 2
+	p.Attrs = templ.Attributes{"data-tags": "", "data-tags-remove": T(ctx, "profile.tags.remove"),
+		"data-tags-added": T(ctx, "profile.tags.added"), "data-tags-removed": T(ctx, "profile.tags.removed")}
+	if name == "locations" {
+		p.Attrs["data-tags-suggest"] = "/places" // place names from the place index (#598)
+	}
+	return p
+}
+
+// check builds a checkbox labelled with profile.field.<name>.
+func check(ctx context.Context, f Form, name string) ui.CheckProps {
+	return ui.CheckProps{Name: name, Label: T(ctx, "profile.field."+name), Checked: f.Checks[name]}
+}
+
+// station builds a field of a work or education station; id is the station's, or new-exp / new-edu on the add forms.
+func station(ctx context.Context, name, id, value string, maxLen int) ui.InputProps {
+	p := ui.InputProps{FieldProps: ui.FieldProps{Name: name, Label: T(ctx, "profile.station."+name)}, Value: value,
+		MaxLength: maxLen}
+	if id != "" {
+		p.ID = "f-" + name + "-" + id
+	}
+	return p
+}
+
+// stationBullets is the description field of a work station.
+func stationBullets(ctx context.Context, id, value string) ui.TextareaProps {
+	p := ui.TextareaProps{FieldProps: ui.FieldProps{Name: "bullets", Label: T(ctx, "profile.station.bullets"),
+		Hint: T(ctx, "profile.station.bullets_hint")}, Value: value, MaxLength: 5000}
+	if id != "" {
+		p.ID = "f-bullets-" + id
+	}
+	return p
+}
+
+// stationCurrent is the "still here" checkbox of a station, labelled with profile.station.<labelKey>.
+func stationCurrent(ctx context.Context, id, labelKey string, checked bool) ui.CheckProps {
+	p := ui.CheckProps{Name: "is_current", Label: T(ctx, "profile.station."+labelKey), Checked: checked}
+	if id != "" {
+		p.ID = "f-is_current-" + id
+	}
+	return p
+}
+
+// workplaceSelect is the workplace type of a work station.
+func workplaceSelect(ctx context.Context, id, value string) ui.SelectProps {
+	opts := []ui.Option{{Value: "", Label: T(ctx, "profile.tri.unknown"), Selected: value == ""}}
+	for _, w := range []string{"remote", "hybrid", "onsite"} {
+		opts = append(opts, ui.Option{Value: w, Label: T(ctx, "profile.station.workplace."+w), Selected: value == w})
+	}
+	return ui.SelectProps{FieldProps: ui.FieldProps{ID: "f-workplace-" + id, Name: "workplace_type",
+		Label: T(ctx, "profile.station.workplace_type")}, Options: opts}
+}
+
+templ formNotice(f Form) {
+	if f.Notice != "" {
+		if f.Failed {
+			@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: f.Notice})
+		} else {
+			@ui.Alert(ui.AlertProps{Tone: ui.Success, Text: f.Notice})
+		}
+	}
+}
+
+// ProfileExperienceRow is one work experience entry on the profile page.
+type ProfileExperienceRow struct {
+	ID                 string
+	Company            string
+	Title              string
+	Location           string
+	WorkplaceType      string
+	StartDate          string
+	EndDate            string
+	IsCurrent          bool
+	DescriptionBullets string
+	SortOrder          int
+}
+
+// ProfileEducationRow is one education entry on the profile page.
+type ProfileEducationRow struct {
+	ID           string
+	Institution  string
+	Degree       string
+	FieldOfStudy string
+	StartDate    string
+	EndDate      string
+	IsCurrent    bool
+	Grade        string
+	SortOrder    int
+}
+
+// SaveStateLine is the status of a form that saves itself.
+templ SaveStateLine(st SaveState) {
+	<p id={ "save-" + st.ID } class="save-state" data-save-state={ st.State } role="status" aria-live="polite">
+		if st.State == "saved" {
+			@ui.Icon("check")
+		} else if st.State != "" {
+			@ui.Icon("alert")
+		}
+		<span>{ st.Text }</span>
+	</p>
+	if st.Version > 0 {
+		<input type="hidden" id={ "version-" + st.ID } name="version" value={ strconv.FormatInt(st.Version, 10) } { HX(ctx, "hx-swap-oob", "true")... }/>
+	}
+}
+
+// StickyBar holds the primary actions at the bottom of long forms.
+templ StickyBar() {
+	<div class="stickybar">
+		{ children... }
+	</div>
+}
