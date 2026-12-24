@@ -181,6 +181,12 @@ var freshJobs = []struct{ title, page string }{
 	{"Go Developer", "security_code.html"},            // asks for a code from a mail
 	// A title no other posting has: the autopilot of a user who looks for it has one job to pick. Its form has two steps
 	// in a frame and asks for the privacy consent.
+	// Spares: an autopilot that a journey turns on may take one of these first.
+	{"Go Developer", "question.html"},
+	{"Go Developer", "question.html"},
+	{"Go Developer", "captcha_gate.html"},
+	{"Go Developer", "greenhouse_header_submit.html"},
+	{"Go Developer", "security_code.html"},
 	{"Haskell Developer", "posting.html"},
 }
 
