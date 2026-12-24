@@ -108,3 +108,23 @@ func TestProfileFacts(t *testing.T) {
 		t.Error("a preference is no profile fact")
 	}
 }
+
+// Every statement has a field, takes its own values and nothing else.
+func TestStatements(t *testing.T) {
+	for key, values := range StatementValues {
+		for _, v := range append([]string{""}, values...) {
+			var p Profile
+			if !p.SetFact(key, v) {
+				t.Fatalf("%s has no field", key)
+			}
+			if got, _, ok := p.Fact(key); !ok || got != v || len(p.Validate()) != 0 {
+				t.Errorf("%s = %q, want %q; problems %v", key, got, v, p.Validate())
+			}
+		}
+		var p Profile
+		p.SetFact(key, "maybe")
+		if errs := p.Validate(); len(errs) != 1 || "statement."+errs[0].Field != key {
+			t.Errorf("%s takes any value: %v", key, errs)
+		}
+	}
+}
