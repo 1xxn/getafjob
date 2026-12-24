@@ -1,6 +1,7 @@
 package answers
 
 import (
+	"math"
 	"regexp"
 	"strings"
 )
@@ -54,6 +55,30 @@ var (
 	workingFromRx = regexp.MustCompile(`\b(what|which) location\b.{0,50}\bwill you (be )?work(ing)? from\b`)
 )
 
+var (
+	// inZoneRx: "in a European time zone", "within 3 hours of CET".
+	inZoneRx = regexp.MustCompile(`\b(?:in|within|work from|based in|located in)\b (?:an? |the |one of the )?(?:(\d|one|two|three|four) hours? (?:of|from|to|difference (?:to|from)) (?:the )?)?((?:central )?europe\w*|emea|cet|cest|utc|gmt|eet|berlin|us|u s|north american?|american?|est|pst|et|pt|asian?|apac|australian?)(?: time(?: ?zones?)?| ?zone)?$`)
+	// offsets are hours from UTC in winter.
+	offsets = map[string]float64{"CET": 1, "CEST": 2, "EET": 2, "GMT": 0, "UTC": 0, "EST": -5, "ET": -5, "PST": -8, "PT": -8}
+)
+
+// betweenRx: "between US Mountain Time and Eastern European Time".
+var betweenRx = regexp.MustCompile(`\bbetween (?:the )?(.{2,40}?(?: time)?(?: ?zone)?) and (?:the )?(.{2,40}?(?: time)?(?: ?zone)?)$`)
+
+// offsetOf reads the name of a time zone.
+func offsetOf(name string) (float64, bool) {
+	for _, z := range []struct {
+		rx    string
+		hours float64
+	}{{`\b(eastern european|eet)\b`, 2}, {`\b(central european|cet|berlin|paris)\b`, 1}, {`\b(western european|gmt|utc|london)\b`, 0}, {`\b(pacific|pst|pt)\b`, -8}, {`\b(mountain|mst|mt)\b`, -7},
+		{`\b(central|cst|ct)\b`, -6}, {`\b(eastern|est|et)\b`, -5}} {
+		if has(name, z.rx) {
+			return z.hours, true
+		}
+	}
+	return 0, false
+}
+
 // region answers about state, time zone and what a US form wants from somebody outside the US.
 func region(p *person, r *reading) (*Answer, bool) {
 	if p.home == nil {
@@ -66,6 +91,16 @@ func region(p *person, r *reading) (*Answer, bool) {
 	}
 	states := len(match(`\b`+usStates+`\b`).FindAllString(r.label, -1))
 	switch {
+	case betweenRx.MatchString(r.ask) && r.simplePolar():
+		m := betweenRx.FindStringSubmatch(r.ask)
+		own, okOwn := offsets[strings.Fields(zones[p.homeCode()].name + " none")[0]]
+		a, okA := offsetOf(m[1])
+		b, okB := offsetOf(m[2])
+		if !okOwn || !okA || !okB {
+			return nil, true
+		}
+		v, ok := r.yesNo(own >= min(a, b) && own <= max(a, b), false)
+		return derived(v, ok, land)
 	case usStateRx.MatchString(r.label) && r.free() && has(r.ask, `^(in )?(what|which)\b`):
 		if p.home.code == "US" {
 			return nil, true
@@ -104,6 +139,36 @@ func region(p *person, r *reading) (*Answer, bool) {
 			return nil, true
 		}
 		v, ok := r.yesNo(false, false)
+		return derived(v, ok, land)
+	case inZoneRx.MatchString(r.ask) && has(r.ask, `\b(time ?zones?|hours?|time)\b`) && r.simplePolar():
+		z, ok := offsets[strings.Fields(zones[p.homeCode()].name + " none")[0]]
+		if !ok {
+			return nil, true
+		}
+		m := inZoneRx.FindStringSubmatch(r.ask)
+		out := unknown
+		switch name := m[2]; {
+		case m[1] != "" && has(name, `^(cet|cest|utc|gmt|eet|est|et|pst|pt|berlin|central european)`):
+			hours, _ := number(m[1])
+			ref, known := offsets[strings.ToUpper(strings.Fields(name)[0])]
+			if strings.HasPrefix(name, "central european") || name == "berlin" {
+				ref, known = 1, true
+			}
+			if known {
+				out = triOf(math.Abs(z-ref) <= hours)
+			}
+		case m[1] == "" && has(name, `^(europe\w*|emea|cet|central european)`):
+			out = yes // every zone listed for a home country is a European one
+			if strings.HasPrefix(name, "c") && z != 1 {
+				out = no
+			}
+		case m[1] == "" && has(name, `^(us|u s|american?|north american?|est|pst|et|pt|asian?|apac|australian?)`):
+			out = no
+		}
+		if out == unknown {
+			return nil, true
+		}
+		v, ok := r.yesNo(out == yes, false)
 		return derived(v, ok, land)
 	case cetWorkRx.MatchString(r.label) && r.simplePolar() && has(r.label, `\b(hours|schedule|overlap|zeiten|arbeitszeit\w*)\b`):
 		// Working at the hours of one's own time zone; evenings and nights are another matter.

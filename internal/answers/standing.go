@@ -3,11 +3,20 @@ package answers
 import (
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
 // Standing answers: general statements the user gave once for all employers (profile.Statements). A question is
 // answered only when the statement covers all it asks; without the statement it stays open, whatever it is about.
+
+const (
+	// kinWords are the people the statement about relatives covers: relatives, partner and close friends, in one's own
+	// household too.
+	kinWords = `(relatives?|related (by .{0,30}?)?to|family( members?)?|members? of (your |the |my )?(own |immediate )?(family|household)|household members?|domestic partners?|spouse|(close |personal )+(friends?|relationships?)|friends|verwandte?\w*|verwandtschaft\w*|angehoerige\w*|familienmitglied\w*|lebenspartner\w*)`
+	// staffWords tie them to the employer.
+	staffWords = `(works?|working|worked|employ\w*|at (our|this|the) (company|organi[sz]ation|firm)|at [a-z0-9]+|staff|colleagues?|with us|here|arbeite\w*|beschaeftig\w*|taetig|mitarbeite\w*|bei uns|in unserem)`
+)
 
 // matter is one statement with the questions it answers.
 type matter struct {
@@ -20,36 +29,35 @@ type matter struct {
 
 var matters = []matter{
 	{"public_office",
-		regexp.MustCompile(`\b(government (official|employee)|public official|public (office|administration)|politically exposed|amtstraeger\w*|oeffentliche\w* (amt|aemter|verwaltung)|politisch exponiert\w*)\b`),
+		regexp.MustCompile(`\b(government (official|employee)|(work\w*|employed|serv\w*) (for|by|in|at) (an? |the )?(\w+ )?(government|public authority|state owned \w+|ministry|behoerde\w*)|public official|public (office|administration)|politically exposed|amtstraeger\w*|oeffentliche\w* (amt|aemter|verwaltung)|politisch exponiert\w*)\b`),
 		regexp.MustCompile(`\b(procurement|contract award|experience|erfahrung|clients?|customers?|project\w*|financial interest)\b`), denied},
 	{"relatives",
-		regexp.MustCompile(`\b(relatives?|family members?|domestic partners?|spouse|verwandte\w*|angehoerige\w*|familienmitglied\w*|personal relationships?)\b.*\b(work\w*|employ\w*|at|arbeite\w*|beschaeftig\w*|taetig)\b|` +
-			`\b(work\w*|employ\w*|arbeite\w*|beschaeftig\w*)\b.*\b(relatives?|family members?|verwandte\w*|angehoerige\w*|familienmitglied\w*)\b`),
-		regexp.MustCompile(`\b(financial interest|do you or|you or a|have you or|names? of|visa|sponsor\w*|emergency|relocat\w*|support|professional connections?|acquaintances?|anyone|jemanden|if you (work|join|are)|move|moving)\b`), denied},
+		regexp.MustCompile(`\b` + kinWords + `\b.*\b` + staffWords + `\b|\b` + staffWords + `\b.*\b` + kinWords + `\b`),
+		regexp.MustCompile(`\b(financial|shares?|stocks?|invest\w*|own|owns|owned|customers?|names? of|visa|sponsor\w*|permit|emergency|relocat\w*|support\w*|professional (connections?|relationships?)|acquaintances?|do you know|kennst du|kennen sie|jemanden|if you (work|join|are)|move|moving|hold a role|senior leaders?|competitors?|government|recommend\w*|refer|invite|hire|would you|ever|used to|formerly|frueher)\b`), denied},
 	{"restrictions",
-		regexp.MustCompile(`\b(non ?compet\w*|non ?solicit\w*|restrictive covenants?|post employment restrictions?|wettbewerbs(verbot|klausel)\w*|konkurrenzklausel|(agreements?|obligations?|vereinbarung\w*) .{0,80}\b(restrict|limit|prevent|conflict|einschraenk)\w*|(restrict|limit|conflict|einschraenk)\w* .{0,80}\b(agreements?|covenants?|vereinbarung\w*))\b`),
-		regexp.MustCompile(`\b(i (agree|will|understand|acknowledge)|not (bound|subject|restricted)|free (of|from)|visa|sponsor\w*)\b`), denied},
+		regexp.MustCompile(`\b(non ?compet\w*|non ?solicit\w*|restrictive covenants?|post employment restrictions?|contractual (restrictions?|obligations?|limitations?)|restrictions? .{0,40}\b(joining|working|accepting|starting)|wettbewerbs(verbot|klausel)\w*|vertragliche\w* (be|ein)schraenkung\w*|vertragliche\w* (verpflichtung|bindung)\w*|konkurrenzklausel|(agreements?|obligations?|contracts?|clauses?|vereinbarung\w*) .{0,80}\b(restrict|limit|prevent|prohibit|keep|stop|bar|conflict|einschraenk)\w*|(restrict|limit|conflict|einschraenk)\w* .{0,80}\b(agreements?|covenants?|vereinbarung\w*))\b`),
+		regexp.MustCompile(`\b(i (agree|accept|will|understand|acknowledge|sign)|(do|would|will|are) you (willing to )?(agree|accept|sign)|agree to (a|an|our|the|sign)|our (non|own)|not (bound|subject|restricted)|free (of|from)|visa|sponsor\w*|does your|do your|contain\w*)\b`), denied},
 	{"side_jobs",
-		regexp.MustCompile(`\b(outside (business )?(activit\w*|employment)|side (business\w*|jobs?)|secondary employment|second job|nebenbeschaeftigung\w*|nebentaetigkeit\w*|other professional commitments|employment exclusivity)\b`),
-		regexp.MustCompile(`\b(suchst|moechtest du eine? neben|looking for|minijob)\b`), exclusive},
+		regexp.MustCompile(`\b(outside (business )?(activit\w*|employment)|side (business\w*|jobs?)|secondary employment|second job|nebenbeschaeftigung\w*|nebentaetigkeit\w*|other professional commitments|employment exclusivity|(another|other|additional|second|further) (paid )?(jobs?|employment|occupation)|moonlight\w*|on the side|nebenbei|nebenher|(serve|sit|seat|member) (on|of) .{0,20}\bboards?|board seats?|aufsichtsrat\w*|(own|current|existing) (business|company) (running|alongside|next to|besides?|going)|(run|keep|continue) .{0,20}\b(own|current|existing|side) (business|company)|weitere\w* (job|beschaeftigung|taetigkeit)\w*)\b`),
+		regexp.MustCompile(`\b(suchst|moechtest du eine? neben|looking for|minijob|previous\w*|openings?|offers?|interviews?|opportunit\w*|interested|considered|contact\w*|apply|applied|applying)\b`), exclusive},
 	{"recording",
-		regexp.MustCompile(`\b(record(ing|ings|s|ed)?|transcri(be|bes|bed|ption|ptions|bing)|note ?tak(er|ers|ing)|aufzeichn\w*|aufgezeichnet|transkri\w*)\b.*\b(interview\w*|calls?|conversations?|gespraech\w*|meetings?)\b|\b(interview\w*|calls?|conversations?|gespraech\w*|vorstellungsgespraech\w*)\b.*\b(record(ing|ings|s|ed)?|transcri(be|bes|bed|ption|ptions|bing)|note ?tak(er|ers|ing)|aufzeichn\w*|aufgezeichnet|transkri\w*)\b`),
-		regexp.MustCompile(`\b(permission|integrity|fraud|deepfake|record a|please record|loom|marketing|criminal|experience (in|with|recording)|did you|have you|i will not|prohibit\w*)\b`), agreed},
+		regexp.MustCompile(`\b(record(ing|ings|s|ed)?|transcri(be|bes|bed|ption|ptions|bing)|note ?tak(er|ers|ing)|tak(e|ing) notes|mitschreiben|mitschneiden|mitschnitt|aufnehmen|protokollier\w*|aufzeichn\w*|aufgezeichnet|transkri\w*)\b.*\b(interview\w*|calls?|conversations?|gespraech\w*|meetings?)\b|\b(interview\w*|calls?|conversations?|gespraech\w*|vorstellungsgespraech\w*)\b.*\b(record(ing|ings|s|ed)?|transcri(be|bes|bed|ption|ptions|bing)|note ?tak(er|ers|ing)|aufzeichn\w*|aufgezeichnet|transkri\w*|mitschreiben|mitschneiden|mitschnitt|aufnehmen|protokollier\w*)\b`),
+		regexp.MustCompile(`\b((do|did|can|have) you (take|record|transcribe|use)|permission|integrity|fraud|deepfake|record a|please record|loom|marketing|criminal|experience (in|with|recording)|did you|have you|i will not|prohibit\w*)\b`), agreed},
 	{"checks",
-		regexp.MustCompile(`\b(background (checks?|screening|investigations?)|reference checks?|criminal (records?|background) checks?|references and criminal|zuverlaessigkeitsueberpruefung|hintergrundueberpruefung|fuehrungszeugnis .{0,40}(vorleg|einreich)\w*)\b`),
+		regexp.MustCompile(`\b(background (checks?|screening|investigations?)|reference checks?|(provid\w+|give|share|supply|name) .{0,20}\breferences?|(pre )?(employment|pre ?employment) (screening|checks?)|criminal (records?|background) checks?|references and criminal|zuverlaessigkeitsueberpruefung|hintergrund(ueber)?pruefung|hintergrundcheck|referenzpruefung|referenzcheck|fuehrungszeugnis .{0,40}(vorleg|einreich)\w*)\b`),
 		regexp.MustCompile(`\b(credit|financ\w*|drugs?|alcohol|medical|health|clearance|federal|obtain|convicted|have you (ever )?(been|had)|fingerprint\w*|polygraph)\b`), agreed},
 	{"clearance",
-		regexp.MustCompile(`\b(clearances?|clearence|sicherheitsueberpruefung|sicherheitsfreigabe)\b`),
-		regexp.MustCompile(`\b(customs?|willing|bereit|sales|or are eligible|or eligible|able to obtain|eligibility requirements|if you|do you meet)\b`), noClearance},
+		regexp.MustCompile(`\b(clearances?|clearence|security cleared|(have|hold) .{0,20}security checks?|(sc|dv|bpss|ctc|ts sci) (cleared|or|and)|sicherheitsueberpruef\w*|sicherheitsueberpruefung|sicherheitsfreigabe|ue ?[123])\b`),
+		regexp.MustCompile(`\b(customs?|willing|bereit|failed|denied|refused|revoked|lost|sales|or are eligible|or eligible|able to obtain|eligibility requirements|if you|do you meet|undergo|agree\w*|consent\w*|requires?|subject to|process|obtain\w*|get)\b`), noClearance},
 	{"military",
 		regexp.MustCompile(`\b(military (obligations?|service|duty)|wehrdienst|wehrpflicht|national service)\b`),
 		regexp.MustCompile(`\b(veteran\w*|branch|rank|disab\w*)\b`), served},
 	{"contract",
-		regexp.MustCompile(`\b((kind|type) of (employment|contract|engagement)|(employment|contract|engagement) type|anstellungsart|beschaeftigungsart|vertragsart|art der (anstellung|beschaeftigung)|(contract|freelance|permanent|perm) or (contract|freelance|perm|permanent)|preferencia de contratacao|tipo di contratto|(b2b|freelance|contractor|contract) .{0,40}(contract|basis|agreement|arrangement)|freiberuflich\w*|auf freelance basis|festanstellung)\b`),
-		regexp.MustCompile(`\b(experience|erfahrung|visa|sponsor\w*|current\w*|aktuell\w*|derzeit\w*|years?|clients?|negotiat\w*|when|notice|salary|rate|authori[sz]\w*|invoice|award)\b`), contracted},
+		regexp.MustCompile(`\b((kind|type) of (employment|contract|engagement)|employment contract or|(employment|contract|engagement) (type|preference)|preferred (contract|employment)|anstellungsart|beschaeftigungsart|vertragsart|art der (anstellung|beschaeftigung)|(contract|freelance\w*|permanent|perm|employee|employed) or (as )?(an? )?(contract\w*|freelance\w*|perm|permanent|employee|employed)|preferencia de contratacao|tipo di contratto|(b2b|freelance|contractor|contract) .{0,40}(contract|basis|agreement|arrangement)|freiberuflich\w*|auf freelance basis|festanstellung)\b`),
+		regexp.MustCompile(`\b(experience|erfahrung|visa|sponsor\w*|current\w*|aktuell\w*|derzeit\w*|years?|clients?|negotiat\w*|when|notice|salary|rate|authori[sz]\w*|invoice|award|ever|previously|been|former)\b`), contracted},
 	{"working_time",
-		regexp.MustCompile(`\b(full time|part time|vollzeit\w*|teilzeit\w*|40 ?h(ours?)?|wochenstunden|(stunden|hours) (pro|per|a|each) (woche|week)|weekly availability|uur per week|arbeitspensum|beschaeftigungsgrad|stellenprozent\w*|^availability$|^verfuegbarkeit$|working time model|arbeitszeitmodell)\b`),
-		regexp.MustCompile(`\b(experience|erfahrung|authori[sz]\w*|visa|sponsor\w*|permit|erlaubnis|worked|employed|employee|internship|praktikum|coursework|student|semester|us|u s|business hours|time ?zone|kundentermine|vor ort|on ?site|office|remote|hourly|salary|gehalt\w*|lohn\w*|freelance\w*|core hours|years?|overtime|weekends?|shifts?)\b`), hours},
+		regexp.MustCompile(`\b(full time|part time|vollzeit\w*|teilzeit\w*|40 ?h(ours?)?|wochenstunden|(stunden|hours) (pro|per|a|each) (woche|week)|weekly availability|uur per week|(arbeits|stellen)?pensum|beschaeftigungsgrad|stellenprozent\w*|^availability$|^verfuegbarkeit$|working time model|arbeitszeitmodell)\b`),
+		regexp.MustCompile(`\b(experience|erfahrung|authori[sz]\w*|visa|sponsor\w*|permit|erlaubnis|worked|employed|employee|internship|praktikum|coursework|student|semester|us|u s|business hours|time ?zone|kundentermine|vor ort|on ?site|office|remote|hourly|salary|gehalt\w*|lohn\w*|freelance\w*|core hours|years?|overtime|weekends?|shifts?|later( on)?|at some point|in the long run|spaeter|irgendwann|current\w*|currently|derzeit\w*|aktuell\w*|momentan\w*|last|previous)\b`), hours},
 }
 
 // stated reports a question about a matter the user can settle with a statement.
@@ -65,6 +73,9 @@ func standing(p *person, r *reading) (*Answer, bool) {
 	}
 	for _, m := range matters {
 		said := p.fact("statement." + m.key)
+		if (m.key == "contract" || m.key == "working_time") && (r.simplePolar() && r.q.Choice() || r.box()) {
+			continue // demanded reads what else the question wants
+		}
 		if said == "" || !m.rx.MatchString(text) || m.not.MatchString(r.label) || r.q.Input == "date" || salaryRx.MatchString(r.label) {
 			continue
 		}
@@ -177,10 +188,10 @@ func served(_ *person, r *reading, said string) (string, bool) {
 var notApplicableRx = regexp.MustCompile(`^(n a|na|not applicable|does not apply|nicht zutreffend|entfaellt|trifft nicht zu|exempt\w*|befreit)\b`)
 
 var (
-	permanentRx = regexp.MustCompile(`\b(permanent|perm|employee|employment contract|payroll|festanstellung|festangestellt|unbefristet\w*|angestellt\w*|clt|indeterminato)\b`)
-	freelanceRx = regexp.MustCompile(`\b(freelanc\w*|contract|contractor|contracting|b2b|self employed|selbststaendig\w*|freiberufl\w*|pj|prestador)\b`)
+	permanentRx = regexp.MustCompile(`\b(permanent|perm|employee|employment contract|payroll|festanstellung|festangestellt|unbefristet\w*|angestellt\w*|clt|cdi|indeterminato|indefinido|vast|vaste|fast|fastanstallning|tillsvidare\w*|fastansettelse|umowa o prace|nedeterminata?|sem termo|efetivo)\b`)
+	freelanceRx = regexp.MustCompile(`\b(freelanc\w*|contract|contractor|contracting|b2b|self employed|selbststaendig\w*|freiberufl\w*|pj|prestador|partita iva|autonomo|zzp|zelfstandige|independant)\b`)
 	eitherRx    = regexp.MustCompile(`\b(both|either|beides?|egal|indiferente|no preference|keine praeferenz|open to both)\b`)
-	otherWorkRx = regexp.MustCompile(`\b(minijob\w*|nebenjob\w*|werkstud\w*|working student|intern|internship|praktik\w*|temporary|befristet\w*|apprentice\w*|ausbildung)\b`)
+	otherWorkRx = regexp.MustCompile(`\b(minijob\w*|nebenjob\w*|werkstud\w*|working student|intern|internship|praktik\w*|temporary|fixed term|befristet\w*|apprentice\w*|ausbildung|cdd|temporal|determinato|tijdelijk|stage|stagiaire|tirocinio|alternance|interim|practicas|a termo)\b`)
 )
 
 func contracted(_ *person, r *reading, said string) (string, bool) {
@@ -258,6 +269,8 @@ func hours(_ *person, r *reading, said string) (string, bool) {
 			return "", false
 		}
 		return r.yesNo(f && full || h && part, false)
+	case r.free() && len(strings.Fields(r.ask)) > maxPlainAsk:
+		return "", false
 	case r.free():
 		if !has(r.label, `\b(how many|wie viele?|hoe ?veel|wochenstunden|stunden|hours)\b`) {
 			if r.label == "availability" || r.label == "verfuegbarkeit" || said == "either" {
@@ -268,12 +281,15 @@ func hours(_ *person, r *reading, said string) (string, bool) {
 			}
 			return r.say("Part time", "Teilzeit"), true
 		}
-		return "40", said == "full_time"
+		return "40", said == "full_time" && has(r.label, `\b(work|available|availability|want|like|wish|desired|arbeiten|verfuegbar\w*|moechtest|wunsch\w*|beschikbaar|werken|wochenstunden)\b`)
 	case !r.q.Choice():
 		return "", false
 	}
-	if has(r.label, `\b(arbeitspensum|beschaeftigungsgrad|stellenprozent\w*|workload)\b`) {
+	if has(r.label, `\b((arbeits|stellen)?pensum|beschaeftigungsgrad|stellenprozent\w*|workload)\b`) {
 		return r.only(func(_ int, o string) bool { return said == "full_time" && has(o, `^100$`) })
+	}
+	if !slices.ContainsFunc(r.opts, func(o string) bool { return !has(o, `^\d{1,2}( ?(h|hours?|stunden|std))?$`) }) { // "20, 30, 40"
+		return r.only(func(_ int, o string) bool { return said == "full_time" && strings.HasPrefix(o, strconv.Itoa(fullWeek)) })
 	}
 	named := slices.ContainsFunc(r.opts, func(o string) bool { return fullRx.MatchString(o) || partRx.MatchString(o) })
 	if !named {

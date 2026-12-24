@@ -42,25 +42,25 @@ var countries = func() []country {
 
 // code|English|German|regions|other names|people
 const countryTable = `
-DE|Germany|Deutschland|Ee|federal republic of germany,allemagne,germania,alemania,alemanha,duitsland,deu|german,deutsch,deutsche,deutscher,deutschen
-AT|Austria|Österreich|Ee|autriche,oostenrijk,aut|austrian,österreichisch,österreichische,österreicher,österreicherin,österreichischen
-CH|Switzerland|Schweiz|S|suisse,svizzera,swiss confederation,zwitserland,che|swiss,schweizer,schweizerin,schweizerisch,schweizerische
-FR|France|Frankreich|Ee|francia,frankrijk,fra|french,französisch,französische,franzose,französin
-IT|Italy|Italien|Ee|italia,ita|italian,italienisch,italienische,italiener,italienerin
-ES|Spain|Spanien|Ee|españa,espana,spanje|spanish,spaniard,spanisch,spanische,spanier,spanierin
-PT|Portugal|Portugal|Ee|prt|portuguese,portugiesisch,portugiesische,portugiese,portugiesin
-NL|Netherlands|Niederlande|Ee|the netherlands,holland,nederland,nld|dutch,niederländisch,niederländische,niederländer,niederländerin
-BE|Belgium|Belgien|Ee|belgique,belgië,bel|belgian,belgisch,belgische,belgier,belgierin
+DE|Germany|Deutschland|Ee|federal republic of germany,allemagne,germania,alemania,alemanha,duitsland,tyskland,niemcy,niemczech,deu|german,deutsch,deutsche,deutscher,deutschen
+AT|Austria|Österreich|Ee|autriche,oostenrijk,osterrike,ostrig,austrii,aut|austrian,österreichisch,österreichische,österreicher,österreicherin,österreichischen
+CH|Switzerland|Schweiz|S|suisse,svizzera,suiza,suica,sveits,szwajcaria,szwajcarii,elvetia,swiss confederation,zwitserland,che|swiss,schweizer,schweizerin,schweizerisch,schweizerische
+FR|France|Frankreich|Ee|francia,frankrijk,franca,frankrike,frankrig,francja,francji,franta,fra|french,französisch,französische,franzose,französin
+IT|Italy|Italien|Ee|italia,italie,wlochy,wloszech,ita|italian,italienisch,italienische,italiener,italienerin
+ES|Spain|Spanien|Ee|españa,espana,spanje,espagne,spagna,espanha,spania,hiszpania,hiszpanii|spanish,spaniard,spanisch,spanische,spanier,spanierin
+PT|Portugal|Portugal|Ee|prt,portogallo,portugalia,portugalii|portuguese,portugiesisch,portugiesische,portugiese,portugiesin
+NL|Netherlands|Niederlande|Ee|the netherlands,holland,nederland,pays bas,paises bajos,paesi bassi,paises baixos,holandia,holandii,olanda,nld|dutch,niederländisch,niederländische,niederländer,niederländerin
+BE|Belgium|Belgien|Ee|belgique,belgië,belgica,belgio,belgia,belgii,bel|belgian,belgisch,belgische,belgier,belgierin
 LU|Luxembourg|Luxemburg|Ee|lux|luxembourger,luxembourgish,luxemburger,luxemburgisch
 IE|Ireland|Irland|Ee|republic of ireland,irl|irish,irisch,irische,ire
-DK|Denmark|Dänemark|E|danmark,dnk|danish,dane,dänisch,dänische,däne,dänin
-SE|Sweden|Schweden|E|sverige,swe|swedish,swede,schwedisch,schwedische,schwede,schwedin
+DK|Denmark|Dänemark|E|danmark,danemark,dinamarca,danimarca,dania,danii,denemarken,dnk|danish,dane,dänisch,dänische,däne,dänin
+SE|Sweden|Schweden|E|sverige,suede,suecia,svezia,szwecja,szwecji,suedia,zweden,swe|swedish,swede,schwedisch,schwedische,schwede,schwedin
 FI|Finland|Finnland|Ee|suomi,fin|finnish,finn,finnisch,finnische,finne,finnin
-PL|Poland|Polen|E|polska,pol|polish,pole,polnisch,polnische,pole,polin
+PL|Poland|Polen|E|polska,polsce,pologne,polonia,pol|polish,pole,polnisch,polnische,pole,polin
 CZ|Czech Republic|Tschechien|E|czechia,tschechische republik,cze|czech,tschechisch,tschechische,tscheche,tschechin
 SK|Slovakia|Slowakei|Ee|slovak republic,svk|slovak,slovakian,slowakisch,slowakische,slowake,slowakin
 HU|Hungary|Ungarn|E|hun|hungarian,ungarisch,ungarische,ungar,ungarin
-RO|Romania|Rumänien|E|rou|romanian,rumänisch,rumänische,rumäne,rumänin
+RO|Romania|Rumänien|E|roumanie,rumania,rumunia,rumunii,roemenie,rou|romanian,rumänisch,rumänische,rumäne,rumänin
 BG|Bulgaria|Bulgarien|Ee|bgr|bulgarian,bulgarisch,bulgarische,bulgare,bulgarin
 GR|Greece|Griechenland|Ee|hellas,grc|greek,griechisch,griechische,grieche,griechin
 HR|Croatia|Kroatien|Ee|hrvatska,hrv|croatian,croat,kroatisch,kroatische,kroate,kroatin
@@ -70,7 +70,7 @@ LV|Latvia|Lettland|Ee|lva|latvian,lettisch,lettische,lette,lettin
 LT|Lithuania|Litauen|Ee|ltu|lithuanian,litauisch,litauische,litauer,litauerin
 CY|Cyprus|Zypern|Ee|cyp|cypriot,zyprisch,zyprische,zyprer
 MT|Malta|Malta|Ee|mlt|maltese,maltesisch,maltesische,malteser
-NO|Norway|Norwegen|A|norge,nor|norwegian,norwegisch,norwegische,norweger,norwegerin
+NO|Norway|Norwegen|A|norge,norvege,noruega,norvegia,norwegia,norwegii,noorwegen,nor|norwegian,norwegisch,norwegische,norweger,norwegerin
 IS|Iceland|Island|A|isl|icelandic,icelander,isländisch,isländische,isländer
 LI|Liechtenstein|Liechtenstein|A|lie|liechtensteiner
 GB|United Kingdom|Vereinigtes Königreich|B|uk,u k,great britain,großbritannien,england,scotland,wales,northern ireland,britain,gbr,united kingdom of great britain and northern ireland|british,briton,britisch,britische,brite,britin
@@ -183,10 +183,28 @@ var regionNames = []struct{ rx, letters string }{
 	{`\b(asia|apac|asien)\b`, "P"},
 }
 
+// partNames are parts of a region with their countries. Where two of them could hold a country (Central and Western
+// Europe), both do, and a list with both stays open.
+var partNames = []struct {
+	rx    *regexp.Regexp
+	codes string
+}{
+	{regexp.MustCompile(`\b(western europe|west europe|westeuropa|europe west)\b`), "DE AT CH FR BE NL LU GB IE LI MC"},
+	{regexp.MustCompile(`\b(central europe|mitteleuropa)\b`), "DE AT CH PL CZ SK HU SI LI"},
+	{regexp.MustCompile(`\b(eastern europe|east europe|osteuropa|cee|europe east|central and eastern europe)\b`), "PL CZ SK HU RO BG UA MD EE LV LT RS HR SI BA ME MK AL"},
+	{regexp.MustCompile(`\b(southern europe|south europe|suedeuropa)\b`), "IT ES PT GR MT CY HR SI AL"},
+	{regexp.MustCompile(`\b(northern europe|nordics?|scandinavia|nordeuropa|skandinavien)\b`), "SE NO DK FI IS"},
+	{regexp.MustCompile(`\bbenelux\b`), "BE NL LU"},
+	{regexp.MustCompile(`\b(oceania|australasia|anz)\b`), "AU NZ"},
+	{regexp.MustCompile(`\b(middle east|naher osten|mena)\b`), "IL LB JO SA AE QA KW BH OM YE IQ IR SY EG"},
+	{regexp.MustCompile(`\b(africa|afrika)\b`), "EG MA TN DZ NG GH KE ET CM ZA TZ UG SN RW ZW SD LY"},
+}
+
 // area is a country or a region a question names.
 type area struct {
 	code    string // of a country
 	letters string // of a region
+	codes   string // of a part of the world: the countries in it
 	dach    bool
 }
 
@@ -198,6 +216,8 @@ func (a area) holds(c *country) bool {
 		return c.code == "DE" || c.code == "AT" || c.code == "CH"
 	case a.code != "":
 		return a.code == c.code
+	case a.codes != "":
+		return strings.Contains(a.codes, c.code)
 	}
 	return strings.ContainsAny(c.regions, a.letters)
 }
@@ -278,8 +298,15 @@ func areasIn(raw string) []area {
 			add(area{code: c.code})
 		}
 	}
+	parts := false
+	for _, part := range partNames {
+		if part.rx.MatchString(text) {
+			add(area{codes: part.codes})
+			parts = true
+		}
+	}
 	for i, rx := range regionRx {
-		if rx.MatchString(text) {
+		if rx.MatchString(text) && (!parts || !strings.Contains(regionNames[i].rx, "europe|europa")) {
 			add(area{letters: regionNames[i].letters})
 		}
 	}

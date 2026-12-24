@@ -154,8 +154,9 @@ func TestSalary(t *testing.T) {
 		{"Bitte geben Sie uns Ihren Gehaltswunsch bekannt (brutto/Monat)", "", "6250 EUR", nil},
 		{"What are your monthly gross salary expectations (in USD)?", "", "", nil},
 		{"What are your salary expectations in GBP?", "", "", nil},
-		{"What is your salary expectation?", "", "", []string{"job=London, United Kingdom"}},
-		{"What is your salary expectation?", "", "", []string{"job=Zürich, Schweiz"}},
+		{"What is your salary expectation?", "", "75000 EUR gross per year", []string{"job=London, United Kingdom"}},
+		{"What is your annual salary expectation?", "", "75000 EUR gross per year", []string{"job=Zürich, Schweiz"}},
+		{"What is your salary expectation?", "Under 70,000|70,000 - 90,000|Over 90,000", "", []string{"job=Zürich, Schweiz"}},
 		{"What is your current salary?", "", "", nil},
 		{"Expected salary / day rate", "", "75000 EUR gross per year", nil},
 		{"Expected day rate", "", "", nil},
@@ -247,7 +248,7 @@ func TestPlaces(t *testing.T) {
 		{"Are you based in Hamburg or willing to relocate?", yn, "No", []string{"work.willing_to_relocate=false"}},
 		{"Are you based in Hamburg or willing to relocate?", yn, "", []string{"work.willing_to_relocate="}},
 		{"Do you live near our office?", "Yes, I live nearby|I would relocate|No, I only want to work remotely", "", []string{"job=Hamburg", "work.willing_to_relocate=false"}},
-		{"Are you willing to relocate to San Francisco?", yn, "", nil}, // willing, but not allowed to work there
+		{"Are you willing to relocate to San Francisco?", yn, "Yes", nil}, // willing, but not allowed to work there
 		{"Do you live in the city where this role is based?", "Yes|No, but I am considering relocation|No, and I would prefer not to relocate", "No, but I am considering relocation", []string{"job=Wien, Österreich"}},
 		{"Wohnst du bereits in München? Falls nicht, bist du bereit, nach München zu ziehen?", "Ja, ich wohne in München.|Nein, aber ich bin bereit, nach München zu ziehen.|Nein, und ich plane aktuell keinen Umzug.", "Nein, aber ich bin bereit, nach München zu ziehen.", nil},
 		{"Where are you based? Are you willing to relocate to Hamburg?", "", "Berlin, Germany. Yes", nil},
@@ -290,7 +291,7 @@ func TestEmployers(t *testing.T) {
 		{"Have you previously worked for us?", yn, "No", nil},
 		{"Have you previously been employed by Muster IT or one of its subsidiaries?", yn, "Yes", []string{"company=Muster IT AG"}},
 		{"Do you currently or have you previously worked for Example Corp?", "No|Yes, currently|Yes, previously", "No", nil},
-		{"Have you been employed by Example Corp?", "I was never employed at Example Corp|Example Corp|Example Corp Ltd", "", nil}, // no word for "before"
+		{"Have you been employed by Example Corp?", "I was never employed at Example Corp|Example Corp|Example Corp Ltd", "I was never employed at Example Corp", nil},
 		{"Have you previously been employed by Example Corp?", "I was never employed at Example Corp|Example Corp SE|Example Corp Ltd", "I was never employed at Example Corp", nil},
 		{"Have you applied to Example Corp before?", yn, "", nil}, // only what was sent from here is known
 		{"Do you have experience working with Example Corp products?", yn, "", nil},
@@ -369,7 +370,7 @@ func TestHeardFrom(t *testing.T) {
 		{"How did you hear about us?", "Career fair|Friend", "", nil},
 		{"Were you referred by an employee?", yn, "No", nil},
 		{"Were you referred by an employee?", yn, "", []string{"work.heard_from=An employee"}},
-		{"Who referred you to us?", "", "", nil},
+		{"Who referred you to us?", "", "N/A", nil},
 		{"How did you find out about the bug, and what did you do?", "", "", nil},
 	})
 }

@@ -11,12 +11,32 @@ var (
 	jobTitleRx = regexp.MustCompile(`^(what is )?(your )?((current|present|most recent|last|latest|aktuelle\w*|derzeitige\w*|letzte\w*)( (or|and|oder|bzw))? ?)+(or most recent |or previous |previous |most recent )?(job title|title|position|role|job|jobtitel|berufsbezeichnung|stellenbezeichnung|rolle)$|^(headline|job title|aktuelle position|current position)$`)
 )
 
+// The words of a question about the present employer and the present title.
+var (
+	employerWords = wordSet(`what whats who where is s the a name of your you current currently present most recent last latest and or now employer company organisation organization firm work working for at with do are employed by please enter provide bei welchem welcher welches unternehmen firma arbeitgeber arbeitest arbeiten du sie derzeit aktuell momentan bist sind beschaeftigt angestellt dein deine ihr ist gerade`)
+	titleWords    = wordSet(`what whats is s the of your you current currently present most recent last latest and or now job title position role in at official exact please enter provide do have hold`)
+)
+
+// onlyWords reports a text made of nothing but the words of a set.
+func onlyWords(text string, set map[string]bool) bool {
+	for w := range strings.FieldsSeq(text) {
+		if !set[w] {
+			return false
+		}
+	}
+	return text != ""
+}
+
 // currentJob answers the present or last employer and title.
 func currentJob(p *person, r *reading) (*Answer, bool) {
 	label := strings.TrimSpace(match("( required| optional)$").ReplaceAllString(r.ask, ""))
 	label = strings.ReplaceAll(label, "current most recent", "current or most recent")
 	label = match(`^what is the name of your `).ReplaceAllString(label, "")
 	employer, title := employerRx.MatchString(label), jobTitleRx.MatchString(label)
+	if !employer && !title && has(label, `\b(current|currently|present|recent|last|latest|now|you work|working|derzeit|aktuell|momentan|gerade)\b`) { // the same words in another order
+		employer = onlyWords(label, employerWords) && has(label, `\b(employer|company|organi[sz]ation|firm|unternehmen|firma|arbeitgeber)\b`)
+		title = !employer && onlyWords(label, titleWords) && has(label, `\b(title|position|role)\b`)
+	}
 	if !employer && !title {
 		return nil, false
 	}
@@ -41,12 +61,12 @@ func currentJob(p *person, r *reading) (*Answer, bool) {
 }
 
 var (
-	workedRx   = regexp.MustCompile(`\b(worked|work|working|employed|employee|employment|intern(ed)?|contract(ed|or)|consult(ed|ant)|provided services|beschaeftigt|gearbeitet|angestellt|taetig|associate|jobber|arbeider|arbejder|jobbar|arbetar|werk je|lavori|travaillez)\b`)
+	workedRx   = regexp.MustCompile(`\b(worked|work|working|employed|employee|employment|intern(ed)?|contract(ed|or)|consult(ed|ant)|provided services|beschaeftigt|gearbeitet|angestellt|taetig|associate|on (our|the) payroll|jobber|arbeider|arbejder|jobbar|arbetar|werk je|lavori|travaillez)\b`)
 	pastWorkRx = regexp.MustCompile(`\b(ever|before|previous(ly)?|past|former(ly)?|currently|current|in the last|over the last|within the|bereits|schon|frueher|jemals|allerede|redan|al bij|gia|deja|are you (an|a))\b`)
 	// aroundRx: about others, about using the company's product, or about a kind of company.
-	aroundRx  = regexp.MustCompile(`\b(experience|used|using|product|customers?|partners?|suppliers?|vendors?|competitors?|friends?|anyone|someone|know|start ?ups?|scale ?ups?|authori[sz]\w*|authori[sz]ation|sponsor\w*|legally|remotely|office|days|willing|when|why|what|where|how many|how long|permits?|hold|refer\w*|living|government|union|references?|reason for leaving)\b`)
+	aroundRx  = regexp.MustCompile(`\b(colleagues?|anybody|of yours|experience|used|using|product|customers?|partners?|suppliers?|vendors?|competitors?|friends?|anyone|someone|know|start ?ups?|scale ?ups?|authori[sz]\w*|authori[sz]ation|sponsor\w*|legally|remotely|office|days|willing|when|why|what|where|how many|how long|permits?|hold|refer\w*|living|government|union|references?|reason for leaving)\b`)
 	appliedRx = regexp.MustCompile(`\b(applied|apply|interview\w*|hiring process|application|beworben|considered|bewerbung)\b`)
-	hereRx    = regexp.MustCompile(`\b(with us|for us|at us|here|our (company|organi[sz]ation|firm|group)|this (company|organi[sz]ation|employer)|the company|bei uns|fuer uns|unserem unternehmen|unserer firma)\b`)
+	hereRx    = regexp.MustCompile(`\b(with us|our payroll|for us|at us|here|our (company|organi[sz]ation|firm|group)|this (company|organi[sz]ation|employer)|the company|bei uns|fuer uns|unserem unternehmen|unserer firma)\b`)
 	legalRx   = regexp.MustCompile(`\b(gmbh|ag|se|kg|co|ug|inc|ltd|llc|plc|corp|corporation|limited|holding|group|gruppe|bv|b v|nv|n v|sa|s a|ab|oy|as|mbh|ev|e v|the|international|deutschland|germany|technologies|technology|software|labs|company)\b`)
 )
 
@@ -173,19 +193,19 @@ func (p *person) jobChannel() (names [2]string, order []string) {
 }
 
 var (
-	heardRx = regexp.MustCompile(`\b(how (did|have) you (first )?(hear|heard|learn|learned|find|found|come across|discover|become aware|get to know)|how you (first )?(heard|found|learned)|where (did|have) you (first )?(hear|heard|find|found|see|seen|learn|learned|come across)|(wie|wodurch|woher|wo) .{0,60}(aufmerksam|erfahren|gefunden|gehoert|gestossen|entdeckt|kennst du|kennen sie)|aufmerksam geworden|(source|origin|quelle) of (your )?(the )?application|source of application|vacancy advertised|hear about us|referral source|bewerbungsquelle|how did you first hear|` +
+	heardRx = regexp.MustCompile(`\b(how (did|have) you (first )?(hear|heard|learn|learned|find|found|come across|discover|become aware|get to know)|how you (first )?(heard|found|learned)|where (did|have) you (first )?(hear|heard|find|found|see|seen|learn|learned|come across)|(wie|wodurch|woher|wo) (bist|sind) (du|sie) (auf|zu) uns gekommen|(wie|wodurch|woher|wo) .{0,60}(aufmerksam|erfahren|gefunden|gehoert|gestossen|entdeckt|kennst du|kennen sie)|aufmerksam geworden|(source|origin|quelle) of (your )?(the )?application|source of application|vacancy advertised|hear about us|referral source|bewerbungsquelle|how did you first hear|what brought you|(the|specific|exact) source (where|through which|from which|you) |learned about (this|the|our) (position|job|role|opening)|(which|what|through which|via which|ueber welche\w*) (\w+ )?(platforms?|websites?|channels?|sources?|job ?boards?|portals?|kanal|plattform|portal) .{0,60}\b(find|found|see|saw|hear|heard|come|came|learn\w*|gefunden|aufmerksam|gesehen)\b.{0,30}\b(us|ad|advert\w*|job|role|position|vacancy|opening|posting|opportunity|company|uns|stelle\w*|anzeige)|come across (us|this|our|the)|` +
 		`(waar|hoe) heb je .{0,40}(gevonden|gezien|gehoord|ontdekt)|(dove|come) (ci )?hai (sentito|conosciuto|trovato|saputo)|comment (avez vous|as tu) (entendu|connu|trouve|decouvert)|(como|donde|onde) (nos conociste|te enteraste|supiste|viste|encontraste|soube|conheceu|ficou sabendo|viu|encontrou))\b`)
-	referRx = regexp.MustCompile(`\b(refer(red)?|referral|empfohlen|angeworben|geworben|empfehlung)\b`)
+	referRx = regexp.MustCompile(`\b(refer(red)?|referral|empfohlen|angeworben|geworben|empfehlung|recommended you)\b`)
 )
 
 func heardFrom(p *person, r *reading) (*Answer, bool) {
-	if !heardRx.MatchString(r.label) {
+	if !heardRx.MatchString(r.label) || writeRx.MatchString(r.ask) && !r.q.Choice() && has(r.ask, `^(please )?(describe|explain|tell|walk|give|share (a|an|one|your))\b`) {
 		return nil, false
 	}
 	if has(r.ask, `\bhow did you (find|learn|discover|get)`) && !has(r.ask, `\b(us|jobs?|role|position|opportunity|opportunities|company|vacancy|opening|posting)\b`) && !namesCompany(r.ask, p.k.Job.Company) {
 		return nil, false
 	}
-	if has(r.label, `\b(who|wer|name of|von wem)\b`) || r.box() || r.q.Input == "date" {
+	if has(r.label, `\b(who|wer|name of (the |your )?(person|employee|colleague|friend|recruiter|referr\w*)|von wem)\b`) || r.box() || r.q.Input == "date" {
 		return nil, true
 	}
 	said := p.fact("work.heard_from")
@@ -259,8 +279,20 @@ func (p *person) optionChannels(o string) []string {
 	return out
 }
 
+// referrerRx asks for the person who referred the user.
+var referrerRx = regexp.MustCompile(`^(who|by whom) (has )?(referred|recommended) you\b|\b(name|names) of (the |your |any )?(\w+ )?(referr?er|(person|employee|colleague|friend|contact) (that|who) (has )?(referred|recommended) you)\b|^(referred by|referr?er( s)?( name)?|referral name)$|^(wer|von wem) .{0,30}empfohlen|\bname (des|der) (mitarbeit\w*|person|kolleg\w*)\b.{0,30}\bempfohlen\b`)
+
 // referral answers "were you referred": the autopilot found the job itself, so nobody did, unless the user says so.
 func referral(p *person, r *reading) (*Answer, bool) {
+	if referrerRx.MatchString(r.ask) && r.free() && r.q.Required && !heardRx.MatchString(r.label) {
+		if t, basis := p.wasReferred(); t == no {
+			if m := match(`(?i)\b(?:write|enter|type|put|state|say|answer)\s+["“'` + "`" + `]([^"”']{1,15})["”']`).FindStringSubmatch(r.q.Label + " " + r.q.Hint); m != nil {
+				return derived(m[1], true, basis)
+			}
+			return r.notApplicable(basis)
+		}
+		return nil, true
+	}
 	if !referRx.MatchString(r.ask) || heardRx.MatchString(r.label) || rightsRx.MatchString(r.ask) {
 		return nil, false
 	}
@@ -346,15 +378,42 @@ func (s Station) degree() string {
 }
 
 var (
-	highestRx = regexp.MustCompile(`\b((highest|hoechste\w*|hoogst\w*) .{0,30}(education|degree|qualification|abschluss|bildungsabschluss|opleiding|bildungsgrad)|(current )?level of education|education level|bildungsabschluss|hoechster abschluss|^degree$|^abschluss$|akademischer grad)\b`)
-	fieldRx   = regexp.MustCompile(`^(what (is|was) your )?(field of study|major|studiengang|studienfach|fachrichtung|corso di laurea|course of study|degree subject|area of study)$`)
-	schoolRx  = regexp.MustCompile(`^((what|which) (is|was) (the name of )?your )?(university|universitaet|hochschule|school|universita|alma mater|name of (your )?(university|school)|institution)$`)
-	studentRx = regexp.MustCompile(`\b(enrolled|student|studierst|studieren|immatrikuliert|eingeschrieben|currently studying)\b`)
-	haveRx    = regexp.MustCompile(`^(do you (have|hold|possess)|have you (completed|obtained)|hast du|haben sie|verfuegst du|besitzt du) .{0,40}\b(degree|abschluss|studium|bachelor|master|phd|promotion)\b`)
+	highestRx  = regexp.MustCompile(`\b((highest|hoechste\w*|hoogst\w*) .{0,30}(education|degree|qualification|abschluss|bildungsabschluss|opleiding|bildungsgrad)|(current )?level of education|^(what|which) (academic |university |college )?(degree|qualification)s? (do you (have|hold)|have you|did you)|education level|(degree|academic) level|bildungsabschluss|hoechster abschluss|^degree$|^abschluss$|akademischer grad)\b`)
+	fieldRx    = regexp.MustCompile(`^(what (is|was) your )?((major )?field of study|(academic |college |university )?major|studiengang|studienfach|fachrichtung|corso di laurea|course of study|degree subject|subject of study|area of study|(academic )?discipline|filiere|domaine d etudes)$|^(what|which subject) did you study( at university)?$|^(in )?(what|which) (subject|field|discipline|area|major)\b.{0,30}\b(degree|stud\w+|graduat\w*)\b|^was hast du studiert$`)
+	schoolRx   = regexp.MustCompile(`^((what|which) (is|was) (the name of )?your )?(university|universitaet|hochschule|school|universita|alma mater|(name of )?(your |the )?(university|school|college|institution)( name)?( (you )?(attended|graduated from|went to))?|institution)$|^where did you (study|graduate|get your degree)\b|^wo hast du studiert$|^(an )?welche[rn]? (hochschule|universitaet|uni) (hast du|haben sie) (studiert|besucht)$|\b(which|what) (university|school|college|one)\b.*\b(attend\w*|graduat\w*|earn\w*|degree|study|studied|went)\b`)
+	studentRx  = regexp.MustCompile(`\b(enrolled|student|studierst|studieren|immatrikuliert|eingeschrieben|currently studying)\b`)
+	gradYearRx = regexp.MustCompile(`\b(graduation|graduated|graduate|degree|abschluss\w*|diplome?|diploma)\b.{0,30}\b(year|date|jahr|annee)\b|\b(year|date|jahr|annee) (of|you|your|did|des|deines)\b.{0,30}\b(graduat\w*|degree|abschluss\w*|diploma)\b|^when did you graduate\b|^(abschlussjahr|jahr des abschlusses)$|\ben quelle annee\b.*\bdiplome\b`)
+	graduateRx = regexp.MustCompile(`^(did you|have you|are you a) (graduated?|completed?|finished?) (from |of |with )?.{0,30}\b(university|college|degree|studies)\b|^do you (have|hold) an? (university|college|academic) (degree|education)\b`)
+	haveRx     = regexp.MustCompile(`^(do you (have|hold|possess)|have you (completed|obtained)|hast du|haben sie|verfuegst du|besitzt du) .{0,40}\b(degree|abschluss|studium|bachelor|master|phd|promotion)\b`)
 )
 
 func education(p *person, r *reading) (*Answer, bool) {
 	switch {
+	case gradYearRx.MatchString(r.ask) && !has(r.ask, `\b(expected|planned|will|plan|voraussichtlich\w*|experience|since|after|(\d|two|three|four) year)\b`):
+		best, _, ok := p.finished()
+		end, okEnd := month(best.End)
+		if !ok || !okEnd {
+			return nil, true
+		}
+		basis, year := "education:"+best.Name, end.Format("2006")
+		if schoolRx.MatchString(r.ask) && r.free() { // "which university, and in which year?"
+			return derived(best.Name+", "+year, true, basis)
+		}
+		switch {
+		case r.q.Choice():
+			v, ok := r.only(func(_ int, o string) bool { return o == year })
+			return derived(v, ok, basis)
+		case r.q.Input == "date" || len(strings.TrimSpace(best.End)) > 4 && has(r.ask, `\b(date|month|when)\b`) && !strings.Contains(r.ask, "year"):
+			return derived(end.Format("2006-01"), r.free(), basis)
+		}
+		return derived(year, r.free(), basis)
+	case graduateRx.MatchString(r.ask) && r.simplePolar() && !has(r.ask, `\b(bootcamp|law|medic\w*|nursing|in the last|recently|within)\b`):
+		best, rank, ok := p.finished()
+		if !ok || rank < degreeBachelor {
+			return nil, true
+		}
+		v, okV := r.yesNo(true, false)
+		return derived(v, okV, "education:"+best.Name)
 	case highestRx.MatchString(r.ask) && !has(r.ask, `\b(grade|gpa|note)\b`):
 		best, rank, ok := p.finished()
 		if !ok {
@@ -380,6 +439,9 @@ func education(p *person, r *reading) (*Answer, bool) {
 		return derived(v, ok, basis)
 	case fieldRx.MatchString(r.ask), schoolRx.MatchString(r.ask):
 		best, _, ok := p.finished()
+		if ok && schoolRx.MatchString(r.ask) && r.q.Choice() {
+			return p.university(r)
+		}
 		if !ok || !r.free() || r.q.Input == "date" {
 			return nil, true
 		}
@@ -395,6 +457,16 @@ func education(p *person, r *reading) (*Answer, bool) {
 		if !now && slices.ContainsFunc(p.k.Education, func(e Station) bool { _, ok := month(e.End); return !ok }) {
 			return nil, true
 		}
+		if has(r.ask, `\bor\b.{0,30}\bgraduat\w*`) && !now { // "studying, or graduated recently"
+			best, _, ok := p.finished()
+			end, okEnd := month(best.End)
+			switch since := p.now.Sub(end).Hours() / 24 / 365; {
+			case !ok || !okEnd || since > 1 && since < 3:
+				return nil, true
+			case since <= 1:
+				now = true
+			}
+		}
 		v, ok := r.yesNo(now, false)
 		return derived(v, ok, "education")
 	case haveRx.MatchString(r.ask):
@@ -402,7 +474,7 @@ func education(p *person, r *reading) (*Answer, bool) {
 		want := 0
 		if r.simplePolar() {
 			want = degreeRank(r.ask)
-			if want == 0 && has(r.ask, `\b(university|college|academic|hochschul\w*|universitaets\w*|abgeschlossenes studium)\b`) {
+			if want == 0 && has(r.ask, `\b(university|college|academic|hochschul\w*|universitaets\w*|abgeschlossenes studium|an? (\w+ )?degree)\b`) {
 				want = degreeBachelor
 			}
 		}
@@ -418,7 +490,7 @@ func education(p *person, r *reading) (*Answer, bool) {
 // degreeIn reports whether a question that wants a field names the user's.
 func (p *person) degreeIn(s Station, ask string) bool {
 	if f := words(s.Field); f != "" && strings.Contains(" "+ask+" ", " "+f+" ") {
-		return true
+		return !has(ask, `\b(law|medicine)\b`)
 	}
 	return !has(ask, `\b(law|medicine|related|relevant)\b|\bin (a )?(\w+)`) || has(ask, `\bin (the )?process\b`)
 }

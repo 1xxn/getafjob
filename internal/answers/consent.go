@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Consents are read by what they ask for. The user's mandate covers what an application cannot go out without: the
@@ -29,36 +31,40 @@ const (
 
 var (
 	// laterRx: the data is kept for other jobs, or the applicant hears about them.
-	laterRx = regexp.MustCompile(`\b(talent(en)? ?(pool\w*|community|network|netzwerk)|bewerberpool|future (\w+ ){0,2}(jobs?|roles?|positions?|openings?|opportunit\w*|vacanc\w*|consideration|recruitment\w*|recruiting|applications?|processes)|` +
+	laterRx = regexp.MustCompile(`\b((contact|inform|notify|reach out to) (me|you)\b.{0,20}\b(about|regarding|for)\b.{0,40}\b(jobs?|roles?|positions?|opportunit\w*|vacanc\w*|openings?)|(for|over|ueber|fuer) (two|three|\d|zwei|drei) (years|jahre)\b.{0,60}\b(suitable|other|further|openings|jobs|positions|stellen)|suitable (openings|jobs|positions|roles)|talent(en)? ?(pool\w*|community|network|netzwerk)|bewerberpool|future (\w+ ){0,2}(jobs?|roles?|positions?|openings?|opportunit\w*|vacanc\w*|consideration|recruitment\w*|recruiting|applications?|processes)|` +
 		`stay in touch|(similar|other) (\w+ )?(jobs?|roles?|positions?|openings?|opportunit\w*|vacanc\w*)|job alerts?|jobalarm|thereafter|` +
 		`(zu)?kunftig\w* (\w+ ){0,2}(stellen\w*|position\w*|vakanz\w*)|weitere\w* (berucksichtigung|stellen|positionen|vakanzen)|andere\w* (stellen|positionen|vakanzen)|` +
-		`(offres|opportunites|postes) futur\w*|futur\w* (offres|opportunites|postes|oportunidades|vagas|ofertas|vacantes|opportunita|selezioni|posizioni)|vivier|bolsa de (empleo|trabajo)|altre posizioni|toekomstige (vacatures|functies)|` +
+		`(offres|opportunites|postes) futur\w*|futur\w* (offres|opportunites|postes|oportunidades|vagas|ofertas|vacantes|opportunita|selezioni|posizioni)|vivier|bolsa de (empleo|trabajo)|cvtheque|altre posizioni|toekomstige (vacatures|functies)|` +
 		`framtida (tjanster|jobb|rekrytering\w*)|fremtidige (stillinger|jobb?|muligheder|muligheter)|tulevi\w* (tehtav|rekrytoin)\w*)\b`)
 	// goneRx: more than this application needs, whatever the user thinks about later jobs.
-	goneRx = regexp.MustCompile(`\b(marketing|marketings|markedsforing\w*|marknadsforing\w*|markkinoin\w*|prospection|newsletters?|jobletter|promotion\w*|werb(ung|e\w*)|` +
+	goneRx = regexp.MustCompile(`\b(train\w* (of )?(our |the |an? )?(ai|models?|algorithms?|machine learning)|marketing|marketings|markedsforing\w*|marknadsforing\w*|markkinoin\w*|prospection|newsletters?|jobletter|promotion\w*|werb(ung|e\w*)|` +
 		`background (check|screening|investigation)|credit (check|report)|drug (test|screen\w*)|criminal|vorstrafe\w*|fuhrungszeugnis|` +
 		`record(ing|ings|ed|s)? (of|the|this|my|our|interview\w*)|interview recording|be recorded|aufzeichnung\w*|note ?takers?|transcri(be|bes|bed|ption|ptions|bing)|arbitration|waive\w*|non ?compete|non ?disclosure|nda|confidential information|wettbewerbsverbot|` +
 		`electronic signature|electronically sign|undersigned|e ?signature|sign(ed|ature)? electronically|type your (full )?name|typing your|unterschrift|third parties|dritte weiter\w*|` +
 		`sms|text messag\w*|whatsapp|photo|foto|bild(er|material)|video)\b`)
 	laterAskRx = regexp.MustCompile(`\b(keep|retain\w*|store|storing|contact\w*|e ?mail me|consider\w*|notify|inform\w*|updates?|stay|touch|hear about|aufnehmen|aufgenommen|speicher\w*|gespeichert|kontakt\w*|interessant|pool\w*|processing|berucksichtig\w*)\b`)
-	truthRx    = regexp.MustCompile(`\b(true|truthful\w*|accurate|correct|complete and|wahrheitsgem\w*|wahrheitsgetreu\w*|richtig(keit)?|vollstandig(keit)?|korrekt)\b`)
+	truthRx    = regexp.MustCompile(`\b(true|truthful\w*|accurate|correct|complete and|honest\w*|misleading|false (or|and) \w+ (statements?|information)|falsche\w* angaben|wahrheitsgem\w*|wahrheitsgetreu\w*|correctness|accuracy|truthfulness|richtig(keit)?|vollstandig(keit)?|korrekt)\b`)
 	// affirmRx: the sentence states something the applicant confirms.
-	affirmRx  = regexp.MustCompile(`\b(i|we|my|by (submitting|clicking|checking|ticking|applying|continuing)|ich|meine[nrms]?|hiermit|mit (dem )?(absenden|klick|senden))\b`)
-	privacyRx = regexp.MustCompile(`\b(privacy|data protection|data processing|personal (data|information)|personally identifiable|gdpr|ccpa|candidate notice|applicant notice|privacyverklaring|privacybeleid|persoonsgegevens|(collect|store|process|use|stores?|processing|storing) (my|your) (\w+ )?(data|information|details)|` +
+	affirmRx  = regexp.MustCompile(`\b(i|we|my|everything you|all (the )?(information|details|answers) you|misleading|false (or|and)|falsche\w* angaben|by (submitting|clicking|checking|ticking|applying|continuing)|ich|meine[nrms]?|hiermit|mit (dem )?(absenden|klick|senden))\b`)
+	privacyRx = regexp.MustCompile(`\b(privacy|data protection|data processing|personal (data|information)|personally identifiable|gdpr|ccpa|candidate notice|applicant notice|privacyverklaring|privacybeleid|persoonsgegevens|share (my|your|the) (\w+ )?(data|information|details) with (us|the company|our (team|recruiters?|company))|(collect|store|process|use|stores?|keep|save|processing|storing) (my|your) (\w+ )?(data|information|details|documents|application|cv|resume)|` +
 		`datenschutz\w*|personenbezogen\w*|dsgvo|daten(verarbeitung|schutzhinweis\w*)|(verarbeitung|speicherung|nutzung) (meiner|ihrer|deiner|der) (\w+ )?daten|(meine|ihre|deine) daten|` +
 		`politique de confidentialite|donnees personnelles|protection des donnees|rgpd|politica de privacida(de|d)|dados pessoais|datos personales|protec(cion|cao) de (datos|dados)|informativa (sulla|privacy)|dati personali|` +
-		`integritetspolicy\w*|personuppgift\w*|personvern\w*|personopplysning\w*|privatlivspolitik\w*|persondata\w*|personlige oplysninger|personoplysning\w*|tietosuoja\w*|henkilotie\w*|polityk\w* prywatnosci|dan(e|ych) osobow\w*)\b`)
+		`integritetspolicy\w*|personuppgift\w*|personvern\w*|personopplysning\w*|privatlivspolitik\w*|persondata\w*|personlige oplysninger|personoplysning\w*|tietosuoja\w*|henkilotie\w*|polityk\w* prywatnosci|dan(e|ych) osobow\w*|date(lor|le)? (cu caracter )?personal\w*|politic\w* de confidentialitate|prelucrar\w* datelor)\b`)
 	termsRx = regexp.MustCompile(`\b(algemene voorwaarden|conditions (generales|d utilisation)|terminos y condiciones|termini e condizioni|termos (de uso|e condicoes)|vilkar|villkor\w*|kayttoehdo\w*|legal notice|mentions legales|rechtliche hinweise|terms (and conditions|of (use|service))|terms|nutzungsbedingungen|agb|geschaftsbedingungen|teilnahmebedingungen)\b`)
 	agreeRx = regexp.MustCompile(`\b(agree\w*|accept\w*|consent\w*|acknowledge\w*|confirm\w*|certify|attest|declare|understand|have read|read and|einverstanden\w*|einwillig\w*|` +
 		`(stimme|stimmen)|zustimm\w*|akzeptier\w*|bestatig\w*|versicher\w*|gelesen|gelezen|akkoord|zur kenntnis|taken note|reviewed|erklar\w*|` +
-		`j accepte|je (consens|declare|certifie|reconnais)|acepto|he leido|consiento|declaro|concordo|aceito|dichiaro|accetto|acconsento|autorizzo|godkann\w*|samtycker|bekrefter|samtykker|erklaerer|bekraefter|accepterer|hyvaks\w*|lukenut|akceptuje|zgadzam|wyrazam)\b`)
+		`j accepte|je (consens|declare|certifie|reconnais)|acepto|he leido|consiento|declaro|concordo|aceito|dichiaro|accetto|acconsento|autorizzo|godkann\w*|samtycker|bekrefter|samtykker|erklaerer|bekraefter|accepterer|hyvaks\w*|lukenut|akceptuje|zgadzam|wyrazam|sunt de acord|imi dau acordul|am citit)\b`)
 	// demandRx: the text binds the applicant to something, so it is no mere notice.
-	demandRx = regexp.MustCompile(`\b(agree\w*|consent\w*|authori[sz]e\w*|must|not (use|share|disclose|record)|prohibit\w*|forbid\w*|permitted|permission|polic(y|ies)|guidelines?|confidential\w*|nda|embargo\w*|sanction\w*|waive\w*|release|liab\w*|certify|terminat\w*|disqualif\w*|salary|references?|relocat\w*|on ?site|office|bound|obligat\w*|comply|commit\w*|einverstanden|verpflicht\w*)\b`)
+	demandRx = regexp.MustCompile(`\b(agree\w*|consent\w*|authori[sz]e\w*|must|not (use|share|disclose|record)|prohibit\w*|forbid\w*|permitted|permission|polic(y|ies)|guidelines?|confidential\w*|nda|embargo\w*|sanction\w*|waive\w*|release|liab\w*|certify|terminat\w*|(not|no|unable|cannot) (\w+ ){0,4}sponsor\w*|disqualif\w*|salary|references?|relocat\w*|on ?site|office|bound|obligat\w*|comply|commit\w*|einverstanden|verpflicht\w*)\b`)
 	bindRx   = regexp.MustCompile(`\b(agree\w*|consent\w*|authori[sz]e\w*|must|waive\w*|release|liab\w*|certify|bound|obligat\w*|commit\w*)\b`)
+	// noticeRxs: a box under a plain information about what happens next.
+	noticeRxs = regexp.MustCompile(`\b(confirmation (message|e ?mail)|(check|look (at|in)) your (spam|junk)|spam (filter|folder|ordner)|next steps|you will (hear|receive)|we will (contact|get back|reply|respond)|you may be asked)\b`)
 	// noteOptRx is an option that only takes note; purposeRx a text that only says what questions are for.
 	noteOptRx = regexp.MustCompile(`^(acknowledged?|understood|noted|got it|ok(ay)?|i understand|i acknowledge|verstanden|zur kenntnis genommen|i (acknowledge|confirm)( that)? i have (read|received)\b.*)$`)
 	purposeRx = regexp.MustCompile(`\b(these|the following|following) (questions?|information) (\w+ )?(is|are|will be) (intended|used|asked|collected)\b`)
 	ageRx16   = regexp.MustCompile(`\b(lebensjahr|years of age|years old|volljahrig)\b`)
+	notDoneRx = regexp.MustCompile(`^i (have not|haven t|do not|don t|am not|will not) (read|agree|accept|consent|acknowledge)|^ich (habe|stimme|akzeptiere) .*\bnicht\b`)
+	pastRx16  = regexp.MustCompile(`^(do you have|are there|gibt es|hast du) .*\b(concerns?|questions?|objections?|worries|fragen|bedenken)\b|^(have you|did you|do you have (any )?(\w+ )?experience|are you familiar|hast du|haben sie)\b.*\b(implement\w*|work\w*|built|build|design\w*|manag\w*|handl\w*|experience|familiar|used|gearbeitet|erfahrung)\b`)
 	// notSharedRx: a promise not to pass data on asks for nothing more.
 	notSharedRx = regexp.MustCompile(`\b(nicht an (unbefugte )?dritte weiter\w*|not (be )?(shared|disclosed|passed on|sold) (with|to) (any )?third parties)\b`)
 	// refuseRx marks an option that says no, yesRx one that says yes to a consent.
@@ -68,15 +74,17 @@ var (
 
 // folded is lower case without accents and punctuation, words separated by single spaces.
 func folded(s string) string {
-	s = strings.NewReplacer("ä", "a", "ö", "o", "ü", "u", "Ä", "a", "Ö", "o", "Ü", "u", "ß", "ss", "é", "e", "è", "e", "ê", "e", "à", "a", "ç", "c",
-		"å", "a", "Å", "a", "ø", "o", "Ø", "o", "æ", "ae", "Æ", "ae", "á", "a", "â", "a", "ã", "a", "í", "i", "ì", "i", "ó", "o", "ò", "o", "ô", "o", "õ", "o", "ú", "u", "ù", "u", "ñ", "n", "ł", "l", "ś", "s", "ż", "z", "ć", "c", "ą", "a", "ę", "e").Replace(s)
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			return unicode.ToLower(r)
+	var b strings.Builder
+	for _, r := range norm.NFKD.String(foreign.Replace(strings.NewReplacer("ß", "ss").Replace(s))) {
+		switch {
+		case unicode.Is(unicode.Mn, r): // the accent of the letter before
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			b.WriteRune(unicode.ToLower(r))
+		default:
+			b.WriteByte(' ')
 		}
-		return ' '
-	}, s)
-	return strings.Join(strings.Fields(s), " ")
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
 }
 
 // ClassifyConsent says what a confirmation is about; ConsentNone for anything that is not one.
@@ -84,8 +92,8 @@ func ClassifyConsent(q Question) Consent {
 	options := slices.DeleteFunc(slices.Clone(q.Options), func(o string) bool { return folded(o) == "" })
 	box := q.Input == "checkbox" || q.Input == "aria_checkbox" || q.Input == "aria_radio"
 	text := notSharedRx.ReplaceAllString(folded(q.Label+" "+q.Hint), "")
-	if ageRx16.MatchString(text) {
-		return ConsentNone // a statement about the person
+	if ageRx16.MatchString(text) || pastRx16.MatchString(folded(q.Label)) {
+		return ConsentNone // a statement about the person, or a question about what they have done
 	}
 	if !box && (len(options) == 0 || len(options) > 4) {
 		// A line of text below "I have read the privacy notice": it wants a yes in words.
@@ -98,6 +106,9 @@ func ClassifyConsent(q Question) Consent {
 	offered := folded(strings.Join(options, " "))
 	if q.Input == "checkbox_group" || len(options) == 1 {
 		text += " " + offered
+	}
+	if notDoneRx.MatchString(folded(q.Label)) || has(text, `\b(matters|is (very )?important|is key)\b`) && !box || strings.HasSuffix(strings.TrimSpace(q.Label), "?") && !agreeRx.MatchString(text) && !agreeRx.MatchString(offered) && !laterRx.MatchString(text) && len(options) != 1 && !box {
+		return ConsentNone // "I have not read it", "Do you know our privacy policy by heart?"
 	}
 	privacy, terms := privacyRx.MatchString(text), termsRx.MatchString(text)
 	truth := truthRx.MatchString(text) && affirmRx.MatchString(text)
@@ -114,6 +125,8 @@ func ClassifyConsent(q Question) Consent {
 	case len(options) == 1 && noteOptRx.MatchString(folded(options[0])) && !privacy && !terms && !truth && !demandRx.MatchString(text),
 		len(options) == 1 && yesRx.MatchString(folded(options[0])) && strings.HasPrefix(text, "i understand ") && !privacy && !truth && !demandRx.MatchString(text),
 		purposeRx.MatchString(text) && has(text, `^i (understand|acknowledge)\b`) && !bindRx.MatchString(text) && !truth:
+		return ConsentNotice
+	case box && len(options) == 0 && !agree && !privacy && !terms && !truth && noticeRxs.MatchString(text) && !demandRx.MatchString(text):
 		return ConsentNotice
 	case !privacy && !terms && !truth, !agree && !privacy && (!terms || !box):
 		return ConsentNone
