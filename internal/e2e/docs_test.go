@@ -47,7 +47,7 @@ func TestDocsScreenshots(t *testing.T) {
 	})
 	setLanguage(tab, "en")
 
-	tab.Go("/jobs")
+	tab.Go(demoList)
 	tab.El(".job-row")
 	onlyDemo(t, tab, ".job-row")
 	tab.Shot("job-list")
@@ -74,10 +74,13 @@ func TestDocsScreenshots(t *testing.T) {
 	tab.Shot("approvals")
 }
 
+// demoList leaves out the fixture jobs of the journeys, which are no engineers.
+const demoList = "/jobs?q=engineer"
+
 // startListed applies to the first listed demo job that takes an application: two at one company are the limit.
 func startListed(t *testing.T, tab *Tab) {
 	t.Helper()
-	tab.Go("/jobs")
+	tab.Go(demoList)
 	var ids []string
 	must(t, json.Unmarshal([]byte(tab.Eval(`return [...document.querySelectorAll('.job-row[data-mode="form"][data-phase=""]')].map(r => r.dataset.job)`)), &ids))
 	for _, id := range ids {
