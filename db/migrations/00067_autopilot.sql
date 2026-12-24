@@ -5,6 +5,12 @@
 -- question, sealed with the user's key, so an application never carries a value without its basis.
 
 -- +goose Up
+SET LOCAL app.system = 'on'; -- the updates below reach every user's rows, also when the owner is no superuser
+
+-- "autonomous" used to ask before nearly every submit; from here on it sends. Nobody gets that by an update: they go on
+-- as before and turn it on themselves.
+UPDATE autonomy_settings SET level = 'approve' WHERE level = 'autonomous';
+
 ALTER TABLE autonomy_settings
   ALTER COLUMN daily_limit SET DEFAULT 10,
   ADD COLUMN mandate_at timestamptz,
