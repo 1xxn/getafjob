@@ -91,6 +91,9 @@ func TestMatch(t *testing.T) {
 
 		// places
 		{"Germany", []string{"Austria", "Remote - Germany"}, 1, true},
+		{"Berlin, Germany", []string{"Berlin, State of Berlin, Germany", "Berlin Buch, State of Berlin, Germany", "Berlin, Maryland, United States"}, 0, true},
+		{"Berlin, Germany", []string{"Berlin, New Hampshire, United States", "Bernau bei Berlin, Germany"}, -1, false},
+		{"Köln, Deutschland", []string{"Koeln, NRW, Germany", "Köln, Germany"}, 1, true},
 		{"Germany", []string{"Berlin", "Outside of Germany"}, -1, false},
 		{"Software Engineer", []string{"Senior Software Engineer", "Designer"}, -1, false},
 		{"C", []string{"C++", "C#", "C"}, 2, true},
@@ -99,6 +102,25 @@ func TestMatch(t *testing.T) {
 		at, ok := Match(tc.want, tc.options)
 		if at != tc.at || ok != tc.ok {
 			t.Errorf("Match(%q, %q) = %d, %v; want %d, %v", tc.want, tc.options, at, ok, tc.at, tc.ok)
+		}
+	}
+}
+
+func TestMatchValue(t *testing.T) {
+	home := Value{Text: "Berlin, Germany", Alt: []string{"Berlin", "Germany", "europe"}}
+	for _, c := range []struct {
+		options []string
+		at      int
+	}{
+		{[]string{"Berlin", "Munich"}, 0},
+		{[]string{"Berlin Office", "Munich Office"}, 0},
+		{[]string{"Berlin, New Hampshire, United States"}, -1}, // another Berlin
+		{[]string{"Austria", "Germany"}, 1},
+		{[]string{"Asia", "Europe"}, 1},
+		{[]string{"Paris", "London"}, -1},
+	} {
+		if at, _, _ := MatchValue(home, c.options); at != c.at {
+			t.Errorf("%q = %d, want %d", c.options, at, c.at)
 		}
 	}
 }
