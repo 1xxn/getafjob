@@ -402,7 +402,7 @@ func (p *person) tiedToVisa(r *reading) (string, []string, bool) {
 		areas = []area{{code: "US"}} // visas of the United States
 	}
 	may, why := p.rightsIn(areas)
-	if may != no && !(may == yes && p.citizenIn(areas)) {
+	if may == unknown || may == yes && !p.citizenIn(areas) {
 		return "", nil, false
 	}
 	v, ok := r.yesNo(false, false)

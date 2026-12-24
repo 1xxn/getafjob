@@ -5,9 +5,11 @@
 // Every answer carries a basis: what it rests on, for the user interface and the log. It is a list of reasons joined
 // by ";", each "kind" or "kind:detail" (see Basis):
 //
-//	consent:privacy          the mandate covers it; privacy, terms or truth
+//	consent:privacy          the mandate covers it; privacy, terms, truth or notice (an information, no promise)
+//	consent:later            keeping the data for later jobs, always with fact:preferences.talent_pool
 //	saved:<question>         the answer to this earlier question; always alone, the rest of the text is the question
-//	fact:<key>               a profile or preference fact, such as fact:work.salary_expectation
+//	fact:<key>               a profile or preference fact, such as fact:work.salary_expectation; fact:statement.<key>
+//	                         is something the user stated once for all employers, fact:profile.summary their own text
 //	skill:<name>             a skill of the profile
 //	language:<name>          a language of the profile; "languages" alone: the list does not name the one asked for
 //	work, work:<employer>    the positions, or one of them

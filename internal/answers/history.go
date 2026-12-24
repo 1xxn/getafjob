@@ -255,7 +255,7 @@ func (p *person) inShort(r *reading) (*Answer, bool) {
 			rest = append(rest, k.name)
 		}
 	}
-	top := append(used, rest...)
+	top := slices.Concat(used, rest)
 	top = top[:min(shortSkills, len(top))]
 	basisSkills := []string{}
 	for _, name := range top {

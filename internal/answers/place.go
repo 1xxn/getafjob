@@ -245,6 +245,7 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 				})
 				return derived(v, ok, append(basis, "fact:work.willing_to_relocate")...)
 			}
+		default:
 		}
 		return nil, true
 	}

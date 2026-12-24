@@ -44,8 +44,9 @@ func conditional(p *person, r *reading) (*Answer, bool) {
 				return p.one(read(q, p.k.Job.Language)), true
 			case no:
 				return r.notApplicable("fact:personal.country")
+			default:
+				return nil, true
 			}
-			return nil, true
 		}
 	}
 	if m := condRemoteRx.FindStringSubmatch(r.q.Label); m != nil && remoteRx.MatchString(p.jobWords) && p.fact("preferences.remote") == "true" {
@@ -181,12 +182,8 @@ func citizenship(p *person, r *reading) (*Answer, bool) {
 	if len(areas) != 1 || residentAskRx.MatchString(r.ask) && areas[0].code == "" {
 		return nil, true
 	}
-	out, basis := unknown, []string{key}
-	switch {
-	case areas[0].holds(own):
-		out = yes
-	case areas[0].code != "":
-		out = no
+	citizen, basis := areas[0].holds(own), []string{key}
+	if !citizen && areas[0].code != "" {
 		may, why := p.mayWorkIn(countryByCode(areas[0].code))
 		if residentAskRx.MatchString(r.ask) && may != no {
 			return nil, true // a permanent resident is no citizen, but the question takes both
@@ -194,9 +191,7 @@ func citizenship(p *person, r *reading) (*Answer, bool) {
 		if may == no {
 			basis = append(basis, why)
 		}
-	default:
-		out = no
 	}
-	v, ok := r.yesNo(out == yes, false)
+	v, ok := r.yesNo(citizen, false)
 	return derived(v, ok, basis...)
 }

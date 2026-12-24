@@ -52,6 +52,11 @@ var matters = []matter{
 		regexp.MustCompile(`\b(experience|erfahrung|authori[sz]\w*|visa|sponsor\w*|permit|erlaubnis|worked|employed|employee|internship|praktikum|coursework|student|semester|us|u s|business hours|time ?zone|kundentermine|vor ort|on ?site|office|remote|hourly|salary|gehalt\w*|lohn\w*|freelance\w*|core hours|years?|overtime|weekends?|shifts?)\b`), hours},
 }
 
+// stated reports a question about a matter the user can settle with a statement.
+func stated(text string) bool {
+	return slices.ContainsFunc(matters, func(m matter) bool { return m.rx.MatchString(text) && !m.not.MatchString(text) })
+}
+
 // standing answers from what the user stated once.
 func standing(p *person, r *reading) (*Answer, bool) {
 	text := r.label
