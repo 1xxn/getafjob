@@ -29,6 +29,16 @@ linters:
   settings:
     misspell:
       locale: US
+      ignore-rules: # words of the forms the runner reads: British, German, Dutch
+        - licence
+        - authorised
+        - finnisch
+        - indonesien
+        - australien
+        - adres
+        - addres
+        - indicatie
+        - salaris
     gosec:
       excludes:
         - G104 # covered by errcheck

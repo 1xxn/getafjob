@@ -405,7 +405,7 @@ func (s *Server) jobDo(do func(ctx context.Context, u *identity.User, j matching
 // jobApplyMoved leads the address of the earlier preview to the job: applying takes one click there.
 func (s *Server) jobApplyMoved(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if id, ok := s.jobID(w, r, u); ok {
-		http.Redirect(w, r, "/jobs/"+strconv.FormatInt(id, 10), http.StatusMovedPermanently) //nolint:gosec // G710: a parsed number
+		http.Redirect(w, r, "/jobs/"+strconv.FormatInt(id, 10), http.StatusMovedPermanently)
 	}
 }
 
@@ -489,7 +489,7 @@ func (s *Server) addJobSkill(w http.ResponseWriter, r *http.Request, u *identity
 		}
 	}
 	if !partial(r) {
-		http.Redirect(w, r, "/jobs/"+strconv.FormatInt(id, 10), http.StatusSeeOther) //nolint:gosec // G710: a parsed number
+		http.Redirect(w, r, "/jobs/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 		return
 	}
 	d, err := s.jobDetail(r.Context(), u, id, jobPlan{})
@@ -522,7 +522,7 @@ func (s *Server) setJobCV(w http.ResponseWriter, r *http.Request, u *identity.Us
 		}
 	}
 	if !partial(r) {
-		http.Redirect(w, r, "/jobs/"+strconv.FormatInt(id, 10), http.StatusSeeOther) //nolint:gosec // G710: a parsed number
+		http.Redirect(w, r, "/jobs/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 		return
 	}
 	j, err := s.Jobs.Detail(r.Context(), u.ID, id)

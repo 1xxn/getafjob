@@ -192,7 +192,7 @@ func byAttributes(f browser.Field, q question) string {
 
 // ruleFor returns the rule that answers the question of a field.
 func ruleFor(f browser.Field, q question) (rule, bool) {
-	fact := !q.followUp() && !(q.essay() && !linkRx.MatchString(q.label))
+	fact := !q.followUp() && (!q.essay() || linkRx.MatchString(q.label))
 	for _, r := range rules {
 		limit := r.max
 		if limit == 0 {

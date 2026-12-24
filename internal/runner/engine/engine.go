@@ -587,7 +587,7 @@ func (e *Engine) plan(ctx context.Context, st *browser.State) (executor.Plan, []
 		})
 		for _, f := range st.Fields() {
 			k := fieldKey(f)
-			if has[f.ID] || tried[k] || asks(qs, f.ID) || !refused[k] && !((f.Required || IsSecurityCode(f)) && len(e.bad[k]) > 0) {
+			if has[f.ID] || tried[k] || asks(qs, f.ID) || !refused[k] && (!f.Required && !IsSecurityCode(f) || len(e.bad[k]) == 0) {
 				continue
 			}
 			qs = addQuestion(qs, f)
