@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Go Developer</title>
+<style>.field{margin:12px 0}</style></head>
+<body>
+<!-- One question no profile answers. The same ?tag= asks the same question, another one a new question, so a saved
+     answer never hides it from the next run of the journeys. -->
+<h1>Go Developer</h1>
+<form id="app" novalidate>
+  <div class="field"><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></div>
+  <div class="field"><label for="last_name">Last Name *</label><input id="last_name" name="last_name" required></div>
+  <div class="field"><label for="email">Email *</label><input id="email" name="email" type="email" required></div>
+  <div class="field"><label for="talks" id="talks-label"></label><input id="talks" name="talks" required></div>
+  <div id="errors"></div>
+  <button type="submit">Submit application</button>
+</form>
+<script>
+  const tag = new URLSearchParams(location.search).get("tag") || "Go";
+  document.getElementById("talks-label").textContent = `Which talk did you like best at the ${tag} meetup? *`;
+  document.getElementById("app").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const data = { first_name: f.first_name.value, last_name: f.last_name.value, email: f.email.value, talks: f.talks.value };
+    if (Object.values(data).some((v) => !v)) {
+      document.getElementById("errors").innerHTML = '<div role="alert">Please fill in every field</div>';
+      return;
+    }
+    await fetch("/submit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+    document.body.innerHTML = "<h1>Thank you for applying!</h1><p>Your application has been received.</p>";
+  });
+</script>
+</body>
+</html>

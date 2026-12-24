@@ -25,7 +25,7 @@ var (
 	demoOnce    sync.Once
 	demoBrowser *rod.Browser
 	demoErr     error
-	linkRx      = regexp.MustCompile(`https?://[^\s]+/login/link/[A-Za-z0-9_-]+`)
+	linkRx      = regexp.MustCompile(`https?://[^\s]+/(login/link|invite)/[A-Za-z0-9_-]+`)
 )
 
 // Demo returns the signed-in browser context of the demo user; the journey is skipped without Mailpit.
@@ -178,7 +178,7 @@ type mailpitList struct {
 	} `json:"messages"`
 }
 
-// mailLink waits for the newest mail to email since the given time and returns its sign-in link.
+// mailLink waits for the newest mail to email since the given time and returns its sign-in or sign-up link.
 func mailLink(mailpit, email string, since time.Time) (string, error) {
 	c := &http.Client{Timeout: 5 * time.Second}
 	get := func(path string, v any) error {
@@ -216,5 +216,5 @@ func mailLink(mailpit, email string, since time.Time) (string, error) {
 			}
 		}
 	}
-	return "", fmt.Errorf("no sign-in mail for %s", email)
+	return "", fmt.Errorf("no mail with a link for %s", email)
 }

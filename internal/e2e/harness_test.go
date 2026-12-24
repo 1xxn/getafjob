@@ -144,7 +144,7 @@ func signIn(b *rod.Browser, invite string) error {
 	}
 	wait()
 	// A new account starts in the setup (#628).
-	if _, err := p.Element(`body.shell .wiz[data-setup-step="cv"]`); err != nil {
+	if _, err := p.Element(`.setup[data-setup-step="cv"]`); err != nil {
 		return fmt.Errorf("no setup after the invitation: %w", err)
 	}
 	return nil
@@ -295,6 +295,91 @@ func (tab *Tab) EvalAsync(js string) string {
 		tab.t.Fatalf("eval: %v", err)
 	}
 	return res.Value.Str()
+}
+
+// WaitFor polls a JavaScript condition for up to ten seconds.
+func (tab *Tab) WaitFor(cond string) {
+	tab.t.Helper()
+	tab.WaitWithin(10*time.Second, cond)
+}
+
+// WaitWithin polls a JavaScript condition for up to d.
+func (tab *Tab) WaitWithin(d time.Duration, cond string) {
+	tab.t.Helper()
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		if tab.Eval("return Boolean("+cond+")") == "true" {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	tab.Shot("timeout")
+	tab.t.Fatalf("timed out after %s waiting for %s", d, cond)
+}
+
+// Click waits until the element is visible, no view transition runs and the element itself is under its middle
+// (its own ::after counts as itself, unlike in rod's covered check), then clicks there with the mouse, like a user.
+func (tab *Tab) Click(selector string) {
+	tab.t.Helper()
+	must(tab.t, tab.El(selector).Timeout(actionTimeout).WaitVisible())
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		// Look the element up on every try: htmx may swap it for a new node (history restore, live refresh); wait
+		// while a request runs, a click then can be dropped or undone by the swap.
+		res, err := tab.El(selector).Timeout(actionTimeout).Eval(`function () {
+			if (document.activeViewTransition || !this.isConnected || document.querySelector('.htmx-request')) return null;
+			this.scrollIntoView({block: 'center', inline: 'nearest'});
+			const r = this.getBoundingClientRect();
+			const x = r.left + r.width / 2, y = r.top + r.height / 2;
+			const top = document.elementFromPoint(x, y);
+			return top && (top === this || this.contains(top)) ? {x, y} : null;
+		}`)
+		if err == nil && !res.Value.Nil() {
+			pt := proto.Point{X: res.Value.Get("x").Num(), Y: res.Value.Get("y").Num()}
+			mouse := tab.Page.Timeout(actionTimeout).Mouse
+			must(tab.t, mouse.MoveTo(pt))
+			must(tab.t, mouse.Click(proto.InputMouseButtonLeft, 1))
+			return
+		}
+		if time.Now().After(deadline) {
+			tab.t.Fatalf("%s: covered, detached or in a view transition (%v)", selector, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// Has reports whether an element is on the page right now.
+func (tab *Tab) Has(selector string) bool {
+	tab.t.Helper()
+	return tab.Eval("return !!document.querySelector(`"+selector+"`)") == "true"
+}
+
+// Text is Eval for a string result, without its quotes.
+func (tab *Tab) Text(js string) string {
+	tab.t.Helper()
+	return strings.Trim(tab.Eval(js), `"`)
+}
+
+// Type replaces the content of a field.
+func (tab *Tab) Type(selector, value string) {
+	tab.t.Helper()
+	el := tab.El(selector)
+	must(tab.t, el.SelectAllText())
+	must(tab.t, el.Input(value))
+}
+
+// Mark remembers this document for Same.
+func (tab *Tab) Mark() {
+	tab.t.Helper()
+	tab.Eval("window.__e2e = 1; return true")
+}
+
+// Same fails the journey when the page was loaded anew since Mark: htmx should have changed it in place.
+func (tab *Tab) Same(what string) {
+	tab.t.Helper()
+	if tab.Eval("return window.__e2e") != "1" {
+		tab.t.Fatalf("%s reloaded the page", what)
+	}
 }
 
 // NoOverflow fails the test when the page scrolls sideways and names the elements that stick out.

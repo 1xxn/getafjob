@@ -251,7 +251,7 @@ templ JobResults(d JobsData) {
 			} else {
 				<ol class="ui-rows" aria-label={ T(ctx, "jobs.list") }>
 					for _, r := range d.Rows {
-						<li class="ui-row job-row" data-job={ i64(r.ID) } data-phase={ r.Phase }>
+						<li class="ui-row job-row" data-job={ i64(r.ID) } data-phase={ r.Phase } data-mode={ r.ApplyMode }>
 							<div class="ui-row-main">
 								<a
 									href={ templ.SafeURL("/jobs/" + i64(r.ID)) }

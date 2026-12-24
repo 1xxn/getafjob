@@ -43,7 +43,7 @@ func Admin(t *testing.T) *rod.Browser {
 func TestAdmin(t *testing.T) {
 	tab := OpenIn(t, Admin(t), 1440, 900, "dark")
 	tab.Go("/admin/users")
-	tab.El(`.adm[data-admin="/admin/users"] .shell-link[aria-current="page"]`)
+	tab.El(`main .ui-tab[aria-current][href="/admin/users"]`)
 	email := "e2e-invitee-" + strconv.FormatInt(time.Now().UnixNano(), 36) + "@example.org"
 	tab.Eval("document.getElementById('f-email').value = '" + email + "'; return true")
 	tab.Click(`[data-invite]`)
@@ -77,14 +77,14 @@ func TestAdmin(t *testing.T) {
 	phone := OpenIn(t, Admin(t), 375, 812, "light")
 	for _, p := range []string{"/admin/runners", "/admin/sources", "/admin/queue"} {
 		tab.Go(p)
-		tab.El("#set-title")
+		tab.El(".adm")
 		tab.Axe(p)
 	}
 	tab.Shot("sources")
 
 	for _, p := range []string{"/admin/users", "/admin/system", "/admin/sources", "/admin/queue"} {
 		phone.Go(p)
-		phone.El("#set-title")
+		phone.El(".adm")
 		phone.NoOverflow(p)
 	}
 	phone.Shot("users")

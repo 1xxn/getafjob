@@ -1,5 +1,6 @@
 // Package demo invents users, profiles and job postings for local development, screenshots and load tests. All
-// names, companies and addresses are made up; URLs point to example.org or, with PointAt, to the fixture site.
+// names, companies and addresses are made up; URLs point to example.org or, with PointAt, to the fixture site. A few
+// postings name an invented page of a job board, which no run opens.
 package demo
 
 import (
@@ -122,6 +123,9 @@ func Postings(n int, seed uint64, now time.Time) []discovery.Posting {
 			Title: title, Location: pl.loc, Workplace: pl.workplace,
 			URL:         fmt.Sprintf("https://jobs.example.org/demo/%d-%d", seed, i),
 			Description: description(r, ro, company, german), Posted: posted.Format(time.DateOnly)}
+		if i%12 == 11 { // some jobs take applications on a job board only: the user applies there by hand
+			out[i].ApplyURL = "https://www.stepstone.de/demo/" + out[i].ExternalID
+		}
 	}
 	return out
 }
@@ -167,17 +171,31 @@ var questionPages = []string{"posting.html", "recruitee_application.html"}
 // Companies returns the invented company names the postings use.
 func Companies() []string { return slices.Clone(companies) }
 
-// Fresh returns n postings on the fixture site at base, each at a company of its own named after tag, so no
-// company window or earlier application stands in the way: one per end to end journey that starts a run.
+// freshJobs are the postings of the end to end journeys, one per journey that starts a run. The first has a title no
+// other posting has, so the autopilot of a user who looks for it has one job to pick.
+var freshJobs = []struct{ title, page string }{
+	{"Haskell Engineer", "posting.html"}, // two steps in a frame, asks for the privacy consent
+	{"Go Developer", "question.html"},    // these two ask the same question no profile answers
+	{"Go Developer", "question.html"},
+	{"Go Developer", "captcha_gate.html"},             // only a person gets past the first page
+	{"Go Developer", "greenhouse_header_submit.html"}, // every value is known
+	{"Go Developer", "security_code.html"},            // asks for a code from a mail
+	{"Go Developer", "posting.html"},
+}
+
+// Fresh returns n postings on the fixture site at base, freshJobs in turn, each at a company of its own named after
+// tag, so no company window or earlier application stands in the way.
 func Fresh(n int, tag string, base *url.URL, now time.Time) []discovery.Posting {
 	out := make([]discovery.Posting, n)
 	for i := range out {
+		id, j := fmt.Sprintf("fresh-%s-%d", tag, i+1), freshJobs[i%len(freshJobs)]
 		company := fmt.Sprintf("Fixture %s-%d GmbH", tag, i+1)
-		ro := roles[1] // Go Developer: a match for every demo user who looks for Go, excluded for nobody
-		out[i] = discovery.Posting{Source: Source, ExternalID: fmt.Sprintf("fresh-%s-%d", tag, i+1), Company: company,
-			Title: ro.en, Location: "Remote - Germany", Workplace: discovery.WorkplaceRemote,
-			URL:         fixturePage(base, i) + fmt.Sprintf("?job=fresh-%s-%d", tag, i+1),
-			Description: description(rand.New(rand.NewPCG(uint64(i), 1)), ro, company, false), //nolint:gosec // demo data
+		u := *base
+		u.Path = path.Join("/", base.Path, j.page)
+		u.RawQuery = url.Values{"job": {id}, "tag": {tag}}.Encode()
+		out[i] = discovery.Posting{Source: Source, ExternalID: id, Company: company, Title: j.title,
+			Location: "Remote - Germany", Workplace: discovery.WorkplaceRemote, URL: u.String(),
+			Description: description(rand.New(rand.NewPCG(uint64(i), 1)), roles[1], company, false), //nolint:gosec // demo data
 			Posted:      now.Format(time.DateOnly)}
 	}
 	return out
