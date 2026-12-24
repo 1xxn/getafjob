@@ -41,6 +41,8 @@ type Service struct {
 	onConsent func(ctx context.Context, userID uuid.UUID, c Consent, given bool) error
 	// onSettings runs after saved settings, so a changed autopilot takes effect at once.
 	onSettings func(ctx context.Context, userID uuid.UUID)
+	// rating reports whether the user's jobs are still being rated by their latest wishes.
+	rating func(ctx context.Context, userID uuid.UUID) (bool, error)
 }
 
 // NewService returns an application service.
@@ -72,6 +74,12 @@ func (s *Service) WithOnConsent(fn func(ctx context.Context, userID uuid.UUID, c
 // WithOnSettings registers fn to run after every saved change of the settings.
 func (s *Service) WithOnSettings(fn func(ctx context.Context, userID uuid.UUID)) *Service {
 	s.onSettings = fn
+	return s
+}
+
+// WithRating holds the planner back while fn reports that the user's jobs are being rated: it would pick by old wishes.
+func (s *Service) WithRating(fn func(ctx context.Context, userID uuid.UUID) (bool, error)) *Service {
+	s.rating = fn
 	return s
 }
 

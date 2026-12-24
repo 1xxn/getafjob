@@ -70,6 +70,16 @@ func crawlBusy(pool *pgxpool.Pool) func(context.Context) (bool, error) {
 	}
 }
 
+// ratingUser reports whether a user's own rating waits or runs: their wishes or profile changed a moment ago.
+func ratingUser(pool *pgxpool.Pool) func(context.Context, uuid.UUID) (bool, error) {
+	return func(ctx context.Context, userID uuid.UUID) (bool, error) {
+		var on bool
+		err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM river_job WHERE kind = 'match' AND args->>'user_id' = $1
+			AND state IN ('available', 'pending', 'scheduled', 'running', 'retryable'))`, userID.String()).Scan(&on)
+		return on, err
+	}
+}
+
 // AppMatchEvaluator adapts matching profile evaluation to the urlimport MatchEvaluator interface.
 type AppMatchEvaluator struct {
 	profiles matching.Profiles

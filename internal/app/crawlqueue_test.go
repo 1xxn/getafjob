@@ -1,9 +1,13 @@
 package app
 
 import (
+	"errors"
 	"io"
 	"log/slog"
 	"testing"
+
+	"github.com/google/uuid"
+	"github.com/riverqueue/river"
 
 	"github.com/1xxn/getafjob/internal/platform/db/dbtest"
 	"github.com/1xxn/getafjob/internal/platform/queue"
@@ -61,5 +65,40 @@ func TestCrawlQueueCountsRunningJobs(t *testing.T) {
 		if err != nil || on != (state != "completed") {
 			t.Errorf("state %s: on its way = %v, %v", state, on, err)
 		}
+	}
+}
+
+// A user's plan waits for the user's own rating, however far it is; the rating of another user or of all does not count,
+// and a plan that would come too early is put off, not lost.
+func TestRatingUserHoldsThePlan(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx, u := t.Context(), uuid.New()
+	ins, err := queue.NewInserter(pool, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range []MatchArgs{{}, {UserID: uuid.New()}, {UserID: u}} {
+		if on, err := ratingUser(pool)(ctx, u); err != nil || on {
+			t.Fatalf("before %+v: %v, %v", args, on, err)
+		}
+		if _, err := ins.Insert(ctx, args, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := &planWorker{rating: ratingUser(pool)}
+	for _, state := range []string{"available", "running", "retryable"} {
+		if _, err := pool.Exec(ctx, "UPDATE river_job SET state = $1::river_job_state", state); err != nil {
+			t.Fatal(err)
+		}
+		var snooze *river.JobSnoozeError
+		if err := w.Work(ctx, &river.Job[PlanArgs]{Args: PlanArgs{UserID: u}}); !errors.As(err, &snooze) {
+			t.Errorf("rating %s: plan %v, want it put off", state, err)
+		}
+	}
+	if _, err := pool.Exec(ctx, "UPDATE river_job SET state = 'completed', finalized_at = now()"); err != nil {
+		t.Fatal(err)
+	}
+	if on, err := ratingUser(pool)(ctx, u); err != nil || on {
+		t.Errorf("after the rating: %v, %v", on, err)
 	}
 }

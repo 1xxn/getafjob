@@ -125,14 +125,15 @@ document.body.addEventListener('getafjob:app', () => {
 });
 
 // File pickers (ui.FileInput) show the chosen file's name next to their button; the empty text comes back on reset.
+// A form with nothing to decide after the choice (data-autosubmit) goes on by itself.
 document.addEventListener('change', (e) => {
   const input = e.target as HTMLInputElement;
-  if (!input.classList?.contains('ui-file-input')) return;
+  if (input.type !== 'file') return;
   const out = input.parentElement?.querySelector<HTMLElement>('[data-file-name]');
-  if (!out) return;
-  out.dataset.empty ??= out.textContent ?? '';
-  out.textContent = input.files?.[0]?.name ?? out.dataset.empty;
-  // A form with nothing to decide after the choice (the CV of the setup) goes on by itself.
+  if (out) {
+    out.dataset.empty ??= out.textContent ?? '';
+    out.textContent = input.files?.[0]?.name ?? out.dataset.empty;
+  }
   const form = input.form;
   if (input.files?.length && form?.hasAttribute('data-autosubmit')) {
     form.dataset.sending = '';

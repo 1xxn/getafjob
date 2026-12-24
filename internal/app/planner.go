@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -40,8 +41,12 @@ type planWorker struct {
 	river.WorkerDefaults[PlanArgs]
 	svc    *application.Service
 	desk   *answerDesk
+	rating func(ctx context.Context, userID uuid.UUID) (bool, error) // nil: ratings are never on their way
 	logger *slog.Logger
 }
+
+// ratingWait is how long a user's plan waits before it looks again whether their jobs are rated.
+const ratingWait = 2 * time.Second
 
 func (w *planWorker) Timeout(*river.Job[PlanArgs]) time.Duration { return 15 * time.Minute }
 
@@ -52,6 +57,11 @@ func (w *planWorker) Work(ctx context.Context, job *river.Job[PlanArgs]) error {
 	if u := job.Args.UserID; u != uuid.Nil {
 		if job.Args.Answered && w.desk != nil {
 			again, err = w.desk.Continue(ctx, u)
+		}
+		if w.rating != nil && err == nil {
+			if busy, err := w.rating(ctx, u); err != nil || busy {
+				return cmp.Or(err, river.JobSnooze(ratingWait))
+			}
 		}
 		st, planErr = w.svc.PlanFor(ctx, u)
 	} else {

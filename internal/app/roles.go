@@ -296,7 +296,7 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		sources.NewSiteFinder(client), sources.NewWebDataCommons(client), sources.NewWikidata(client)),
 		crawled: crawled, waiting: busy})
 	astore := applicationstore.New(pool).WithSealer(env)
-	apps := application.NewService(astore).WithPlanLimit(cfg.PerMonth)
+	apps := application.NewService(astore).WithPlanLimit(cfg.PerMonth).WithRating(ratingUser(pool))
 	ids := identity.NewService(pgstore.New(pool), nil, cfg.PublicURL)
 	docs := profile.NewDocuments(pstore, sealed, env)
 	items := profile.NewItems(pstore, env)
@@ -318,7 +318,7 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	river.AddWorker(workers, &emailBundleWorker{svc: notifySvc, logger: logger})
 	desk := newAnswerDesk(pool, env, runData{profiles: profile.NewService(pstore, env), items: items, docs: docs,
 		stations: profile.NewStations(pstore, env), jobs: astore, apps: astore, now: time.Now}, apps, emb, nil) // it only checks, and a check asks no model
-	river.AddWorker(workers, &planWorker{svc: apps, desk: desk, logger: logger})
+	river.AddWorker(workers, &planWorker{svc: apps, desk: desk, rating: ratingUser(pool), logger: logger})
 	tstore := trackingstore.New(pool)
 	tcipher := trackingcrypto.NewCipher(env)
 	trackingSvc := tracking.NewService(tstore, trackingimap.NewClient(cfg.EgressProxy), tcipher, newAppTransitionAdapter(apps))
