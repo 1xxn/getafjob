@@ -662,7 +662,8 @@ func TestNotificationSettings(t *testing.T) {
 	checked := func(body, field string) bool {
 		return regexp.MustCompile(`<input[^>]*name="` + field + `"[^>]*checked`).MatchString(body)
 	}
-	// New jobs that fit are announced unless turned off (#717); the mails start off. Without a key there is no web push.
+	// New jobs that fit are announced unless turned off (#717). Only mails about what needs the user start on. Without a
+	// key there is no web push.
 	body := get()
 	if !checked(body, "push_new_jobs") {
 		t.Error("alerts on new jobs are off by default")
@@ -672,7 +673,7 @@ func TestNotificationSettings(t *testing.T) {
 	}
 	fields := []string{"mail_needs_you", "mail_new_jobs", "mail_summary"}
 	for _, f := range fields {
-		if !strings.Contains(body, `name="`+f+`"`) || checked(body, f) {
+		if !strings.Contains(body, `name="`+f+`"`) || checked(body, f) != (f == "mail_needs_you") {
 			t.Errorf("%s: wrong start", f)
 		}
 	}

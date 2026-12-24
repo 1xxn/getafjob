@@ -14,12 +14,13 @@ FROM applications
 WHERE user_id = $1 AND state IN ('queued', 'running', 'submitting');
 
 -- name: PlannerCandidates :many
--- Jobs the autopilot can apply to on its own: best fit first, of equal ones the newest.
+-- Jobs the autopilot can apply to on its own: best fit first, of equal ones the newest. OFFSET 0 keeps the host from
+-- being cut out of the address again for every portal.
 SELECT j.id, m.score
 FROM matches m
 JOIN jobs j ON j.id = m.job_id
 LEFT JOIN autonomy_settings s ON s.user_id = m.user_id
-CROSS JOIN LATERAL (SELECT lower(coalesce(substring(coalesce(nullif(j.apply_url, ''), j.url) from '^[a-zA-Z]+://([^/:?#]+)'), '')) AS host) h
+CROSS JOIN LATERAL (SELECT lower(coalesce(substring(coalesce(nullif(j.apply_url, ''), j.url) from '^[a-zA-Z]+://([^/:?#]+)'), '')) AS host OFFSET 0) h
 WHERE m.user_id = $1
   AND m.score >= sqlc.arg(min_score)::smallint
   AND m.decision = 'match'
@@ -44,7 +45,7 @@ SELECT count(*)
 FROM matches m
 JOIN jobs j ON j.id = m.job_id
 LEFT JOIN autonomy_settings s ON s.user_id = m.user_id
-CROSS JOIN LATERAL (SELECT lower(coalesce(substring(coalesce(nullif(j.apply_url, ''), j.url) from '^[a-zA-Z]+://([^/:?#]+)'), '')) AS host) h
+CROSS JOIN LATERAL (SELECT lower(coalesce(substring(coalesce(nullif(j.apply_url, ''), j.url) from '^[a-zA-Z]+://([^/:?#]+)'), '')) AS host OFFSET 0) h
 WHERE m.user_id = $1
   AND m.score >= sqlc.arg(min_score)::smallint
   AND m.decision = 'match'

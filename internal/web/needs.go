@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/1xxn/getafjob/internal/answers"
 	"github.com/1xxn/getafjob/internal/application"
 	runnerv1 "github.com/1xxn/getafjob/internal/gen/proto/runner/v1"
 	"github.com/1xxn/getafjob/internal/identity"
@@ -158,7 +159,7 @@ var motivationRx = regexp.MustCompile(`\b(why|warum|weshalb|motivat|was reizt|wh
 // specific reports a question whose answer fits one company only, so it is not kept for others unless the user says so.
 func specific(q views.OpenQuestion) bool {
 	label := strings.ToLower(q.Label)
-	if q.Consent || motivationRx.MatchString(label) {
+	if q.Consent || motivationRx.MatchString(label) || answers.JobBound(q.Label) {
 		return true
 	}
 	return slices.ContainsFunc(q.Apps, func(a views.AppRef) bool {
@@ -359,18 +360,42 @@ func (s *Server) continueAnswered(ctx context.Context, u *identity.User) error {
 	return nil
 }
 
+// answerRun gives a run that waits for the user what it asked for; ErrTransition when no browser waits.
+func (s *Server) answerRun(ctx context.Context, u *identity.User, id uuid.UUID, given []*runnerv1.Answer) error {
+	sess, ok := s.session(id)
+	if !ok || !sess.Interactive() {
+		return application.ErrTransition
+	}
+	if _, err := s.Apps.Fire(ctx, u.ID, id, application.EvAnswer, application.ActorUser, nil); err != nil {
+		return err
+	}
+	select {
+	case sess.Input <- &runnerv1.HandoffEvent{Msg: &runnerv1.HandoffEvent_Resume{Resume: true}, Answers: given}:
+	default:
+	}
+	return nil
+}
+
+// appCode hands the code the company sent to the run that waits for it. It is used once and never stored.
+func (s *Server) appCode(r *http.Request, u *identity.User, id uuid.UUID) error {
+	code := strings.TrimSpace(r.PostFormValue("code"))
+	qs, err := s.Apps.Questions(r.Context(), u.ID, id)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(qs, func(q application.Question) bool { return q.Kind == "security_code" })
+	if i < 0 || code == "" || len(code) > 100 || !utf8.ValidString(code) {
+		return application.ErrTransition
+	}
+	return s.answerRun(r.Context(), u, id, []*runnerv1.Answer{{Question: qs[i].Label, Answer: code}})
+}
+
 func (s *Server) goOn(ctx context.Context, u *identity.User, w application.Waiting, given []*runnerv1.Answer) error {
 	var err error
 	if w.State == application.NeedsInput {
 		// Only a browser that waits right now takes the answers; after a restart or a closed window a new run uses them.
-		if sess, ok := s.session(w.ID); ok && sess.Interactive() {
-			if _, err = s.Apps.Fire(ctx, u.ID, w.ID, application.EvAnswer, application.ActorUser, nil); err == nil {
-				select {
-				case sess.Input <- &runnerv1.HandoffEvent{Msg: &runnerv1.HandoffEvent_Resume{Resume: true}, Answers: given}:
-				default:
-				}
-				return nil
-			}
+		if err = s.answerRun(ctx, u, w.ID, given); err == nil {
+			return nil
 		}
 		_, err = s.Apps.Resume(ctx, u.ID, w.ID)
 	} else {

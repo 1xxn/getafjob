@@ -264,8 +264,12 @@ type jobPlan struct {
 }
 
 func (s *Server) planner(ctx context.Context, u *identity.User) (jobPlan, error) {
-	st := s.settings(ctx, u)
-	p := jobPlan{apps: map[int64]views.AppRow{}, saved: map[int64]bool{}, auto: st.AutoQueue(), min: st.MinScore}
+	p := jobPlan{apps: map[int64]views.AppRow{}, saved: map[int64]bool{}}
+	st, err := s.settings(ctx, u)
+	if err != nil {
+		return p, err
+	}
+	p.auto, p.min = st.AutoQueue(), st.MinScore
 	if s.Apps == nil {
 		return p, nil
 	}
@@ -447,6 +451,8 @@ func guardFlash(err error) string {
 		return "flash.jobs.not_started.excluded"
 	case errors.Is(err, application.ErrClosed):
 		return "flash.jobs.not_started.closed"
+	case errors.Is(err, application.ErrPlan):
+		return "flash.jobs.not_started.plan"
 	case errors.Is(err, application.ErrAlreadySubmitted):
 		return "flash.apps.attempted_failed"
 	default:

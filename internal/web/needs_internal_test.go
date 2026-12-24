@@ -50,7 +50,7 @@ func TestNeedsAskEachQuestionOnce(t *testing.T) {
 	live.State, live.HandoffUntil = application.NeedsInput, &until
 	st := &fakeAppStore{userID: u.ID, waiting: []application.Waiting{
 		parked("Muster GmbH", application.StopAnswers, field("Years of Go experience *", "number"), field("I agree to the privacy notice", "checkbox")),
-		parked("Beispiel AG", application.StopAnswers, field("Years of Go experience", "number"), field("Why Beispiel?", "textarea"), field("I agree to the privacy notice", "checkbox")),
+		parked("Beispiel AG", application.StopAnswers, field("Years of Go experience", "number"), field("Why Beispiel?", "textarea"), field("Are you authorized to work in the country of this job?", "radio", "Yes", "No"), field("I agree to the privacy notice", "checkbox")),
 		parked("Alt GmbH", application.StopCheck, application.Question{Kind: "captcha", Label: "captcha"}),
 		parked("Weg GmbH", application.StopUser, field("Stopped by the user", "text")),
 		live,
@@ -60,10 +60,10 @@ func TestNeedsAskEachQuestionOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(n.Questions) != 4 || len(n.Questions[0].Apps) != 2 || !n.Questions[0].Everywhere {
+	if len(n.Questions) != 5 || len(n.Questions[0].Apps) != 2 || !n.Questions[0].Everywhere {
 		t.Fatalf("questions = %+v", n.Questions)
 	}
-	for _, q := range n.Questions[1:] { // two consents and one about the employer
+	for _, q := range n.Questions[1:] { // two consents, one about the employer and one about the job
 		if len(q.Apps) != 1 || q.Everywhere {
 			t.Errorf("%q is shared: %+v", q.Label, q)
 		}
@@ -112,6 +112,45 @@ func TestAnswersContinueEveryApplication(t *testing.T) {
 	st.waiting = []application.Waiting{more}
 	if n, _ := srv.needs(t.Context(), u); len(n.Questions) != 2 {
 		t.Fatalf("a refused answer is not asked again: %+v", n.Questions)
+	}
+}
+
+// A code goes to the browser that waits for it and nowhere else: it is no answer to keep.
+func TestCodeGoesToTheBrowserOnly(t *testing.T) {
+	u := &identity.User{ID: uuid.New()}
+	sess := gateway.NewHandoffSession(u.ID)
+	until := time.Now().Add(10 * time.Minute)
+	w := application.Waiting{ID: uuid.New(), State: application.NeedsInput, HandoffUntil: &until, Questions: []application.Question{{Kind: "security_code", Label: "Security code"}}}
+	st := &fakeAppStore{userID: u.ID, app: application.App{ID: w.ID, State: application.NeedsInput}, qs: w.Questions, waiting: []application.Waiting{w}}
+	srv := &Server{Apps: application.NewService(st), Items: newItems(), Handoffs: fakeHub{sess: sess}, Logger: slog.Default()}
+	send := func(code string) string {
+		rec := postForm(srv.appDo(srv.appCode, "flash.apps.code"), u, url.Values{"code": {code}}, map[string]string{"id": w.ID.String()})
+		return rec.Header().Get("Set-Cookie")
+	}
+	if got := send("AB12CD"); !strings.Contains(got, "moved_on") || len(sess.Input) != 0 {
+		t.Fatalf("a code was taken although no browser waits: %s", got)
+	}
+	sess.MarkWaiting()
+	if got := send("  "); !strings.Contains(got, "moved_on") || len(sess.Input) != 0 {
+		t.Fatalf("an empty code was sent: %s", got)
+	}
+	n, err := srv.needs(t.Context(), u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var page strings.Builder
+	if err := views.NeedsList(n, "/", false).Render(t.Context(), &page); err != nil || !strings.Contains(page.String(), `action="/applications/`+w.ID.String()+`/code"`) {
+		t.Fatalf("no field for the code: %v %s", err, page.String())
+	}
+	if got := send(" AB12CD "); !strings.Contains(got, "flash.apps.code") {
+		t.Fatalf("code: %s", got)
+	}
+	ev := <-sess.Input
+	if a := ev.GetAnswers(); !ev.GetResume() || len(a) != 1 || a[0].GetAnswer() != "AB12CD" || a[0].GetQuestion() != "Security code" {
+		t.Fatalf("event = %+v", ev)
+	}
+	if bank, _ := srv.Items.Answers(t.Context(), u.ID); len(bank) != 0 {
+		t.Fatalf("the code was kept: %+v", bank)
 	}
 }
 

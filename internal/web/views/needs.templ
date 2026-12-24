@@ -156,9 +156,16 @@ templ NeedsList(n Needs, back string, single bool) {
 						@ui.Badge(T(ctx, "needs.left", "min", c.LeftMin), ui.Warning)
 					}
 				</div>
+				if c.Live && c.Kind == "code" {
+					<form method="post" action={ templ.URL("/applications/" + c.ID + "/code") } class="need-code">
+						<input type="hidden" name="back" value={ back }/>
+						@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "code-" + c.ID, Name: "code", Label: T(ctx, "needs.code"), Required: true}, Autocomplete: "one-time-code", MaxLength: 40})
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "needs.code_send"), Type: "submit", Variant: "primary"})
+					</form>
+				}
 				if c.Live {
-					<details class="need-open" open?={ single }>
-						<summary class="ui-btn ui-btn-primary">{ T(ctx, "needs.open_page") }</summary>
+					<details class="need-open" open?={ single && c.Kind != "code" }>
+						<summary class={ "ui-btn", templ.KV("ui-btn-primary", c.Kind != "code"), templ.KV("ui-btn-ghost", c.Kind == "code") }>{ T(ctx, "needs.open_page") }</summary>
 						@LiveScreen(c.ID, true)
 					</details>
 				} else {

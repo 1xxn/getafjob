@@ -33,22 +33,30 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, u *identit
 	}
 	switch {
 	case section == "notifications":
-		s.renderNotifications(w, r, u, http.StatusOK, notifyForm(s.notifyPreferences(r.Context(), u)))
+		np, err := s.notifyPreferences(r.Context(), u)
+		if err != nil {
+			s.failed(w, r, u, err)
+			return
+		}
+		s.renderNotifications(w, r, u, http.StatusOK, notifyForm(np))
 	case section == "connections" && s.Features.Connections():
-		s.renderConnections(w, r, u, http.StatusOK, s.connectionsForm(r.Context(), u))
+		f, err := s.connectionsForm(r.Context(), u)
+		if err != nil {
+			s.failed(w, r, u, err)
+			return
+		}
+		s.renderConnections(w, r, u, http.StatusOK, f)
 	default:
 		s.notFound(w, r, u)
 	}
 }
 
-// notifyPreferences are the user's stored notification preferences, or the defaults.
-func (s *Server) notifyPreferences(ctx context.Context, u *identity.User) notify.Preferences {
-	if s.Notify != nil {
-		if p, err := s.Notify.GetPreferences(ctx, u.ID); err == nil {
-			return p
-		}
+// notifyPreferences are the user's notification preferences, the defaults until they save some.
+func (s *Server) notifyPreferences(ctx context.Context, u *identity.User) (notify.Preferences, error) {
+	if s.Notify == nil {
+		return notify.DefaultPreferences(u.ID, u.Email), nil
 	}
-	return notify.DefaultPreferences(u.ID, u.Email)
+	return s.Notify.GetPreferences(ctx, u.ID)
 }
 
 func notifyForm(np notify.Preferences) views.Form {
@@ -83,7 +91,11 @@ func (s *Server) notificationsSave(w http.ResponseWriter, r *http.Request, u *id
 	}
 	on := func(name string) bool { return r.PostFormValue(name) == "on" }
 	v := func(name string) string { return strings.TrimSpace(r.PostFormValue(name)) }
-	np := s.notifyPreferences(r.Context(), u)
+	np, err := s.notifyPreferences(r.Context(), u)
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
 	np.EmailNeedsInput, np.EmailApprovals = on("mail_needs_you"), on("mail_needs_you")
 	np.EmailNewJobs, np.EmailDailySummary = on("mail_new_jobs"), on("mail_summary")
 	np.EmailEnabled = np.AnyEmailEvent()
@@ -153,8 +165,11 @@ func (s *Server) searchDelete(w http.ResponseWriter, r *http.Request, u *identit
 }
 
 // connectionsForm holds the mailbox, the job portals and where applications are sent from.
-func (s *Server) connectionsForm(ctx context.Context, u *identity.User) views.Form {
-	st := s.settings(ctx, u)
+func (s *Server) connectionsForm(ctx context.Context, u *identity.User) (views.Form, error) {
+	st, err := s.settings(ctx, u)
+	if err != nil {
+		return views.Form{}, err
+	}
 	f := views.Form{Values: map[string]string{"runner_choice": string(cmp.Or(st.RunnerChoice, application.RunnerServer))},
 		Checks: map[string]bool{"easy_apply_enabled": st.EasyApplyEnabled, "easy_apply_terms_accepted": st.EasyApplyTermsAcceptedAt != nil}}
 	// A way of sending the operator switched off keeps the user's applications waiting; say so and offer the server.
@@ -181,7 +196,7 @@ func (s *Server) connectionsForm(ctx context.Context, u *identity.User) views.Fo
 			}
 		}
 	}
-	return f
+	return f, nil
 }
 
 func (s *Server) renderConnections(w http.ResponseWriter, r *http.Request, u *identity.User, status int, f views.Form) {
@@ -212,7 +227,12 @@ func (s *Server) connectionsSave(w http.ResponseWriter, r *http.Request, u *iden
 		s.connectionsSaved(w, r)
 		return
 	}
-	st, errs := s.settings(ctx, u), map[string]string{}
+	st, err := s.settings(ctx, u)
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	errs := map[string]string{}
 	if c := application.RunnerChoice(r.PostFormValue("runner_choice")); c != "" {
 		st.RunnerChoice = c
 		if !slices.Contains(s.Features.Runners(), string(c)) {
@@ -237,7 +257,11 @@ func (s *Server) connectionsSave(w http.ResponseWriter, r *http.Request, u *iden
 		}
 	}
 	if len(errs) > 0 {
-		f := s.connectionsForm(ctx, u)
+		f, err := s.connectionsForm(ctx, u)
+		if err != nil {
+			s.failed(w, r, u, err)
+			return
+		}
 		p := posted(r)
 		for k, v := range p.Values {
 			f.Values[k], f.Checks[k] = v, p.Checks[k]
@@ -293,7 +317,12 @@ type secretNoticeKey struct{}
 func (s *Server) showSecret(w http.ResponseWriter, r *http.Request, u *identity.User, notice string) {
 	w.Header().Set("HX-Replace-Url", "/settings/connections")
 	r = r.WithContext(context.WithValue(r.Context(), secretNoticeKey{}, notice))
-	s.renderConnections(w, r, u, http.StatusOK, s.connectionsForm(r.Context(), u))
+	f, err := s.connectionsForm(r.Context(), u)
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	s.renderConnections(w, r, u, http.StatusOK, f)
 }
 
 func (s *Server) assistPair(w http.ResponseWriter, r *http.Request, u *identity.User) {

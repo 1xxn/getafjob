@@ -14,7 +14,11 @@ type AutopilotState struct {
 	Limit   int    // the most the autopilot sends in 24 hours
 	Running int
 	Next    string // the application that starts next
+
+	Month, PerMonth int // applications of the plan in the last 30 days; PerMonth 0: no limit
 }
+
+func (a AutopilotState) usedUp() bool { return a.PerMonth > 0 && a.Month >= a.PerMonth }
 
 func (a AutopilotState) full() bool { return a.Mode == "on" && a.Limit > 0 && a.Sent >= a.Limit }
 
@@ -36,6 +40,8 @@ func (a AutopilotState) line(ctx context.Context) string {
 		return T(ctx, "autopilot.line."+a.Mode)
 	case a.Running > 0:
 		return T(ctx, "autopilot.line.running", "n", a.Running)
+	case a.usedUp():
+		return T(ctx, "autopilot.line.plan")
 	case a.full():
 		return T(ctx, "autopilot.line.full")
 	case a.Next != "":
@@ -53,6 +59,9 @@ templ AutopilotLine(a AutopilotState, back string) {
 				@ui.StatusPill(ui.StatusProps{Label: T(ctx, "autopilot.state."+a.Mode), Tone: a.tone(), Live: a.Mode == "on" && a.Running > 0})
 				if a.Mode != "off" {
 					<span class="ap-line-count">{ T(ctx, "autopilot.sent", "n", a.Sent, "limit", a.Limit) }</span>
+				}
+				if a.PerMonth > 0 {
+					<span class="ap-line-count" data-plan>{ T(ctx, "autopilot.plan", "n", a.Month, "limit", a.PerMonth) }</span>
 				}
 			</p>
 			<p class="ap-line-next">{ a.line(ctx) }</p>
@@ -82,7 +91,9 @@ type AutopilotData struct {
 	Name    string
 	State   AutopilotState
 	Form    Form
-	Mandate time.Time // since when it may accept required consents; zero: not allowed
+	Mandate *time.Time // since when it may accept required consents; nil: not allowed
+	Model   bool       // the server has a language model
+	Assist  *time.Time // since when the model may answer questions; nil: not allowed
 	Strong  int       // open jobs that are a strong fit
 	Good    int       // open jobs that are at least a good fit
 }
@@ -99,12 +110,13 @@ func modeOptions(ctx context.Context, cur string, withOff bool) []ui.Option {
 	return out
 }
 
-// mandate is the one permission the autopilot needs to finish most forms; it is given and withdrawn with a tick.
-templ mandate(checked bool, since time.Time) {
+// consent is a permission given and withdrawn with a tick: "mandate" lets the autopilot accept what most forms require,
+// "assist" lets the language model answer.
+templ consent(name string, checked bool, since *time.Time) {
 	<div class="ap-mandate">
-		@ui.Checkbox(ui.CheckProps{Name: "mandate", Label: T(ctx, "autopilot.mandate"), Hint: T(ctx, "autopilot.mandate_hint"), Checked: checked})
-		if !since.IsZero() {
-			<p class="ui-note" data-mandate-since>{ T(ctx, "autopilot.mandate_since", "when", Date(ctx, since)) }</p>
+		@ui.Checkbox(ui.CheckProps{Name: name, Label: T(ctx, "autopilot."+name), Hint: T(ctx, "autopilot."+name+"_hint"), Checked: checked})
+		if since != nil {
+			<p class="ui-note" data-since={ name }>{ T(ctx, "autopilot.allowed_since", "when", Date(ctx, *since)) }</p>
 		}
 	</div>
 }
@@ -192,7 +204,10 @@ templ AutopilotPage(d AutopilotData) {
 			}
 			@ui.Section(ui.SectionProps{ID: "alone", Title: T(ctx, "autopilot.alone"), Text: T(ctx, "autopilot.alone_text")}) {
 				<div class="stack">
-					@mandate(f.Checks["mandate"], d.Mandate)
+					@consent("mandate", f.Checks["mandate"], d.Mandate)
+					if d.Model {
+						@consent("assist", f.Checks["assist"], d.Assist)
+					}
 					@visaFree(f)
 					<div class="grid-2">
 						@ui.Select(ask(ctx, f, "office_days", officeOptions(ctx)...))

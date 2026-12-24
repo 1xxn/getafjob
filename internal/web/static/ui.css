@@ -2271,6 +2271,13 @@
     font-size: var(--text-md);
   }
 
+  .need-code {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: end;
+  }
+
   .need-open > summary {
     width: fit-content;
     list-style: none;

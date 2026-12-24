@@ -89,13 +89,16 @@ func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, u *identity
 		cvs, cerr := s.readableCVs(ctx, u)
 		d.Read, err = len(cvs) > 0, errors.Join(err, cerr)
 	case "start":
-		st := s.settings(ctx, u)
+		var st application.Settings
+		if st, err = s.settings(ctx, u); err != nil {
+			break
+		}
 		if !st.On() {
 			st.Level = application.LevelAutonomous
 		}
-		d.Mail = s.Identity.MailEnabled()
+		d.Mail, d.Model = s.Identity.MailEnabled(), s.Public.Model
 		d.Form = views.Form{Values: map[string]string{"mode": string(st.Level), "daily_limit": strconv.Itoa(st.DailyLimit)},
-			Checks: map[string]bool{"mandate": st.Mandate != nil, "mail_needs_you": true}}
+			Checks: map[string]bool{"mandate": st.Mandate != nil, "assist": st.Assist != nil, "mail_needs_you": true}}
 		if s.Apps != nil {
 			d.Fits, err = s.Apps.Reach(ctx, u.ID, st.MinScore)
 		}
@@ -224,7 +227,12 @@ func (s *Server) setupSaveCheck(w http.ResponseWriter, r *http.Request, u *ident
 // began when the titles were saved.
 func (s *Server) setupSaveStart(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	ctx := r.Context()
-	st, bad := readMode(r, s.settings(ctx, u))
+	st, err := s.settings(ctx, u)
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	st, bad := s.readMode(r, st)
 	if len(bad) > 0 {
 		errs := make([]profile.FieldError, len(bad))
 		for i, name := range bad {
@@ -234,19 +242,25 @@ func (s *Server) setupSaveStart(w http.ResponseWriter, r *http.Request, u *ident
 		return
 	}
 	st.Paused = nil
-	err := s.Apps.SaveSettings(ctx, u.ID, st)
+	err = s.Apps.SaveSettings(ctx, u.ID, st)
 	if err == nil && s.Notify != nil && s.Identity.MailEnabled() {
-		np := s.notifyPreferences(ctx, u)
-		on := r.PostFormValue("mail_needs_you") == "on"
-		np.EmailNeedsInput, np.EmailApprovals = on, on
-		np.EmailEnabled = np.AnyEmailEvent()
-		err = s.Notify.SavePreferences(ctx, np)
+		err = s.mailNeedsYou(ctx, u, r.PostFormValue("mail_needs_you") == "on")
 	}
 	if err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) mailNeedsYou(ctx context.Context, u *identity.User, on bool) error {
+	np, err := s.notifyPreferences(ctx, u)
+	if err != nil {
+		return err
+	}
+	np.EmailNeedsInput, np.EmailApprovals = on, on
+	np.EmailEnabled = np.AnyEmailEvent()
+	return s.Notify.SavePreferences(ctx, np)
 }
 
 // setupCVUpload stores an uploaded CV and fills the profile from it.

@@ -88,7 +88,11 @@ func (s *Server) today(w http.ResponseWriter, r *http.Request, u *identity.User)
 		total = len(apps)
 		s.work(ctx, u, &d, apps, reasons)
 	}
-	d.Setup = !setupDone(snap) || !s.settings(ctx, u).Saved && total == 0
+	st, err := s.settings(ctx, u)
+	if err != nil {
+		return d, err
+	}
+	d.Setup = !setupDone(snap) || !st.Saved && total == 0
 	since, known := s.lastVisit(w, r)
 	d.Since.Known = known
 	if d.Since.At = since; s.Notify != nil {

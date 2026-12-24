@@ -170,6 +170,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /applications/{id}/send", s.page(s.appDo(s.appSend, "flash.apps.sending")))
 	mux.Handle("POST /applications/{id}/skip", s.page(s.appDo(s.appSkip, "flash.apps.skipped")))
 	mux.Handle("POST /applications/{id}/stop", s.page(s.appDo(s.appStop, "flash.apps.stopped")))
+	mux.Handle("POST /applications/{id}/code", s.limited(s.page(s.appDo(s.appCode, "flash.apps.code"))))
 	mux.Handle("POST /applications/{id}/resume", s.page(s.appDo(s.appResume, "flash.apps.resumed")))
 	mux.Handle("POST /applications/{id}/retry", s.page(s.appDo(s.appRetry, "flash.apps.retry")))
 	mux.Handle("POST /applications/{id}/release", s.page(s.appDo(s.appRelease, "flash.apps.retry")))
