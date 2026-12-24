@@ -42,7 +42,9 @@ func (tab *Tab) Axe(what string) {
 			tab.t.Fatalf("load axe: %v", err)
 		}
 	}
-	raw := tab.EvalAsync(`const r = await axe.run(document, {runOnly: {type: 'tag', values: ` + axeTags + `}, resultTypes: ['violations']});
+	// Colors of something that still fades in are not the ones to judge; endless animations do not count.
+	raw := tab.EvalAsync(`await Promise.all(document.getAnimations().filter(a => Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a => a.finished.catch(() => {})));
+		const r = await axe.run(document, {runOnly: {type: 'tag', values: ` + axeTags + `}, resultTypes: ['violations']});
 		return JSON.stringify(r.violations.map(v => ({id: v.id, impact: v.impact, nodes: v.nodes.slice(0, 3).map(n => ({target: n.target}))})));`)
 	var s string
 	if err := json.Unmarshal([]byte(raw), &s); err != nil {

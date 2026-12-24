@@ -60,7 +60,7 @@ func TestJobs(t *testing.T) {
 // "Apply now" starts at once: the application's page shows the live picture, and it can be given up.
 func TestApplyNowAndWatch(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 1440, 900, "dark")
-	app := startRun(t, tab, "posting.html")
+	app := startRun(t, tab, "question.html")
 	tab.Go("/applications/" + app)
 	tab.WaitWithin(60*time.Second, "['running', 'needs_input'].includes(document.getElementById('app')?.dataset.state) && document.querySelector('[data-watch]')")
 	tab.Click(`[data-watch] > summary`)
@@ -69,7 +69,7 @@ func TestApplyNowAndWatch(t *testing.T) {
 	tab.Axe("live picture")
 	tab.Shot("live")
 
-	// The demo user gave no permission for consents, so the privacy notice comes back as a question.
+	// It asks something no profile knows; giving the application up takes the question off Today.
 	tab.Go("/")
 	tab.WaitWithin(60*time.Second, "document.querySelector('.need-question input[value=\""+app+"\"]')")
 	tab.Go("/applications/" + app)
