@@ -83,7 +83,7 @@ func TestAdminConsole(t *testing.T) {
 		t.Fatalf("invite by mail %d, %d mails: %s", rec.Code, a.mail.n-sent, rec.Body.String())
 	}
 	m := a.mail.last
-	for _, want := range []string{"admin hat dich zu getafjob eingeladen", "füllt Bewerbungsformulare", "Uhr UTC", "https://jobs.example.org/invite/"} {
+	for _, want := range []string{"admin hat dich zu getafjob eingeladen", "füllt die Bewerbungsformulare aus und sendet sie ab", "Uhr UTC", "https://jobs.example.org/invite/"} {
 		if !strings.Contains(m.Text, want) {
 			t.Errorf("invitation mail lacks %q: %s", want, m.Text)
 		}

@@ -159,7 +159,7 @@ templ jobFacts(r JobRow) {
 			<span>{ r.Salary }</span>
 		}
 		if when := appeared(ctx, r); when != "" {
-			<span title={ exact(ctx, r.Appeared) }>{ when }</span>
+			<time datetime={ r.Appeared.UTC().Format(time.RFC3339) } title={ exact(ctx, r.Appeared) }>{ when }</time>
 		}
 	</span>
 }

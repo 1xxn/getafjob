@@ -65,6 +65,22 @@ func addJobs(t *testing.T, a *app, c matching.Criteria, postings ...discovery.Po
 var goCriteria = matching.Criteria{Titles: []string{"Go Developer"}, Locations: []string{"Berlin"}, Remote: true, Skills: []string{"Go", "PostgreSQL"}, YearsTotal: "5+",
 	Languages: []matching.Language{{Name: "English", Level: "C1"}}}
 
+// startAutopilot takes the signed-in user through the onboarding.
+func startAutopilot(t *testing.T, a *app, session, mode string) {
+	t.Helper()
+	for _, step := range []struct {
+		path, next string
+		form       url.Values
+	}{
+		{"/setup/check", "/setup/start", url.Values{"first_name": {"Max"}, "last_name": {"Mustermann"}, "email": {"max.mustermann@example.org"}, "titles": {"Go Developer"}, "locations": {"Berlin"}}},
+		{"/setup/start", "/", url.Values{"mode": {mode}, "daily_limit": {"5"}}},
+	} {
+		if rec := a.do(http.MethodPost, step.path, step.form, session, nil); rec.Header().Get("Location") != step.next {
+			t.Fatalf("%s: %d %s", step.path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func jobPath(id int64) string { return "/jobs/" + strconv.FormatInt(id, 10) }
 
 func TestJobPages(t *testing.T) {
@@ -101,7 +117,7 @@ func TestJobPages(t *testing.T) {
 		t.Fatalf("odd input: %d", rec.Code)
 	}
 	// The four filters, the search and the links the earlier list left in bookmarks.
-	for query, want := range map[string]string{"?remote=1": "Go Developer", "?workplace=remote": "Go Developer", "?new=1": "Go Developer Senior Go Developer", "?q=acme": "", "?q=postgresql": "Go Developer Senior Go Developer",
+	for query, want := range map[string]string{"?remote=1": "Go Developer", "?workplace=remote": "Go Developer", "?new=1": "Go Developer Senior Go Developer", "?q=beispiel": "Senior Go Developer", "?q=postgresql": "Go Developer Senior Go Developer",
 		"?saved=1": "", "?decision=saved": "", "?q=nothing": ""} {
 		body := list(query)
 		for _, title := range []string{"Go Developer", "Senior Go Developer"} {
