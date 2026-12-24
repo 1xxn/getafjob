@@ -747,8 +747,8 @@ CROSS JOIN LATERAL (SELECT CASE
     WHEN lower(j.source) = 'indeed' OR lower(j.source) LIKE 'indeed:%' OR h.host ~ '(^|\.)indeed\.com$' THEN 'indeed'
     ELSE '' END AS portal) p
 CROSS JOIN LATERAL (SELECT max(r.leased_at) AS last_at,
-    count(*) FILTER (WHERE r.finished_at IS NULL AND r.expires_at > $1::timestamptz) AS active
-  FROM runs r WHERE r.user_id = a.user_id AND r.leased_at > $1::timestamptz - interval '24 hours') u
+    count(*) FILTER (WHERE r.finished_at IS NULL AND r.expires_at > $1::timestamptz AND x.state <> 'needs_input') AS active
+  FROM runs r JOIN applications x ON x.id = r.application_id WHERE r.user_id = a.user_id AND r.leased_at > $1::timestamptz - interval '24 hours') u
 LEFT JOIN autonomy_settings s ON s.user_id = a.user_id
 WHERE a.state = 'queued'
   AND NOT a.queue_paused
@@ -758,8 +758,8 @@ WHERE a.state = 'queued'
   AND (p.portal = '' OR NOT EXISTS (SELECT 1 FROM runs r WHERE r.user_id = a.user_id AND r.portal = p.portal
       AND ((r.finished_at IS NULL AND r.expires_at > $1::timestamptz) OR r.leased_at > $2::timestamptz)))
   AND (a.urgent OR (
-    NOT EXISTS (SELECT 1 FROM runs r WHERE r.host = h.host AND r.user_id = a.user_id
-      AND ((r.finished_at IS NULL AND r.expires_at > $1::timestamptz) OR r.leased_at > $3::timestamptz))
+    NOT EXISTS (SELECT 1 FROM runs r JOIN applications x ON x.id = r.application_id WHERE r.host = h.host AND r.user_id = a.user_id
+      AND ((r.finished_at IS NULL AND r.expires_at > $1::timestamptz AND x.state <> 'needs_input') OR r.leased_at > $3::timestamptz))
     AND (SELECT count(*) FROM runs r JOIN applications x ON x.id = r.application_id
       WHERE r.host = h.host AND r.finished_at IS NULL AND r.expires_at > $1::timestamptz
         AND x.state IN ('running', 'submitting')) < $4::bigint
@@ -792,6 +792,7 @@ type LeaseCandidateRow struct {
 
 // System role: the queued application whose run starts next. What a user waits for (urgent) goes first and at once;
 // then the users take turns: fewest working runs, then the longest time since the last one, then their queue order.
+// A run that waits for its user holds nobody up: neither the user's other applications on the host nor their turn.
 // Automatic runs keep a pace: per user one run on a host at a time with a gap in between, over all users at most
 // host_parallel working runs on one host, and the user's daily limit. An autopilot that is off or paused starts only
 // what the user chose or approved. A portal run (LinkedIn, Indeed: the user's session cookies) always waits while the same user has an active
