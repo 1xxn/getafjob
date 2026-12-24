@@ -295,11 +295,14 @@ func (r *reading) nationOption(own *country) (string, bool) {
 	return "", false
 }
 
+// placedLicenseRx finds a license of one country or state ("a valid CA driver's license"): the profile says nothing about it.
+var placedLicenseRx = regexp.MustCompile(`(?:^|[^A-Za-z])(US|USA|U\.S\.?|UK|U\.K\.?|[A-CF-Z][A-Z]|D[A-DF-Z]|E[A-TV-Z]|American|British|Canadian|Australian|Indian|Texas|California|Florida|New York|Illinois|Washington)(?:'s)?\s+(?:[Ss]tate\s+)?(?:issued\s+)?(?i:driv)`)
+
 func licenseAndRemote(p *person, r *reading) (*Answer, bool) {
 	switch {
 	case has(r.label, `\b(fuehrerschein|driving licen[cs]e|driver s? ?licen[cs]e|drivers licen[cs]e)\b`):
 		have := words(p.fact("work.drivers_license"))
-		if have == "" || has(r.label, `\b(truck|lorry|bus|forklift|lkw|years|since|longer|laenger|seit|jahre|revoked|lost|points)\b`) {
+		if have == "" || placedLicenseRx.MatchString(r.q.Label) || has(r.label, `\b(truck|lorry|bus|forklift|lkw|years|since|longer|laenger|seit|jahre|revoked|lost|points)\b`) {
 			return nil, true
 		}
 		v, ok := r.yesNo(!has(have, `^(no|none|nein|kein\w*)\b`), false)

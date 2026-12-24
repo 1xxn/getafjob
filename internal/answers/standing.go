@@ -57,7 +57,7 @@ var matters = []matter{
 		regexp.MustCompile(`\b(experience|erfahrung|visa|sponsor\w*|current\w*|aktuell\w*|derzeit\w*|years?|clients?|negotiat\w*|when|notice|salary|rate|authori[sz]\w*|invoice|award|ever|previously|been|former)\b`), contracted},
 	{"working_time",
 		regexp.MustCompile(`\b(full time|part time|vollzeit\w*|teilzeit\w*|40 ?h(ours?)?|wochenstunden|(stunden|hours) (pro|per|a|each) (woche|week)|weekly availability|uur per week|(arbeits|stellen)?pensum|beschaeftigungsgrad|stellenprozent\w*|^availability$|^verfuegbarkeit$|working time model|arbeitszeitmodell)\b`),
-		regexp.MustCompile(`\b(experience|erfahrung|authori[sz]\w*|visa|sponsor\w*|permit|erlaubnis|worked|employed|employee|internship|praktikum|coursework|student|semester|us|u s|business hours|time ?zone|kundentermine|vor ort|on ?site|office|remote|hourly|salary|gehalt\w*|lohn\w*|freelance\w*|core hours|years?|overtime|weekends?|shifts?|later( on)?|at some point|in the long run|spaeter|irgendwann|current\w*|currently|derzeit\w*|aktuell\w*|momentan\w*|last|previous)\b`), hours},
+		regexp.MustCompile(`\b(experience|erfahrung|authori[sz]\w*|visa|sponsor\w*|permit|erlaubnis|worked|employed|employee|internship|praktikum|coursework|student|semester|us|u s|business hours|time ?zone|kundentermine|vor ort|on ?site|office|remote|hourly|salary|gehalt\w*|lohn\w*|freelance\w*|core hours|years?|overtime|weekends?|shifts?|later( on)?|at some point|in the long run|spaeter|irgendwann|current\w*|currently|derzeit\w*|aktuell\w*|momentan\w*|last|previous|appl(y|ying) (for|to)|conflicts?|prevent\w*|hinder\w*|verhinder\w*)\b`), hours},
 }
 
 // stated reports a question about a matter the user can settle with a statement.
@@ -237,9 +237,10 @@ func contracted(_ *person, r *reading, said string) (string, bool) {
 		}
 		return strings.Join(vs, "; "), len(vs) == 2
 	}
-	return r.only(func(_ int, o string) bool {
+	return r.only(func(i int, o string) bool {
 		perm, free := kind(o)
-		return perm && permanent || free && freelance
+		// "An employee in our London office" says more than the kind of contract.
+		return (perm && permanent || free && freelance) && len(areasIn(r.q.Options[i])) == 0 && len(spotsIn(r.q.Options[i], true)) == 0
 	})
 }
 

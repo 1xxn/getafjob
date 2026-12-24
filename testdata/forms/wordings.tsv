@@ -1191,3 +1191,18 @@ I agree to transfer my data to our partners worldwide	I agree	Berlin	-	combobox
 Are you older than your current manager?	Yes|No	Berlin	-	radio
 Is your car registered in Germany?	Yes|No	Berlin	-	radio
 Do you have a company car?	Yes|No	Berlin	-	radio
+# --- after the third set of forms: one level of a language, dates and places that belong to something else
+Which languages do you know, and how well?	Spanish - Fluent / C1|English - Native / C2|English - Fluent / C1|English - Basic / A2|German - Native / C2|German - Fluent / C1	Berlin	English - Fluent / C1; German - Native / C2	checkbox_group
+Which languages do you know?	Spanish|English|German|Greek	Berlin	English; German	checkbox_group
+When do you expect to graduate?		Berlin	-	text
+Graduation month and year (start of availability)		Berlin	-	text
+Which full-time openings are you applying for?		Berlin	-	text
+Is there any conflict that would prevent you from working full time?		Berlin	-	text
+Is there any conflict that would prevent you from working full time?	Yes|No	Berlin	-	radio
+Do you hold a valid TX driver's license?	Yes|No	Austin, TX	-	radio
+Do you have a UK driving licence?	Yes|No	London	-	radio
+Do you have a Texas state driver's license?	Yes|No	Austin, TX	-	radio
+Do you have a valid EU driver's license?	Yes|No	Berlin	Yes	radio
+Do You Have A Valid Driver's License?	Yes|No	Berlin	Yes	radio
+What type of engagement do you want?	As a contractor from anywhere|As an employee in our London office|As an employee from home in Canada	London	-	radio
+What type of engagement do you want?	As a contractor|As an employee	Berlin	As an employee	radio
