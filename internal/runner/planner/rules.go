@@ -36,14 +36,16 @@ func (r rule) with(v func(p *Planner, f browser.Field, q question, pg page) (exe
 
 // Parts of questions: "please enter your", "what is your", "wie ist deine".
 const (
-	ask = `^((please|kindly|bitte|can you|could you|would you) )*((enter|provide|state|share|confirm|specify|indicate|include|add|give us|tell us|let us know|mention|nenne\w*|teile?|gib|geben sie|angabe|verlinke) )?(us |uns |with us |me )*` +
+	// letterWords is the cover letter in other languages.
+	letterWords = `lettre de motivation|carta de (presentacion|motivacion|apresentacao|motivacao)|lettera (di presentazione|motivazionale|di motivazione)|(motivatie|sollicitatie)brief|personligt brev|motiveret ans(o|ø)gning|s(o|ø)knadsbrev|list motywacyjny|scrisoare de (intentie|motivatie)` //nolint:misspell // Spanish word
+	ask         = `^((please|kindly|bitte|can you|could you|would you) )*((enter|provide|state|share|confirm|specify|indicate|include|add|give us|tell us|let us know|mention|nenne\w*|teile?|gib|geben sie|angabe|verlinke) )?(us |uns |with us |me )*` +
 		`((what (is|s|are|would be|was)|whats|wie (ist|lautet|hoch (ist|sind|waere)|lang(e)? ist)|was (ist|sind|waere)|welche\w*|who is|which is) )?((your|the|my|dein\w*|ihre?\w*|eure\w*|die|der|das|a|an) )*`
 	current = `((current|currently|most recent|latest|present|last|or|and|previous|aktuell\w*|derzeitig\w*|momentan\w*|letzte\w*|oder) )*`
 )
 
 var rules = []rule{
 	// documents
-	r("cover_letter", "file", `cover ?letter|anschreiben|motivation\w*|bewerbungsschreiben|lettre de motivation`),
+	r("cover_letter", "file", `cover ?letter|anschreiben|motivation\w*|bewerbungsschreiben|`+letterWords),
 	r("certificates", "file", `certificat|zeugnis|zertifikat|transcript|diplom|urkunde|abschluss|reference letter|empfehlungsschreiben`),
 	r("cv", "file", `resume|\bcv\b|lebenslauf|curriculum|vitae`),
 	r("other", "file", `^(other|others|andere|anderes|sonstige\w*|weitere\w*|additional|further|zusaetzliche\w*|attachments?|anhaenge?|anlagen?|documents?|dokumente?|unterlagen|bewerbungsunterlagen)\b`),
@@ -53,17 +55,17 @@ var rules = []rule{
 		except(`race condition|equality|gender pay|accommodat|pronoun`),
 
 	// text blocks
-	r("cover_letter", "text", `cover ?letter|anschreiben|bewerbungsschreiben|motivationsschreiben|^(your |deine |ihre )?motivation( letter)?$|why (do you want|are you interested|would you like)|warum (moechtest|moechten|willst|wollen|bewirbst|bewerben)`).
+	r("cover_letter", "text", `cover ?letter|anschreiben|bewerbungsschreiben|motivationsschreiben|`+letterWords+`|^(your |deine |ihre )?motivation( letter)?$|why (do you want|are you interested|would you like)|warum (moechtest|moechten|willst|wollen|bewirbst|bewerben)`).
 		upTo(24).except(`gerne weg|not (required|needed)|instead of`),
 
 	// name and contact
-	r("personal.full_name", "", ask+`((full|legal|complete|vollstaendiger|voller) )*name( (and|und) (surname|nachname|last name|vorname))?$|first (and )?last name|vor ?(und )?(zu|nach)name|^(full )?name vorname|vorname (und )?(name|nachname)$|nombre completo|nome completo|nom complet|volledige naam|nome e cognome|fullstaendigt namn|fulde navn|fullt navn|koko nimi`).
+	r("personal.full_name", "", ask+`((full|legal|complete|vollstaendiger|voller) )*name( (and|und) (surname|nachname|last name|vorname))?$|first (and )?last name|^((your|full|legal|official|complete) )*(first|given)( name)? (and )?(last|family|surname)( (legal|full))*( names?)?$|vor ?(und )?(zu|nach)name|^(full )?name vorname|vorname (und )?(name|nachname)$|nombre completo|nome completo|nom complet|volledige naam|nome e cognome|fullstaendigt namn|fulde navn|fullt navn|koko nimi`).
 		upTo(8).with((*Planner).name),
 	r("personal.first_name", "", ask+`((legal|preferred|bevorzugter) )*(first|given|fore) ?(given )?names?( as .*)?$|`+ask+`(preferred name|vornamen?|rufname)$|^(first|nombre|nome|prenom|voornaam|fornavn|foernamn|etunimi|primeiro nome)$|^add your preferred name`).upTo(14),
 	r("personal.last_name", "", ask+`((legal|preferred) )*(last|family|sur) ?names?( surname)?( as .*)?$|`+ask+`(nachnamen?|familiennamen?)$|^(last|apellidos?|cognome|sobrenome|nom de famille|achternaam|etternavn|efternamn|efternavn|sukunimi)$`).upTo(8),
 	r("personal.email", "typed", `\be ?mail\w*\b|^e post\w*$|correo electronico|saehkoeposti`).upTo(9).except(`\b(newsletter|job alerts?|share|send)\b`),
 	r("personal.phone", "typed", `\b(phone|telephone|cellphone|telefon\w*|telefoon\w*|telefone|handy\w*|mobil(e|nummer|telefon|funknummer)?|whatsapp|puhelin|celular|telemovel|contact number|numero de contacto)\b`).upTo(10).
-		except(`\b(interview|screen\w*|apps?|develop\w*|platforms?|experience|ios|android|type|extension|country code|landesvorwahl|time|preferred (method|channel)|test\w*|erfahrung)\b`),
+		except(`\b(interview|screen\w*|apps?|develop\w*|platforms?|experience|ios|android|type|extension|(phone|mobile|telephone) country code|landesvorwahl|time|preferred (method|channel)|test\w*|erfahrung)\b`),
 	r("personal.linkedin", "typed", `linkedin`).upTo(40).anywhere().except(`\b(hear|heard|find|found|aufmerksam|erfahren|gefunden|review|how|bewerben|apply with)\b`),
 	r("personal.github", "typed", `\bgit ?(hub|lab)\b`).upTo(40).anywhere().except(`\b(how|often|copilot|actions|experience|proud|sentences?|contributions?|review|hear|heard|find|found|describe|tools?|worked|consulted|employ\w*)\b`),
 	r("personal.website", "typed", `\b(website|portfolio\w*|homepage|webseite|webpage|personal (web)?site|blog)\b`).upTo(20).anywhere().
@@ -88,13 +90,13 @@ var rules = []rule{
 	r("work.current_employer", "", ask+`(name of (your |the )?)?(current|currently|most recent|latest|present|last|aktuell\w*|derzeitig\w*|momentan\w*|letzte\w*) `+current+`(company|employer|organi[sz]ation|workplace|arbeitgeber\w*|firma|unternehmen)( name)?$|^where (do you currently work|have you most recently worked)$`).with((*Planner).currentEmployer),
 	r("work.years_relevant", "", `^`+yearsOf+`(relevant\w*) ((work|working|professional|industry|berufliche?|job) ){0,2}(experience|erfahrung|berufserfahrung|arbeitserfahrung)`+yearsEnd).upTo(14).with((*Planner).years),
 	r("work.years_total", "", `^`+yearsOf+`((professional|work|working|total|overall|full time|berufliche|gesamte) ){0,3}(experience|erfahrung|berufserfahrung|arbeitserfahrung)`+yearsEnd).upTo(14).with((*Planner).years),
-	r("work.notice_period", "", `\b(notice period|period of notice|kuendigungsfrist|preavviso|opzegtermijn|aviso previo)\b|^how much (notice|time) .*\b(start|give|need)\b`).upTo(22).except(`salary|gehalt|relocation|compensation`).with((*Planner).notice),
+	r("work.notice_period", "", `\b(notice period|period of notice|kuendigungsfrist|preavviso|opzegtermijn|aviso previo)\b|^how much (notice|time) (do|would|will|must|should|does) (you|your (current )?employer)\b.*\b(start|give|need)\b`).upTo(22).except(`salary|gehalt|relocation|compensation`).with((*Planner).notice),
 	r("work.earliest_start", "", ask+`((ideal|earliest|preferred|desired|possible|available|expected|target|next|fruehest\w*|fruehst\w*|moeglich\w*|gewuenscht\w*) )*(start|starting|joining|entry|availability|start date|starting date|date available|start(datum|termin)|einstiegsdatum|eintritt\w*|arbeitsbeginn|beginn|verfuegbarkeit)( date| datum| termin)?( for this role)?$|`+
 		`^(when|from when|how soon|wann|ab wann|bis wann|zu wann|on what date|what date)\b.*\b(start\w*|join|begin|available|availability|ready|anfangen|beginnen|antreten|einsteigen|eintrittstermin|eintrittsdatum|arbeitsbeginn|startdatum|verfuegbar)\b|`+
 		`\b(earliest|fruehest\w*|fruehst\w*)\b.*\b(start\w*|join|begin|available|eintritt\w*|beginn\w*|anfangen)\b|^(available (from|to start)|verfuegbar ab|(your |what is your |whats your )?availability( (or|and|to) .{0,30})?|kann starten ab|periodo di disponibilita|disponibilita a partire dal|a partire da quale data saresti disponibile)$`).
 		upTo(18).except(`\b(internship program|high availability|interview|on call|shifts?|weekends?|hours|course|lessons?|training|salary|gehalt|degree|studium|graduat\w*|did you|hast du begonnen|length of|duration)\b`).with((*Planner).start),
-	r("work.salary_expectation", "", salaryWords).upTo(34).except(`comfortable|listed|within|aligned?|meet|negotiab|verhandelbar|on the table|current salary and|proof|history|additional (context|details|information)`).with((*Planner).salary),
-	r("work.drivers_license", "", `\bdriv\w* licen[cs]e|fuehrerschein`).upTo(14).with((*Planner).license),
+	r("work.salary_expectation", "", salaryWords).upTo(34).except(`you would (offer|pay)|comfortable|listed|within|aligned?|meet|negotiab|verhandelbar|on the table|current salary and|proof|history|additional (context|details|information)`).with((*Planner).salary),
+	r("work.drivers_license", "", `\bdriv\w* licen[cs]e|fuehrerschein`).upTo(14).except(`\b(truck|lorry|bus|forklift|lkw|years|since|longer|laenger|seit|jahre|revoked|lost|points)\b`).with((*Planner).license),
 	r("work.heard_from", "", `^(how|where|from where)\b.*\b((hear|heard|read|find out|found out) (about|of)|(learn|learned) (about|of) (us|our|this|the)\b|(find|found|discover|come across) (us|our|this|the|about)\b|learned about [a-z0-9]+$)|`+
 		`^(wie|wo|woher|wodurch|ueber welche\w*|bzw)\b.*\b(aufmerksam|erfahren|gehoert|kennst)\b|^(wie|wo)\b.*\b(uns|stelle\w*|anzeige|job) .*\bgefunden\b|^(source|application source|quelle)$`).
 		upTo(22).except(`\b(ai|tools?|feature|bug|error|solution)\b`),

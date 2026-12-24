@@ -114,6 +114,26 @@ var (
 	yesNoRx = regexp.MustCompile(`(^|\b(and|or|oder|und) )(please confirm (that|whether|if)|do|does|did|are|is|am|will|would|can|could|have|has|may|should|i am|i have|ich (habe|bin)|hast|habe|haben|bist|sind|ist|wirst|werden|kannst|koennen|koenntest|darfst|duerfen|benoetig\w+|brauch\w+|verfueg\w+|besitz\w+|moechtest|wuerdest|wuerden) `)
 )
 
+const (
+	// otherPeople are not the applicant, whatever is asked about them.
+	otherPeople = `(partner|spouse|wife|husband|famil(y|ies)|relatives|child(ren)?|kids|parents|landlord|team|clients?|customers?|boss|manager|colleagues?|friends?|company|employer|users?|partner\w*|ehe\w+|familie|kinder|eltern|vermieter|chef\w*|kund\w+|kolleg\w+)`
+)
+
+var (
+	// othersRx: the subject of the question is somebody else, or something of theirs.
+	othersRx = regexp.MustCompile(`^\w+ (dein|ihr|euer)\w* (\w+ )?` + otherPeople + `\b|\b(do|does|did|is|are|was|were|has|have|will|would|can|could) (your|the|our|any|dein\w*|ihr\w*) (\w+ )?` + otherPeople + `\b|\b(your|dein\w*|ihr\w*) (current |own |aktuell\w* )?` + otherPeople + `( s|s) \w+\b|\b(relocate|move|bring) (with )?your ` + otherPeople + `\b`)
+	// againstRx turns a question round: a yes says that it does not suit them.
+	againstRx = regexp.MustCompile(`\b(do|would|will|is|are|does|have|hast|ist|waere\w*|spricht) .{0,80}\b(mind|object(ions?)?( to)?|a problem|problems? (with|for)|an issue|issues? with|too (much|many|far|long)|against|oppose\w*|refuse|decline|unable to|any reason|gegen|dagegen|problem|stoer\w*)\b`)
+	// lookingBackRx: what somebody has done or knows about, not what they are or want.
+	lookingBackRx = regexp.MustCompile(`^(do you know|are you aware|weisst du|wissen sie) (the|what|how|why|that|if|whether|was|wie|dass|ob)\b|\bof (your|the) (\w+ )?(last|previous|former|child|partner)\b|^(did|had|were) you\b|\bexpectations (of|about) (our|the|us)\b|^(do you have|have you|did you|are you (familiar|experienced)|hast du|haben sie|verfuegst du)\b.*\b(experience|experienced|familiar|implement\w*|managed|handled|process(es)?|erfahrung\w*)\b|\b(favou?rite|like to (visit|see|travel)|ever been (refused|denied|rejected|revoked|cancell?ed)|(been|was|were) (refused|denied|rejected|revoked))\b`)
+)
+
+// elsewhere reports a question whose words belong to a rule but whose subject does not: "How much notice does your
+// landlord need?"
+func (q question) elsewhere() bool {
+	return othersRx.MatchString(q.core) || lookingBackRx.MatchString(q.core) || againstRx.MatchString(q.core)
+}
+
 func (q question) followUp() bool { return followUpRx.MatchString(q.core) }
 func (q question) essay() bool    { return writeRx.MatchString(q.core) }
 func (q question) yesNo() bool    { return yesNoRx.MatchString(q.core) }

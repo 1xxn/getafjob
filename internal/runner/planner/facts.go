@@ -195,6 +195,21 @@ func (p *Planner) notice(f browser.Field, q question, _ page) (executor.Value, b
 	case number:
 		return executor.Value{}, false // a number without a unit
 	}
+	if strings.TrimSpace(durationRx.ReplaceAllString(v, "")) == "" { // "3 months" is "3 Monate" on a German form
+		units := map[bool][2]string{true: {"month", "Monat"}, false: {"week", "Woche"}}[months]
+		if days {
+			units = [2]string{"day", "Tag"}
+		}
+		unit, plural := units[0], "s"
+		if p.K.Language == "de" {
+			unit, plural = units[1], map[string]string{"Woche": "n"}[units[1]]
+			plural = cmp.Or(plural, "e")
+		}
+		if n == 1 {
+			plural = ""
+		}
+		v = strconv.Itoa(n) + " " + unit + plural
+	}
 	return p.from("work.notice_period", v)
 }
 
@@ -395,7 +410,7 @@ func (p *Planner) birthDate(f browser.Field, q question, _ page) (executor.Value
 }
 
 // nationality answers with the word of the user; lists have the country, its people or "EU".
-func (p *Planner) nationality(_ browser.Field, _ question, _ page) (executor.Value, bool) {
+func (p *Planner) nationality(f browser.Field, _ question, _ page) (executor.Value, bool) {
 	const key = "personal.nationality"
 	v, ok := p.fact(key)
 	if !ok {
@@ -403,7 +418,11 @@ func (p *Planner) nationality(_ browser.Field, _ question, _ page) (executor.Val
 	}
 	var alt []string
 	if n, ok := nationOf(countryCode(v)); ok {
-		alt = append(splitNames(n.names), splitNames(n.people)...)
+		people := splitNames(n.people)
+		alt = append(splitNames(n.names), people...)
+		if len(f.Options) == 0 && p.K.Language == "de" && len(people) > 1 && executor.Normalize(v) == people[0] {
+			v = strings.ToUpper(people[1][:1]) + people[1][1:] // "Deutsch" on a German form
+		}
 	}
 	return p.from(key, v, alt...)
 }
