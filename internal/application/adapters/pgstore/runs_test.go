@@ -108,6 +108,36 @@ func TestLeaseHonorsHostLimits(t *testing.T) {
 	}
 }
 
+// An application that waits for the user, for a code or a CAPTCHA, does not hold up their others on the same site.
+func TestWaitingRunHoldsNobodyUp(t *testing.T) {
+	pool, st, svc, now := setup(t)
+	ctx := t.Context()
+	runs := application.NewRuns(svc, st)
+	max := user(t, pool, "max@example.org")
+	autopilot(t, svc, max)
+	first := queued(t, svc, max, jobAt(t, pool, "https://jobs.lever.co/acme/1", "Acme", "acme|1"))
+	*now = now.Add(time.Second)
+	second := queued(t, svc, max, jobAt(t, pool, "https://jobs.lever.co/muster/2", "Muster", "muster|2"))
+	l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	if err != nil || !ok || l.AppID != first {
+		t.Fatalf("first lease: %+v, %v, %v", l, ok, err)
+	}
+	ref, err := runs.Authorize(ctx, l.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(application.HostGap + time.Second)
+	if l, ok, _ := runs.Lease(ctx, "r2", application.RunnerServer, nil); ok {
+		t.Fatalf("two working runs of one user on a host: %+v", l)
+	}
+	if err := runs.Ask(ctx, ref, []application.Question{{Kind: "security_code", Label: "Code"}}); err != nil {
+		t.Fatal(err)
+	}
+	if l, ok, err := runs.Lease(ctx, "r2", application.RunnerServer, nil); err != nil || !ok || l.AppID != second {
+		t.Fatalf("held up by a run that waits for the user: %+v, %v, %v", l, ok, err)
+	}
+}
+
 // Users take turns: the one with fewer working runs goes first, whoever queued more. One host works on at most
 // HostParallel automatic runs; an application a user waits for starts at once.
 func TestLeaseIsFairAndUrgentGoesFirst(t *testing.T) {
