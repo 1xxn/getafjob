@@ -1416,6 +1416,7 @@
   "flash.documents.read": "Your CV filled the empty fields. Nothing you entered was changed.",
   "flash.documents.known": "Read. Your profile already had everything in it.",
   "flash.documents.deleted": "Document removed.",
+  "flash.documents.unread_failed": "Uploaded, but no text could be read from this file. Fill in the profile by hand.",
   "answers.count": "{shown} of {total} {total|answer|answers}",
   "answers.delete_confirm": "Delete this answer? When the question comes up again, you are asked again.",
   "answers.search": "Search answers",

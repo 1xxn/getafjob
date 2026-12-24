@@ -1416,6 +1416,7 @@
   "flash.documents.read": "Dein Lebenslauf hat die leeren Felder gefüllt. Nichts, was du eingetragen hast, wurde geändert.",
   "flash.documents.known": "Gelesen. Dein Profil enthielt schon alles.",
   "flash.documents.deleted": "Dokument entfernt.",
+  "flash.documents.unread_failed": "Hochgeladen, aber aus dieser Datei ließ sich kein Text lesen. Füll das Profil von Hand aus.",
   "answers.count": "{shown} von {total} {total|Antwort|Antworten}",
   "answers.delete_confirm": "Diese Antwort löschen? Kommt die Frage wieder, wirst du erneut gefragt.",
   "answers.search": "Antworten durchsuchen",

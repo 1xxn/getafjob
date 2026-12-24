@@ -924,9 +924,9 @@ func AppBody(d AppDetail) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var33 string
-				templ_7745c5c3_Var33, templ_7745c5c3_Err = templ.JoinStringErrs(r)
+				templ_7745c5c3_Var33, templ_7745c5c3_Err = templ.JoinStringErrs(UpperFirst(r))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `applications.templ`, Line: 279, Col: 15}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `applications.templ`, Line: 279, Col: 27}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var33))
 				if templ_7745c5c3_Err != nil {
@@ -1350,7 +1350,7 @@ func appSteps(d AppDetail) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		case "planned", "answers", "check", "waiting":
-			templ_7745c5c3_Err = appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "ghost"}).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Size: "sm"}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

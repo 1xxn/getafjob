@@ -276,7 +276,7 @@ templ AppBody(d AppDetail) {
 					if len(d.Reasons) > 0 {
 						<ul class="app-why">
 							for _, r := range d.Reasons {
-								<li>{ r }</li>
+								<li>{ UpperFirst(r) }</li>
 							}
 						</ul>
 					}
@@ -368,7 +368,7 @@ templ appSteps(d AppDetail) {
 				@appPost(d.ID, "send", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.send"), Variant: "primary", Attrs: templ.Attributes{"data-action": "send"}})
 				@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "ghost"})
 			case "planned", "answers", "check", "waiting":
-				@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "ghost"})
+				@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Size: "sm"})
 			case "held":
 				@appPost(d.ID, "release", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.release"), Variant: "primary"})
 				@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "ghost"})

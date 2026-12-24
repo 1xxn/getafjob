@@ -27,10 +27,14 @@ type AnswerRow struct {
 }
 
 func (a AnswerRow) path() string {
+	p := "/answers"
 	if a.Letter {
-		return "/texts/" + a.ID
+		p = "/texts"
 	}
-	return "/answers/" + a.ID
+	if a.ID != "" {
+		p += "/" + a.ID
+	}
+	return p
 }
 
 // ProfileData fills the profile: everything applications are filled in from.
@@ -43,7 +47,8 @@ type ProfileData struct {
 	Work         []ProfileExperienceRow
 	Education    []ProfileEducationRow
 	Answers      []AnswerRow
-	Placeholders []string // what cover letters may use
+	Placeholders []string   // what cover letters may use
+	Draft        *AnswerRow // an entry that was not saved, shown again with its error (Form.Errors)
 }
 
 func (d ProfileData) cvs() int {
@@ -373,11 +378,19 @@ templ profileAnswers(d ProfileData) {
 			@ui.Button(ui.ButtonProps{Label: T(ctx, "answers.add"), Size: "sm", Attrs: ui.OpenDialog("dlg-answer")})
 			@ui.Button(ui.ButtonProps{Label: T(ctx, "texts.add"), Size: "sm", Attrs: ui.OpenDialog("dlg-text")})
 		</div>
-		@ui.Dialog(ui.DialogProps{ID: "dlg-answer", Title: T(ctx, "answers.add"), CloseLabel: T(ctx, "shell.close")}) {
-			@answerForm(AnswerRow{}, "/answers", nil)
-		}
-		@ui.Dialog(ui.DialogProps{ID: "dlg-text", Title: T(ctx, "texts.add"), CloseLabel: T(ctx, "shell.close")}) {
-			@answerForm(AnswerRow{Letter: true, Question: T(ctx, "texts.name")}, "/texts", d.Placeholders)
+		@answerDialog("dlg-answer", T(ctx, "answers.add"), AnswerRow{}, d)
+		@answerDialog("dlg-text", T(ctx, "texts.add"), AnswerRow{Letter: true, Question: T(ctx, "texts.name")}, d)
+	}
+}
+
+// answerDialog adds an entry; one that was not saved comes back in it with what was typed.
+templ answerDialog(id, title string, empty AnswerRow, d ProfileData) {
+	{{ failed := d.Draft != nil && d.Draft.Letter == empty.Letter }}
+	@ui.Dialog(ui.DialogProps{ID: id, Title: title, CloseLabel: T(ctx, "shell.close"), Open: failed}) {
+		if failed {
+			@answerForm(*d.Draft, id, d.Form.Errors, d.Placeholders)
+		} else {
+			@answerForm(empty, id, nil, d.Placeholders)
 		}
 	}
 }
@@ -394,18 +407,18 @@ templ answerRow(a AnswerRow) {
 					<span class="ui-row-meta">{ T(ctx, "answers.one") }</span>
 				}
 			</summary>
-			@answerForm(a, a.path(), nil)
+			@answerForm(a, a.ID, nil, nil)
 		</details>
 	</li>
 }
 
-templ answerForm(a AnswerRow, action string, placeholders []string) {
-	{{ id := or(a.ID, or(action[1:], "new")) }}
-	<form method="post" action={ templ.URL(action) } class="stack" data-dirty-guard>
+// answerForm edits an entry; id tells the fields of the page apart.
+templ answerForm(a AnswerRow, id string, errs map[string]string, placeholders []string) {
+	<form method="post" action={ templ.URL(a.path()) } class="stack" data-dirty-guard>
 		if a.Letter {
 			<input type="hidden" name="name" value={ a.Question }/>
 			@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{ID: "f-language-" + id, Name: "language", Label: T(ctx, "documents.language")}, Options: languageOptions(ctx, a.Language)})
-			@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "f-body-" + id, Name: "body", Label: T(ctx, "texts.body")}, Value: a.Answer, Rows: 8, MaxLength: 20000})
+			@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "f-body-" + id, Name: "body", Label: T(ctx, "texts.body"), Error: errs["body"]}, Value: a.Answer, Rows: 8, MaxLength: 20000})
 			if len(placeholders) > 0 {
 				<p class="ui-note">
 					{ T(ctx, "texts.placeholders") }
@@ -415,13 +428,13 @@ templ answerForm(a AnswerRow, action string, placeholders []string) {
 				</p>
 			}
 		} else {
-			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "f-question-" + id, Name: "question", Label: T(ctx, "answers.question"), Hint: questionNote(ctx, a)}, Value: a.Question, MaxLength: 300})
-			@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "f-answer-" + id, Name: "answer", Label: T(ctx, "answers.answer")}, Value: a.Answer, MaxLength: 5000})
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "f-question-" + id, Name: "question", Label: T(ctx, "answers.question"), Hint: questionNote(ctx, a), Error: errs["question"]}, Value: a.Question, MaxLength: 300})
+			@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "f-answer-" + id, Name: "answer", Label: T(ctx, "answers.answer"), Error: errs["answer"]}, Value: a.Answer, MaxLength: 5000})
 		}
 		<div class="actions">
 			@ui.Button(ui.ButtonProps{Label: T(ctx, "profile.save"), Type: "submit", Variant: "primary"})
 			if a.ID != "" {
-				<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-ghost" formaction={ templ.URL(action + "/delete") } data-confirm={ T(ctx, "answers.delete_confirm") }>{ T(ctx, "passkey.remove") }</button>
+				<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-ghost" formaction={ templ.URL(a.path() + "/delete") } data-confirm={ T(ctx, "answers.delete_confirm") }>{ T(ctx, "passkey.remove") }</button>
 			}
 		</div>
 	</form>
