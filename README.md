@@ -31,12 +31,12 @@ You choose how far it goes: off, "I check each one", or "Send on its own", and h
 
 What to expect, measured with a complete profile and without the language model: about half of the forms go through without
 a question. On 147 public forms nobody had read before, mostly jobs in Germany, Austria and Switzerland or remote, it was
-53 %. 6 of 1,717 answers there were wrong, in 5 forms; those rules are fixed since. On 112 forms mostly from other countries it was 33 % before their languages and wordings
-were added. The other forms ask for one or two things, often experience no profile holds. `go test -run TestForms ./internal/app`
-repeats the measurement on 550 of them.
+53 %. 6 of 1,717 answers there were wrong, in 5 forms; those rules are fixed since. On 112 forms mostly from other
+countries it was 33 % before their languages and wordings were added. The other forms ask for one or two things, often
+experience no profile holds. `go test -run TestForms ./internal/app` repeats the measurement on 550 of them.
 
 What it never does: make up a fact about you, apply twice, solve a CAPTCHA, hide that it is a browser, or accept
-marketing, talent pools or background checks in your name. The reasons are in
+marketing. Talent pools, recordings and background checks each need a tick of your own. The reasons are in
 [ADR 0042](docs/adr/0042-autopilot.md) and [ADR 0015](docs/adr/0015-humans-handle-checks-no-disguise.md).
 
 ## Try it
