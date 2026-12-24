@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Marks of required fields</title>
+<style>
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+  ._required_f7::after{content:"*";color:red}
+  .drawn{display:inline-block;width:16px;height:16px;border:1px solid #999;vertical-align:middle}
+  input:checked ~ .drawn, input:checked + .consent .drawn{background:#246}
+  .gone{display:none}
+  .slider{position:relative;width:200px;height:32px}
+  .slider input{position:absolute;width:1px;height:1px;opacity:0}
+  .chosen .drawn{background:#246}
+</style></head>
+<body>
+<!-- How application systems mark required fields and name their questions, reduced to the markup that matters. -->
+<h1>Platform Engineer (m/f/d)</h1>
+<form id="f">
+  <h2>About you</h2>
+  <!-- a star and a word for screen readers; the group carries the mark of both names -->
+  <div role="group" aria-labelledby="names"><span id="names">Name<span aria-hidden="true">*</span><span class="sr-only"> (erforderlich)</span></span>
+    <div><label for="fn" class="sr-only">Vorname</label><input id="fn" name="first_name" placeholder="Vorname"></div>
+    <div><label for="ln" class="sr-only">Nachname</label><input id="ln" name="last_name" placeholder="Nachname"></div></div>
+  <div><label for="mail">E-Mail<sup aria-hidden="true">*</sup><span class="sr-only">Erforderlich</span></label><input id="mail" type="email"></div>
+  <div><label for="tel">Telefon</label><input id="tel" type="tel"></div>
+  <div><label for="ref">Mitarbeiter*in, die dich empfohlen hat</label><input id="ref"></div>
+  <div role="group" aria-labelledby="cvlabel"><div id="cvlabel">Lebenslauf<span>*</span></div>
+    <button type="button">Anhängen</button><label class="sr-only" for="cv">Anhängen</label><input id="cv" type="file" class="gone"></div>
+
+  <h2>Questions</h2>
+  <!-- the star is drawn by CSS, the yes/no answer is two buttons -->
+  <div class="entry"><label class="_required_f7" for="q1">Do you have experience with Kubernetes?</label><p>Any distribution counts.</p>
+    <div role="group"><button type="button" aria-pressed="false">Yes</button><button type="button" aria-pressed="false">No</button><input type="checkbox" tabindex="-1" class="sr-only" name="q1"></div></div>
+  <!-- checkboxes named after their own text -->
+  <div class="entry"><fieldset><label class="_required_f7" for="q2">Which clouds have you used?</label>
+    <div><input type="checkbox" id="c1" name="AWS"><label for="c1">AWS</label></div>
+    <div><input type="checkbox" id="c2" name="Azure"><label for="c2">Azure</label></div>
+    <div><input type="checkbox" id="c3" name="None of these"><label for="c3">None of these</label></div></fieldset></div>
+  <div class="entry"><fieldset><label for="q3">Which databases have you used?</label>
+    <div><input type="checkbox" id="d1" name="PostgreSQL"><label for="d1">PostgreSQL</label></div>
+    <div><input type="checkbox" id="d2" name="None of these"><label for="d2">None of these</label></div></fieldset></div>
+  <!-- the star stands next to the question, the boxes are drawn around hidden inputs -->
+  <div class="entry"><div><span><strong>*</strong></span><span id="q4l">How many years of Go?</span></div>
+    <div role="group" aria-labelledby="q4l">
+      <label aria-labelledby="q4l"><div role="checkbox" aria-checked="false" aria-required="true" tabindex="0" aria-labelledby="q4l o1"><input type="checkbox" tabindex="-1" aria-hidden="true" class="gone" name="771"><span class="drawn"></span></div><span id="o1">0 to 3 years</span></label>
+      <label aria-labelledby="q4l"><div role="checkbox" aria-checked="false" aria-required="true" tabindex="0" aria-labelledby="q4l o2"><input type="checkbox" tabindex="-1" aria-hidden="true" class="gone" name="772"><span class="drawn"></span></div><span id="o2">4 to 6 years</span></label></div></div>
+  <!-- the question of a dropdown is a plain text beside it -->
+  <ul><li><div><div class="application-label"><div class="text">Where did you first hear about this job?<span class="required">✱</span></div></div>
+    <div class="application-field"><select name="cards[0e0cf60a][field0]"><option value="">Select...</option><option>LinkedIn</option><option>Friend</option></select></div></div></li></ul>
+  <div><label for="slide">Rate your Docker skills<sup>*</sup><span class="sr-only">Required</span></label>
+    <div class="slider"><input id="slide" type="range" min="1" max="5" step="1" value="1"></div></div>
+  <div role="radiogroup" aria-labelledby="q5l" aria-required="true"><p id="q5l">Preferred shift</p>
+    <span role="radio" aria-checked="false" tabindex="0">Early</span> <span role="radio" aria-checked="false" tabindex="0">Late</span></div>
+  <div><label for="note">Anything else? (Optional)</label><textarea id="note"></textarea></div>
+
+  <fieldset><legend>Legal agreements</legend>
+    <div><input required type="checkbox" class="gone" id="ok" aria-labelledby="okl" name="candidate.agreements.0.consent">
+      <div id="okl" class="consent"><span class="drawn"></span> I have read the <a href="clicks.html">privacy notice of the company</a> and agree to it</div></div>
+    <div><input type="checkbox" class="gone" id="pool" aria-labelledby="pooll" name="candidate.agreements.1.consent">
+      <div id="pooll" class="consent"><span class="drawn"></span> I agree that you keep my data for other jobs</div></div></fieldset>
+  <button type="submit">Submit application</button>
+</form>
+<script>
+  for (const g of document.querySelectorAll('[role=group]')) for (const b of g.querySelectorAll('button[aria-pressed]'))
+    b.addEventListener("click", () => { for (const o of g.querySelectorAll('button[aria-pressed]')) o.setAttribute("aria-pressed", String(o === b)); });
+  for (const r of document.querySelectorAll('[role=radio]'))
+    r.addEventListener("click", () => { for (const o of r.parentElement.querySelectorAll('[role=radio]')) o.setAttribute("aria-checked", String(o === r)); });
+  for (const b of document.querySelectorAll('[role=checkbox]')) {
+    const i = b.querySelector("input");
+    i.addEventListener("change", () => { b.setAttribute("aria-checked", String(i.checked)); b.classList.toggle("chosen", i.checked); });
+  }
+  // the drawn consent answers to clicks on its text; the link in it leads away
+  for (const id of ["ok", "pool"]) document.getElementById(id + "l").addEventListener("click", (e) => {
+    if (e.target.closest("a")) return;
+    document.getElementById(id).click();
+  });
+  document.getElementById("f").addEventListener("submit", (e) => e.preventDefault());
+</script>
+</body>
+</html>
