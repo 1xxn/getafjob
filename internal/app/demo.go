@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -47,7 +48,7 @@ func adminDemo(ctx context.Context, args []string, env Env) int {
 	force := fs.Bool("force", false, "also run when GETAFJOB_PUBLIC_URL is not a local address")
 	fixtures := fs.String("fixtures", "", "point the postings at this fixture site (development stack: http://fixtures:8080)")
 	autonomy := fs.String("autonomy", "", "autonomy level of the demo users: suggest, approve or autonomous (empty: keep)")
-	fresh := fs.Int("fresh", 0, "also add this many fixture postings, each at a new company, and print their ids (needs -fixtures)")
+	fresh := fs.Int("fresh", 0, "also add this many fixture postings, each at a new company, and print their ids and pages (needs -fixtures)")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *jobs < 0 || *jobs > maxDemoJobs || !validLevel(*autonomy) ||
 		*fresh < 0 || *fresh > maxFresh || (*fresh > 0 && *fixtures == "") {
 		_, _ = fmt.Fprintln(env.Stderr, "usage: getafjob admin demo [-jobs 2000] [-seed 1] [-fixtures URL [-fresh 8]] [-autonomy suggest|approve|autonomous] [-force]")
@@ -193,7 +194,11 @@ func seedDemo(ctx context.Context, pool *pgxpool.Pool, sealer profile.Sealer, pu
 			if err != nil {
 				return matching.Stats{}, err
 			}
-			_, _ = fmt.Fprintf(out, "fixture job %d\n", id)
+			u, err := url.Parse(p.URL)
+			if err != nil {
+				return matching.Stats{}, err
+			}
+			_, _ = fmt.Fprintf(out, "fixture job %d %s\n", id, path.Base(u.Path)) // the journeys pick by page
 		}
 	}
 

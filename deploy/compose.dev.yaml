@@ -51,6 +51,11 @@ services:
       GETAFJOB_HOME_RUNNER_ENABLED: "true"
       GETAFJOB_NTFY_ENABLED: "true"
       GETAFJOB_MAILBOX_ENABLED: "true"
+      # Visitors can sign up, as on an open instance; the operator is invented.
+      GETAFJOB_SIGNUP: ${GETAFJOB_SIGNUP:-open}
+      GETAFJOB_OPERATOR_NAME: ${GETAFJOB_OPERATOR_NAME:-Max Mustermann}
+      GETAFJOB_OPERATOR_ADDRESS: ${GETAFJOB_OPERATOR_ADDRESS:-Musterweg 1; 12345 Musterstadt}
+      GETAFJOB_OPERATOR_EMAIL: ${GETAFJOB_OPERATOR_EMAIL:-kontakt@example.org}
 
   # No scheduled crawl of real sources: development and the e2e job work on demo data (admin demo), so no demo user
   # is matched or queued onto a real posting. GETAFJOB_DEV_CRAWL_INTERVAL=6h turns it on; "Crawl now" always works.

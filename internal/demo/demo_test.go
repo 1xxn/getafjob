@@ -60,6 +60,9 @@ func TestPointAtUsesOnlyTheFixtureSite(t *testing.T) {
 func TestFreshPostingsHaveCompaniesOfTheirOwn(t *testing.T) {
 	base, _ := url.Parse("http://fixtures:8080")
 	got := Fresh(8, "t1", base, time.Now())
+	if !strings.HasPrefix(got[0].URL, "http://fixtures:8080/posting.html?") || got[0].Title == got[1].Title {
+		t.Errorf("first posting %+v: want a title of its own on posting.html", got[0])
+	}
 	seen := map[string]bool{}
 	for _, p := range got {
 		if seen[p.Company] || seen[p.ExternalID] {
