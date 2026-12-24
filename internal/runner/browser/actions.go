@@ -73,13 +73,36 @@ type probe struct {
 	Res     int      `json:"res"`
 }
 
-// pointJS scrolls an element into the middle of its frame and returns its center in frame coordinates.
+// pointJS scrolls an element into the middle of its frame and returns where to click it, in frame coordinates. A hidden
+// radio or checkbox is clicked where a person would: on the drawn box or its label, but never on a link in the text.
 var pointJS = `(id) => {
   const el = (` + findJS + `)(id);
   if (!el) return null;
-  el.scrollIntoView({ block: "center", inline: "center" });
-  const r = el.getBoundingClientRect();
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
+  const drawn = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); return r.width >= 1 && r.height >= 1 && getComputedStyle(e).visibility !== "hidden"; };
+  let t = el;
+  if (!drawn(el)) {
+    const root = el.getRootNode();
+    const named = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean).map((i) => root.getElementById ? root.getElementById(i) : null);
+    t = [el.closest('[role="checkbox"], [role="radio"]'), ...(el.labels || []), ...named, el.closest("label")].find(drawn) || el;
+  }
+  t.scrollIntoView({ block: "center", inline: "center" });
+  const r = t.getBoundingClientRect();
+  let x = r.left + r.width / 2, y = r.top + r.height / 2;
+  if (!t.closest("a, button") && t.querySelector("a[href]")) {
+    const free = [[8, 8], [8, r.height / 2], [r.width / 2, r.height / 2], [r.width - 8, r.height / 2], [r.width / 4, r.height / 2]]
+      .find(([dx, dy]) => { const at = document.elementFromPoint(r.left + dx, r.top + dy); return at && t.contains(at) && !at.closest("a"); });
+    if (free) { x = r.left + free[0]; y = r.top + free[1]; }
+  }
+  return { x, y, w: r.width, h: r.height };
+}`
+
+// checkedJS reads whether a radio, checkbox or toggle is chosen; null when it has no such state.
+var checkedJS = `(id) => {
+  const el = (` + findJS + `)(id);
+  if (!el) return null;
+  if (typeof el.checked === "boolean" && el.type !== "submit") return el.checked;
+  const s = el.getAttribute("aria-checked") || el.getAttribute("aria-pressed");
+  return s === null ? null : s === "true";
 }`
 
 // offsetJS scrolls the parent frame so that the target point pt inside the iframe sits near the middle of the
@@ -184,6 +207,29 @@ func (s *State) measure(id string) (point, error) {
 		pt.Y += y
 	}
 	return pt, nil
+}
+
+// Choose sets a radio, checkbox or toggle with a click. Some drawn widgets lay another element over the box that takes no
+// clicks: when the state did not change, the element itself is activated, as the keyboard would.
+func (s *State) Choose(id string, on bool, wait time.Duration) error {
+	f, err := s.FrameOf(id)
+	if err != nil {
+		return err
+	}
+	if _, err := s.Click(id, wait); err != nil && !errors.Is(err, ErrNotVisible) {
+		return err
+	}
+	for deadline := time.Now().Add(min(wait, 1500*time.Millisecond)); ; time.Sleep(pollEvery) {
+		v, err := f.run(checkedJS, id)
+		if err != nil || v.Nil() || v.Bool() == on {
+			return nil //nolint:nilerr // the page changed; the caller verifies the field
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+	}
+	_, err = f.run(`(id) => { const el = (`+findJS+`)(id); if (el) el.click(); return !!el; }`, id)
+	return err
 }
 
 // pollEvery is how often a click's effect is checked.

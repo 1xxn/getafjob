@@ -154,7 +154,7 @@ func (x *Executor) fill(st *browser.State, p Plan, v Value) (*browser.State, err
 			return st, fmt.Errorf("%w: checkbox takes true or false", ErrNoOption)
 		}
 		if (f.Value == "checked") != on {
-			_, err = st.Click(v.FieldID, x.wait())
+			err = st.Choose(v.FieldID, on, x.wait())
 		}
 		want = map[bool]string{true: "checked", false: ""}[on]
 	case "radio":
@@ -164,7 +164,7 @@ func (x *Executor) fill(st *browser.State, p Plan, v Value) (*browser.State, err
 		}
 		want = f.Options[i].Label
 		if !f.Options[i].Checked {
-			_, err = st.Click(f.Options[i].ID, x.wait())
+			err = st.Choose(f.Options[i].ID, true, x.wait())
 		}
 	case "checkbox_group":
 		want, err = x.group(st, f, v)
@@ -347,7 +347,7 @@ func (x *Executor) group(st *browser.State, f browser.Field, v Value) (string, e
 			shown = append(shown, o.Label)
 		}
 		if wanted[i] != o.Checked {
-			if _, err := st.Click(o.ID, x.wait()); err != nil {
+			if err := st.Choose(o.ID, wanted[i], x.wait()); err != nil {
 				return "", err
 			}
 		}
