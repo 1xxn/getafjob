@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -112,8 +113,8 @@ type Config struct {
 	// TimeZone is the instance time zone for daily summaries and quiet hours. Default: Europe/Berlin.
 	TimeZone *time.Location
 
-	// EmbedModel is the directory of the static embedding model for matching (ADR 0029); the app image ships it.
-	// Without it matching uses the rules alone.
+	// EmbedModel is the directory of the static embedding model for matching (ADR 0029) and for finding saved answers
+	// to similar questions; the app image ships it. Without it matching uses the rules alone.
 	EmbedModel string
 
 	// PerMonth is how many applications a user without a plan of their own may send in 30 days; 0: no limit.
@@ -122,6 +123,13 @@ type Config struct {
 	SignUp string
 	// Operator names who runs the instance, for the imprint, the privacy policy and the terms.
 	Operator Operator
+	// AnthropicKey switches on the language model for form questions nothing else answers; empty: off. AnswerModel and
+	// AnswerEffort (low to max) choose how it works, AnswerFallbacks lets the API answer with another model when the
+	// safety check of the first one declines.
+	AnthropicKey    Secret
+	AnswerModel     string
+	AnswerEffort    string
+	AnswerFallbacks bool
 
 	// Unknown lists GETAFJOB_* variables that are set but read by nobody (typos); names only, never values.
 	Unknown []string
@@ -240,6 +248,10 @@ var specs = []spec{
 	{"OPERATOR_PHONE", "", func(c *Config, v string) error { c.Operator.Phone = strings.TrimSpace(v); return nil }},
 	{"OPERATOR_DETAILS", "", func(c *Config, v string) error { c.Operator.Details = strings.TrimSpace(v); return nil }},
 	{"EMBED_MODEL", "/usr/share/getafjob/embed", func(c *Config, v string) error { c.EmbedModel = strings.TrimSpace(v); return nil }},
+	{"ANTHROPIC_API_KEY", "", setAnthropicKey},
+	{"ANSWER_MODEL", "claude-opus-5-6", setAnswerModel},
+	{"ANSWER_EFFORT", "medium", setAnswerEffort},
+	{"ANSWER_FALLBACKS", "true", func(c *Config, v string) error { return setBool(&c.AnswerFallbacks, v) }},
 }
 
 // Names returns all known variable names (with prefix), e.g. for the docs.
@@ -340,6 +352,36 @@ func setRunnerSecret(c *Config, v string) error {
 	}
 	c.RunnerSecret = Secret(v)
 	return nil
+}
+
+// setAnthropicKey takes an API key; a value with white space inside is no key but a mix-up of files.
+func setAnthropicKey(c *Config, v string) error {
+	v = strings.TrimSpace(v)
+	if strings.ContainsAny(v, " \t\r\n") {
+		return errors.New("must be one API key without white space")
+	}
+	c.AnthropicKey = Secret(v)
+	return nil
+}
+
+// modelName is the shape of a model ID, such as claude-opus-5-6.
+var modelName = regexp.MustCompile(`^claude-[a-z0-9]+(-[a-z0-9]+)*$`)
+
+func setAnswerModel(c *Config, v string) error {
+	if v = strings.TrimSpace(v); !modelName.MatchString(v) {
+		return errors.New("must be a Claude model ID, e.g. claude-opus-5-6")
+	}
+	c.AnswerModel = v
+	return nil
+}
+
+func setAnswerEffort(c *Config, v string) error {
+	switch v = strings.ToLower(strings.TrimSpace(v)); v {
+	case "low", "medium", "high", "xhigh", "max":
+		c.AnswerEffort = v
+		return nil
+	}
+	return errors.New("must be low, medium, high, xhigh or max")
 }
 
 func setRunnerKind(c *Config, v string) error {
@@ -520,6 +562,7 @@ func (c Config) LogValue() slog.Value {
 		slog.Bool("smtp_configured", c.SMTPURL != ""),
 		slog.Bool("vapid_configured", c.VAPIDKey != ""),
 		slog.Bool("master_key_set", c.MasterKey != ""),
+		slog.Bool("language_model", c.AnthropicKey != ""),
 		slog.Bool("old_master_key_set", c.MasterKeyOld != ""),
 		slog.String("blob_store", blobScheme(c.BlobURL)),
 		slog.Duration("shutdown_timeout", c.ShutdownTimeout),

@@ -3,16 +3,22 @@ package app
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/1xxn/getafjob/internal/answers"
+	"github.com/1xxn/getafjob/internal/answers/adapters/claude"
 	answersstore "github.com/1xxn/getafjob/internal/answers/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/application"
 	"github.com/1xxn/getafjob/internal/gateway"
+	"github.com/1xxn/getafjob/internal/matching"
+	"github.com/1xxn/getafjob/internal/platform/config"
 	"github.com/1xxn/getafjob/internal/platform/crypto"
+	"github.com/1xxn/getafjob/internal/platform/netguard"
 	"github.com/1xxn/getafjob/internal/profile"
 )
 
@@ -25,12 +31,57 @@ type answerDesk struct {
 
 var _ gateway.Resolver = (*answerDesk)(nil)
 
-func newAnswerDesk(pool *pgxpool.Pool, env *crypto.Envelope, data runData, apps *application.Service) *answerDesk {
-	return &answerDesk{data: data, apps: apps, svc: answers.NewService(answersstore.New(pool), env, answers.Mandate{}, answers.Same{})}
+// newAnswerDesk returns the desk. Without an embedder similar questions are found by their words; without a model
+// what no rule answers goes to the user.
+func newAnswerDesk(pool *pgxpool.Pool, env *crypto.Envelope, data runData, apps *application.Service, emb matching.Embedder, model answers.Model) *answerDesk {
+	return &answerDesk{data: data, apps: apps, svc: answers.NewService(answersstore.New(pool), env, answerSolvers(emb, model)...)}
 }
 
-// knowledge collects all an answer to a form of the application may rest on.
-func (d *answerDesk) knowledge(ctx context.Context, userID, appID uuid.UUID) (answers.Knowledge, error) {
+// answerSolvers are the ways to an answer in the order they are asked.
+func answerSolvers(emb matching.Embedder, model answers.Model) []answers.Solver {
+	out := []answers.Solver{answers.Mandate{}, answers.Same{}, answers.Derived{}, answers.Similar{Model: emb}}
+	if model != nil {
+		out = append(out, answers.Assisted{Model: model})
+	}
+	return out
+}
+
+// newAnswerModel returns the language model for form questions, nil without an API key. serve reaches the API only
+// through the egress proxy.
+func newAnswerModel(cfg config.Config, logger *slog.Logger) (answers.Model, error) {
+	if cfg.AnthropicKey == "" {
+		return nil, nil //nolint:nilnil // off is no error
+	}
+	hc := netguard.NewClient(netguard.ClientOptions{Proxy: cfg.EgressProxy, Timeout: time.Minute, HeaderTimeout: time.Minute})
+	c, err := claude.New(claude.Options{Key: cfg.AnthropicKey.Reveal(), Model: cfg.AnswerModel, Effort: cfg.AnswerEffort,
+		Fallbacks: cfg.AnswerFallbacks, HTTP: hc, Logger: logger})
+	if err != nil {
+		return nil, err
+	}
+	logger.Info("language model answers form questions", "model", cfg.AnswerModel, "effort", cfg.AnswerEffort, "proxy", cfg.EgressProxy != nil)
+	return c, nil
+}
+
+// applied returns the employers the user has sent another application to.
+func (d *answerDesk) applied(ctx context.Context, userID uuid.UUID) (map[uuid.UUID]string, error) {
+	apps, err := d.apps.Pipeline(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[uuid.UUID]string{}
+	for _, a := range apps {
+		switch a.State {
+		case application.Submitted, application.Confirmed, application.Interview, application.Offer, application.Rejected:
+			out[a.ID] = a.Company
+		default:
+		}
+	}
+	return out, nil
+}
+
+// knowledge collects all an answer to a form of the application may rest on. Drafts stays off: the language model
+// writes texts only for users who allowed it.
+func (d *answerDesk) knowledge(ctx context.Context, userID, appID uuid.UUID, applied map[uuid.UUID]string) (answers.Knowledge, error) {
 	app, err := d.apps.Get(ctx, userID, appID)
 	if err != nil {
 		return answers.Knowledge{}, err
@@ -51,32 +102,47 @@ func (d *answerDesk) knowledge(ctx context.Context, userID, appID uuid.UUID) (an
 	if err != nil {
 		return answers.Knowledge{}, err
 	}
-	k := answers.Knowledge{Mandate: st.Mandate != nil, Facts: facts(snap.Profile, snap.Preferences), Skills: snap.Profile.Skills,
-		Job: answers.Job{Company: job.Company, Title: job.Title, Location: job.Location, Source: job.Source,
-			Language: formLanguage(snap.Preferences.CoverLetterLang, job), Description: job.Description}}
-	for _, l := range snap.Profile.Languages {
-		k.Languages = append(k.Languages, answers.Language{Name: l.Name, Level: l.Level})
+	work, err := d.data.stations.WorkExperiences(ctx, userID)
+	if err != nil {
+		return answers.Knowledge{}, err
 	}
+	edu, err := d.data.stations.Educations(ctx, userID)
+	if err != nil {
+		return answers.Knowledge{}, err
+	}
+	k := knowledgeOf(snap.Profile, snap.Preferences, work, edu, job)
+	k.Mandate = st.Mandate != nil
 	for _, a := range profile.AnswersFor(saved, appID.String()) {
 		k.Saved = append(k.Saved, answers.Saved{ID: a.ID.String(), Question: a.Question, Answer: a.Answer})
 	}
-	work, err := d.data.stations.WorkExperiences(ctx, userID)
-	if err != nil {
-		return k, err
+	for id, company := range applied {
+		if id != appID {
+			k.Applied = append(k.Applied, company)
+		}
+	}
+	return k, nil
+}
+
+// knowledgeOf is what the profile and the job say.
+func knowledgeOf(p profile.Profile, prefs profile.Preferences, work []profile.WorkExperience, edu []profile.EducationStation, job application.Job) answers.Knowledge {
+	k := answers.Knowledge{Facts: facts(p, prefs), Skills: p.Skills,
+		Job: answers.Job{Company: job.Company, Title: job.Title, Location: job.Location, Source: job.Source,
+			Language: formLanguage(prefs.CoverLetterLang, job), Description: job.Description}}
+	if prefs.Remote { // false may mean that nobody asked
+		k.Facts["preferences.remote"] = "true"
+	}
+	for _, l := range p.Languages {
+		k.Languages = append(k.Languages, answers.Language{Name: l.Name, Level: l.Level})
 	}
 	for _, w := range work {
 		k.Work = append(k.Work, answers.Station{Name: w.Company, Title: w.Title, Location: w.Location, Start: w.StartDate,
 			End: w.EndDate, Current: w.IsCurrent, Bullets: w.DescriptionBullets})
 	}
-	edu, err := d.data.stations.Educations(ctx, userID)
-	if err != nil {
-		return k, err
-	}
 	for _, e := range edu {
 		k.Education = append(k.Education, answers.Station{Name: e.Institution, Start: e.StartDate, End: e.EndDate, Current: e.IsCurrent,
-			Title: strings.TrimSpace(e.Degree + " " + e.FieldOfStudy)})
+			Title: strings.TrimSpace(e.Degree + " " + e.FieldOfStudy), Degree: e.Degree, Field: e.FieldOfStudy})
 	}
-	return k, nil
+	return k
 }
 
 func deskQuestions(qs []application.Question) []answers.Question {
@@ -90,7 +156,11 @@ func deskQuestions(qs []application.Question) []answers.Question {
 
 // Resolve implements gateway.Resolver.
 func (d *answerDesk) Resolve(ctx context.Context, userID, appID uuid.UUID, _ string, qs []application.Question) ([]gateway.Resolution, error) {
-	k, err := d.knowledge(ctx, userID, appID)
+	applied, err := d.applied(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	k, err := d.knowledge(ctx, userID, appID, applied)
 	if err != nil {
 		return nil, err
 	}
@@ -107,6 +177,10 @@ func (d *answerDesk) Resolve(ctx context.Context, userID, appID uuid.UUID, _ str
 // that keeps refusing an answer cannot loop.
 func (d *answerDesk) Continue(ctx context.Context, userID uuid.UUID) (int, error) {
 	waiting, err := d.apps.Waiting(ctx, userID)
+	if err != nil || len(waiting) == 0 {
+		return 0, err
+	}
+	applied, err := d.applied(ctx, userID)
 	if err != nil {
 		return 0, err
 	}
@@ -116,7 +190,7 @@ func (d *answerDesk) Continue(ctx context.Context, userID uuid.UUID) (int, error
 		if w.State != application.Parked || w.Stop != application.StopAnswers || !allFields(w.Questions) {
 			continue
 		}
-		k, err := d.knowledge(ctx, userID, w.ID)
+		k, err := d.knowledge(ctx, userID, w.ID, applied)
 		if err != nil {
 			errs = append(errs, err)
 			continue

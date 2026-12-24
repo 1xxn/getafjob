@@ -188,7 +188,7 @@ func loadEmbedder(cfg config.Config, logger *slog.Logger) matching.Embedder {
 	start := time.Now()
 	m, err := embed.Load(cfg.EmbedModel, 0)
 	if err != nil {
-		logger.Warn("embedding model not loaded; matching uses the rules alone", "dir", cfg.EmbedModel, "err", err)
+		logger.Warn("embedding model not loaded; matching uses the rules alone, similar questions are found by their words", "dir", cfg.EmbedModel, "err", err)
 		return nil
 	}
 	logger.Info("embedding model loaded", "dims", m.Dim(), "took", time.Since(start).Round(time.Millisecond).String())
