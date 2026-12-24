@@ -88,7 +88,10 @@ func Reasons(basis string) []string {
 	return strings.Split(basis, ";")
 }
 
-const savedPrefix = "saved:"
+const (
+	savedPrefix = "saved:"
+	draftReason = "text:draft"
+)
 
 // Saved is an answer the user gave to an earlier question.
 type Saved struct {
@@ -143,6 +146,11 @@ type remote interface{ Remote() bool }
 // dropped. A failing solver does not stop the others; the errors come back together.
 func Solve(ctx context.Context, solvers []Solver, k Knowledge, qs []Question) ([]*Answer, error) {
 	out := make([]*Answer, len(qs))
+	return out, solveOpen(ctx, solvers, k, qs, out)
+}
+
+// solveOpen fills the gaps in out.
+func solveOpen(ctx context.Context, solvers []Solver, k Knowledge, qs []Question, out []*Answer) error {
 	var errs []error
 	for _, s := range solvers {
 		var open []Question
@@ -165,7 +173,7 @@ func Solve(ctx context.Context, solvers []Solver, k Knowledge, qs []Question) ([
 			}
 		}
 	}
-	return out, errors.Join(errs...)
+	return errors.Join(errs...)
 }
 
 // Fits reports whether the form can take the value: one of the options, Yes or No for a single checkbox, and no
@@ -237,13 +245,25 @@ func purpose(id uuid.UUID) string { return "resolution:" + id.String() }
 // Resolve answers what it can and stores it. The error reports trouble with a solver; the resolutions are valid
 // nevertheless.
 func (s *Service) Resolve(ctx context.Context, userID, appID uuid.UUID, k Knowledge, qs []Question) ([]Resolution, error) {
-	found, solveErr := Solve(ctx, s.solvers, k, qs)
-	if !slices.ContainsFunc(found, func(a *Answer) bool { return a != nil }) {
+	local, distant := s.split()
+	found, solveErr := Solve(ctx, local, k, qs)
+	if len(distant) == 0 && !slices.ContainsFunc(found, func(a *Answer) bool { return a != nil }) {
 		return nil, solveErr
 	}
 	before, err := s.List(ctx, userID, appID)
 	if err != nil {
 		return nil, errors.Join(solveErr, err)
+	}
+	if len(distant) > 0 {
+		// A later run of the application asks the same again: what the model wrote then still holds.
+		for i, q := range qs {
+			if found[i] == nil {
+				found[i] = written(before, k, q)
+			}
+		}
+		if err := solveOpen(ctx, distant, k, qs, found); err != nil {
+			solveErr = errors.Join(solveErr, err)
+		}
 	}
 	var out []Resolution
 	var add []Stored
@@ -282,10 +302,35 @@ func (s *Service) Resolve(ctx context.Context, userID, appID uuid.UUID, k Knowle
 	return out, solveErr
 }
 
+// split tells the solvers that work here from those that call a paid service.
+func (s *Service) split() (local, distant []Solver) {
+	for _, x := range s.solvers {
+		if r, ok := x.(remote); ok && r.Remote() {
+			distant = append(distant, x)
+		} else {
+			local = append(local, x)
+		}
+	}
+	return local, distant
+}
+
+// written returns what the language model answered to the same question of this application before.
+func written(before []Resolution, k Knowledge, q Question) *Answer {
+	for _, b := range slices.Backward(before) {
+		if b.Answer.Method != MethodAI || b.Question.Label != q.Label || b.Question.Section != q.Section || !slices.Equal(b.Question.Options, q.Options) ||
+			!b.Answer.Fits(q) || strings.HasPrefix(b.Answer.Basis, draftReason) && !k.Drafts {
+			continue
+		}
+		a := b.Answer
+		return &a
+	}
+	return nil
+}
+
 // CanAnswer reports whether every question has an answer by now, without storing anything and without the language
 // model: it runs for every waiting application.
 func (s *Service) CanAnswer(ctx context.Context, k Knowledge, qs []Question) bool {
-	local := slices.DeleteFunc(slices.Clone(s.solvers), func(x Solver) bool { r, ok := x.(remote); return ok && r.Remote() })
+	local, _ := s.split()
 	found, _ := Solve(ctx, local, k, qs)
 	return len(found) > 0 && !slices.Contains(found, nil)
 }
