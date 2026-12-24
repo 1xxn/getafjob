@@ -2275,6 +2275,18 @@
     display: none;
   }
 
+  /* offers come and go beside the news: a gap counts only what is there */
+  #today .ui-split > div:last-child {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-10);
+    align-content: start;
+  }
+
+  #today .ui-split > div:last-child > .ui-section {
+    margin-top: 0;
+  }
+
   .need-code {
     display: flex;
     flex-wrap: wrap;

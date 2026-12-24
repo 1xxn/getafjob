@@ -173,13 +173,14 @@ func Companies() []string { return slices.Clone(companies) }
 
 // freshJobs are the postings of the end to end journeys, one per journey that starts a run.
 var freshJobs = []struct{ title, page string }{
-	{"Go Developer", "posting.html"},  // two steps in a frame, asks for the privacy consent
-	{"Go Developer", "question.html"}, // these two ask the same question no profile answers
+	{"Go Developer", "question.html"}, // these three ask the same question no profile answers
+	{"Go Developer", "question.html"},
 	{"Go Developer", "question.html"},
 	{"Go Developer", "captcha_gate.html"},             // only a person gets past the first page
 	{"Go Developer", "greenhouse_header_submit.html"}, // every value is known
 	{"Go Developer", "security_code.html"},            // asks for a code from a mail
-	// A title no other posting has: the autopilot of a user who looks for it has one job to pick.
+	// A title no other posting has: the autopilot of a user who looks for it has one job to pick. Its form has two steps
+	// in a frame and asks for the privacy consent.
 	{"Haskell Engineer", "posting.html"},
 }
 
