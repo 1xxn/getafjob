@@ -69,7 +69,7 @@ func (f corpusForm) page() *browser.State {
 
 // TestForms measures runner and server together: the runner's rules, then the server's answers for what they leave open,
 // then the rules again with those answers, as in a run. Run it with -v for the numbers; FORMS_DUMP=file writes every
-// answer with its verdict and every open question.
+// answer with its verdict and every open question, FORMS_CORPUS=file reads other forms.
 func TestForms(t *testing.T) {
 	p := profile.Profile{
 		Personal: profile.Personal{FirstName: "Max", LastName: "Mustermann", Email: "max.mustermann@example.org", Phone: "+49 30 1234567",
@@ -94,7 +94,8 @@ func TestForms(t *testing.T) {
 		{Institution: "Hochschule Musterstadt", Degree: "Bachelor", FieldOfStudy: "Computer Science", StartDate: "2013-10", EndDate: "2016-09", Grade: "2.0"}}
 	const cv, letter = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
 
-	f, err := os.Open(filepath.Join("..", "..", "testdata", "forms", "corpus.jsonl"))
+	corpus := cmp.Or(os.Getenv("FORMS_CORPUS"), filepath.Join("..", "..", "testdata", "forms", "corpus.jsonl"))
+	f, err := os.Open(corpus)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,6 +219,9 @@ func TestForms(t *testing.T) {
 	}
 	t.Logf("%d of %d required questions open = %.1f%%, by class %v, per form (7: or more) %v", open, required, 100*float64(open)/float64(required), classes, histogram)
 	t.Logf("%d answers of the server: %v; verdicts %v", resolved, methods, verdicts)
+	if os.Getenv("FORMS_CORPUS") != "" {
+		return // the bounds belong to the corpus of the repository
+	}
 	if done["all"] < formsDone || open > formsOpen || verdicts["wrong"] > formsWrong {
 		t.Errorf("%d forms done, %d questions open, %d answers wrong; before %d, %d, %d", done["all"], open, verdicts["wrong"], formsDone, formsOpen, formsWrong)
 	}
