@@ -15,9 +15,12 @@ button, 36 times at a CAPTCHA script nobody could see.
 
 The user sets the limits once, then the autopilot searches, fills in and sends within them.
 
-1. **Mode.** Off, "I check each one", "Send on its own". Starting the autopilot also starts the search.
+1. **Mode.** Off, "I check each one", "Send on its own". Starting the autopilot also starts the search. It picks only
+   jobs whose title is one of the user's or close to one; a posting that merely reads like the profile is theirs to pick.
 2. **Mandate.** One recorded consent covers what an application cannot go out without: the privacy notice and terms of a
-   form, and that the data is true. Never marketing, talent pools, background checks, recordings or signatures.
+   form, and that the data is true. Never marketing, talent pools, background checks, recordings or signatures. Those
+   that hold for every employer (background checks, recordings, later jobs, no relatives at the employer, no non-compete)
+   are statements the user ticks one by one; an empty one is asked every time.
 3. **The rule** before a submit asks for a look when: the mode says so, the fit is below the user's threshold, the daily
    limit is reached, a value has no source, a required field is open, the form shows errors, or the form is on a site
    that does not belong to the job. A job the user picked needs neither fit nor quota: picking it was the yes.
