@@ -97,6 +97,14 @@ func TestRightToWork(t *testing.T) {
 	}
 }
 
+// A permit that needs a sponsor contradicts "may work there": the user decides.
+func TestSponsorshipContradiction(t *testing.T) {
+	f := browser.Field{Kind: "text", Label: "Do you require visa sponsorship?"}
+	if got := planOne(t, map[string]string{"work.needs_sponsorship": "true", "job.location": "Berlin"}, f); got != "" {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestResidenceAndRelocation(t *testing.T) {
 	for _, c := range []struct{ label, relocate, want string }{
 		{"Are you based in Berlin?", "true", "Yes"},

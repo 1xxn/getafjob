@@ -43,6 +43,10 @@ func TestExtractMarksAndGroups(t *testing.T) {
 		"REQ select Where did you first hear about this job? [Questions] LinkedIn, Friend",
 		"REQ select Rate your Docker skills [Questions] 1, 2, 3, 4, 5",
 		"REQ radio Preferred shift [Questions] Early, Late",
+		"REQ radio How well do you speak German? [Questions] B2, C1",
+		"opt select Start date Month [Questions] April",
+		"opt select Start date Year [Questions] 2027",
+		"REQ checkbox You may have to prove your right to work. | Acknowledged [Questions]",
 		"opt textarea Anything else? [Questions]",
 		"REQ checkbox I have read the privacy notice of the company and agree to it [Legal agreements]",
 		"opt checkbox I agree that you keep my data for other jobs [Legal agreements]",
@@ -84,12 +88,16 @@ func TestFillDrawnWidgets(t *testing.T) {
 		f.field("select", "Where did you", "LinkedIn", "answer#1"),
 		f.field("select", "Rate your", "4", "answer#1"),
 		f.field("radio", "Preferred shift", "Late", "answer#1"),
+		f.field("radio", "How well", "C1", "answer#1"),
 		f.field("checkbox", "I have read", "true", "answer#1"),
 	}})
 	if err != nil {
 		t.Fatalf("fill: %v (done %+v)", err, done)
 	}
 	got := f.page.MustEval(`() => [...document.querySelectorAll("input:checked")].map((e) => e.name || e.id).join("|") + "|" + document.getElementById("slide").value`).Str()
+	if got := f.page.MustEval(`() => document.querySelector("[role=menuitemradio][aria-checked=true]").textContent`).Str(); got != "C1" {
+		t.Fatalf("menu shows %q", got)
+	}
 	if want := "AWS|None of these|None of these|772|candidate.agreements.0.consent|4"; got != want {
 		t.Fatalf("checked %q, want %q", got, want)
 	}

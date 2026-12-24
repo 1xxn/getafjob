@@ -50,6 +50,15 @@
     <div class="slider"><input id="slide" type="range" min="1" max="5" step="1" value="1"></div></div>
   <div role="radiogroup" aria-labelledby="q5l" aria-required="true"><p id="q5l">Preferred shift</p>
     <span role="radio" aria-checked="false" tabindex="0">Early</span> <span role="radio" aria-checked="false" tabindex="0">Late</span></div>
+  <!-- a dropdown that is a button with a closed menu -->
+  <fieldset><legend id="q6l">How well do you speak German?<sup>*</sup></legend>
+    <input class="sr-only" required tabindex="-1" aria-hidden="true">
+    <button type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="m6" aria-labelledby="q6l q6s"><span id="q6s"></span> Select an option</button>
+    <div id="m6" role="menu" class="gone"><button type="button" role="menuitemradio" aria-checked="false">B2</button><button type="button" role="menuitemradio" aria-checked="false">C1</button></div></fieldset>
+  <!-- a date in two lists under one label -->
+  <div><label for="from">Start date</label><div id="from"><select><option value="">Month...</option><option value="4">April</option></select><select><option value="">Year...</option><option>2027</option></select></div></div>
+  <!-- the box alone does not say what is acknowledged -->
+  <ul><li><div class="application-label">You may have to prove your right to work.<span>✱</span></div><div><label><input type="checkbox" name="ack"> Acknowledged</label></div></li></ul>
   <div><label for="note">Anything else? (Optional)</label><textarea id="note"></textarea></div>
 
   <fieldset><legend>Legal agreements</legend>
@@ -73,6 +82,8 @@
     if (e.target.closest("a")) return;
     document.getElementById(id).click();
   });
+  for (const r of document.querySelectorAll('[role=menuitemradio]'))
+    r.addEventListener("click", () => { for (const o of r.parentElement.children) o.setAttribute("aria-checked", String(o === r)); });
   document.getElementById("f").addEventListener("submit", (e) => e.preventDefault());
 </script>
 </body>

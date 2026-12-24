@@ -149,6 +149,9 @@ func (p *Planner) permit(f browser.Field, q question) (v executor.Value, ok, ask
 	if need && !without {
 		switch allowed {
 		case yes:
+			if p.K.Profile["work.needs_sponsorship"] == "true" {
+				return v, false, true // the user's own answers do not fit together
+			}
 			answer = no
 		case no:
 			answer = yes
