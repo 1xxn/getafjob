@@ -79,21 +79,6 @@ func Amount(ctx context.Context, digits string) string {
 	return b.String()
 }
 
-// DayLabel is a short date for the reader's locale, as the dashboard shows it.
-func DayLabel(ctx context.Context, t time.Time) string { return dayLabel(ctx, t) }
-
-// ScoreLabel turns a numeric match score into a plain fit label.
-func ScoreLabel(ctx context.Context, score int) string {
-	switch {
-	case score >= 80:
-		return T(ctx, "match.fit.very_good")
-	case score >= 60:
-		return T(ctx, "match.fit.good")
-	default:
-		return T(ctx, "match.fit.maybe")
-	}
-}
-
 // UpperFirst returns s with its first letter in upper case, for reason fragments that start a sentence.
 func UpperFirst(s string) string {
 	for i, r := range s {

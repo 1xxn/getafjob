@@ -76,6 +76,8 @@ func TestTokenContrast(t *testing.T) {
 		{"danger-text", "danger-soft"}, {"info-text", "info-soft"}, {"success-text", "surface"},
 		{"warning-text", "surface"}, {"danger-text", "surface"}, {"info-text", "surface"}, {"text", "warning-soft"},
 		{"text", "danger-soft"}, {"text", "success-soft"}, {"text", "info-soft"}, {"bg", "text"},
+		{"text", "sunken"}, {"text-2", "sunken"}, {"text-3", "sunken"}, {"success-text", "sunken"}, {"warning-text", "sunken"},
+		{"accent-text", "sunken"},
 	}
 	ui := [][2]string{
 		{"border-strong", "surface"}, {"border-strong", "bg"}, {"focus", "bg"}, {"focus", "surface"},
