@@ -210,6 +210,7 @@ func facts(p profile.Profile, prefs profile.Preferences) map[string]string {
 	}
 	flatten("personal.", p.Personal)
 	flatten("work.", p.Work)
+	flatten("statement.", p.Statements)
 	// Yes/no facts are "true" or "false" and missing until the user answers them, so no form gets a No nobody gave.
 	for key, t := range map[string]profile.Tri{"work.work_authorized_eu": p.Work.WorkAuthorizedEU,
 		"work.needs_sponsorship": p.Work.NeedsSponsorship, "work.willing_to_relocate": p.Work.WillingToRelocate} {

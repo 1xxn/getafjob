@@ -19,6 +19,73 @@ type Profile struct {
 	Skills         []string   `json:"skills,omitempty"`
 	Languages      []Language `json:"languages,omitempty"`
 	Certifications []string   `json:"certifications,omitempty"`
+	Statements     Statements `json:"statements"`
+}
+
+// Statements are general answers the user gives once for all employers. Each has a small set of values
+// (StatementValues); empty means that the user wants to be asked.
+type Statements struct {
+	// Relatives: none means that no relative, partner or close friend works for an employer they apply to or for one
+	// of its business partners.
+	Relatives string `json:"relatives,omitempty"`
+	// PublicOffice: none means that neither they nor a close relative holds a public office or did in the last five years.
+	PublicOffice string `json:"public_office,omitempty"`
+	// Restrictions: none means that no non-compete or other agreement limits a new job.
+	Restrictions string `json:"restrictions,omitempty"`
+	// SideJobs: none means that no second job, business or board seat goes on beside a new job.
+	SideJobs string `json:"side_jobs,omitempty"`
+	// Recording: whether interviews may be recorded or transcribed by a notetaker.
+	Recording string `json:"recording,omitempty"`
+	// Checks: agree means yes to background, reference and criminal record checks before a contract.
+	Checks string `json:"checks,omitempty"`
+	// WorkingTime and Contract are the kinds of employment they look for.
+	WorkingTime string `json:"working_time,omitempty"`
+	Contract    string `json:"contract,omitempty"`
+	// Clearance: none means that they hold no security clearance.
+	Clearance string `json:"clearance,omitempty"`
+	// Military: whether compulsory service is done or does not apply to them.
+	Military string `json:"military,omitempty"`
+}
+
+// StatementValues are the values each statement may have, by its fact key, besides empty.
+var StatementValues = map[string][]string{
+	"statement.relatives":     {"none"},
+	"statement.public_office": {"none"},
+	"statement.restrictions":  {"none"},
+	"statement.side_jobs":     {"none"},
+	"statement.recording":     {"yes", "no"},
+	"statement.checks":        {"agree"},
+	"statement.working_time":  {"full_time", "part_time", "either"},
+	"statement.contract":      {"permanent", "freelance", "either"},
+	"statement.clearance":     {"none"},
+	"statement.military":      {"done", "not_applicable"},
+}
+
+// field addresses a statement by its fact key.
+func (s *Statements) field(key string) *string {
+	switch key {
+	case "statement.relatives":
+		return &s.Relatives
+	case "statement.public_office":
+		return &s.PublicOffice
+	case "statement.restrictions":
+		return &s.Restrictions
+	case "statement.side_jobs":
+		return &s.SideJobs
+	case "statement.recording":
+		return &s.Recording
+	case "statement.checks":
+		return &s.Checks
+	case "statement.working_time":
+		return &s.WorkingTime
+	case "statement.contract":
+		return &s.Contract
+	case "statement.clearance":
+		return &s.Clearance
+	case "statement.military":
+		return &s.Military
+	}
+	return nil
 }
 
 // Personal holds contact data.
@@ -197,6 +264,9 @@ func (p Profile) Validate() []FieldError {
 		}
 	}
 	c.list("work_countries", w.WorkCountries)
+	for key, values := range StatementValues {
+		c.oneOf(strings.TrimPrefix(key, "statement."), *p.Statements.field(key), values...)
+	}
 	c.text("summary", p.Summary, maxLong)
 	c.list("skills", p.Skills)
 	c.list("certifications", p.Certifications)
@@ -277,6 +347,9 @@ func WebURL(v string) string {
 // fields addresses the profile's text and yes/no facts by the keys the planner uses ("personal.city",
 // "work.years_total"); a yes/no fact has b set.
 func (p *Profile) fields(key string) (s *string, b *Tri) {
+	if v := p.Statements.field(key); v != nil {
+		return v, nil
+	}
 	pe, w := &p.Personal, &p.Work
 	switch key {
 	case "personal.first_name":
