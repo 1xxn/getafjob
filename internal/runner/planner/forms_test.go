@@ -17,8 +17,9 @@ import (
 	"github.com/1xxn/getafjob/internal/runner/executor"
 )
 
-// testdata/forms/corpus.jsonl holds the questions of 438 public application forms, one form per line, without the
-// employer and the posting. "judged" are verdicts about answers for the invented applicant below, by value; "want" is
+// testdata/forms/corpus.jsonl holds the questions of 550 public application forms, one form per line, without the posting.
+// The last 112 ("part" 2) were measured before anybody had read them; internal/app/forms_test.go says how that went and
+// why the totals are better than what a new form can expect. "judged" are verdicts about answers for the invented applicant below, by value; "want" is
 // the answer where only one is right. "class" says what an open question needs: a fact, a consent, a choice between
 // options that mean a fact, a text, or the person.
 
@@ -47,13 +48,13 @@ type corpusForm struct {
 // What the planner reaches on the corpus by itself, before the server and the user are asked. Better numbers may be
 // written here, worse ones fail the test.
 var reached = map[string]int{ // forms without an open question
-	"ashby": 19, "greenhouse": 11, "lever": 15, "personio": 37, "recruitee": 11, "teamtailor": 3, "workable": 2,
+	"ashby": 24, "greenhouse": 16, "lever": 19, "personio": 39, "recruitee": 14, "teamtailor": 3, "workable": 5,
 }
 
 const (
-	reachedOpen    = 1249 // required questions left open
+	reachedOpen    = 1577 // required questions left open
 	reachedWrong   = 0    // answers judged wrong
-	reachedPartial = 5    // answers that are true but say less than the field asks
+	reachedPartial = 7    // answers that are true but say less than the field asks
 )
 
 func corpus(t testing.TB) []corpusForm {
