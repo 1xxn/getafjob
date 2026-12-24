@@ -85,6 +85,9 @@ func (d runData) RunData(ctx context.Context, userID uuid.UUID, jobID int64) (*r
 	}
 	run := &runnerv1.Run{StartUrl: start, Origins: d.origins(job), Language: lang,
 		Profile: facts(snap.Profile, snap.Preferences)}
+	if job.Location != "" {
+		run.Profile["job.location"] = job.Location // "may you work in the country of this job"
+	}
 	if p := portalOf(job, start); p != "" && d.portals != nil {
 		run.Portal = p
 		if can, _, err := d.portals.CanApply(ctx, userID, p); err == nil && can {

@@ -38,7 +38,7 @@ var (
 	alertRx = regexp.MustCompile(`(?i)job ?alerts?|jobalarm|job ?abo|newsletter|notify me|benachrichtig|subscribe|abonnieren|talent (community|network)|stay (in touch|connected)`)
 	// signInRx names the ways into an account.
 	signInRx = regexp.MustCompile(`(?i)\b(sign ?in|log ?in|sign ?up|create (an |your )?account|register)\b|\b(anmelden|einloggen|registrieren)\b|konto (erstellen|anlegen)`)
-	personRx = regexp.MustCompile(`(?i)\b(e-?mail|first ?name|last ?name|full ?name|surname|vorname|nachname|familienname)\b|^(your )?name\b`)
+	personRx = regexp.MustCompile(`(?i)\b(e-?mail|first ?name|given ?names?|last ?name|family ?name|full ?name|legal ?name|surname|vorname|nachname|familienname)\b|^(your )?name\b`)
 	// rejectRx names the least consent a cookie banner offers.
 	rejectRx = regexp.MustCompile(`(?i)reject|decline|deny|ablehnen|nur (notwendige|erforderliche|essenzielle)|` +
 		`only (necessary|essential|required)|necessary only|essential only|nicht zustimmen|alle ablehnen`)

@@ -493,7 +493,10 @@
       if ((!role && !listButton) || !visible(el)) continue;
       if ((role === "combobox" || listButton) && t !== "INPUT") {
         const text = textOf(el).slice(0, 120);
-        textField(el, { kind: "combobox", value: PLACEHOLDER_RX.test(text) ? "" : text });
+        // The name of the button often contains its value ("State Berlin Required"); the label beside it does not.
+        const names = labelsOf(el);
+        const label = names.filter((n) => !names.some((o) => o !== n && n.toLowerCase().startsWith(o.toLowerCase()))).join(" | ");
+        textField(el, { kind: "combobox", ...(label ? { label } : {}), value: PLACEHOLDER_RX.test(text) ? "" : text });
       } else if ((role === "radio" || role === "checkbox" || role === "switch") && !el.querySelector("input")) {
         const g = el.closest('[role="radiogroup"], fieldset, [role="group"]');
         const members = g ? Array.from(g.querySelectorAll(`[role="${role}"]`)).filter(visible) : [el];

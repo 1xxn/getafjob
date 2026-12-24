@@ -583,7 +583,10 @@ func (s *Server) Ask(ctx context.Context, req *runnerv1.AskRequest) (*runnerv1.A
 	return &runnerv1.AskResponse{}, nil
 }
 
-const maxQuestions = 50
+const (
+	maxQuestions = 50
+	maxOptions   = 300 // lists of countries and nationalities have about 250
+)
 
 // questions reads the runner's questions with everything the page wrote cut to a length; labels up to label bytes.
 func questions(qs []*runnerv1.Question, label int) []application.Question {
@@ -591,7 +594,7 @@ func questions(qs []*runnerv1.Question, label int) []application.Question {
 	for i, q := range qs {
 		var opts []string
 		for _, o := range q.GetOptions() {
-			if len(opts) == 100 {
+			if len(opts) == maxOptions {
 				break
 			}
 			opts = append(opts, clip(o, 200))

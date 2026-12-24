@@ -273,3 +273,22 @@ func TestSecurityCodeFromTheUser(t *testing.T) {
 		t.Fatalf("questions %+v", qs)
 	}
 }
+
+// A file made from the cover letter text goes only into fields the form does not go on without.
+func TestLetterMadeFromText(t *testing.T) {
+	k := know
+	k.Documents = k.Documents[:2]
+	letter, ok := k.LetterText()
+	if !ok || letter.Name != "Cover letter" {
+		t.Fatalf("letter %+v, %v", letter, ok)
+	}
+	k.Documents = append(k.Documents[:2:2], Document{ID: letter.ID, File: "Cover_letter.pdf", Kind: "cover_letter", Language: "en", Source: LetterSource(letter)})
+	plan, qs, _ := (&Planner{K: k}).Plan(context.Background(), state(
+		browser.Field{Kind: "file", Label: "Cover letter"}, browser.Field{Kind: "file", Label: "Motivation letter", Required: true}))
+	if len(plan.Values) != 1 || plan.Values[0].FieldID != "0-b" || plan.Values[0].Source != "textblock#"+letter.ID || len(qs) != 0 {
+		t.Fatalf("values %+v, questions %+v", plan.Values, qs)
+	}
+	if _, ok := know.LetterText(); !ok {
+		t.Error("the German letter file is none for an English form")
+	}
+}

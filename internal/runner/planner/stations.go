@@ -54,17 +54,17 @@ var (
 	rxEduName = regexp.MustCompile(`(?i)(educations?|schools?|degrees?|disciplines?|edu)[^a-z0-9]{0,3}\d{1,2}([^0-9a-z]|$)`)
 
 	// Labels of the parts of a position
-	rxExpCompany = regexp.MustCompile(`^(name of (the )?|current |previous )?(company|employer|arbeitgeber|firma|unternehmen|organi[sz]ation|company name|employer name|unternehmensname|name des arbeitgebers|name of company|name of employer|arbeitgeber firma)( name)?$`)
-	rxExpTitle   = regexp.MustCompile(`^(your )?(job title|title|position|berufsbezeichnung|rolle|role|position title|jobtitel|stellenbezeichnung|job|role title|positionsbezeichnung|occupation)( title)?$`)
-	rxExpLoc     = regexp.MustCompile(`^(location|ort|city|standort|job location|work location|arbeitsort|office location)$`)
-	rxExpType    = regexp.MustCompile(`^(workplace type|work type|workplace|arbeitszeitmodell|arbeitsplatztyp|remote hybrid onsite|work model)$`)
-	rxExpDesc    = regexp.MustCompile(`^(job |role |position )?(description|summary|responsibilities|beschreibung|aufgaben|t(ae|a)tigkeiten|aufgabenbeschreibung|taetigkeitsbeschreibung|key responsibilities|role description|description of duties)$`)
+	rxExpCompany = partRx(`company|employer|arbeitgebers?|firma|unternehmens?|organi[sz]ation|unternehmensname|company name`)
+	rxExpTitle   = partRx(`job title|title|titel|position|berufsbezeichnung|rolle|role|position title|jobtitel|stellenbezeichnung|job|role title|positionsbezeichnung|occupation|taetigkeit`)
+	rxExpLoc     = partRx(`location|ort|city|standort|job location|work location|arbeitsort|office location|stadt|country|land`)
+	rxExpType    = partRx(`workplace type|work type|workplace|arbeitszeitmodell|arbeitsplatztyp|remote|hybrid|onsite|on site|work model`)
+	rxExpDesc    = partRx(`(?:(?:job|role|position|your) )?(?:description|summary|responsibilities|beschreibung|aufgaben|taetigkeiten|aufgabenbeschreibung|taetigkeitsbeschreibung|key responsibilities|description of duties)`)
 
 	// Labels of the parts of an education
-	rxEduSchool = regexp.MustCompile(`^(name of (the )?)?(school|university|institution|college|schule|universitaet|hochschule|ausbildungsstaette|bildungseinrichtung|university school|school university|school or university|university or school|school name|institution name|university or school attended|name der (schule|hochschule|universitaet))( name)?$`)
-	rxEduDegree = regexp.MustCompile(`^(your )?(degree|abschluss|degree type|akademischer grad|abschlussart|level of education|type of degree|qualification)$`)
-	rxEduMajor  = regexp.MustCompile(`^(field of study|major|discipline|fachrichtung|studiengang|schwerpunkt|studienfach|area of study|subject|major discipline|fach|field of study major)$`)
-	rxEduGrade  = regexp.MustCompile(`^(gpa|grade|abschlussnote|note|gesamtnote|gpa grade|final grade|overall result( gpa)?)$`)
+	rxEduSchool = partRx(`school|university|institution|college|schule|universitaet|hochschule|ausbildungsstaette|bildungseinrichtung|institut`)
+	rxEduDegree = partRx(`degree|abschluss|degree type|akademischer grad|grad|abschlussart|level of education|type of degree|qualification`)
+	rxEduMajor  = partRx(`field of study|major|discipline|fachrichtung|studiengang|schwerpunkt|studienfach|area of study|subject|fach|studienrichtung`)
+	rxEduGrade  = partRx(`gpa|grade|abschlussnote|note|gesamtnote|final grade|overall result`)
 
 	// Date and status attributes
 	rxStartDate = regexp.MustCompile(`(?i)^(from|von|beginn|eintritt)(\s*[*:(].*)?$|\b(start (date|time)?|start month|start year)\b`)
@@ -79,6 +79,12 @@ var (
 	addEduRx = regexp.MustCompile(`(?i)(add|hinzuf[üu]gen|weitere[rn]?).*(education|school|degree|ausbildung|studium|universit[äa]t|abschluss)|\+( ?add)? (education|school|degree)|add another (education|school|degree)`)
 	addGenRx = regexp.MustCompile(`(?i)\+\s*add (another|entry|item|one)|add another`)
 )
+
+// partRx matches a label that consists of the given words and nothing else but fillers: "Universität / Schule", "Name of
+// the company".
+func partRx(words string) *regexp.Regexp {
+	return regexp.MustCompile(`^(?:(?:name|of|the|der|des|die|your|deine?|ihre?|current|previous) )*(?:` + words + `)(?: (?:or|and|und|oder|name|attended|besucht|` + words + `))*$`)
+}
 
 var monthNames = []string{
 	"January", "February", "March", "April", "May", "June",
