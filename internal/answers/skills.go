@@ -256,7 +256,7 @@ func (p *person) experienceYears(r *reading) (*Answer, bool) {
 			return derived(v, ok, strings.Split(basis, ";")...)
 		}
 		// Nobody has more years with one thing than they have worked at all.
-		if n, basis, ok := p.totalYears(); ok && n < floor {
+		if n, basis, ok := p.mostYears(); ok && n < floor {
 			v, ok := r.yesNo(false, false)
 			return derived(v, ok, basis)
 		}

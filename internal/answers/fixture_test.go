@@ -35,3 +35,26 @@ func applicant() Knowledge {
 		Job: Job{Company: "Example Corp", Title: "Backend Engineer", Location: "Berlin, Germany", Source: "greenhouse:example", Language: "en"},
 	}
 }
+
+// newcomer is an invented person whose answers are mostly the other way round: a tester from India in Munich who may
+// work in Germany only, stays there and speaks little German.
+func newcomer() Knowledge {
+	return Knowledge{
+		Mandate: true,
+		Facts: map[string]string{
+			"personal.first_name": "Erika", "personal.last_name": "Musterfrau", "personal.full_name": "Erika Musterfrau",
+			"personal.email": "erika@example.org", "personal.phone": "+49 89 23125000", "personal.street": "Beispielweg 3a", "personal.postal_code": "80331",
+			"personal.city": "München", "personal.country": "Deutschland", "personal.linkedin": "https://www.linkedin.com/in/example2",
+			"personal.salutation": "ms", "personal.nationality": "Indian",
+			"work.notice_period": "4 Wochen", "work.salary_expectation": "58.000 - 62.000 €", "work.work_countries": "Germany", "work.willing_to_relocate": "false",
+			"work.office_days": "2", "work.travel": "0", "work.heard_from": "LinkedIn",
+		},
+		Skills:    []string{"Java", "Selenium", "Jenkins", "Jira", "SQL"},
+		Languages: []Language{{Name: "Hindi", Level: "Muttersprache"}, {Name: "Englisch", Level: "fließend"}, {Name: "Deutsch", Level: "A2"}},
+		Work: []Station{
+			{Name: "Beispiel Tests GmbH", Title: "QA Engineer", Location: "München", Start: "01/2024", Current: true, Bullets: []string{"Test automation with Java and Selenium"}},
+			{Name: "Example Labs Pvt Ltd", Title: "Software Tester", Location: "Pune", Start: "2021", End: "2023", Bullets: []string{"Manual tests, Jira"}},
+		},
+		Education: []Station{{Name: "Example University", Title: "Bachelor of Engineering Information Technology", Degree: "Bachelor of Engineering", Field: "Information Technology", Start: "2017", End: "2021"}},
+	}
+}

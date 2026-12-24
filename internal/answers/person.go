@@ -207,6 +207,19 @@ func (p *person) years(all bool, pass func(stint) bool) (float64, bool) {
 	return months / 12, true
 }
 
+// mostYears is the longest career the facts leave room for: a position dated by years alone may be up to a year longer.
+func (p *person) mostYears() (float64, string, bool) {
+	n, basis, ok := p.totalYears()
+	if basis == "work" {
+		for _, w := range p.k.Work {
+			if len(strings.TrimSpace(w.Start)) == 4 || len(strings.TrimSpace(w.End)) == 4 {
+				n++
+			}
+		}
+	}
+	return n, basis, ok
+}
+
 // totalYears is the experience the user stated, else the one their dated positions add up to.
 func (p *person) totalYears() (float64, string, bool) {
 	if n, ok := leadingNumber(p.fact("work.years_total")); ok {
