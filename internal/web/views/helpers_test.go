@@ -140,14 +140,16 @@ func TestFormactionButtonsHaveNonce(t *testing.T) {
 	}
 }
 
-// A filled checkbox reads as yes or no, not as the browser's "checked".
-func TestEvidenceCheckboxShowsYesOrNo(t *testing.T) {
+// A filled checkbox reads as yes or no, not as the browser's "checked"; a changed value reads as it will be sent.
+func TestSentValueInWords(t *testing.T) {
 	de := WithLocale(t.Context(), i18n.Locale("de"))
-	for row, want := range map[EvidenceFieldRow]string{
-		{Kind: "checkbox", Value: "checked"}: "Ja",
-		{Kind: "checkbox", Value: ""}:        "Nein",
-		{Kind: "text", Value: "checked"}:     "checked",
-		{Value: "Max"}:                       "Max",
+	for row, want := range map[SentField]string{
+		{Kind: "checkbox", Value: "checked"}:                 "Ja",
+		{Kind: "checkbox", Value: ""}:                        "Nein",
+		{Kind: "text", Value: "checked"}:                     "checked",
+		{Value: "Max"}:                                       "Max",
+		{Value: "Berlin", Current: "Hamburg", Changed: true}: "Hamburg",
+		{Kind: "checkbox", Value: "checked", Edit: "yesno", Current: "false", Changed: true}: "Nein",
 	} {
 		if got := row.Shown(de); got != want {
 			t.Errorf("%+v: %q, want %q", row, got, want)

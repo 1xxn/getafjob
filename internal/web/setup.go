@@ -86,6 +86,8 @@ func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, u *identity
 			edu, eerr := s.Stations.Educations(ctx, u.ID)
 			d.Positions, d.Degrees, err = len(work), len(edu), errors.Join(werr, eerr)
 		}
+		cvs, cerr := s.readableCVs(ctx, u)
+		d.Read, err = len(cvs) > 0, errors.Join(err, cerr)
 	case "start":
 		st := s.settings(ctx, u)
 		if !st.On() {

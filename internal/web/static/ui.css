@@ -2453,9 +2453,7 @@
     .app-when {
       text-align: start;
     }
-  }
 
-  @media (max-width: 68.75rem) {
     .app-row .ui-row-end {
       grid-template-columns: auto minmax(0, 1fr) auto;
       width: 100%;
@@ -2944,6 +2942,17 @@
   @media (min-width: 36rem) {
     .doc-upload {
       grid-template-columns: 11rem minmax(0, 1fr);
+    }
+  }
+
+  /* the steps of a job fit one line on a phone */
+  @media (max-width: 36rem) {
+    [data-job-id] .actions {
+      gap: var(--space-1);
+    }
+
+    [data-job-id] .actions .ui-btn {
+      padding-inline: var(--space-3);
     }
   }
 }

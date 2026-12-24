@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,14 +15,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/1xxn/getafjob/internal/application"
-	applicationstore "github.com/1xxn/getafjob/internal/application/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/discovery"
 	discoverystore "github.com/1xxn/getafjob/internal/discovery/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/matching"
 	matchingstore "github.com/1xxn/getafjob/internal/matching/adapters/pgstore"
-	"github.com/1xxn/getafjob/internal/notify"
-	notifystore "github.com/1xxn/getafjob/internal/notify/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/platform/db"
 )
 
@@ -39,235 +36,209 @@ func (c criteria) Criteria(_ context.Context, id uuid.UUID) (matching.Criteria, 
 	return c[id], nil
 }
 
+// addJobs stores postings and rates them for the signed-in user (max.mustermann@example.com); it returns their ids by title.
+func addJobs(t *testing.T, a *app, c matching.Criteria, postings ...discovery.Posting) (uuid.UUID, map[string]int64) {
+	t.Helper()
+	ctx := t.Context()
+	u, err := a.ids.UserByEmail(ctx, "max.mustermann@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, ms := discoverystore.New(a.pool), matchingstore.New(a.pool)
+	ids := map[string]int64{}
+	for i, p := range postings {
+		if p.Source == "" {
+			p.Source, p.URL = "greenhouse:"+strings.ToLower(strings.Fields(p.Company)[0]), "https://boards.greenhouse.io/example/jobs/"+p.ExternalID
+		}
+		id, _, err := ds.UpsertPosting(ctx, p, time.Now().Add(time.Duration(i)*time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[p.Title] = id
+	}
+	if _, err := matching.NewService(criteria{u.ID: c}, ms, ms).Run(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	return u.ID, ids
+}
+
+var goCriteria = matching.Criteria{Titles: []string{"Go Developer"}, Locations: []string{"Berlin"}, Remote: true, Skills: []string{"Go", "PostgreSQL"}, YearsTotal: "5+",
+	Languages: []matching.Language{{Name: "English", Level: "C1"}}}
+
+func jobPath(id int64) string { return "/jobs/" + strconv.FormatInt(id, 10) }
+
 func TestJobPages(t *testing.T) {
 	a := newApp(t)
-	ctx := t.Context()
 	if rec := a.do(http.MethodGet, "/jobs", nil, "", nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("jobs without session: %d", rec.Code)
 	}
 	session := signedIn(t, a)
-	if body := a.do(http.MethodGet, "/jobs", nil, session, nil).Body.String(); !strings.Contains(body, "No results yet.") {
-		t.Fatal("no pending notice")
+	list := func(query string) string {
+		return a.do(http.MethodGet, "/jobs"+query, nil, session, nil).Body.String()
 	}
-
-	ds := discoverystore.New(a.pool)
-	now := time.Now()
-	run, err := ds.StartRun(ctx, []string{}, now)
-	if err != nil {
-		t.Fatal(err)
+	if body := list(""); !strings.Contains(body, `href="/autopilot"`) || strings.Contains(body, "data-job=") {
+		t.Fatalf("empty list: %s", body)
 	}
-	for _, p := range []discovery.Posting{
-		{Source: "arbeitnow", ExternalID: "1", Company: "Acme GmbH", Title: "Go Developer", Location: "Berlin",
-			URL: "https://example.org/1", Description: "We use Go and <b>PostgreSQL</b> with our team."},
-		{Source: "arbeitnow", ExternalID: "2", Company: "Muster AG", Title: "Sales Manager", Location: "Berlin",
-			URL: "javascript:alert(1)", Description: "Sales."},
-	} {
-		if _, _, err := ds.Upsert(ctx, run, p, now); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var max uuid.UUID
-	var goID, salesID int64
-	if err := db.InSystemTx(ctx, a.pool, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, "SELECT id FROM users WHERE email = 'max.mustermann@example.com'").Scan(&max); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(ctx, "SELECT id FROM jobs WHERE title = 'Go Developer'").Scan(&goID); err != nil {
-			return err
-		}
-		return tx.QueryRow(ctx, "SELECT id FROM jobs WHERE title = 'Sales Manager'").Scan(&salesID)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	ms := matchingstore.New(a.pool)
-	c := criteria{max: {Titles: []string{"Go Developer"}, Locations: []string{"Berlin"}, Skills: []string{"Go", "PostgreSQL"},
-		Languages: []matching.Language{{Name: "English", Level: "C1"}}}}
-	if _, err := matching.NewService(c, ms, ms).Run(ctx, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, ids := addJobs(t, a, goCriteria,
+		discovery.Posting{Source: "arbeitnow", ExternalID: "2", Company: "Muster AG", Title: "Sales Manager", Location: "Berlin", URL: "javascript:alert(1)", Description: "Sales."},
+		discovery.Posting{ExternalID: "1", Company: "Acme GmbH", Title: "Go Developer", Location: "Berlin", Workplace: "remote", Description: "We use Go and <b>PostgreSQL</b> with our team."},
+		discovery.Posting{Source: "stepstone", ExternalID: "3", Company: "Beispiel AG", Title: "Senior Go Developer", Location: "Berlin", URL: "https://www.stepstone.de/stellenangebote--1",
+			Description: "We build with Go and PostgreSQL."})
+	goID := ids["Go Developer"]
 
 	rec := a.do(http.MethodGet, "/jobs", nil, session, nil)
 	checkNonces(t, rec)
-	list := rec.Body.String()
-	if !strings.Contains(list, `hx-nonce="`) || !strings.Contains(list, `name="htmx-config"`) {
-		t.Fatal("list without htmx")
+	body := rec.Body.String()
+	for _, want := range []string{`href="` + jobPath(goID) + `"`, "Senior Go Developer", "Apply by hand", `<option value="newest" selected`, "<time datetime="} {
+		if !strings.Contains(body, want) {
+			t.Errorf("list lacks %q", want)
+		}
 	}
-	if !strings.Contains(list, `href="/jobs?job=`) || !strings.Contains(list, "Go Developer") || strings.Contains(list, "Sales Manager") {
-		t.Fatalf("default list:\n%s", list)
-	}
-	if body := a.do(http.MethodGet, "/jobs?decision=skip", nil, session, nil).Body.String(); !strings.Contains(body, "Sales Manager") {
-		t.Fatal("skip filter")
-	}
-	if body := a.do(http.MethodGet, "/jobs?q=postgresql&decision=all", nil, session, nil).Body.String(); strings.Contains(body, "Sales Manager") ||
-		!strings.Contains(body, "Go Developer") || !strings.Contains(body, `value="postgresql"`) {
-		t.Fatal("search")
+	if strings.Contains(body, "Sales Manager") {
+		t.Error("a job that does not fit is in the list")
 	}
 	if rec := a.do(http.MethodGet, "/jobs?q="+strings.Repeat("%22", 300)+"&page=-4&workplace=x", nil, session, nil); rec.Code != http.StatusOK {
 		t.Fatalf("odd input: %d", rec.Code)
 	}
+	// The four filters, the search and the links the earlier list left in bookmarks.
+	for query, want := range map[string]string{"?remote=1": "Go Developer", "?workplace=remote": "Go Developer", "?new=1": "Go Developer Senior Go Developer", "?q=acme": "", "?q=postgresql": "Go Developer Senior Go Developer",
+		"?saved=1": "", "?decision=saved": "", "?q=nothing": ""} {
+		body := list(query)
+		for _, title := range []string{"Go Developer", "Senior Go Developer"} {
+			if has := strings.Contains(body, `>`+title+`</a>`); has != slices.Contains(titlesIn(want), title) {
+				t.Errorf("%s: %s shown %v", query, title, has)
+			}
+		}
+	}
 
 	// htmx gets only the results; a history restore gets the whole page.
-	part := a.do(http.MethodGet, "/jobs?page=1", nil, session, map[string]string{"HX-Request": "true", "HX-Request-Type": "partial"})
+	part := a.do(http.MethodGet, "/jobs?remote=1", nil, session, map[string]string{"HX-Request": "true", "HX-Request-Type": "partial"})
 	checkNonces(t, part)
-	if body := part.Body.String(); !strings.HasPrefix(strings.TrimSpace(body), `<div id="results"`) || strings.Contains(body, "<html") ||
-		!strings.Contains(part.Header().Get("Vary"), "HX-Request") {
+	if body := part.Body.String(); strings.Contains(body, "<html") || !strings.Contains(body, "data-job=") || !strings.Contains(part.Header().Get("Vary"), "HX-Request") {
 		t.Fatalf("partial: %s", body)
 	}
-	// A filter change also hands the save search dialog the new filters (it lives outside #results).
-	filtered := a.do(http.MethodGet, "/jobs?q=Go&workplace=remote", nil, session, map[string]string{"HX-Request": "true", "HX-Request-Type": "partial"}).Body.String()
-	if !strings.Contains(filtered, `id="save-search-query"`) || !strings.Contains(filtered, `hx-swap-oob="true"`) ||
-		!strings.Contains(filtered, "q=Go") || !strings.Contains(filtered, "workplace=remote") {
-		t.Fatalf("filters for the save search dialog missing: %s", filtered)
-	}
-	restore := a.do(http.MethodGet, "/jobs", nil, session, map[string]string{"HX-Request": "true", "HX-History-Restore-Request": "true"})
-	if !strings.Contains(restore.Body.String(), "<html") {
+	if body := a.do(http.MethodGet, "/jobs", nil, session, map[string]string{"HX-Request": "true", "HX-History-Restore-Request": "true"}).Body.String(); !strings.Contains(body, "<html") {
 		t.Fatal("history restore got a fragment")
 	}
 
-	// The job beside the list: as a fragment, and rendered into the page for ?job= (back button, shared links).
-	goStr := strconv.FormatInt(goID, 10)
-	if panel := a.do(http.MethodGet, "/jobs/"+goStr+"/panel?job="+goStr, nil, session, nil).Body.String(); !strings.Contains(panel, `id="job-panel-title"`) ||
-		!strings.Contains(panel, "Go Developer") || !strings.Contains(panel, `href="/jobs"`) {
-		t.Fatalf("panel:\n%s", panel)
-	}
-	// The panel shows five reasons; the hard one that skipped a job is among them although it carries no points.
-	salesStr := strconv.FormatInt(salesID, 10)
-	if panel := a.do(http.MethodGet, "/jobs/"+salesStr+"/panel?job="+salesStr, nil, session, nil).Body.String(); !strings.Contains(panel,
-		"The title fits none of your wanted titles.") {
-		t.Fatalf("panel of a skipped job lacks its hard reason:\n%s", panel)
-	}
-	if page := a.do(http.MethodGet, "/jobs?q=go&job="+goStr, nil, session, nil).Body.String(); !strings.Contains(page, `id="job-panel-title"`) ||
-		!strings.Contains(page, `<a href="/jobs" class="jobs-chip"`) {
-		t.Fatal("page with an open job and a removable search chip")
-	}
-
-	// Bulk actions: save, then skip; the list shows the state, the flash says what happened.
-	bulk := func(action string, ids ...int64) *httptest.ResponseRecorder {
-		form := url.Values{"action": {action}, "back": {"/jobs?decision=all"}}
-		for _, id := range ids {
-			form.Add("ids", strconv.FormatInt(id, 10))
+	// One job in full: its page, the panel beside the list and the panel in the page say the same.
+	page := a.do(http.MethodGet, jobPath(goID), nil, session, nil)
+	checkNonces(t, page)
+	for name, body := range map[string]string{"page": page.Body.String(), "panel": a.do(http.MethodGet, jobPath(goID)+"/panel", nil, session, nil).Body.String(),
+		"list with the job open": list("?job=" + strconv.FormatInt(goID, 10))} {
+		for _, want := range []string{`The title fits &#34;Go Developer&#34;.`, "&lt;b&gt;PostgreSQL", "The posting is in English, a language you work in.", `action="` + jobPath(goID) + `/apply"`, "Apply now"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
 		}
-		return a.do(http.MethodPost, "/jobs/bulk", form, session, nil)
-	}
-	if rec := bulk("save", goID); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/jobs?decision=all" ||
-		!strings.Contains(rec.Header().Get("Set-Cookie"), "flash=flash.jobs.save") {
-		t.Fatalf("save: %d %q %q", rec.Code, rec.Header().Get("Location"), rec.Header().Get("Set-Cookie"))
-	}
-	if body := a.do(http.MethodGet, "/jobs?decision=all", nil, session, nil).Body.String(); !strings.Contains(body, `job-state-neutral">Saved<`) {
-		t.Fatal("saved state not shown")
-	}
-	if rec := bulk("skip", goID, salesID); !strings.Contains(rec.Header().Get("Set-Cookie"), "flash=flash.jobs.skip") {
-		t.Fatalf("skip: %q", rec.Header().Get("Set-Cookie"))
-	}
-	if body := a.do(http.MethodGet, "/jobs?decision=all", nil, session, nil).Body.String(); strings.Count(body, `job-state-neutral">Hidden<`) != 2 {
-		t.Fatal("skipped state not shown for both")
-	}
-	if rec := bulk("launch", goID); rec.Header().Get("Set-Cookie") != "" {
-		t.Fatal("unknown action did something")
-	}
-	if rec := a.do(http.MethodPost, "/jobs/bulk", url.Values{"action": {"save"}, "ids": {strconv.FormatInt(goID, 10)},
-		"back": {"https://evil.example/"}}, session, nil); rec.Header().Get("Location") != "/jobs" {
-		t.Fatalf("foreign back: %q", rec.Header().Get("Location"))
-	}
-
-	drec := a.do(http.MethodGet, "/jobs/"+strconv.FormatInt(goID, 10), nil, session, nil)
-	checkNonces(t, drec)
-	detail := drec.Body.String()
-	for _, want := range []string{`The title fits &#34;Go Developer&#34;.`, `href="https://example.org/1"`, "&lt;b&gt;PostgreSQL",
-		"The posting is in English, a language you work in."} {
-		if !strings.Contains(detail, want) {
-			t.Errorf("detail lacks %q", want)
+		if strings.Contains(body, "match.reason.") {
+			t.Errorf("%s: untranslated reason", name)
 		}
 	}
-	if strings.Contains(detail, "match.reason.") {
-		t.Error("untranslated reason")
+	sales := a.do(http.MethodGet, jobPath(ids["Sales Manager"]), nil, session, nil).Body.String()
+	if strings.Contains(sales, "javascript:") || !strings.Contains(sales, "The title fits none of your wanted titles.") {
+		t.Error("unsafe link rendered, or the reason that rules the job out is missing")
 	}
-	if sales := a.do(http.MethodGet, "/jobs/"+strconv.FormatInt(salesID, 10), nil, session, nil).Body.String(); strings.Contains(sales, "javascript:") {
-		t.Error("unsafe link rendered")
+	// A job on a portal is applied for by hand.
+	if body := a.do(http.MethodGet, jobPath(ids["Senior Go Developer"]), nil, session, nil).Body.String(); strings.Contains(body, "Apply now") ||
+		!strings.Contains(body, `href="https://www.stepstone.de/stellenangebote--1"`) || !strings.Contains(body, "/applied") {
+		t.Error("a job on a portal does not lead to its page")
 	}
 	for _, path := range []string{"/jobs/0", "/jobs/abc", "/jobs/999999"} {
 		if rec := a.do(http.MethodGet, path, nil, session, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", path, rec.Code)
 		}
 	}
+}
 
-	// Filter pills: location, workplace, source, min_salary, freshness, sort
-	if body := a.do(http.MethodGet, "/jobs?location=Berlin", nil, session, nil).Body.String(); !strings.Contains(body, "Go Developer") {
-		t.Fatal("filter by location Berlin failed")
+func titlesIn(s string) (out []string) {
+	if strings.HasPrefix(s, "Go Developer") {
+		out = append(out, "Go Developer")
 	}
-	if body := a.do(http.MethodGet, "/jobs?location=Munich", nil, session, nil).Body.String(); !strings.Contains(body, "No jobs fit this filter.") {
-		t.Fatal("filter by location Munich should have 0 results")
+	if strings.Contains(s, "Senior") {
+		out = append(out, "Senior Go Developer")
 	}
-	if body := a.do(http.MethodGet, "/jobs?freshness=24h&sort=newest", nil, session, nil).Body.String(); !strings.Contains(body, "Go Developer") {
-		t.Fatal("filter by freshness and sort failed")
-	}
+	return out
+}
 
-	// Newest first by default; a row says how long ago the job came out, and the list asks for jobs rated after it
-	// was shown (ADR 0039).
-	latest := strconv.FormatInt(salesID, 10)
-	if goID > salesID {
-		latest = strconv.FormatInt(goID, 10)
+// The list says when new jobs came after it was shown (ADR 0039).
+func TestJobsSince(t *testing.T) {
+	a := newApp(t)
+	session := signedIn(t, a)
+	_, ids := addJobs(t, a, goCriteria, discovery.Posting{ExternalID: "1", Company: "Acme GmbH", Title: "Go Developer", Location: "Berlin", Description: "Go and PostgreSQL."})
+	since := "/jobs/since?latest=" + strconv.FormatInt(ids["Go Developer"], 10)
+	if body := a.do(http.MethodGet, "/jobs", nil, session, nil).Body.String(); !strings.Contains(body, `hx-get="`+since+`"`) {
+		t.Fatal("the list does not ask for new jobs")
 	}
-	if body := a.do(http.MethodGet, "/jobs", nil, session, nil).Body.String(); !strings.Contains(body, `<option value="newest" selected`) ||
-		!strings.Contains(body, `<time datetime=`) || !strings.Contains(body, `hx-get="/jobs/since?latest=`+latest+`"`) {
-		t.Fatal("newest first, row time or live notice missing")
-	}
-	if body := a.do(http.MethodGet, "/jobs/since?latest="+latest, nil, session, nil).Body.String(); strings.Contains(body, "ui-alert") {
+	if body := a.do(http.MethodGet, since, nil, session, nil).Body.String(); strings.Contains(body, `href="/jobs"`) {
 		t.Fatalf("notice without new jobs: %s", body)
 	}
-	if _, _, err := ds.Upsert(ctx, run, discovery.Posting{Source: "arbeitnow", ExternalID: "3", Company: "Acme GmbH",
-		Title: "Senior Go Developer", Location: "Berlin", URL: "https://example.org/3", Description: "Go and PostgreSQL."}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := matching.NewService(c, ms, ms).Run(ctx, nil); err != nil {
-		t.Fatal(err)
-	}
-	if body := a.do(http.MethodGet, "/jobs/since?latest="+latest, nil, session, nil).Body.String(); !strings.Contains(body, "Show 1 new job") ||
-		!strings.Contains(body, `href="/jobs"`) {
+	addJobs(t, a, goCriteria, discovery.Posting{ExternalID: "2", Company: "Acme GmbH", Title: "Senior Go Developer", Location: "Berlin", Description: "Go and PostgreSQL."})
+	if body := a.do(http.MethodGet, since, nil, session, nil).Body.String(); !strings.Contains(body, "Show 1 new job") || !strings.Contains(body, `href="/jobs"`) {
 		t.Fatalf("notice of a new job: %s", body)
-	}
-
-	// Employer & keyword blocklist: add Acme GmbH to blocklist
-	blkRec := a.do(http.MethodPost, "/jobs/blocklist", url.Values{"kind": {"company"}, "pattern": {"Acme GmbH"}}, session, nil)
-	if blkRec.Code != http.StatusSeeOther {
-		t.Fatalf("add blocklist: expected redirect, got %d", blkRec.Code)
-	}
-
-	// Now Acme GmbH ("Go Developer") must be hidden from normal discovery!
-	normList := a.do(http.MethodGet, "/jobs", nil, session, nil).Body.String()
-	if strings.Contains(normList, "Go Developer") {
-		t.Fatal("blocked company Acme GmbH still visible in discovery list")
-	}
-	if !strings.Contains(normList, "Hidden") {
-		t.Fatal("expected Hidden indicator in discovery counts")
-	}
-
-	// Blocked tab displays blocked job
-	blkList := a.do(http.MethodGet, "/jobs?decision=blocked", nil, session, nil).Body.String()
-	if !strings.Contains(blkList, "Go Developer") || !strings.Contains(blkList, `job-state-neutral">Hidden<`) {
-		t.Fatal("blocked job not displayed in decision=blocked view")
-	}
-
-	// Unblock via delete
-	delRec := a.do(http.MethodPost, "/jobs/blocklist/delete", url.Values{"kind": {"company"}, "pattern": {"Acme GmbH"}}, session, nil)
-	if delRec.Code != http.StatusSeeOther {
-		t.Fatalf("delete blocklist: expected redirect, got %d", delRec.Code)
-	}
-
-	// Acme GmbH visible again
-	unblkList := a.do(http.MethodGet, "/jobs", nil, session, nil).Body.String()
-	if !strings.Contains(unblkList, "Go Developer") {
-		t.Fatal("unblocked company Acme GmbH not visible in discovery list")
-	}
-
-	// HTMX partial addition to blocklist
-	htmxRec := a.do(http.MethodPost, "/jobs/blocklist", url.Values{"kind": {"keyword"}, "pattern": {"PostgreSQL"}}, session, map[string]string{"HX-Request": "true"})
-	if htmxRec.Code != http.StatusOK || !strings.Contains(htmxRec.Body.String(), `id="results"`) {
-		t.Fatalf("htmx blocklist response: %d, body: %s", htmxRec.Code, htmxRec.Body.String())
 	}
 }
 
-func TestJobIngestionAndCrawlControls(t *testing.T) {
+// Saving, hiding and leaving out a company; the way back stays on this site.
+func TestJobSteps(t *testing.T) {
+	a := newApp(t)
+	session := signedIn(t, a)
+	_, ids := addJobs(t, a, goCriteria,
+		discovery.Posting{ExternalID: "1", Company: "Acme GmbH", Title: "Go Developer", Location: "Berlin", Description: "Go and PostgreSQL."},
+		discovery.Posting{ExternalID: "2", Company: "Muster AG", Title: "Senior Go Developer", Location: "Berlin", Description: "Go and PostgreSQL."},
+		discovery.Posting{ExternalID: "3", Company: "Beispiel AG", Title: "Lead Go Developer", Location: "Berlin", Description: "Go and PostgreSQL."})
+	do := func(title, step, back, flash string) {
+		t.Helper()
+		rec := a.do(http.MethodPost, jobPath(ids[title])+"/"+step, url.Values{"back": {back}}, session, nil)
+		if rec.Code != http.StatusSeeOther || flashOf(rec) != flash {
+			t.Fatalf("%s: %d %q", step, rec.Code, flashOf(rec))
+		}
+		if want := map[bool]string{true: back, false: "/"}[strings.HasPrefix(back, "/")]; rec.Header().Get("Location") != want {
+			t.Errorf("%s leads to %q, want %q", step, rec.Header().Get("Location"), want)
+		}
+	}
+	shown := func(query string) (out []string) {
+		body := a.do(http.MethodGet, "/jobs"+query, nil, session, nil).Body.String()
+		for title := range ids {
+			if strings.Contains(body, ">"+title+"</a>") {
+				out = append(out, title)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	do("Go Developer", "save", "/jobs?sort=match", "flash.jobs.saved")
+	if got := shown("?saved=1"); !slices.Equal(got, []string{"Go Developer"}) {
+		t.Fatalf("saved = %v", got)
+	}
+	do("Senior Go Developer", "hide", "https://evil.example/", "flash.jobs.hidden")
+	do("Lead Go Developer", "hide-company", "/jobs", "flash.jobs.company_hidden")
+	if got := shown(""); !slices.Equal(got, []string{"Go Developer"}) {
+		t.Fatalf("list = %v, want neither the hidden job nor the company", got)
+	}
+	// The company is among the wishes and can be taken back there.
+	if body := a.do(http.MethodGet, "/autopilot", nil, session, nil).Body.String(); !strings.Contains(body, "Beispiel AG") {
+		t.Fatal("the company is not listed on the autopilot page")
+	}
+	if rec := a.do(http.MethodPost, "/autopilot", autopilotValues("exclude_companies", ""), session, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("autopilot: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := shown(""); !slices.Contains(got, "Lead Go Developer") {
+		t.Fatalf("list = %v after taking the company back", got)
+	}
+	if rec := a.do(http.MethodPost, "/jobs/0/save", nil, session, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown job: %d", rec.Code)
+	}
+}
+
+// autopilotValues is a complete form of the autopilot page with one value changed.
+func autopilotValues(name, value string) url.Values {
+	f := url.Values{"mode": {"suggest"}, "daily_limit": {"5"}, "fit": {"good"}, "titles": {"Go Developer"}, "locations": {"Berlin"}, "remote": {"on"}}
+	f.Set(name, value)
+	return f
+}
+
+func TestJobByLink(t *testing.T) {
 	a := newApp(t)
 	session := signedIn(t, a)
 
@@ -358,531 +329,128 @@ func TestJobIngestionAndCrawlControls(t *testing.T) {
 		t.Errorf("coverage after two imports = %+v, %v", c, err)
 	}
 
-	// 2. Trigger crawl
-	crawlRec := a.do(http.MethodPost, "/jobs/crawl", nil, session, map[string]string{"HX-Request": "true"})
-	if crawlRec.Code != http.StatusOK {
-		t.Fatalf("trigger crawl code: got %d, want 200", crawlRec.Code)
-	}
-	crawlBody := crawlRec.Body.String()
-	if !strings.Contains(crawlBody, `id="crawl-status"`) {
-		t.Errorf("trigger crawl body missing #crawl-status: %s", crawlBody)
-	}
-
-	// Crawl status polling
-	statusRec := a.do(http.MethodGet, "/jobs/crawl/status", nil, session, nil)
-	if statusRec.Code != http.StatusOK || !strings.Contains(statusRec.Body.String(), `id="crawl-status"`) {
-		t.Fatalf("crawl status polling failed: code %d, body %s", statusRec.Code, statusRec.Body.String())
-	}
-
-	// 3. Add Career Site
-	boardRec := a.do(http.MethodPost, "/jobs/boards", url.Values{"url": {"https://jobs.lever.co/syntheticcorp"}}, session, map[string]string{"HX-Request": "true"})
-	if boardRec.Code != http.StatusOK {
-		t.Fatalf("add board code: got %d, want 200", boardRec.Code)
-	}
-	boardBody := boardRec.Body.String()
-	if !strings.Contains(boardBody, "Syntheticcorp") || !strings.Contains(boardBody, "lever") {
-		t.Errorf("add board response missing company or ats: %s", boardBody)
-	}
-	// A link that cannot be loaded gets its own reason, not "no board found" (the test app allows private addresses,
-	// so it fails at loading).
-	badRec := a.do(http.MethodPost, "/jobs/boards", url.Values{"url": {"not a url"}}, session, map[string]string{"HX-Request": "true"})
-	if body := badRec.Body.String(); badRec.Code != http.StatusOK || !strings.Contains(body, "could not be loaded") {
-		t.Errorf("add board with an invalid link: %d %s", badRec.Code, body)
-	}
-}
-
-func TestFitInspectorAndCVVariantSwitcher(t *testing.T) {
-	a := newApp(t)
-	ctx := t.Context()
-	session := signedIn(t, a)
-
-	// 1. Upload 2 CV variants
-	pdf := []byte("%PDF-1.7\nCV of Max Mustermann")
-	if rec := a.upload("cv", "cv-backend.pdf", pdf, session); rec.Code != http.StatusSeeOther {
-		t.Fatalf("upload backend cv: %d", rec.Code)
-	}
-	docPage := a.do(http.MethodGet, "/documents", nil, session, nil).Body.String()
-	idx1 := strings.Index(docPage, `href="/documents/`)
-	if idx1 < 0 {
-		t.Fatal("no backend cv found")
-	}
-	cv1ID := docPage[idx1+len(`href="/documents/`) : idx1+len(`href="/documents/`)+36]
-	if rec := a.do(http.MethodPost, "/documents/"+cv1ID+"/variant", url.Values{
-		"label-" + cv1ID:    {"Backend Specialist"},
-		"language-" + cv1ID: {"en"},
-		"focus-" + cv1ID:    {"golang, postgresql"},
-	}, session, nil); rec.Code != http.StatusOK || rec.Header().Get("HX-Replace-Url") != "/documents" {
-		t.Fatalf("set variant 1: %d, address %q", rec.Code, rec.Header().Get("HX-Replace-Url"))
-	}
-
-	if rec := a.upload("cv", "cv-frontend.pdf", pdf, session); rec.Code != http.StatusSeeOther {
-		t.Fatalf("upload frontend cv: %d", rec.Code)
-	}
-	docPage2 := a.do(http.MethodGet, "/documents", nil, session, nil).Body.String()
-	idx2 := strings.LastIndex(docPage2, `href="/documents/`)
-	if idx2 < 0 || idx2 == idx1 {
-		t.Fatal("no frontend cv found")
-	}
-	cv2ID := docPage2[idx2+len(`href="/documents/`) : idx2+len(`href="/documents/`)+36]
-	if rec := a.do(http.MethodPost, "/documents/"+cv2ID+"/variant", url.Values{
-		"label-" + cv2ID:    {"Frontend Specialist"},
-		"language-" + cv2ID: {"en"},
-		"focus-" + cv2ID:    {"react, typescript"},
-	}, session, nil); rec.Code != http.StatusOK {
-		t.Fatalf("set variant 2: %d", rec.Code)
-	}
-
-	// 2. Set profile initial skills: Go
-	profForm := url.Values{
-		"version":    {"0"},
-		"first_name": {"Max"},
-		"last_name":  {"Mustermann"},
-		"email":      {"max.mustermann@example.com"},
-		"skills":     {"Go"},
-		"languages":  {"English: C1"},
-	}
-	if rec := a.do(http.MethodPost, "/profile", profForm, session, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("save profile: %d", rec.Code)
-	}
-
-	// 3. Insert job requiring Go, PostgreSQL, Docker
-	ds := discoverystore.New(a.pool)
-	now := time.Now()
-	run, err := ds.StartRun(ctx, []string{}, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := discovery.Posting{
-		Source:      "arbeitnow",
-		ExternalID:  "100",
-		Company:     "Acme Backend Tech",
-		Title:       "Senior Go Developer",
-		Location:    "Berlin",
-		Workplace:   "remote",
-		URL:         "https://example.org/jobs/100",
-		Description: "We are seeking a Senior Go Developer. You will build distributed systems using Go, PostgreSQL, and Docker.",
-	}
-	if _, _, err := ds.Upsert(ctx, run, p, now); err != nil {
-		t.Fatal(err)
-	}
-
-	var maxID uuid.UUID
-	var jobID int64
-	if err := db.InSystemTx(ctx, a.pool, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, "SELECT id FROM users WHERE email = 'max.mustermann@example.com'").Scan(&maxID); err != nil {
-			return err
+	// Starting a full search and adding career pages belong to the admins.
+	for _, path := range []string{"/admin/sources/crawl", "/admin/sources"} {
+		if rec := a.do(http.MethodPost, path, url.Values{"url": {"https://jobs.lever.co/syntheticcorp"}}, session, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("a user posts to %s: %d", path, rec.Code)
 		}
-		return tx.QueryRow(ctx, "SELECT id FROM jobs WHERE external_id = '100'").Scan(&jobID)
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	ms := matchingstore.New(a.pool)
-	crit := criteria{maxID: {
-		Titles:     []string{"Go Developer"},
-		Locations:  []string{"Berlin"},
-		Skills:     []string{"Go"},
-		Languages:  []matching.Language{{Name: "English", Level: "C1"}},
-		Remote:     true,
-		YearsTotal: "5+",
-	}}
-	if _, err := matching.NewService(crit, ms, ms).Run(ctx, nil); err != nil {
-		t.Fatal(err)
-	}
-
-	// 4. GET /jobs/{id}
-	jobPath := "/jobs/" + strconv.FormatInt(jobID, 10)
-	detailRec := a.do(http.MethodGet, jobPath, nil, session, nil)
-	if detailRec.Code != http.StatusOK {
-		t.Fatalf("job detail %d", detailRec.Code)
-	}
-	body := detailRec.Body.String()
-
-	// Skills for this job
-	if !strings.Contains(body, `id="fit-inspector"`) {
-		t.Fatal("fit inspector missing")
-	}
-	if !strings.Contains(body, "Matching skills") || !strings.Contains(body, "Go") {
-		t.Fatalf("matching skills missing in body:\n%s", body)
-	}
-	if !strings.Contains(body, "Missing keywords &amp; skills") {
-		t.Fatalf("missing skills title not found")
-	}
-	if !strings.Contains(body, "PostgreSQL") || !strings.Contains(body, "Docker") {
-		t.Fatalf("missing skills PostgreSQL / Docker not found")
-	}
-	// The score is explained once, by the stored reasons; the skill card has no second score.
-	if strings.Contains(body, "Score breakdown") || !strings.Contains(body, "Skills for this job") {
-		t.Fatal("the score is explained twice")
-	}
-
-	// Check CV Variant Switcher
-	if !strings.Contains(body, `id="cv-switcher"`) {
-		t.Fatal("cv switcher missing")
-	}
-	if !strings.Contains(body, "Backend Specialist") || !strings.Contains(body, "Frontend Specialist") {
-		t.Fatal("cv variants not listed")
-	}
-	if !strings.Contains(body, "Recommended") {
-		t.Fatal("recommended badge missing")
-	}
-
-	// 5. 1-Click Skill Addition: POST /jobs/{id}/skills (HTMX partial)
-	addSkillRec := a.do(http.MethodPost, jobPath+"/skills", url.Values{"skill": {"Docker"}}, session, map[string]string{
-		"HX-Request": "true",
-	})
-	if addSkillRec.Code != http.StatusOK {
-		t.Fatalf("add skill status: %d", addSkillRec.Code)
-	}
-	addSkillBody := addSkillRec.Body.String()
-	if !strings.Contains(addSkillBody, `id="fit-inspector"`) {
-		t.Fatal("add skill response missing fit-inspector")
-	}
-	if !strings.Contains(addSkillBody, "Added &#34;Docker&#34; to your profile") {
-		t.Fatalf("add skill success notice missing in body:\n%s", addSkillBody)
-	}
-	if !strings.Contains(addSkillBody, `ui-tone-success">Docker<`) {
-		t.Fatalf("Docker not in matching skills badge list:\n%s", addSkillBody)
-	}
-
-	// 6. CV Variant Switcher: POST /jobs/{id}/cv (HTMX partial)
-	setCVRec := a.do(http.MethodPost, jobPath+"/cv", url.Values{"cv_id": {cv2ID}}, session, map[string]string{
-		"HX-Request": "true",
-	})
-	if setCVRec.Code != http.StatusOK {
-		t.Fatalf("set cv status: %d", setCVRec.Code)
-	}
-	setCVBody := setCVRec.Body.String()
-	if !strings.Contains(setCVBody, `id="cv-switcher"`) {
-		t.Fatal("set cv response missing cv-switcher")
-	}
-	if !strings.Contains(setCVBody, "CV variant choice saved.") {
-		t.Fatalf("set cv success notice missing in body:\n%s", setCVBody)
-	}
-
-	// Verify application record in database has selected cv_document_id == cv2ID
-	var storedCvID *uuid.UUID
-	if err := db.InSystemTx(ctx, a.pool, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "SELECT cv_document_id FROM applications WHERE user_id = $1 AND job_id = $2", maxID, jobID).Scan(&storedCvID)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if storedCvID == nil || storedCvID.String() != cv2ID {
-		t.Fatalf("stored cv_document_id = %v, want %s", storedCvID, cv2ID)
-	}
-
-	// 7. Non-HTMX fallback for /jobs/{id}/skills and /jobs/{id}/cv redirects to /jobs/{id}
-	redirectRec := a.do(http.MethodPost, jobPath+"/skills", url.Values{"skill": {"Kubernetes"}}, session, nil)
-	if redirectRec.Code != http.StatusSeeOther || redirectRec.Header().Get("Location") != jobPath {
-		t.Fatalf("non-htmx add skill redirect: %d, location: %s", redirectRec.Code, redirectRec.Header().Get("Location"))
-	}
-	redirectCVRec := a.do(http.MethodPost, jobPath+"/cv", url.Values{"cv_id": {cv1ID}}, session, nil)
-	if redirectCVRec.Code != http.StatusSeeOther || redirectCVRec.Header().Get("Location") != jobPath {
-		t.Fatalf("non-htmx set cv redirect: %d, location: %s", redirectCVRec.Code, redirectCVRec.Header().Get("Location"))
 	}
 }
 
-func TestJobApply_PreviewAndSubmit(t *testing.T) {
+// A job's skills and the CV an application to it sends can be changed on the job.
+func TestJobSkillsAndCV(t *testing.T) {
 	a := newApp(t)
 	ctx := t.Context()
-
-	// 1. Unauthenticated access redirects to /login
-	if rec := a.do(http.MethodGet, "/jobs/1/apply", nil, "", nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
-		t.Fatalf("get apply unauthenticated: %d, location: %s", rec.Code, rec.Header().Get("Location"))
-	}
-	if rec := a.do(http.MethodPost, "/jobs/1/apply", nil, "", nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
-		t.Fatalf("post apply unauthenticated: %d, location: %s", rec.Code, rec.Header().Get("Location"))
-	}
-
 	session := signedIn(t, a)
+	var cvs []string
+	for _, name := range []string{"backend", "frontend"} {
+		if rec := a.upload("cv", "cv-"+name+".pdf", []byte("%PDF-1.7\nCV of Max Mustermann "+name), session); rec.Code != http.StatusSeeOther {
+			t.Fatalf("upload %s: %d", name, rec.Code)
+		}
+		page := a.do(http.MethodGet, "/profile", nil, session, nil).Body.String()
+		for _, m := range regexp.MustCompile(`data-doc="([0-9a-f-]{36})"`).FindAllStringSubmatch(page, -1) {
+			if !slices.Contains(cvs, m[1]) {
+				cvs = append(cvs, m[1])
+			}
+		}
+	}
+	for i, focus := range []string{"golang, postgresql", "react, typescript"} {
+		if rec := a.do(http.MethodPost, "/documents/"+cvs[i]+"/variant", url.Values{"label": {[]string{"Backend CV", "Frontend CV"}[i]}, "language": {"en"}, "focus": {focus}}, session, nil); rec.Code != http.StatusSeeOther {
+			t.Fatalf("variant %d: %d", i, rec.Code)
+		}
+	}
+	if rec := a.do(http.MethodPost, "/profile", url.Values{"version": {"0"}, "first_name": {"Max"}, "last_name": {"Mustermann"}, "skills": {"Go"}, "languages": {"English: C1"}}, session, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("profile: %d", rec.Code)
+	}
+	c := goCriteria
+	c.Skills = []string{"Go"}
+	maxID, ids := addJobs(t, a, c, discovery.Posting{ExternalID: "100", Company: "Acme Backend Tech", Title: "Senior Go Developer", Location: "Berlin", Workplace: "remote",
+		Description: "We are seeking a Senior Go Developer. You will build distributed systems using Go, PostgreSQL, and Docker."})
+	path := jobPath(ids["Senior Go Developer"])
+	body := a.do(http.MethodGet, path, nil, session, nil).Body.String()
+	for _, want := range []string{`data-skill="PostgreSQL"`, `data-skill="Docker"`, "Backend CV", "Frontend CV", "fits best"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	hx := map[string]string{"HX-Request": "true"}
+	if rec := a.do(http.MethodPost, path+"/skills", url.Values{"skill": {"Docker"}}, session, hx); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `data-skill="Docker"`) ||
+		!strings.Contains(rec.Body.String(), `data-skill="PostgreSQL"`) {
+		t.Fatalf("add skill %d: %s", rec.Code, rec.Body.String())
+	}
+	if body := a.do(http.MethodGet, "/profile", nil, session, nil).Body.String(); !strings.Contains(body, "Go\nDocker") {
+		t.Error("the skill is not in the profile")
+	}
+	if rec := a.do(http.MethodPost, path+"/cv", url.Values{"cv_id": {cvs[1]}}, session, hx); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Saved") {
+		t.Fatalf("set cv %d: %s", rec.Code, rec.Body.String())
+	}
+	var stored *uuid.UUID
+	if err := db.InSystemTx(ctx, a.pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "SELECT cv_document_id FROM applications WHERE user_id = $1", maxID).Scan(&stored)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if stored == nil || stored.String() != cvs[1] {
+		t.Fatalf("stored cv = %v, want %s", stored, cvs[1])
+	}
+	for form, step := range map[string]string{"skill=Kubernetes": "/skills", "cv_id=" + cvs[0]: "/cv"} {
+		v, _ := url.ParseQuery(form)
+		if rec := a.do(http.MethodPost, path+step, v, session, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path {
+			t.Errorf("%s without a script: %d %s", step, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+}
 
-	// 2. Invalid job IDs return 404
+// Apply now is one click: the application starts at once, whatever the mode, and never twice.
+func TestApplyNow(t *testing.T) {
+	a := newApp(t)
+	ctx := t.Context()
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		if rec := a.do(method, "/jobs/1/apply", nil, "", nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
+			t.Fatalf("%s without session: %d %s", method, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	session := signedIn(t, a)
 	for _, path := range []string{"/jobs/0/apply", "/jobs/-1/apply", "/jobs/999999/apply"} {
-		if rec := a.do(http.MethodGet, path, nil, session, nil); rec.Code != http.StatusNotFound {
-			t.Errorf("get %s: want 404, got %d", path, rec.Code)
-		}
 		if rec := a.do(http.MethodPost, path, nil, session, nil); rec.Code != http.StatusNotFound {
-			t.Errorf("post %s: want 404, got %d", path, rec.Code)
+			t.Errorf("post %s: %d, want 404", path, rec.Code)
 		}
 	}
-
-	// 3. Setup user profile data:
-	// a) Profile contact
-	profForm := url.Values{
-		"version":    {"0"},
-		"first_name": {"Max"},
-		"last_name":  {"Mustermann"},
-		"email":      {"max.mustermann@example.com"},
-		"phone":      {"+49 170 1234567"},
-		"city":       {"Berlin"},
-		"country":    {"Germany"},
-		"linkedin":   {"linkedin.com/in/maxmustermann"},
-		"github":     {"github.com/maxmustermann"},
-		"skills":     {"Go", "PostgreSQL"},
-		"languages":  {"English: C1"},
+	maxID, ids := addJobs(t, a, goCriteria,
+		discovery.Posting{ExternalID: "1", Company: "Cloud Systems AG", Title: "Go Developer", Location: "Berlin", Description: "Go and PostgreSQL."},
+		discovery.Posting{Source: "arbeitnow", ExternalID: "2", Company: "Muster AG", Title: "Senior Go Developer", Location: "Berlin", URL: "https://example.org/2",
+			ApplyURL: "mailto:jobs@example.org", Description: "Go and PostgreSQL."})
+	path := jobPath(ids["Go Developer"])
+	// The earlier preview had this address.
+	if rec := a.do(http.MethodGet, path+"/apply", nil, session, nil); rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != path {
+		t.Errorf("old preview: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
-	if rec := a.do(http.MethodPost, "/profile", profForm, session, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("save profile: %d", rec.Code)
+	rec := a.do(http.MethodPost, path+"/apply", nil, session, nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path || flashOf(rec) != "flash.jobs.started" {
+		t.Fatalf("apply: %d %s %q", rec.Code, rec.Header().Get("Location"), flashOf(rec))
 	}
-
-	// b) Add Work Experience
-	addExpRec := a.do(http.MethodPost, "/profile/experiences", url.Values{
-		"title":          {"Senior Go Engineer"},
-		"company":        {"Acme Software GmbH"},
-		"location":       {"Berlin"},
-		"workplace_type": {"remote"},
-		"start_date":     {"2021-01"},
-		"is_current":     {"on"},
-		"bullets":        {"Built distributed indexing pipelines in Go\nOptimized PostgreSQL queries"},
-	}, session, nil)
-	if addExpRec.Code != http.StatusSeeOther {
-		t.Fatalf("add experience: %d", addExpRec.Code)
-	}
-
-	// c) Add Education
-	addEduRec := a.do(http.MethodPost, "/profile/educations", url.Values{
-		"institution":    {"TU Berlin"},
-		"degree":         {"Master of Science"},
-		"field_of_study": {"Computer Science"},
-		"start_date":     {"2015-10"},
-		"end_date":       {"2019-09"},
-		"grade":          {"1.3"},
-	}, session, nil)
-	if addEduRec.Code != http.StatusSeeOther {
-		t.Fatalf("add education: %d", addEduRec.Code)
-	}
-
-	// d) Add Answer Bank Item
-	saveAnsRec := a.do(http.MethodPost, "/answers", url.Values{
-		"question": {"Earliest start date?"},
-		"answer":   {"Within 2 weeks notice"},
-	}, session, nil)
-	if saveAnsRec.Code != http.StatusSeeOther {
-		t.Fatalf("save answer: %d", saveAnsRec.Code)
-	}
-
-	// e) Upload CV variant
-	pdf := []byte("%PDF-1.7\nCV of Max Mustermann")
-	if rec := a.upload("cv", "cv-lead.pdf", pdf, session); rec.Code != http.StatusSeeOther {
-		t.Fatalf("upload cv: %d", rec.Code)
-	}
-	docPage := a.do(http.MethodGet, "/documents", nil, session, nil).Body.String()
-	idxCV := strings.Index(docPage, `href="/documents/`)
-	if idxCV < 0 {
-		t.Fatal("no cv document found")
-	}
-	cvDocID := docPage[idxCV+len(`href="/documents/`) : idxCV+len(`href="/documents/`)+36]
-	if rec := a.do(http.MethodPost, "/documents/"+cvDocID+"/variant", url.Values{
-		"label-" + cvDocID:    {"Lead Architect CV"},
-		"language-" + cvDocID: {"en"},
-		"focus-" + cvDocID:    {"distributed systems"},
-	}, session, nil); rec.Code != http.StatusOK {
-		t.Fatalf("set variant: %d", rec.Code)
-	}
-
-	// 4. Create Job Posting & Match Run
-	ds := discoverystore.New(a.pool)
-	now := time.Now()
-	run, err := ds.StartRun(ctx, []string{}, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := discovery.Posting{
-		Source:      "arbeitnow",
-		ExternalID:  "apply-test-1",
-		Company:     "Cloud Systems AG",
-		Title:       "Senior Distributed Systems Engineer",
-		Location:    "Berlin",
-		Workplace:   "remote",
-		URL:         "https://example.org/jobs/apply-1",
-		Description: "Looking for an engineer experienced in Go and PostgreSQL.",
-	}
-	if _, _, err := ds.Upsert(ctx, run, p, now); err != nil {
-		t.Fatal(err)
-	}
-	var maxID uuid.UUID
-	var jobID int64
+	var id uuid.UUID
+	var state string
 	if err := db.InSystemTx(ctx, a.pool, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, "SELECT id FROM users WHERE email = 'max.mustermann@example.com'").Scan(&maxID); err != nil {
-			return err
-		}
-		return tx.QueryRow(ctx, "SELECT id FROM jobs WHERE external_id = 'apply-test-1'").Scan(&jobID)
-	}); err != nil {
-		t.Fatal(err)
+		return tx.QueryRow(ctx, "SELECT id, state FROM applications WHERE user_id = $1", maxID).Scan(&id, &state)
+	}); err != nil || state != "queued" {
+		t.Fatalf("application %q %v", state, err)
 	}
-	ms := matchingstore.New(a.pool)
-	crit := criteria{maxID: {
-		Titles:    []string{"Distributed Systems Engineer"},
-		Locations: []string{"Berlin"},
-		Skills:    []string{"Go", "PostgreSQL"},
-		Languages: []matching.Language{{Name: "English", Level: "C1"}},
-		Remote:    true,
-	}}
-	if _, err := matching.NewService(crit, ms, ms).Run(ctx, nil); err != nil {
-		t.Fatal(err)
+	if body := a.do(http.MethodGet, path, nil, session, nil).Body.String(); !strings.Contains(body, `href="/applications/`+id.String()+`"`) || strings.Contains(body, "Apply now") {
+		t.Error("the job does not lead to its application")
 	}
-
-	jobApplyPath := "/jobs/" + strconv.FormatInt(jobID, 10) + "/apply"
-
-	// 5. Test Full Page Preview (GET /jobs/{id}/apply)
-	previewRec := a.do(http.MethodGet, jobApplyPath, nil, session, nil)
-	if previewRec.Code != http.StatusOK {
-		t.Fatalf("get apply preview: %d", previewRec.Code)
+	if rec := a.do(http.MethodPost, path+"/apply", nil, session, nil); flashOf(rec) == "flash.jobs.started" {
+		t.Error("a second application was started")
 	}
-	checkNonces(t, previewRec)
-	previewHTML := previewRec.Body.String()
-	for _, expected := range []string{
-		"Instant apply preview",
-		"Senior Distributed Systems Engineer",
-		"Cloud Systems AG",
-		"Max Mustermann",
-		"max.mustermann@example.com",
-		"+49 170 1234567",
-		"Berlin, Germany",
-		"linkedin.com/in/maxmustermann",
-		"github.com/maxmustermann",
-		"Lead Architect CV",
-		"No cover letter from an AI, no made up facts",
-		"Safety guards passed",
-		"Senior Go Engineer",
-		"Acme Software GmbH",
-		"TU Berlin",
-		"Computer Science",
-		"Earliest start date?",
-		"Within 2 weeks notice",
-		"Confirm &amp; start application",
-	} {
-		if !strings.Contains(previewHTML, expected) {
-			t.Errorf("preview HTML missing expected substring: %q", expected)
-		}
+	// An address only takes mail: the user writes it.
+	if rec := a.do(http.MethodPost, jobPath(ids["Senior Go Developer"])+"/apply", nil, session, nil); flashOf(rec) != "flash.jobs.not_started.mail" {
+		t.Errorf("mail job: %q", flashOf(rec))
 	}
-
-	// 6. Test HTMX Partial Preview (GET /jobs/{id}/apply with HX-Request: true)
-	htmxRec := a.do(http.MethodGet, jobApplyPath, nil, session, map[string]string{
-		"HX-Request": "true",
-	})
-	if htmxRec.Code != http.StatusOK {
-		t.Fatalf("htmx preview: %d", htmxRec.Code)
-	}
-	htmxBody := htmxRec.Body.String()
-	if !strings.Contains(htmxBody, `id="apply-preview"`) {
-		t.Fatal("htmx preview missing #apply-preview element")
-	}
-	if strings.Contains(htmxBody, "<html") || strings.Contains(htmxBody, "<!DOCTYPE") {
-		t.Fatal("htmx preview returned full HTML document instead of partial")
-	}
-
-	// The first application asks once how the next ones go and whether a mail tells the user (#667): the current
-	// level is preselected, mail is offered because the instance can send it.
-	for _, want := range []string{"data-first-apply", `name="first" value="1"`, `value="suggest" checked`, "Your next applications",
-		"Jobs with a fit of 60 or more", `name="first_mail"`, `data-first-reach="1"`, "1 open job has a fit of 60 or more right now"} {
-		if !strings.Contains(previewHTML, want) {
-			t.Errorf("first preview lacks %q", want)
-		}
-	}
-
-	// 7. Instant Apply Execution (POST /jobs/{id}/apply), with the answers of the first application
-	submitRec := a.do(http.MethodPost, jobApplyPath, url.Values{
-		"cv_id": {cvDocID}, "first": {"1"}, "autonomy_level": {"approve"}, "first_mail": {"on"},
-	}, session, nil)
-	if submitRec.Code != http.StatusSeeOther {
-		t.Fatalf("apply submit code: got %d, want %d", submitRec.Code, http.StatusSeeOther)
-	}
-	loc := submitRec.Header().Get("Location")
-	if !strings.HasPrefix(loc, "/applications/") || !strings.HasSuffix(loc, "?tab=live") {
-		t.Fatalf("apply submit redirect Location = %q, want /applications/{id}?tab=live", loc)
-	}
-	appIDStr := strings.TrimSuffix(strings.TrimPrefix(loc, "/applications/"), "?tab=live")
-	appID, err := uuid.Parse(appIDStr)
-	if err != nil {
-		t.Fatalf("invalid application UUID in Location: %v", err)
-	}
-
-	// Verify database record
-	var appState string
-	var appCvID *uuid.UUID
+	var n int
 	if err := db.InSystemTx(ctx, a.pool, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "SELECT state, cv_document_id FROM applications WHERE id = $1 AND user_id = $2 AND job_id = $3",
-			appID, maxID, jobID).Scan(&appState, &appCvID)
-	}); err != nil {
-		t.Fatalf("query application record: %v", err)
-	}
-	if appState != "queued" {
-		t.Errorf("application state = %q, want queued", appState)
-	}
-	if appCvID == nil || appCvID.String() != cvDocID {
-		t.Errorf("application cv_document_id = %v, want %s", appCvID, cvDocID)
-	}
-	// The answers are saved: the level for the next applications and mail when one needs the user; the question
-	// stays away from then on.
-	if st, err := application.NewService(applicationstore.New(a.pool)).Settings(ctx, maxID); err != nil || st.Level != application.LevelApprove || !st.Saved {
-		t.Errorf("settings after the first application: %+v %v", st, err)
-	}
-	if p, err := notify.NewService(notifystore.New(a.pool), nil, nil, nil, "", nil).GetPreferences(ctx, maxID); err != nil ||
-		!p.EmailEnabled || !p.EmailNeedsInput || !p.EmailApprovals {
-		t.Errorf("mail after the first application: %+v %v", p, err)
-	}
-
-	// The live tab follows the application state after the run ended (#510): no screen once it is parked.
-	if err := db.InSystemTx(ctx, a.pool, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, "UPDATE applications SET state = 'parked' WHERE id = $1", appID)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if full := a.do(http.MethodGet, loc, nil, session, nil); full.Code != http.StatusOK ||
-		strings.Contains(full.Body.String(), "data-live-center") || !strings.Contains(full.Body.String(), "Not running right now") {
-		t.Fatalf("live tab of a parked run: %d %s", full.Code, full.Body.String())
-	}
-	if err := db.InSystemTx(ctx, a.pool, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, "UPDATE applications SET state = 'queued' WHERE id = $1", appID)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	// 8. Safety Guard: Duplicate Prevention on Preview & Submit
-	// GET /jobs/{id}/apply now indicates blocked
-	dupPreviewRec := a.do(http.MethodGet, jobApplyPath, nil, session, nil)
-	if dupPreviewRec.Code != http.StatusOK {
-		t.Fatalf("duplicate apply preview: %d", dupPreviewRec.Code)
-	}
-	dupBody := dupPreviewRec.Body.String()
-	if !strings.Contains(dupBody, "You already have an active or submitted application for this job.") {
-		t.Errorf("duplicate preview missing duplicate error message, body:\n%s", dupBody)
-	}
-	if !strings.Contains(dupBody, "A safety check stops this application") {
-		t.Error("duplicate preview missing blocked guard button label")
-	}
-	if strings.Contains(dupBody, "data-first-apply") {
-		t.Error("the question of the first application comes back")
-	}
-
-	// POST /jobs/{id}/apply now redirects back to /jobs/{id} without queueing
-	dupSubmitRec := a.do(http.MethodPost, jobApplyPath, url.Values{"cv_id": {cvDocID}}, session, nil)
-	if dupSubmitRec.Code != http.StatusSeeOther || dupSubmitRec.Header().Get("Location") != "/jobs/"+strconv.FormatInt(jobID, 10) {
-		t.Fatalf("duplicate submit redirect = %s, want /jobs/%d", dupSubmitRec.Header().Get("Location"), jobID)
-	}
-
-	// Verify count of applications in DB for this user/job is still exactly 1
-	var appCount int
-	if err := db.InSystemTx(ctx, a.pool, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "SELECT count(*) FROM applications WHERE user_id = $1 AND job_id = $2", maxID, jobID).Scan(&appCount)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if appCount != 1 {
-		t.Fatalf("applications count = %d, want 1", appCount)
-	}
-
-	// 9. Verify Job Detail page now displays "View application" linking to the active application
-	jobDetailRec := a.do(http.MethodGet, "/jobs/"+strconv.FormatInt(jobID, 10), nil, session, nil)
-	if jobDetailRec.Code != http.StatusOK {
-		t.Fatalf("job detail code: %d", jobDetailRec.Code)
-	}
-	jobDetailHTML := jobDetailRec.Body.String()
-	if !strings.Contains(jobDetailHTML, "View application") || !strings.Contains(jobDetailHTML, "/applications/"+appIDStr) {
-		t.Errorf("job detail missing 'View Application' button linking to %s", appIDStr)
+		return tx.QueryRow(ctx, "SELECT count(*) FROM applications WHERE user_id = $1", maxID).Scan(&n)
+	}); err != nil || n != 1 {
+		t.Fatalf("%d applications, want 1 (%v)", n, err)
 	}
 }
 
@@ -911,92 +479,6 @@ func checkNonces(t *testing.T, rec *httptest.ResponseRecorder) {
 }
 
 func withoutNonces(s string) string { return nonceRx.ReplaceAllString(s, `nonce=""`) }
-
-func TestJobListApplyUX(t *testing.T) {
-	a := newApp(t)
-	ctx := t.Context()
-	session := signedIn(t, a)
-
-	ds := discoverystore.New(a.pool)
-	now := time.Now()
-	run, err := ds.StartRun(ctx, []string{}, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []discovery.Posting{
-		{Source: "greenhouse:acme", ExternalID: "form-1", Company: "Acme Cloud", Title: "Go Developer", Location: "Berlin",
-			URL: "https://boards.greenhouse.io/acme/jobs/1", Description: "We build with Go and PostgreSQL."},
-		{Source: "stepstone", ExternalID: "portal-1", Company: "Beispiel AG", Title: "Backend Go Engineer", Location: "Berlin",
-			URL: "https://www.stepstone.de/stellenangebote--1", Description: "We build with Go and PostgreSQL."},
-	} {
-		if _, _, err := ds.Upsert(ctx, run, p, now); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	var maxID uuid.UUID
-	var formID, portalID int64
-	if err := db.InSystemTx(ctx, a.pool, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, "SELECT id FROM users WHERE email = 'max.mustermann@example.com'").Scan(&maxID); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(ctx, "SELECT id FROM jobs WHERE title = 'Go Developer'").Scan(&formID); err != nil {
-			return err
-		}
-		return tx.QueryRow(ctx, "SELECT id FROM jobs WHERE title = 'Backend Go Engineer'").Scan(&portalID)
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	ms := matchingstore.New(a.pool)
-	c := criteria{maxID: {Titles: []string{"Go Developer", "Backend Go Engineer"}, Locations: []string{"Berlin"},
-		Skills: []string{"Go", "PostgreSQL"}, Languages: []matching.Language{{Name: "English", Level: "C1"}}}}
-	if _, err := matching.NewService(c, ms, ms).Run(ctx, nil); err != nil {
-		t.Fatal(err)
-	}
-
-	list := a.do(http.MethodGet, "/jobs?decision=all", nil, session, nil).Body.String()
-	for _, want := range []string{
-		`class="jobs-filters-more"`,
-		`class="job-fill">`,
-		`class="jobs-quick-chip">Fillable<`,
-		`>Apply<`,
-	} {
-		if !strings.Contains(list, want) {
-			t.Errorf("jobs list missing %q", want)
-		}
-	}
-	if strings.Contains(list, `>Queue<`) {
-		t.Error("jobs list still shows Queue jargon")
-	}
-
-	// Filter by mode=form: keeps direct form jobs, drops portal jobs, opens <details>, adds removable chip.
-	onlyForm := a.do(http.MethodGet, "/jobs?decision=all&mode=form", nil, session, nil).Body.String()
-	if !strings.Contains(onlyForm, "Go Developer") || strings.Contains(onlyForm, "Backend Go Engineer") {
-		t.Errorf("mode=form filtering failed:\n%s", onlyForm)
-	}
-	if !strings.Contains(onlyForm, `<details class="jobs-filters-more" open>`) || !strings.Contains(onlyForm, `Filters (1)`) {
-		t.Error("mode=form should open extra filters and show count")
-	}
-
-	// Panel on form job: one primary Apply button + ghost Review answers link.
-	formPanel := a.do(http.MethodGet, "/jobs/"+strconv.FormatInt(formID, 10)+"/panel?job="+strconv.FormatInt(formID, 10), nil, session, nil).Body.String()
-	if !strings.Contains(formPanel, `ui-btn ui-btn-primary`) || !strings.Contains(formPanel, `value="queue"`) ||
-		!strings.Contains(formPanel, "Review answers") {
-		t.Errorf("form panel unexpected:\n%s", formPanel)
-	}
-
-	// Panel on portal job: neutral self-apply notice, secondary Open the posting link, ghost Mark as applied, NO primary button.
-	portalPanel := a.do(http.MethodGet, "/jobs/"+strconv.FormatInt(portalID, 10)+"/panel?job="+strconv.FormatInt(portalID, 10), nil, session, nil).Body.String()
-	for _, want := range []string{"You apply here yourself.", "Open the posting", "ui-btn ui-btn-secondary", "apply-external"} {
-		if !strings.Contains(portalPanel, want) {
-			t.Errorf("portal panel missing %q:\n%s", want, portalPanel)
-		}
-	}
-	if strings.Contains(portalPanel, "ui-btn-primary") {
-		t.Errorf("portal panel should not have a primary green button:\n%s", portalPanel)
-	}
-}
 
 // flashOf returns the one-time message a response leaves for the next page.
 func flashOf(rec *httptest.ResponseRecorder) string {

@@ -18,6 +18,7 @@ type SetupData struct {
 	Step string
 	Form Form
 	CVs  []DocumentRow // cv: files that are uploaded already
+	Read bool // check: the fields come from a CV
 	// check: what else was read
 	Positions, Degrees, Skills int
 	// start
@@ -130,7 +131,11 @@ templ SetupPage(d SetupData) {
 				<progress max={ itoa(len(SetupSteps)) } value={ itoa(d.number()) } aria-hidden="true"></progress>
 			</div>
 			<header class="ui-head-text">
-				<h1>{ T(ctx, "setup."+d.Step) }</h1>
+				if d.Step == "check" && !d.Read {
+					<h1>{ T(ctx, "setup.check.typed") }</h1>
+				} else {
+					<h1>{ T(ctx, "setup."+d.Step) }</h1>
+				}
 				<p class="ui-lead">{ T(ctx, "setup."+d.Step+"_text") }</p>
 			</header>
 			@formNotice(d.Form)
@@ -144,6 +149,13 @@ templ SetupPage(d SetupData) {
 			}
 		</div>
 	}
+}
+
+func knownTitle(ctx context.Context, d SetupData) string {
+	if d.Read {
+		return T(ctx, "setup.check.known")
+	}
+	return T(ctx, "setup.check.filled")
 }
 
 // setupCV goes on as soon as a file is chosen; the button is there for everyone who sends the form themselves.
@@ -187,7 +199,7 @@ templ setupCheck(d SetupData) {
 			}
 		}
 		if len(known) > 0 {
-			@ui.Section(ui.SectionProps{ID: "known", Title: T(ctx, "setup.check.known")}) {
+			@ui.Section(ui.SectionProps{ID: "known", Title: knownTitle(ctx, d)}) {
 				<div class="ui-rows">
 					for _, g := range known {
 						<details class="setup-known" data-known={ g.Key }>
