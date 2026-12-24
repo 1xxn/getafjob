@@ -2,314 +2,434 @@ package views
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
 
-// SaveState is the answer to an autosave: the status line of one form and, for the profile, its new version.
-type SaveState struct {
-	ID      string // profile, or the station's ID
-	State   string // saved, invalid, conflict, error; empty before the first save
-	Text    string
-	Version int64 // > 0: the form's version input is replaced too
+// DocumentRow is one stored file.
+type DocumentRow struct {
+	ID, Name, Kind string // cv, certificate, other
+	Size, Created  string
+	Label          string
+	Language       string
+	Focus          string
+	Import         bool // its text can be read (PDF or DOCX)
 }
 
-// autosave makes a form save itself while the user types (800 ms after the last key) and when a field is left;
-// a newer save replaces one still running.
-func autosave(ctx context.Context, url, id string) templ.Attributes {
-	return HX(ctx, "hx-post", url, "hx-trigger", "input delay:800ms, change", "hx-target", "#save-"+id,
-		"hx-swap", "outerHTML transition:false", "hx-sync", "this:replace")
+// AnswerRow is one answer the autopilot uses again, or a text for cover letters.
+type AnswerRow struct {
+	ID, Question, Answer string
+	Uses                 int    // applications that used it
+	One                  bool   // kept for one application only
+	Letter               bool   // a text for cover letters
+	Language             string // of a cover letter: en, de or empty for any
 }
 
-// Form carries the values and errors of a form; Errors hold translated texts by field name.
-type Form struct {
-	Values  map[string]string
-	Checks  map[string]bool
-	Errors  map[string]string
-	Version string
-	Notice  string
-	Failed  bool // Notice is an error
-}
-
-// input builds the props of a one-line field labelled with profile.field.<name>.
-func input(ctx context.Context, f Form, name, typ, autocomplete string, maxLen int) ui.InputProps {
-	return ui.InputProps{FieldProps: ui.FieldProps{Name: name, Label: T(ctx, "profile.field."+name), Error: f.Errors[name]},
-		Type: typ, Value: f.Values[name], Autocomplete: autocomplete, MaxLength: maxLen}
-}
-
-// area builds the props of a multi-line field with a hint (profile.hint.<name>).
-func area(ctx context.Context, f Form, name string, maxLen int) ui.TextareaProps {
-	return ui.TextareaProps{FieldProps: ui.FieldProps{Name: name, Label: T(ctx, "profile.field."+name),
-		Hint: T(ctx, "profile.hint."+name), Error: f.Errors[name]}, Value: f.Values[name], MaxLength: maxLen}
-}
-
-// tags builds a list field: a textarea with one entry per line that the tags script turns into a one-line input
-// with removable chips. Without JavaScript the textarea stays as it is; the submitted value is the same.
-func tags(ctx context.Context, f Form, name string, maxLen int) ui.TextareaProps {
-	p := area(ctx, f, name, maxLen)
-	p.Rows = 2
-	p.Attrs = templ.Attributes{"data-tags": "", "data-tags-remove": T(ctx, "profile.tags.remove"),
-		"data-tags-added": T(ctx, "profile.tags.added"), "data-tags-removed": T(ctx, "profile.tags.removed")}
-	if name == "locations" {
-		p.Attrs["data-tags-suggest"] = "/places" // place names from the place index (#598)
+func (a AnswerRow) path() string {
+	if a.Letter {
+		return "/texts/" + a.ID
 	}
+	return "/answers/" + a.ID
+}
+
+// ProfileData fills the profile: everything applications are filled in from.
+type ProfileData struct {
+	Name         string
+	Form         Form
+	Missing      []string // facts most forms ask for that are empty, in the order of the page
+	MissingVisa  bool
+	Documents    []DocumentRow
+	Work         []ProfileExperienceRow
+	Education    []ProfileEducationRow
+	Answers      []AnswerRow
+	Placeholders []string // what cover letters may use
+}
+
+func (d ProfileData) cvs() int {
+	n := 0
+	for _, x := range d.Documents {
+		if x.Kind == "cv" {
+			n++
+		}
+	}
+	return n
+}
+
+// answersShown is how many answers stay in view; the rest is folded.
+const answersShown = 12
+
+var profileParts = []string{"documents", "contact", "work", "skills", "stations", "education", "answers"}
+
+var profileInputs = map[string]struct {
+	typ, auto string
+	max       int
+}{"first_name": {"text", "given-name", 200}, "last_name": {"text", "family-name", 200}, "email": {"email", "email", 254}, "phone": {"tel", "tel", 30},
+	"city": {"text", "address-level2", 200}, "country": {"text", "country-name", 200}, "street": {"text", "street-address", 200}, "postal_code": {"text", "postal-code", 12},
+	"linkedin": {"url", "url", 200}, "github": {"url", "url", 200}, "website": {"url", "url", 200}, "pronouns": {"text", "", 200},
+	"current_title": {"text", "organization-title", 200}, "current_employer": {"text", "organization", 200}, "years_total": {"text", "", 200}, "years_relevant": {"text", "", 200},
+	"notice_period": {"text", "", 200}, "earliest_start": {"text", "", 200}, "salary_expectation": {"text", "", 200}, "workplace_preferred": {"text", "", 200},
+	"drivers_license": {"text", "", 200}}
+
+func fact(ctx context.Context, f Form, name string) ui.InputProps {
+	p := profileInputs[name]
+	return input(ctx, f, name, p.typ, p.auto, p.max)
+}
+
+// gap is an empty fact at the top of the page; its field in the sections below keeps the plain id.
+func gap(ctx context.Context, f Form, name string) ui.InputProps {
+	p := fact(ctx, f, name)
+	p.ID = "gap-" + name
 	return p
 }
 
-// check builds a checkbox labelled with profile.field.<name>.
-func check(ctx context.Context, f Form, name string) ui.CheckProps {
-	return ui.CheckProps{Name: name, Label: T(ctx, "profile.field."+name), Checked: f.Checks[name]}
+func sponsorship(ctx context.Context, f Form) ui.SelectProps {
+	return ask(ctx, f, "needs_sponsorship", yesNo(ctx)...)
 }
 
-// tri is a yes/no fact as a select that also says when it was never answered.
-func tri(ctx context.Context, f Form, name string) ui.SelectProps {
-	return ui.SelectProps{FieldProps: ui.FieldProps{Name: name, Label: T(ctx, "profile.field."+name), Error: f.Errors[name]},
-		Options: []ui.Option{{Value: "", Label: T(ctx, "profile.tri.unknown"), Selected: f.Values[name] == ""},
-			{Value: "yes", Label: T(ctx, "profile.tri.yes"), Selected: f.Values[name] == "yes"},
-			{Value: "no", Label: T(ctx, "profile.tri.no"), Selected: f.Values[name] == "no"}}}
-}
-
-// station builds a field of a work or education station; id is the station's, or new-exp / new-edu on the add forms.
-func station(ctx context.Context, name, id, value string, maxLen int) ui.InputProps {
-	p := ui.InputProps{FieldProps: ui.FieldProps{Name: name, Label: T(ctx, "profile.station."+name)}, Value: value,
-		MaxLength: maxLen}
-	if id != "" {
-		p.ID = "f-" + name + "-" + id
+func languageOptions(ctx context.Context, cur string) []ui.Option {
+	var out []ui.Option
+	for _, l := range []string{"", "en", "de"} {
+		out = append(out, ui.Option{Value: l, Label: T(ctx, "documents.language."+or(l, "any")), Selected: cur == l})
 	}
-	return p
+	return out
 }
 
-// stationBullets is the description field of a work station.
-func stationBullets(ctx context.Context, id, value string) ui.TextareaProps {
-	p := ui.TextareaProps{FieldProps: ui.FieldProps{Name: "bullets", Label: T(ctx, "profile.station.bullets"),
-		Hint: T(ctx, "profile.station.bullets_hint")}, Value: value, MaxLength: 5000}
-	if id != "" {
-		p.ID = "f-bullets-" + id
+func kindOptions(ctx context.Context) []ui.Option {
+	var out []ui.Option
+	for _, k := range []string{"cv", "certificate", "other"} {
+		out = append(out, ui.Option{Value: k, Label: T(ctx, "documents.kind."+k)})
 	}
-	return p
+	return out
 }
 
-// stationCurrent is the "still here" checkbox of a station, labelled with profile.station.<labelKey>.
-func stationCurrent(ctx context.Context, id, labelKey string, checked bool) ui.CheckProps {
-	p := ui.CheckProps{Name: "is_current", Label: T(ctx, "profile.station."+labelKey), Checked: checked}
-	if id != "" {
-		p.ID = "f-is_current-" + id
-	}
-	return p
-}
-
-// workplaceSelect is the workplace type of a work station.
-func workplaceSelect(ctx context.Context, id, value string) ui.SelectProps {
-	opts := []ui.Option{{Value: "", Label: "—", Selected: value == ""}}
-	for _, w := range []string{"remote", "hybrid", "onsite"} {
-		opts = append(opts, ui.Option{Value: w, Label: T(ctx, "profile.station.workplace."+w), Selected: value == w})
-	}
-	return ui.SelectProps{FieldProps: ui.FieldProps{ID: "f-workplace-" + id, Name: "workplace_type",
-		Label: T(ctx, "profile.station.workplace_type")}, Options: opts}
-}
-
-templ formNotice(f Form) {
-	if f.Notice != "" {
-		if f.Failed {
-			@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: f.Notice})
-		} else {
-			@ui.Alert(ui.AlertProps{Tone: ui.Success, Text: f.Notice})
-		}
-	}
-}
-
-// ProfileExperienceRow is one work experience entry on the profile page.
-type ProfileExperienceRow struct {
-	ID                 string
-	Company            string
-	Title              string
-	Location           string
-	WorkplaceType      string
-	StartDate          string
-	EndDate            string
-	IsCurrent          bool
-	DescriptionBullets string
-	SortOrder          int
-}
-
-// ProfileEducationRow is one education entry on the profile page.
-type ProfileEducationRow struct {
-	ID           string
-	Institution  string
-	Degree       string
-	FieldOfStudy string
-	StartDate    string
-	EndDate      string
-	IsCurrent    bool
-	Grade        string
-	SortOrder    int
-}
-
-// SaveStateLine is the status of a form that saves itself.
-templ SaveStateLine(st SaveState) {
-	<p id={ "save-" + st.ID } class="save-state" data-save-state={ st.State } role="status" aria-live="polite">
-		if st.State == "saved" {
-			@ui.Icon("check")
-		} else if st.State != "" {
-			@ui.Icon("alert")
-		}
-		<span>{ st.Text }</span>
-	</p>
-	if st.Version > 0 {
-		<input type="hidden" id={ "version-" + st.ID } name="version" value={ strconv.FormatInt(st.Version, 10) } { HX(ctx, "hx-swap-oob", "true")... }/>
-	}
-}
-
-// sortHandle starts a drag of its station; the up and down buttons do the same with the keyboard.
-templ sortHandle() {
-	<span class="st-handle" data-drag-handle aria-hidden="true">
-		@ui.Icon("arrow-up-down")
-	</span>
-}
-
-// stationHead names a station by its two main fields, so the list can be scanned, next to its drag handle.
-templ stationHead(what, where string) {
-	<div class="st-head">
-		if named := nonEmpty(what, where); len(named) > 0 {
-			<h3>{ strings.Join(named, " · ") }</h3>
-		}
-		@sortHandle()
-	</div>
-}
-
-// stationActions are the save state and the move and delete buttons of one station.
-templ stationActions(base, id string) {
-	<div class="actions">
-		@SaveStateLine(SaveState{ID: id})
-		<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-ghost ui-btn-sm" formaction={ templ.SafeURL(base + "/up") }>{ T(ctx, "profile.station.up") }</button>
-		<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-ghost ui-btn-sm" formaction={ templ.SafeURL(base + "/down") }>{ T(ctx, "profile.station.down") }</button>
-		<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-danger ui-btn-sm" formaction={ templ.SafeURL(base + "/delete") }>{ T(ctx, "profile.station.delete") }</button>
-	</div>
-}
-
-templ ProfilePage(name string, h CandidateHead, f Form, experiences []ProfileExperienceRow, educations []ProfileEducationRow) {
-	@candidatePage(T(ctx, "profile.title"), name, h) {
-		<p class="muted">{ T(ctx, "profile.text") }</p>
-		@formNotice(f)
-		if f.Values["focus"] != "" {
-			<span hidden data-focus-field={ f.Values["focus"] }></span>
-		}
-		<form method="post" action="/profile" class="stack" novalidate data-autosave { autosave(ctx, "/profile/autosave", "profile")... }>
-			<input type="hidden" id="version-profile" name="version" value={ f.Version }/>
-			<h2>{ T(ctx, "profile.section.personal") }</h2>
-			<div class="form-grid">
-				@ui.Input(input(ctx, f, "first_name", "text", "given-name", 200))
-				@ui.Input(input(ctx, f, "last_name", "text", "family-name", 200))
-				@ui.Input(input(ctx, f, "email", "email", "email", 254))
-				@ui.Input(input(ctx, f, "phone", "tel", "tel", 30))
-				@ui.Input(input(ctx, f, "street", "text", "street-address", 200))
-				@ui.Input(input(ctx, f, "postal_code", "text", "postal-code", 12))
-				@ui.Input(input(ctx, f, "city", "text", "address-level2", 200))
-				@ui.Input(input(ctx, f, "country", "text", "country-name", 200))
-				@ui.Input(input(ctx, f, "linkedin", "url", "url", 200))
-				@ui.Input(input(ctx, f, "github", "url", "url", 200))
-				@ui.Input(input(ctx, f, "website", "url", "url", 200))
-				@ui.Input(input(ctx, f, "pronouns", "text", "", 200))
-			</div>
-			<h2 class="form-section">{ T(ctx, "profile.section.work") }</h2>
-			<div class="form-grid">
-				@ui.Input(input(ctx, f, "current_title", "text", "organization-title", 200))
-				@ui.Input(input(ctx, f, "current_employer", "text", "organization", 200))
-				@ui.Input(input(ctx, f, "years_total", "text", "", 200))
-				@ui.Input(input(ctx, f, "years_relevant", "text", "", 200))
-				@ui.Input(input(ctx, f, "notice_period", "text", "", 200))
-				@ui.Input(input(ctx, f, "earliest_start", "text", "", 200))
-				@ui.Input(input(ctx, f, "salary_expectation", "text", "", 200))
-				@ui.Input(input(ctx, f, "workplace_preferred", "text", "", 200))
-				@ui.Input(input(ctx, f, "drivers_license", "text", "", 200))
-			</div>
-			<div class="form-grid">
-				@ui.Select(tri(ctx, f, "work_authorized_eu"))
-				@ui.Select(tri(ctx, f, "needs_sponsorship"))
-				@ui.Select(tri(ctx, f, "willing_to_relocate"))
-			</div>
-			<h2 class="form-section">{ T(ctx, "profile.section.about") }</h2>
-			@ui.Textarea(area(ctx, f, "summary", 5000))
-			@ui.Textarea(tags(ctx, f, "skills", 12000))
-			@ui.Textarea(tags(ctx, f, "languages", 3000))
-			@ui.Textarea(tags(ctx, f, "certifications", 12000))
-			@StickyBar() {
-				@SaveStateLine(SaveState{ID: "profile", Text: T(ctx, "profile.autosave.hint")})
+templ ProfilePage(d ProfileData) {
+	{{ f := d.Form }}
+	@Layout(Page{Title: T(ctx, "nav.profile"), UserName: d.Name, Width: WidthForm}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "nav.profile"), Lead: T(ctx, "profile.lead")})
+		<nav class="profile-nav" aria-label={ T(ctx, "profile.parts") }>
+			for _, p := range profileParts {
+				<a href={ templ.SafeURL("#" + p) }>{ T(ctx, "profile.section."+p) }</a>
 			}
-		</form>
-		<h2 class="form-section" id="stations">{ T(ctx, "profile.section.experience") }</h2>
-		<div class="st-group" data-sortable>
-			<form method="post" action="/profile/experiences/order" data-sort-form hidden { HX(ctx)... }></form>
-			<ol class="st-list">
-				for _, exp := range experiences {
-					<li class="st-item" data-sort-item data-id={ exp.ID }>
-						<form method="post" action={ templ.SafeURL("/profile/experiences/" + exp.ID) } class="stack form-section" novalidate data-autosave { autosave(ctx, "/profile/experiences/"+exp.ID+"/autosave", exp.ID)... }>
-							@stationHead(exp.Title, exp.Company)
-							<div class="form-grid">
-								@ui.Input(station(ctx, "title", exp.ID, exp.Title, 200))
-								@ui.Input(station(ctx, "company", exp.ID, exp.Company, 200))
-								@ui.Input(station(ctx, "location", exp.ID, exp.Location, 200))
-								@ui.Select(workplaceSelect(ctx, exp.ID, exp.WorkplaceType))
-								@ui.Input(station(ctx, "start_date", exp.ID, exp.StartDate, 30))
-								@ui.Input(station(ctx, "end_date", exp.ID, exp.EndDate, 30))
-							</div>
-							@ui.Checkbox(stationCurrent(ctx, exp.ID, "is_current", exp.IsCurrent))
-							@ui.Textarea(stationBullets(ctx, exp.ID, exp.DescriptionBullets))
-							@stationActions("/profile/experiences/"+exp.ID, exp.ID)
-						</form>
-					</li>
+		</nav>
+		<div data-guard-unsaved data-t-unsaved={ T(ctx, "cand.unsaved") }>
+			@formNotice(f)
+			if len(d.Missing) > 0 || d.MissingVisa {
+				@profileGaps(d)
+			}
+			@profileDocuments(d)
+			<form method="post" action="/profile" class="profile-form" novalidate data-autosave { autosave(ctx, "/profile/autosave", "profile")... }>
+				<input type="hidden" id="version-profile" name="version" value={ f.Version }/>
+				@ui.Section(ui.SectionProps{ID: "contact", Title: T(ctx, "profile.section.contact")}) {
+					<div class="grid-2">
+						for _, n := range []string{"first_name", "last_name", "email", "phone", "street", "postal_code", "city", "country", "linkedin", "github", "website", "pronouns"} {
+							@ui.Input(fact(ctx, f, n))
+						}
+					</div>
 				}
-			</ol>
+				@ui.Section(ui.SectionProps{ID: "work", Title: T(ctx, "profile.section.work"), Href: "/autopilot#alone", Link: T(ctx, "profile.more_answers")}) {
+					<div class="grid-2">
+						for _, n := range []string{"notice_period", "earliest_start", "salary_expectation", "years_total", "years_relevant", "current_title", "current_employer", "workplace_preferred", "drivers_license"} {
+							@ui.Input(fact(ctx, f, n))
+						}
+						@ui.Select(sponsorship(ctx, f))
+					</div>
+				}
+				@ui.Section(ui.SectionProps{ID: "skills", Title: T(ctx, "profile.section.skills")}) {
+					<div class="stack">
+						@ui.Textarea(tags(ctx, f, "skills", 12000))
+						@ui.Textarea(tags(ctx, f, "languages", 3000))
+						@ui.Textarea(tags(ctx, f, "certifications", 12000))
+						@ui.Textarea(area(ctx, f, "summary", 5000))
+					</div>
+				}
+				<div class="profile-saved">
+					@SaveStateLine(SaveState{ID: "profile", Text: T(ctx, "profile.autosave.hint")})
+				</div>
+				<noscript>
+					@saveButton()
+				</noscript>
+			</form>
+			@ui.Section(ui.SectionProps{ID: "stations", Title: T(ctx, "profile.section.stations")}) {
+				<ul class="ui-rows folds">
+					for i, x := range d.Work {
+						<li data-station={ x.ID }>
+							<details open?={ f.Values["open"] == x.ID }>
+								<summary>
+									<span class="ui-row-title">{ or(strings.Join(nonEmpty(x.Title, x.Company), ", "), T(ctx, "profile.station.empty")) }</span>
+									<span class="ui-row-meta">{ span(ctx, x.StartDate, x.EndDate, x.IsCurrent) }</span>
+								</summary>
+								@workForm(x, "/profile/experiences/"+x.ID, i > 0, i < len(d.Work)-1)
+							</details>
+						</li>
+					}
+				</ul>
+				<details class="folds-add">
+					<summary class="ui-btn ui-btn-secondary ui-btn-sm">{ T(ctx, "profile.station.add_experience") }</summary>
+					@workForm(ProfileExperienceRow{}, "/profile/experiences", false, false)
+				</details>
+			}
+			@ui.Section(ui.SectionProps{ID: "education", Title: T(ctx, "profile.section.education")}) {
+				<ul class="ui-rows folds">
+					for i, x := range d.Education {
+						<li data-station={ x.ID }>
+							<details open?={ f.Values["open"] == x.ID }>
+								<summary>
+									<span class="ui-row-title">{ or(strings.Join(nonEmpty(x.Degree, x.Institution), ", "), T(ctx, "profile.station.empty")) }</span>
+									<span class="ui-row-meta">{ span(ctx, x.StartDate, x.EndDate, x.IsCurrent) }</span>
+								</summary>
+								@educationForm(x, "/profile/educations/"+x.ID, i > 0, i < len(d.Education)-1)
+							</details>
+						</li>
+					}
+				</ul>
+				<details class="folds-add">
+					<summary class="ui-btn ui-btn-secondary ui-btn-sm">{ T(ctx, "profile.station.add_education") }</summary>
+					@educationForm(ProfileEducationRow{}, "/profile/educations", false, false)
+				</details>
+			}
+			@profileAnswers(d)
 		</div>
-		<form { HX(ctx, "hx-replace-url", "/profile")... } method="post" data-dirty-guard action="/profile/experiences" class="stack" novalidate>
-			<h3>{ T(ctx, "profile.station.add_experience") }</h3>
-			<div class="form-grid">
-				@ui.Input(station(ctx, "title", "new-exp", "", 200))
-				@ui.Input(station(ctx, "company", "new-exp", "", 200))
-				@ui.Input(station(ctx, "location", "new-exp", "", 200))
-				@ui.Select(workplaceSelect(ctx, "new", ""))
-				@ui.Input(station(ctx, "start_date", "new-exp", "", 30))
-				@ui.Input(station(ctx, "end_date", "new-exp", "", 30))
+	}
+}
+
+// span is when a position or degree was, for the closed row.
+func span(ctx context.Context, start, end string, current bool) string {
+	if current {
+		end = T(ctx, "profile.station.present")
+	}
+	switch {
+	case start != "" && end != "":
+		return T(ctx, "jobs.salary_range", "from", start, "to", end)
+	default:
+		return start + end
+	}
+}
+
+// profileGaps asks for the facts most forms want and the profile lacks, where the page starts.
+templ profileGaps(d ProfileData) {
+	@ui.Section(ui.SectionProps{ID: "missing", Title: T(ctx, "setup.check.gaps"), Text: T(ctx, "profile.missing_text")}) {
+		<form method="post" action="/profile/facts" class="need stack" novalidate data-gaps>
+			if d.MissingVisa {
+				<input type="hidden" name="visa" value="1"/>
+				@visaFree(d.Form)
+			}
+			if len(d.Missing) > 0 {
+				<div class="grid-2">
+					for _, n := range d.Missing {
+						@ui.Input(gap(ctx, d.Form, n))
+					}
+				</div>
+			}
+			<div>
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "profile.save"), Type: "submit", Variant: "primary"})
 			</div>
-			@ui.Checkbox(stationCurrent(ctx, "new-exp", "is_current", false))
-			@ui.Textarea(stationBullets(ctx, "new-exp", ""))
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "profile.station.add_experience"), Variant: "primary", Type: "submit"})
-		</form>
-		<h2 class="form-section">{ T(ctx, "profile.section.education") }</h2>
-		<div class="st-group" data-sortable>
-			<form method="post" action="/profile/educations/order" data-sort-form hidden { HX(ctx)... }></form>
-			<ol class="st-list">
-				for _, edu := range educations {
-					<li class="st-item" data-sort-item data-id={ edu.ID }>
-						<form method="post" action={ templ.SafeURL("/profile/educations/" + edu.ID) } class="stack form-section" novalidate data-autosave { autosave(ctx, "/profile/educations/"+edu.ID+"/autosave", edu.ID)... }>
-							@stationHead(edu.Degree, edu.Institution)
-							<div class="form-grid">
-								@ui.Input(station(ctx, "degree", edu.ID, edu.Degree, 200))
-								@ui.Input(station(ctx, "institution", edu.ID, edu.Institution, 200))
-								@ui.Input(station(ctx, "field_of_study", edu.ID, edu.FieldOfStudy, 200))
-								@ui.Input(station(ctx, "start_date", edu.ID, edu.StartDate, 30))
-								@ui.Input(station(ctx, "end_date", edu.ID, edu.EndDate, 30))
-							</div>
-							@ui.Checkbox(stationCurrent(ctx, edu.ID, "is_current_edu", edu.IsCurrent))
-							@ui.Input(station(ctx, "grade", edu.ID, edu.Grade, 50))
-							@stationActions("/profile/educations/"+edu.ID, edu.ID)
-						</form>
-					</li>
-				}
-			</ol>
-		</div>
-		<form { HX(ctx, "hx-replace-url", "/profile")... } method="post" data-dirty-guard action="/profile/educations" class="stack" novalidate>
-			<h3>{ T(ctx, "profile.station.add_education") }</h3>
-			@ui.Input(station(ctx, "degree", "new-edu", "", 200))
-			@ui.Input(station(ctx, "institution", "new-edu", "", 200))
-			@ui.Input(station(ctx, "field_of_study", "new-edu", "", 200))
-			@ui.Input(station(ctx, "start_date", "new-edu", "", 30))
-			@ui.Input(station(ctx, "end_date", "new-edu", "", 30))
-			@ui.Checkbox(stationCurrent(ctx, "new-edu", "is_current_edu", false))
-			@ui.Input(station(ctx, "grade", "new-edu", "", 50))
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "profile.station.add_education"), Variant: "primary", Type: "submit"})
 		</form>
 	}
+}
+
+templ profileDocuments(d ProfileData) {
+	@ui.Section(ui.SectionProps{ID: "documents", Title: T(ctx, "profile.section.documents"), Text: T(ctx, "documents.text")}) {
+		if len(d.Documents) > 0 {
+			<ul class="ui-rows">
+				for _, x := range d.Documents {
+					<li class="ui-row" data-doc={ x.ID } data-kind={ x.Kind }>
+						<div class="ui-row-main">
+							<a href={ templ.URL("/documents/" + x.ID) } class="ui-row-title" { HX(ctx, "hx-boost", "false")... }>{ or(x.Label, x.Name) }</a>
+							<span class="ui-dots">
+								<span>{ T(ctx, "documents.kind."+x.Kind) }</span>
+								if x.Language != "" {
+									<span>{ T(ctx, "documents.language."+x.Language) }</span>
+								}
+								<span>{ x.Size }</span>
+								<span>{ x.Created }</span>
+							</span>
+						</div>
+						<div class="ui-row-end">
+							if x.Import && x.Kind == "cv" {
+								<form method="post" action={ templ.URL("/documents/" + x.ID + "/read") }>
+									@ui.Button(ui.ButtonProps{Label: T(ctx, "documents.read"), Type: "submit", Variant: "ghost", Size: "sm"})
+								</form>
+							}
+							<form method="post" action={ templ.URL("/documents/" + x.ID + "/delete") } data-confirm={ T(ctx, "documents.delete_confirm", "name", x.Name) }>
+								@ui.IconButton(ui.IconButtonProps{Icon: "trash", Label: T(ctx, "documents.delete_named", "name", x.Name), Type: "submit"})
+							</form>
+						</div>
+						if x.Kind == "cv" && d.cvs() > 1 {
+							<details class="doc-variant">
+								<summary class="ui-note">{ T(ctx, "documents.variant") }</summary>
+								<form method="post" action={ templ.URL("/documents/" + x.ID + "/variant") } class="stack" data-dirty-guard>
+									<p class="ui-note">{ T(ctx, "documents.variant_text") }</p>
+									<div class="grid-2">
+										@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "f-label-" + x.ID, Name: "label", Label: T(ctx, "documents.label")}, Value: x.Label, MaxLength: 100})
+										@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{ID: "f-language-" + x.ID, Name: "language", Label: T(ctx, "documents.language")}, Options: languageOptions(ctx, x.Language)})
+									</div>
+									@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "f-focus-" + x.ID, Name: "focus", Label: T(ctx, "documents.focus"), Hint: T(ctx, "documents.focus_hint")}, Value: x.Focus, MaxLength: 2000})
+									<div>
+										@ui.Button(ui.ButtonProps{Label: T(ctx, "profile.save"), Type: "submit", Size: "sm"})
+									</div>
+								</form>
+							</details>
+						}
+					</li>
+				}
+			</ul>
+		}
+		<form method="post" action="/documents" enctype="multipart/form-data" class="doc-upload" data-autosubmit { HX(ctx, "hx-boost", "false")... }>
+			@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{ID: "f-kind", Name: "kind", Label: T(ctx, "documents.kind")}, Options: kindOptions(ctx)})
+			@ui.FileInput(ui.FileProps{FieldProps: ui.FieldProps{Name: "file", Label: T(ctx, "documents.file"), Hint: T(ctx, "documents.file_hint"), Required: true},
+				Accept: ".pdf,.docx,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg", Choose: T(ctx, "file.choose"), Empty: T(ctx, "file.none")})
+			<noscript>
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "documents.upload"), Type: "submit"})
+			</noscript>
+		</form>
+	}
+}
+
+// stationSteps end the form of a position or degree: stored ones save themselves, move and go.
+templ stationSteps(id, action string, up, down bool) {
+	if id == "" {
+		<div>
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "profile.save"), Type: "submit", Variant: "primary"})
+		</div>
+	} else {
+		<div class="actions">
+			@SaveStateLine(SaveState{ID: id})
+			if up {
+				<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-ghost ui-btn-sm" formaction={ templ.SafeURL(action + "/up") }>{ T(ctx, "profile.station.up") }</button>
+			}
+			if down {
+				<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-ghost ui-btn-sm" formaction={ templ.SafeURL(action + "/down") }>{ T(ctx, "profile.station.down") }</button>
+			}
+			<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-ghost ui-btn-sm" formaction={ templ.SafeURL(action + "/delete") } data-confirm={ T(ctx, "profile.station.delete_confirm") }>{ T(ctx, "profile.station.delete") }</button>
+		</div>
+	}
+}
+
+func stationSave(ctx context.Context, id, action string) templ.Attributes {
+	if id == "" {
+		return nil
+	}
+	a := autosave(ctx, action+"/autosave", id)
+	a["data-autosave"] = ""
+	return a
+}
+
+templ workForm(x ProfileExperienceRow, action string, up, down bool) {
+	{{ id := or(x.ID, "new-exp") }}
+	<form method="post" action={ templ.SafeURL(action) } class="stack" novalidate { stationSave(ctx, x.ID, action)... }>
+		<div class="grid-2">
+			@ui.Input(station(ctx, "title", id, x.Title, 200))
+			@ui.Input(station(ctx, "company", id, x.Company, 200))
+			@ui.Input(station(ctx, "location", id, x.Location, 200))
+			@ui.Select(workplaceSelect(ctx, id, x.WorkplaceType))
+			@ui.Input(station(ctx, "start_date", id, x.StartDate, 30))
+			@ui.Input(station(ctx, "end_date", id, x.EndDate, 30))
+		</div>
+		@ui.Checkbox(stationCurrent(ctx, id, "is_current", x.IsCurrent))
+		@ui.Textarea(stationBullets(ctx, id, x.DescriptionBullets))
+		@stationSteps(x.ID, action, up, down)
+	</form>
+}
+
+templ educationForm(x ProfileEducationRow, action string, up, down bool) {
+	{{ id := or(x.ID, "new-edu") }}
+	<form method="post" action={ templ.SafeURL(action) } class="stack" novalidate { stationSave(ctx, x.ID, action)... }>
+		<div class="grid-2">
+			@ui.Input(station(ctx, "degree", id, x.Degree, 200))
+			@ui.Input(station(ctx, "institution", id, x.Institution, 200))
+			@ui.Input(station(ctx, "field_of_study", id, x.FieldOfStudy, 200))
+			@ui.Input(station(ctx, "grade", id, x.Grade, 50))
+			@ui.Input(station(ctx, "start_date", id, x.StartDate, 30))
+			@ui.Input(station(ctx, "end_date", id, x.EndDate, 30))
+		</div>
+		@ui.Checkbox(stationCurrent(ctx, id, "is_current_edu", x.IsCurrent))
+		@stationSteps(x.ID, action, up, down)
+	</form>
+}
+
+// profileAnswers are the answers forms get again and the texts for cover letters.
+templ profileAnswers(d ProfileData) {
+	{{ shown := min(len(d.Answers), answersShown) }}
+	@ui.Section(ui.SectionProps{ID: "answers", Title: T(ctx, "profile.section.answers"), Count: len(d.Answers), Text: T(ctx, "answers.text")}) {
+		if len(d.Answers) > 0 {
+			<ul class="ui-rows folds">
+				for _, a := range d.Answers[:shown] {
+					@answerRow(a)
+				}
+			</ul>
+		}
+		if len(d.Answers) > shown {
+			<details class="ap-more answers-more">
+				<summary>{ T(ctx, "answers.more", "n", len(d.Answers)-shown) }</summary>
+				<ul class="ui-rows folds">
+					for _, a := range d.Answers[shown:] {
+						@answerRow(a)
+					}
+				</ul>
+			</details>
+		}
+		<div class="actions folds-add">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "answers.add"), Size: "sm", Attrs: ui.OpenDialog("dlg-answer")})
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "texts.add"), Size: "sm", Attrs: ui.OpenDialog("dlg-text")})
+		</div>
+		@ui.Dialog(ui.DialogProps{ID: "dlg-answer", Title: T(ctx, "answers.add"), CloseLabel: T(ctx, "shell.close")}) {
+			@answerForm(AnswerRow{}, "/answers", nil)
+		}
+		@ui.Dialog(ui.DialogProps{ID: "dlg-text", Title: T(ctx, "texts.add"), CloseLabel: T(ctx, "shell.close")}) {
+			@answerForm(AnswerRow{Letter: true, Question: T(ctx, "texts.name")}, "/texts", d.Placeholders)
+		}
+	}
+}
+
+templ answerRow(a AnswerRow) {
+	<li id={ "answer-" + a.ID } data-answer={ a.ID }>
+		<details>
+			<summary>
+				<span class="ui-row-title">{ questionText(a.Question) }</span>
+				<span class="ui-row-meta answer-preview">{ a.Answer }</span>
+				if a.Uses > 0 {
+					<span class="ui-row-meta">{ T(ctx, "answers.uses", "n", a.Uses) }</span>
+				} else if a.One {
+					<span class="ui-row-meta">{ T(ctx, "answers.one") }</span>
+				}
+			</summary>
+			@answerForm(a, a.path(), nil)
+		</details>
+	</li>
+}
+
+templ answerForm(a AnswerRow, action string, placeholders []string) {
+	{{ id := or(a.ID, or(action[1:], "new")) }}
+	<form method="post" action={ templ.URL(action) } class="stack" data-dirty-guard>
+		if a.Letter {
+			<input type="hidden" name="name" value={ a.Question }/>
+			@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{ID: "f-language-" + id, Name: "language", Label: T(ctx, "documents.language")}, Options: languageOptions(ctx, a.Language)})
+			@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "f-body-" + id, Name: "body", Label: T(ctx, "texts.body")}, Value: a.Answer, Rows: 8, MaxLength: 20000})
+			if len(placeholders) > 0 {
+				<p class="ui-note">
+					{ T(ctx, "texts.placeholders") }
+					for _, ph := range placeholders {
+						{ " " }<code>{ "{" + ph + "}" }</code>
+					}
+				</p>
+			}
+		} else {
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "f-question-" + id, Name: "question", Label: T(ctx, "answers.question"), Hint: questionNote(ctx, a)}, Value: a.Question, MaxLength: 300})
+			@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "f-answer-" + id, Name: "answer", Label: T(ctx, "answers.answer")}, Value: a.Answer, MaxLength: 5000})
+		}
+		<div class="actions">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "profile.save"), Type: "submit", Variant: "primary"})
+			if a.ID != "" {
+				<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-ghost" formaction={ templ.URL(action + "/delete") } data-confirm={ T(ctx, "answers.delete_confirm") }>{ T(ctx, "passkey.remove") }</button>
+			}
+		</div>
+	</form>
+}
+
+func questionNote(ctx context.Context, a AnswerRow) string {
+	if a.ID != "" {
+		return ""
+	}
+	return T(ctx, "answers.question_hint")
 }

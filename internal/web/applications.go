@@ -394,7 +394,9 @@ func (s *Server) appRelease(r *http.Request, u *identity.User, id uuid.UUID) err
 }
 
 // appStop stops the work on an application; the user may start it again.
-func (s *Server) appStop(r *http.Request, u *identity.User, id uuid.UUID) error { return s.stopRun(r.Context(), u, id) }
+func (s *Server) appStop(r *http.Request, u *identity.User, id uuid.UUID) error {
+	return s.stopRun(r.Context(), u, id)
+}
 
 func (s *Server) stopRun(ctx context.Context, u *identity.User, id uuid.UUID) error {
 	_, err := s.Apps.Fire(ctx, u.ID, id, application.EvPark, application.ActorUser, map[string]any{"reason": "parked by user"})
