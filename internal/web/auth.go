@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/1xxn/getafjob/internal/identity"
+	"github.com/1xxn/getafjob/internal/preview"
 	"github.com/1xxn/getafjob/internal/web/views"
 )
 
@@ -117,7 +118,7 @@ func (s *Server) inviteForm(w http.ResponseWriter, r *http.Request, u *identity.
 	name := ""
 	if s.Public.Preview != nil {
 		cv := previewToken(r)
-		if t := inv.VisitorCV(token); t != "" { // the link was opened in another browser than the one with the CV
+		if t := preview.Unwrap(inv.CV, token); t != "" { // the link was opened in another browser than the one with the CV
 			setPreview(w, t)
 			cv = t
 		}

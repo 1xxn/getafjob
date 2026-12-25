@@ -164,7 +164,7 @@ func (s *Server) signUpSubmit(w http.ResponseWriter, r *http.Request, u *identit
 		// The link carries the key to the CV only to the address in that CV: a mistyped one must not get it.
 		if t := previewToken(r); t != "" && s.Public.Preview != nil {
 			if v, verr := s.Public.Preview.View(ctx, t); verr == nil && strings.EqualFold(v.Email, email) {
-				req.CV = t
+				req.CV = func(inv identity.Token) ([]byte, error) { return preview.Wrap(t, string(inv)) }
 			}
 		}
 		err = s.Identity.SignUp(ctx, req)

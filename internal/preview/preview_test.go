@@ -128,3 +128,17 @@ func TestPreview(t *testing.T) {
 		}
 	}
 }
+
+func TestWrap(t *testing.T) {
+	invitation, other := strings.Repeat("a", 43), strings.Repeat("b", 43)
+	sealed, err := preview.Wrap("token", invitation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := preview.Unwrap(sealed, invitation); got != "token" {
+		t.Errorf("got %q", got)
+	}
+	if preview.Unwrap(sealed, other) != "" || preview.Unwrap(nil, invitation) != "" {
+		t.Error("opened without the invitation")
+	}
+}
