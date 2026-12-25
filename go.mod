@@ -19,7 +19,7 @@ require (
 	blitiri.com.ar/go/spf v1.6.0
 	connectrpc.com/connect/v2 v2.2.0
 	github.com/a-h/templ v0.3.1118
-	github.com/anthropics/anthropic-sdk-go/v2 v2.24.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0
 	github.com/coder/websocket v1.8.17
 	github.com/emersion/go-message v0.18.2
 	github.com/emersion/go-msgauth v0.7.2
