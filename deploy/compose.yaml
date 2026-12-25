@@ -38,7 +38,7 @@ x-app-env: &app-env
 
 services:
   postgres:
-    image: postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     environment:
       POSTGRES_USER: getafjob
       POSTGRES_DB: getafjob
@@ -336,7 +336,7 @@ services:
 
   # Mails the alerts of alerts.yaml. It reaches the mail server directly, so an alert does not depend on the egress proxy.
   alertmanager:
-    image: prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
     profiles: [observability]
     read_only: true
     cap_drop: [ALL]
