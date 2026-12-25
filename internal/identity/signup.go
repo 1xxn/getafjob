@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/1xxn/getafjob/internal/platform/crypto"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
 )
 
@@ -36,7 +35,8 @@ var throwaway = []string{"10minutemail.com", "guerrillamail.com", "guerrillamail
 type SignUpRequest struct {
 	Email  string
 	Locale i18n.Locale
-	CV     string // key to the CV they uploaded before, for the link; empty: none
+	// CV seals the key to the CV they uploaded before under the token of the invitation; nil: none.
+	CV     func(Token) ([]byte, error)
 	Client string // address of the client, stored only as a hash and for signUpWindow
 }
 
@@ -83,36 +83,6 @@ func (s *Service) signUpAddress(ctx context.Context, r SignUpRequest) (email str
 	return email, ok, err
 }
 
-// cvBox seals the key to a visitor's CV under the token of their invitation, of which only the hash is stored.
-func cvBox(token Token) (*crypto.Box, error) { return crypto.NewBox([]byte(token), "invitation-cv") }
-
-func sealCV(token Token, key string) ([]byte, error) {
-	if key == "" {
-		return nil, nil
-	}
-	b, err := cvBox(token)
-	if err != nil {
-		return nil, err
-	}
-	return b.Seal("cv", []byte(key))
-}
-
-// VisitorCV is the key to the CV the invited person dropped before they signed up; empty: none.
-func (inv Invitation) VisitorCV(token string) string {
-	if len(inv.CV) == 0 {
-		return ""
-	}
-	b, err := cvBox(Token(token))
-	if err != nil {
-		return ""
-	}
-	key, err := b.Open("cv", inv.CV)
-	if err != nil {
-		return ""
-	}
-	return string(key)
-}
-
 // SignUp mails a link that creates the account; the link proves the address. The answer is the same whether the
 // address has an account already (it then gets a sign-in link), and above the limits nothing is sent. Only an
 // address that cannot be used is an error.
@@ -132,9 +102,11 @@ func (s *Service) SignUp(ctx context.Context, r SignUpRequest) error {
 	token, hash := NewToken()
 	expires := s.now().Add(SignUpTTL)
 	audit := AuditEvent{Actor: "user", Code: "identity.signup_requested"}
-	cv, err := sealCV(token, r.CV)
-	if err != nil {
-		return err
+	var cv []byte
+	if r.CV != nil {
+		if cv, err = r.CV(token); err != nil {
+			return err
+		}
 	}
 	if err := s.store.CreateInvitation(ctx, NewInvitation{Email: email, Role: RoleUser, Hash: hash, ExpiresAt: expires, CV: cv}, audit); err != nil {
 		return err

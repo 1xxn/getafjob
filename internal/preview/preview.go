@@ -153,6 +153,32 @@ func openToken(token string) (id []byte, box *crypto.Box, err error) {
 	return sum[:], box, err
 }
 
+// Wrap seals the visitor's token under another secret, the token of their invitation, so that the invitation alone
+// opens the CV on any device. What is stored opens nothing: of both tokens only hashes are kept.
+func Wrap(token, secret string) ([]byte, error) {
+	b, err := crypto.NewBox([]byte(secret), "invitation-cv")
+	if err != nil {
+		return nil, err
+	}
+	return b.Seal("cv", []byte(token))
+}
+
+// Unwrap returns the token Wrap sealed; empty: none, or another secret.
+func Unwrap(sealed []byte, secret string) string {
+	if len(sealed) == 0 {
+		return ""
+	}
+	b, err := crypto.NewBox([]byte(secret), "invitation-cv")
+	if err != nil {
+		return ""
+	}
+	token, err := b.Open("cv", sealed)
+	if err != nil {
+		return ""
+	}
+	return string(token)
+}
+
 // slot waits for its turn: reading a file and comparing postings cost far more than any other page.
 func (s *Service) slot(ctx context.Context) (done func(), err error) {
 	ctx, cancel := context.WithTimeout(ctx, patience)
