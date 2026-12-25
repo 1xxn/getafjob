@@ -318,7 +318,7 @@ func (s *Server) page(h func(http.ResponseWriter, *http.Request, *identity.User)
 		ctx = templ.WithNonce(ctx, httpx.Nonce(ctx))
 		r = r.WithContext(ctx)
 		maint := s.maintenanceState(ctx)
-		if s.blockedForMaintenance(w, r, u, maint) { //nolint:contextcheck // r carries the page context
+		if s.blockedForMaintenance(w, r, u, maint) {
 			return
 		}
 		sh := s.shell(w, r, u)

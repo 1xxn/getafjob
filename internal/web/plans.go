@@ -123,7 +123,7 @@ func (s *Server) orderPage(w http.ResponseWriter, r *http.Request, u *identity.U
 // orderSubmit is the press of the order button.
 func (s *Server) orderSubmit(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	ctx := r.Context()
-	again := func(status int, change func(*views.OrderData)) { //nolint:contextcheck // templ hands the context to every part
+	again := func(status int, change func(*views.OrderData)) {
 		if d, ok := s.order(w, r, u); ok {
 			change(&d)
 			s.render(w, r, status, views.OrderPage(d))

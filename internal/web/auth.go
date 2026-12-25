@@ -117,7 +117,7 @@ func (s *Server) inviteForm(w http.ResponseWriter, r *http.Request, u *identity.
 	name := ""
 	if s.Public.Preview != nil {
 		cv := previewToken(r)
-		if t := r.URL.Query().Get("cv"); t != "" { // the link was opened in another browser than the one with the CV
+		if t := inv.VisitorCV(token); t != "" { // the link was opened in another browser than the one with the CV
 			setPreview(w, t)
 			cv = t
 		}

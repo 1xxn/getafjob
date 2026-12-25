@@ -66,20 +66,20 @@ func name(r *http.Request, pattern string) {
 
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
+	status *int
 	wrote  bool
 }
 
 func (w *statusRecorder) WriteHeader(code int) {
 	if !w.wrote {
-		w.status, w.wrote = code, true
+		*w.status, w.wrote = code, true
 	}
 	w.ResponseWriter.WriteHeader(code)
 }
 
 func (w *statusRecorder) Write(b []byte) (int, error) {
 	if !w.wrote {
-		w.status, w.wrote = http.StatusOK, true
+		*w.status, w.wrote = http.StatusOK, true
 	}
 	return w.ResponseWriter.Write(b)
 }
@@ -98,14 +98,14 @@ func RequestLog(next http.Handler, logger *slog.Logger) http.Handler {
 		slot := &routeSlot{}
 		ctx := context.WithValue(r.Context(), routeKey{}, slot)
 		r = r.WithContext(ctx)
-		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		next.ServeHTTP(rec, r)
+		status := http.StatusOK
+		next.ServeHTTP(&statusRecorder{ResponseWriter: w, status: &status}, r)
 		route := cmp.Or(slot.pattern, r.Pattern, r.Method)
 		level := slog.LevelInfo
 		if p := r.URL.Path; p == "/healthz" || p == "/readyz" || strings.HasPrefix(p, "/static/") {
 			level = slog.LevelDebug
 		}
-		logger.Log(ctx, level, "http request", "route", route, "status", rec.status,
+		logger.Log(ctx, level, "http request", "route", route, "status", status,
 			"duration", time.Since(start).Round(time.Microsecond))
 	})
 }

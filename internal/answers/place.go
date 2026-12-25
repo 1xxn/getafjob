@@ -522,7 +522,7 @@ func livingPlace(p *person, r *reading) (*Answer, bool) {
 		v, ok := r.yesNo(false, false) // "Have you lived in the UK for the last five years?"
 		return derived(v, ok, "fact:personal.country")
 	}
-	if !whereRx.MatchString(r.ask) && !(has(r.ask, `\bstate of residence\b`) && r.q.Choice()) || notHomeRx.MatchString(r.ask) {
+	if !whereRx.MatchString(r.ask) && (!has(r.ask, `\bstate of residence\b`) || !r.q.Choice()) || notHomeRx.MatchString(r.ask) {
 		return nil, false
 	}
 	if m := match(`\bwhere in (\w+)\b`).FindStringSubmatch(r.ask); m != nil && r.free() {

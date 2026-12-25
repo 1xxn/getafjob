@@ -474,7 +474,7 @@ func (d *draft) lead(station, i, before int, justNamed bool) lead {
 	at := d.say("at "+employer, prose.Bei(employer))
 	switch {
 	case i > 0 && station == before:
-		if d.pick("same", 2) == 0 && !(station == 0 && justNamed) {
+		if d.pick("same", 2) == 0 && (station != 0 || !justNamed) {
 			return lead{front: d.say("in the same role", "dort")}
 		}
 		return lead{front: d.say("", "außerdem"), also: d.lang == prose.English}

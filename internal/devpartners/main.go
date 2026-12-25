@@ -23,6 +23,7 @@ func main() {
 	stripePublic := flag.String("stripe-public", "http://localhost:8070", "address of the payment pages for a browser")
 	issuer := flag.String("issuer", "http://localhost:8071", "address of the sign-in for the application")
 	issuerPublic := flag.String("issuer-public", "http://localhost:8071", "address of the sign-in for a browser")
+	redirect := flag.String("redirect", "https://localhost:8443/login/google/callback", "where the sign-in leads back to")
 	key := flag.String("key", "sk_test_standin", "API key")
 	secret := flag.String("secret", "whsec_standin", "secret of the webhook")
 	flag.Parse()
@@ -48,7 +49,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	sign.Public = *issuerPublic
+	sign.Public, sign.Redirect = *issuerPublic, *redirect
 
 	failed := make(chan error, 2)
 	serve := func(addr string, h http.Handler) {

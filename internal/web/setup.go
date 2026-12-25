@@ -578,7 +578,7 @@ func (s *Server) setupSave(w http.ResponseWriter, r *http.Request, u *identity.U
 		return
 	}
 	next := way[min(slices.Index(way, step)+1, len(way)-1)]
-	http.Redirect(w, r, "/setup/"+next, http.StatusSeeOther)
+	http.Redirect(w, r, "/setup/"+next, http.StatusSeeOther) //nolint:gosec // G710: a step of the list
 }
 
 // typed puts what the user typed back into the screen, with what is wrong about it.

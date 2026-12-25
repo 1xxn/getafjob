@@ -77,7 +77,7 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (u identity.User,
 func (s *Store) CreateInvitation(ctx context.Context, inv identity.NewInvitation, e identity.AuditEvent) error {
 	return s.system(ctx, func(qs *q.Queries) error {
 		if err := qs.CreateInvitation(ctx, q.CreateInvitationParams{Email: inv.Email, Role: string(inv.Role),
-			TokenHash: inv.Hash[:], CreatedBy: inv.CreatedBy, ExpiresAt: inv.ExpiresAt}); err != nil {
+			TokenHash: inv.Hash[:], CreatedBy: inv.CreatedBy, ExpiresAt: inv.ExpiresAt, Cv: inv.CV}); err != nil {
 			return err
 		}
 		return audit(ctx, qs, e)
@@ -91,7 +91,7 @@ func (s *Store) InvitationByHash(ctx context.Context, h identity.Hash) (inv iden
 		if err != nil {
 			return notFound(err)
 		}
-		inv = identity.Invitation{ID: r.ID, Email: r.Email, Role: identity.Role(r.Role), ExpiresAt: r.ExpiresAt, Accepted: r.AcceptedAt != nil}
+		inv = identity.Invitation{ID: r.ID, Email: r.Email, Role: identity.Role(r.Role), ExpiresAt: r.ExpiresAt, Accepted: r.AcceptedAt != nil, CV: r.Cv}
 		return nil
 	})
 	return inv, err

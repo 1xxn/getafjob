@@ -135,7 +135,7 @@ func check(s sample) map[string]string {
 	} else if len(list) == 0 {
 		got = "-"
 	}
-	if want := s.head["App"]; got != want && !(want == "?" && got == "-") && !(want == "-" && got == "?") {
+	if want := s.head["App"]; got != want && (want != "?" || got != "-") && (want != "-" || got != "?") {
 		bad["app"] = fmt.Sprintf("%s, want %s", got, want)
 	}
 	// Wrong and acted on without asking: worse than any mail left to the user.

@@ -212,7 +212,7 @@ func (d runData) Document(ctx context.Context, userID uuid.UUID, documentID stri
 }
 
 // plainPhone is a phone number as every form takes it: some refuse spaces, slashes and brackets (onlyfy). The zero people
-// write in brackets after the country code goes: "+49 (0)30 123" is dialled +4930123.
+// write in brackets after the country code goes: "+49 (0)30 123" is called as +4930123.
 func plainPhone(s string) string {
 	s = strings.TrimSpace(s)
 	if strings.HasPrefix(s, "00") {
