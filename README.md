@@ -1,7 +1,9 @@
 # getafjob
 
-Applies to IT jobs for you. Upload a CV, check the key facts, start the autopilot: it finds jobs that fit, fills in the
-employer's form and sends it. It calls you only when a site wants to see a human.
+Applies to IT jobs for you. Drop your CV, answer a few questions, start the agent: it finds jobs that fit, writes the
+application, fills in the employer's form and sends it. You hear from it when somebody wants to talk to you.
+
+It works without a language model and without any paid service.
 
 [![CI](https://github.com/1xxn/getafjob/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/1xxn/getafjob/actions/workflows/ci.yml)
 [![Go version](https://img.shields.io/github/go-mod/go-version/1xxn/getafjob?logo=go&logoColor=white)](go.mod)
@@ -9,7 +11,7 @@ employer's form and sends it. It calls you only when a site wants to see a human
 
 Run it for yourself, or for others: with invitations, a waitlist or open sign-up. One binary, PostgreSQL, Docker Compose.
 
-![Today: the autopilot is on, one form asks a question nobody else can answer](docs/images/today.png)
+![The agent: an invitation to answer, the application being filled in, what comes next and what happened today](docs/images/agent.png)
 
 ## How it works
 
@@ -17,27 +19,39 @@ Run it for yourself, or for others: with invitations, a waitlist or open sign-up
    public searches of LinkedIn, XING and StepStone, around the clock. New postings show up within minutes.
 2. **Rank.** Every job gets a fit with its reasons: titles, places, remote, salary, languages, skills. Rules plus a small
    embedding model that runs in the process, no external service.
-3. **Apply.** A sandboxed Chromium fills in the form on the employer's site, checks what it filled in and sends it. Your
-   answers, your profile and your documents are the only sources. What was sent, and where each value came from, stays
-   with the application.
-4. **Call you.** A CAPTCHA, a code, a sign-in, or a question nobody else can answer. You get a message, open the live
-   browser on your phone and finish that one step. An answer is asked for once.
+3. **Read the form first.** Before it chooses a job, the agent reads the form and applies first where it can answer
+   everything alone. A question never holds anything up: an answer unlocks more jobs, and is asked for once.
+4. **Apply.** A sandboxed Chromium fills in the form on the employer's site, checks what it filled in and sends it, with
+   your CV put in order for the job and a letter made from your own words, if you want that. Your answers, your profile
+   and your documents are the only sources. What was sent, and where each value came from, stays with the application.
+5. **Follow up.** Every user can have an application address: codes go into the waiting form, confirmations, invitations
+   and rejections find their application, and everything is forwarded to the user.
 
-You choose how far it goes: off, "I check each one", or "Send on its own", and how many applications go out a day.
+CAPTCHAs are collected and shown one after the other when you are there. Say what should be different in a sentence, "no
+consultancies, only remote, at least 80k", and take it back with a tap.
 
-| Every application keeps its proof | You say how far it goes |
+You choose how far it goes: it sends on its own, shows you the first three, or shows you every application, and how many go
+out a day. One tap pauses it.
+
+| Every application keeps its mails and its proof | What the agent knows about you |
 |---|---|
-| ![An application with what was sent, where each value came from, and the company's confirmation](docs/images/application.png) | ![The autopilot page: mode, limit a day, wishes](docs/images/autopilot.png) |
+| ![An invitation with its appointments, the mails and what the company has from you](docs/images/application.png) | ![Statements about the user, each with its value to tap](docs/images/me.png) |
 
-What to expect, measured with a complete profile and without the language model: about half of the forms go through without
-a question. On 147 public forms nobody had read before, mostly jobs in Germany, Austria and Switzerland or remote, it was
-53 %. 6 of 1,717 answers there were wrong, in 5 forms; those rules are fixed since. On 112 forms mostly from other
-countries it was 33 % before their languages and wordings were added. The other forms ask for one or two things, often
-experience no profile holds. `go test -run TestForms ./internal/app` repeats the measurement on 550 of them.
+What to expect, measured on public forms and postings nobody had looked at before (2026-12-25):
+
+| | |
+|---|---|
+| Form reached, without pages behind a bot check or an account | 43 of 47 postings (91 %), 15 application systems |
+| Forms of fitting jobs in Germany, Austria, Switzerland or remote without an open question | about half; the agent takes those first |
+| Forms with something wrong in them | 3 of 75 (4 %) |
+| Dry run on 30 real forms, invented data, nothing sent | 30 opened and filled, 20 complete but for the file left out on purpose |
+
+Because of the 4 %, the first three applications wait for your look unless you choose otherwise. `go test -run TestForms
+./internal/app` repeats the measurement on the 550 forms in the repository. Not measured yet: how many employers answer.
 
 What it never does: make up a fact about you, apply twice, solve a CAPTCHA, hide that it is a browser, or accept
 marketing. Talent pools, recordings and background checks each need a tick of your own. The reasons are in
-[ADR 0042](docs/adr/0042-autopilot.md) and [ADR 0015](docs/adr/0015-humans-handle-checks-no-disguise.md).
+[ADR 0044](docs/adr/0044-agent-without-a-language-model.md), [ADR 0042](docs/adr/0042-autopilot.md) and [ADR 0015](docs/adr/0015-humans-handle-checks-no-disguise.md).
 
 ## Try it
 
@@ -85,6 +99,8 @@ SMTP server is needed for sign-in links and messages. Then decide in [docs/confi
 | Setting | What it does |
 |---|---|
 | `GETAFJOB_SIGNUP` | who gets an account: `closed`, `waitlist` or `open`, with product page, imprint, privacy policy and terms |
+| `GETAFJOB_MAIL_DOMAIN` | application addresses for users; needs the `mail` role and DNS records |
+| `GETAFJOB_STRIPE_KEY` | paid plans; without it there are no plans, prices or limits |
 | `GETAFJOB_APPLICATIONS_PER_MONTH` | how many applications a user may send in 30 days |
 | `GETAFJOB_ANTHROPIC_API_KEY` | optional: Claude answers form questions the profile settles but no rule reads, for users who allow it |
 
@@ -97,6 +113,7 @@ SMTP server is needed for sign-in links and messages. Then decide in [docs/confi
 | `serve` | Serves the HTMX/templ web UI, JSON API (`v1`), SSE updates, and the Connect RPC runner gateway |
 | `worker` | Runs River background queues: board crawls, matching, inbox rules, notifications, cleanup, and planning |
 | `runner` | Drives sandboxed headless Chromium via `go-rod`; leases jobs from `serve` over Connect RPC with zero DB access |
+| `mail` | Receives the mail to application addresses over SMTP (optional) |
 | `migrate` | Applies PostgreSQL (`goose`) and River schema migrations and exits |
 | `admin` | Operator CLI (`getafjob admin help`) |
 | `healthcheck` | Minimal HTTP/TCP probe (`http://...` or `tcp://...`) for distroless container health checks |

@@ -234,7 +234,7 @@ func TestPhase5DryRunsAcrossAllATSAdapters(t *testing.T) {
 		{adapter: Workable, runID: "run-1", fixture: "workable_application.html", answers: []planner.Answer{
 			{ID: "a18", Question: "I consent to the storage of my data *", Answer: "true"},
 		}},
-		{adapter: Workable, runID: "run-2", fixture: "upload.html"},
+		{adapter: Workable, runID: "run-2", fixture: "workable_application.html"}, // without the answer it asks
 
 		// Teamtailor: 2 dry runs
 		{adapter: Teamtailor, runID: "run-1", fixture: "teamtailor_application.html", answers: []planner.Answer{

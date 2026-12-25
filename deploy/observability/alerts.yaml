@@ -1,0 +1,96 @@
+# What the operator has to know at once. Alertmanager mails it (alertmanager.yaml). The numbers come from
+# internal/app/business.go, internal/platform/queue and internal/platform/mail.
+groups:
+  - name: getafjob
+    rules:
+      - alert: NoMetrics
+        expr: absent(getafjob_accounts{kind="all"})
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: The worker reports nothing
+          description: Worker, database or collector are down. Nothing is planned, sent or mailed. Look at `docker compose ps` and the worker's log.
+      - alert: SiteErrors
+        expr: >-
+          sum(rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[10m]))
+          / sum(rate(http_server_request_duration_seconds_count[10m])) > 0.05
+          and sum(increase(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[10m])) > 10
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: More than 5 % of the pages fail
+          description: The log of serve names the routes ("request failed").
+      - alert: SiteDown
+        expr: absent(http_server_request_duration_seconds_count) or sum(rate(http_server_request_duration_seconds_count[10m])) == 0
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: serve answers nobody
+          description: No request reached serve for ten minutes, not even the health check of an outside monitor. See docs/deployment.md, Alerts, for the check from outside.
+      - alert: QueueStuck
+        expr: max by (queue) (getafjob_queue_oldest_age{queue!~"crawl|slow|discover"}) > 1800
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: Work in the queue {{ $labels.queue }} waits for more than half an hour
+          description: The page Queue in the admin area shows what runs and what failed.
+      - alert: NothingSent
+        expr: max(getafjob_applications_overdue) > 0 and on() max(getafjob_applications_sent{window="3h"}) == 0
+        for: 1h
+        labels: { severity: page }
+        annotations:
+          summary: Applications are planned, but none went out for hours
+          description: "{{ $value }} applications wait far beyond their time. Look at the runners, the egress proxy and the page Runners in the admin area."
+      - alert: FormsFail
+        expr: >-
+          sum by (system) (getafjob_forms_day{result="failed"})
+          / sum by (system) (getafjob_forms_day) > 0.4
+          and sum by (system) (getafjob_forms_day) >= 10
+        for: 1h
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.system }}: {{ $value | humanizePercentage }} of the applications failed in a day"
+          description: The job system may have changed its form.
+      - alert: MailFails
+        expr: >-
+          sum(increase(getafjob_mail_sent_total{result="error"}[30m])) > 5
+          and sum(increase(getafjob_mail_sent_total{result="error"}[30m])) > sum(increase(getafjob_mail_sent_total{result="ok"}[30m]) or vector(0))
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: Mails do not go out
+          description: Nobody can sign in by mail, sign up or get a confirmation. Check the mail provider and GETAFJOB_SMTP_URL.
+      - alert: JobsGivenUp
+        expr: sum by (job_kind) (getafjob_queue_given_up{job_kind=~"billing_.*|mail.*|identity_cleanup"}) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: A job was given up ({{ $labels.job_kind }})
+          description: The page Queue in the admin area shows the error and can start it again.
+      - alert: PaymentCallsStuck
+        expr: max(getafjob_billing{state="stuck"}) > 0
+        for: 30m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $value }} calls of Stripe are not worked off"
+          description: Plans may not start, change or end. Check the worker's log and the status of Stripe.
+      - alert: PaymentsFail
+        expr: max(getafjob_billing{state="past_due"}) >= 3 and max(getafjob_billing{state="past_due"}) > 0.1 * max(getafjob_accounts{kind="paying"})
+        for: 6h
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $value }} contracts wait for a failed payment"
+          description: One failed card is normal, many at once are not. Look at the payments in Stripe.
+      - alert: DeclarationWaits
+        expr: max(getafjob_billing{state="declared"}) > 0
+        for: 24h
+        labels: { severity: ticket }
+        annotations:
+          summary: A cancellation or withdrawal waits for you
+          description: It counts from the day it arrived. The page Business in the admin area lists it.
+      - alert: BackupOld
+        expr: max(getafjob_backup_age) > 129600 or (absent(getafjob_backup_age) and on() getafjob_accounts{kind="all"} > 0)
+        for: 1h
+        labels: { severity: ticket }
+        annotations:
+          summary: No backup for more than 36 hours
+          description: Run deploy/backup.sh and look why the timer did not.

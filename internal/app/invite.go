@@ -18,7 +18,8 @@ import (
 type identityMailer struct{ s *mail.Sender }
 
 func (m identityMailer) Send(ctx context.Context, x identity.Mail) error {
-	return m.s.Send(ctx, mail.Message{To: x.To, Subject: x.Subject, Text: x.Text})
+	return m.s.Send(ctx, mail.Notice{Locale: x.Locale, Subject: x.Subject, Text: x.Text, Button: x.Button,
+		Reason: i18n.T(x.Locale, "mail.account.reason", nil)}.Message(x.To))
 }
 
 // newMailer returns nil when no SMTP server is configured.

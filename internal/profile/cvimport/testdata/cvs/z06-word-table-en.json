@@ -1,0 +1,7 @@
+{"held_out": true, "language": "en", "kind": "Word, a small table as the head of each station",
+ "first_name": "Hannah", "last_name": "McAllister", "email": "hannah.mcallister@example.com", "phone": "+44 141 496 0406", "street": "14 Quayside Row", "postal_code": "G1 3BX", "city": "Glasgow", "country": "United Kingdom", "linkedin": "https://linkedin.com/in/hmcallister", "current_title": "Lead Developer",
+ "stations": [
+  {"title": "Lead Developer", "company": "Clydeside Digital Agency", "location": "Glasgow", "start": "2020-03", "current": true, "bullets": ["Lead a team of five on Drupal and Symfony projects", "Introduced code review and Cypress tests"]},
+  {"title": "PHP Developer", "company": "Kelvin Media", "location": "Glasgow", "start": "2016-08", "end": "2020-02", "bullets": ["Built membership sites for charities"]}],
+ "education": [{"degree": "HND", "field": "Computing: Software Development", "school": "City College Kelvinside", "start": "2014", "end": "2016"}],
+ "skills": ["PHP", "Symfony", "Drupal", "MySQL", "JavaScript", "Cypress", "Docker"], "languages": [], "certificates": ["Scrum Alliance Certified ScrumMaster"]}

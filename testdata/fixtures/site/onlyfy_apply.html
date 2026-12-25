@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- onlyfy: drawn lists, choices and boxes (Radix) that keep a hidden native twin; a changed twin sets the drawn one. -->
+<html lang="de"><head><meta charset="utf-8"><title>Application Process</title><script src="apply.js"></script>
+<style>.twin{position:absolute;border:0;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0)}.box{position:absolute;pointer-events:none;opacity:0;margin:0;width:16px;height:16px}
+button[role=combobox]{width:240px;height:30px}button[role=radio],button[role=checkbox]{width:16px;height:16px;padding:0}button[aria-checked=true]{background:#336}label{display:block}</style></head><body>
+<h1>Einfach bewerben</h1><form id="f" onsubmit="return false"><h2>Ihre Kontaktdaten</h2>
+<label for="a">Vorname *</label><input id="a" name="personal_details[first_name]" data-needed><label for="b">Nachname *</label><input id="b" name="personal_details[last_name]" data-needed>
+<div><label for="c">Aufenthaltsland *</label><div class="relative"><button type="button" role="combobox" id="c" aria-expanded="false" data-placeholder=""><span>Land auswählen ...</span></button>
+<select aria-hidden="true" tabindex="-1" class="twin" name="personal_details[country]"><option>Afghanistan</option><option>Deutschland</option><option>Österreich</option></select></div></div>
+<label for="d">E-Mail Adresse *</label><input type="email" id="d" name="personal_details[email]" data-needed><label for="e">Telefonnummer *</label><input type="tel" id="e" name="personal_details[phone]" data-needed>
+<h2>Stationen Ihres Berufswegs</h2><div><label for="g">Lebenslauf *</label><div><span>Lebenslauf oder hierher ziehen</span><small>doc, docx, pdf, rtf, odt|max. 20.00 MB</small><input type="file" id="g" name="cv[cv]" data-needed></div></div>
+<h2>Weitere Angaben</h2><div role="radiogroup" aria-labelledby="h" id="reloc"><span id="h">Dürfen wir Ihre Bewerbung auch für andere Stellen berücksichtigen? *</span>
+<div><button type="button" role="radio" aria-checked="false" value="1" id="r1"></button><input type="radio" aria-hidden="true" tabindex="-1" class="box" name="questions[pool]" value="Ja"><label for="r1">Ja</label></div>
+<div><button type="button" role="radio" aria-checked="false" value="2" id="r2"></button><input type="radio" aria-hidden="true" tabindex="-1" class="box" name="questions[pool]" value="Nein"><label for="r2">Nein</label></div></div>
+<h2>Bewerbung absenden</h2><div><button type="button" role="checkbox" aria-checked="false" id="k" value="on"></button><input type="checkbox" aria-hidden="true" tabindex="-1" class="box" name="finish[privacy]"><label for="k">Ich habe die Datenschutzerklärung gelesen und willige ein. *</label></div>
+<button type="submit">Bewerbung absenden</button></form>
+<script>
+const f = document.getElementById("f"), sel = f.querySelector("select"), list = document.getElementById("c");
+sel.addEventListener("change", () => { list.firstElementChild.textContent = sel.value; list.removeAttribute("data-placeholder"); });
+for (const b of f.querySelectorAll("[role=radio], [role=checkbox]")) b.onclick = () => {
+  const twin = b.nextElementSibling, radio = b.getAttribute("role") === "radio";
+  if (radio) f.querySelectorAll("[role=radio]").forEach((o) => o.setAttribute("aria-checked", "false"));
+  const on = radio || b.getAttribute("aria-checked") !== "true";
+  b.setAttribute("aria-checked", String(on)); twin.checked = on;
+};
+f.querySelector("[type=submit]").onclick = () => {
+  if (list.hasAttribute("data-placeholder") || !f.querySelector("[name='questions[pool]']:checked") || !f.querySelector("[name='finish[privacy]']").checked) { list.setAttribute("aria-invalid", "true"); return; }
+  send(f, "Vielen Dank für Ihre Bewerbung");
+};
+</script></body></html>

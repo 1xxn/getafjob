@@ -1,0 +1,25 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage[margin=17mm]{geometry}\usepackage[default]{lato}\usepackage{enumitem,titlesec,xcolor}\usepackage[hidelinks]{hyperref}
+\pagestyle{empty}\setlength{\parindent}{0pt}\setlist[itemize]{leftmargin=4mm,itemsep=0pt,topsep=1pt,label=$\circ$}
+\titleformat{\section}{\color{teal}\bfseries\MakeUppercase}{}{0em}{}\titlespacing{\section}{0pt}{9pt}{3pt}
+\newcommand{\job}[4]{\textbf{#1}\hfill #2\\{\color{gray}#3}\hfill{\color{gray}#4}\par}
+\begin{document}
+\begin{center}{\LARGE\bfseries Felix Brandstätter}\\[2pt] Softwarearchitekt\\[2pt] Mozartgasse 12 $\cdot$ 5020 Salzburg $\cdot$ Österreich\\ \href{mailto:felix@brandstaetter.example.org}{felix@brandstaetter.example.org} $\cdot$ +43 662 5550143 $\cdot$ \href{https://gitlab.example.org/fbrand}{gitlab.example.org/fbrand}\end{center}
+\section{Berufserfahrung}
+\job{Softwarearchitekt}{Jänner 2021 -- dato}{Alpenrad Logistik GmbH}{Salzburg}
+\begin{itemize}\item Schnitt eines Monolithen in fachliche Module nach Domain-driven Design\item Einführung von Architekturentscheiden in Textform, inzwischen in allen fünf Teams üblich\end{itemize}\vspace{3pt}
+\job{Senior Java-Entwickler}{Februar 2016 -- Dezember 2020}{Alpenrad Logistik GmbH}{Salzburg}
+\begin{itemize}\item Umsetzung der Tourenplanung mit Quarkus und PostGIS\end{itemize}\vspace{3pt}
+\job{Java-Entwickler}{Juli 2011 -- Jänner 2016}{Innviertler Softwareschmiede}{Ried im Innkreis}
+\begin{itemize}\item Fachanwendungen für Gemeinden mit Jakarta EE und Vaadin\end{itemize}
+\section{Ausbildung}
+\job{Dipl.-Ing. (Master) Software Engineering}{2009 -- 2011}{FH Mühlviertel}{Hagenberg}
+\job{Bachelor Software Engineering}{2006 -- 2009}{FH Mühlviertel}{Hagenberg}
+\job{Matura}{1998 -- 2006}{Bundesgymnasium Braunau}{Braunau am Inn}
+\section{Technologien}
+Java, Quarkus, Kotlin, PostGIS, RabbitMQ, OpenShift, ArchUnit, Structurizr
+\section{Sprachkenntnisse}
+Deutsch (Muttersprache) $\cdot$ Englisch (verhandlungssicher) $\cdot$ Italienisch (B1)
+\section{Vorträge}
+Module statt Dienste, Mustertage Linz, 2023
+\end{document}

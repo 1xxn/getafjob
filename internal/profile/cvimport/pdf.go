@@ -3,10 +3,13 @@ package cvimport
 import (
 	"encoding/hex"
 	"io"
+	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/ledongthuc/pdf"
 )
@@ -38,7 +41,19 @@ type fontDecoder struct {
 	names map[int]string
 	// icon marks a symbol font (Font Awesome, Marvosym, ...): its glyphs are pictures, not text.
 	icon bool
+	// widths are the glyph widths by code in thousandths of the font size; missing is the width of all others.
+	widths  map[int]float64
+	missing float64
+	// scale turns glyph space into thousandths; only Type 3 fonts have another one than 1.
+	scale        float64
+	bold, italic bool
+	unreadable   bool // composite font without ToUnicode
+	guessed      bool // the file gives no widths
+	bitmap       bool // Type 3, as TeX makes them of its bitmap fonts: codes follow the encodings of TeX
 }
+
+// iconMark stands for a glyph that is a picture. It separates what is before and behind it.
+const iconMark = "\uE000"
 
 // iconFonts are base font names whose glyphs are icons; LaTeX CVs put them before e-mail, phone and profile links.
 var iconFonts = []string{"fontawesome", "academicons", "marvosym", "fontello", "materialicons", "octicons", "ifsym"}
@@ -52,6 +67,10 @@ func iconFont(base string) bool {
 	}
 	return false
 }
+
+// texGlyphs are the codes below 32 of the T1 encoding (16 to 31) and the ligatures of OT1 (11 to 15).
+var texGlyphs = map[int]string{11: "ff", 12: "fi", 13: "fl", 14: "ffi", 15: "ffl", 16: "\u201c", 17: "\u201d", 18: "\u201e", 19: "«", 20: "»",
+	21: "\u2013", 22: "\u2014", 25: "ı", 27: "ff", 28: "fi", 29: "fl", 30: "ffi", 31: "ffl", 255: "ß"}
 
 // ligatureGlyphs are the glyph names of ligatures that fonts use without a uniXXXX name.
 var ligatureGlyphs = map[string]string{
@@ -113,43 +132,108 @@ func differences(f pdf.Font) map[int]string {
 	return out
 }
 
-func newFontDecoder(p pdf.Page, name string) *fontDecoder {
-	f := p.Font(name)
+func newFontDecoder(resources pdf.Value, name string) *fontDecoder {
+	f := pdf.Font{V: resources.Key("Font").Key(name)}
 	if f.V.IsNull() {
-		return &fontDecoder{}
+		return &fontDecoder{scale: 1}
 	}
 	base := f.BaseFont()
 	if i := strings.IndexByte(base, '+'); i >= 0 {
 		base = base[i+1:]
 	}
-	var tu *toUnicodeCMap
+	d := &fontDecoder{font: f, hasFont: true, baseName: base, fallback: f.Encoder(), names: differences(f), icon: iconFont(base), scale: 1}
 	if s := f.V.Key("ToUnicode"); s.Kind() == pdf.Stream {
-		tu = parseToUnicodeCMap(s)
+		d.toUni = parseToUnicodeCMap(s)
 	}
-	return &fontDecoder{
-		font:     f,
-		hasFont:  true,
-		baseName: base,
-		toUni:    tu,
-		fallback: f.Encoder(),
-		names:    differences(f),
-		icon:     iconFont(base),
+	desc := f.V.Key("FontDescriptor")
+	switch f.V.Key("Subtype").Name() {
+	case "Type0":
+		cid := f.V.Key("DescendantFonts").Index(0)
+		desc = cid.Key("FontDescriptor")
+		d.cidWidths(cid)
+		if d.toUni == nil && strings.HasPrefix(f.V.Key("Encoding").Name(), "Identity") {
+			d.fallback = nil
+			d.unreadable = true
+		}
+	case "Type3":
+		d.bitmap = d.toUni == nil
+		if m := f.V.Key("FontMatrix").Index(0).Float64(); m != 0 {
+			d.scale = math.Abs(m) * 1000
+		}
+	}
+	low := strings.ToLower(base)
+	d.bold = boldRx.MatchString(low) || desc.Key("FontWeight").Float64() >= 600 || desc.Key("Flags").Int64()&(1<<18) != 0
+	d.italic = strings.Contains(low, "italic") || strings.Contains(low, "oblique") || desc.Key("ItalicAngle").Float64() != 0
+	return d
+}
+
+var boldRx = regexp.MustCompile(`bold|black|heavy|semibold|demi|cmbx|sfbx|ebx\d|-bd|,bd`)
+
+// cidWidths reads the widths of a composite font (ISO 32000-1 §9.7.4.3): "code [w w ...]" or "first last w".
+func (d *fontDecoder) cidWidths(cid pdf.Value) {
+	d.widths, d.missing = map[int]float64{}, 1000
+	if dw := cid.Key("DW"); dw.Kind() == pdf.Integer || dw.Kind() == pdf.Real {
+		d.missing = dw.Float64()
+	}
+	w := cid.Key("W")
+	for i := 0; i+1 < w.Len() && len(d.widths) < maxCMapEntries; {
+		first := int(w.Index(i).Int64())
+		if list := w.Index(i + 1); list.Kind() == pdf.Array {
+			for j := 0; j < list.Len() && j < maxCMapEntries; j++ {
+				d.widths[first+j] = list.Index(j).Float64()
+			}
+			i += 2
+			continue
+		}
+		last, width := int(w.Index(i+1).Int64()), w.Index(i+2).Float64()
+		for c := first; c <= last && c-first < maxRangeSpan; c++ {
+			d.widths[c] = width
+		}
+		i += 3
 	}
 }
 
 // named decodes a one-byte code by its glyph name when that name says what text it is.
 func (d *fontDecoder) named(code int) (string, bool) {
+	if s, ok := texGlyphs[code]; ok && d.bitmap {
+		return s, true
+	}
 	if name, ok := d.names[code]; ok {
 		return glyphText(name)
 	}
 	return "", false
 }
 
-func (d *fontDecoder) width(code int) float64 {
+// width is the advance of a glyph in thousandths of the font size.
+func (d *fontDecoder) width(g glyphPiece) float64 {
 	if !d.hasFont {
 		return 0
 	}
-	return d.font.Width(code)
+	if d.widths != nil {
+		if w, ok := d.widths[g.code]; ok {
+			return w
+		}
+		return d.missing
+	}
+	if w := d.font.Width(g.code); w > 0 {
+		return w * d.scale
+	}
+	d.guessed = true
+	return usualWidth(g.str)
+}
+
+// usualWidth stands in for the widths of the standard fonts, which a file need not carry: about Helvetica.
+func usualWidth(s string) float64 {
+	r, _ := utf8.DecodeRuneInString(s)
+	switch {
+	case strings.ContainsRune(" .,:;|!'()[]ijltfI/-", r):
+		return 278
+	case r == 'm' || r == 'w' || r == 'M' || r == 'W':
+		return 833
+	case unicode.IsUpper(r):
+		return 690
+	}
+	return 540
 }
 
 type glyphPiece struct {
@@ -161,10 +245,13 @@ func (d *fontDecoder) decode(raw string) []glyphPiece {
 	if raw == "" {
 		return nil
 	}
+	if d.unreadable { // codes without a known meaning are no text
+		return nil
+	}
 	if d.icon { // icons separate items like a space; their codes would read as stray letters
 		out := bytePieces(raw)
 		for i := range out {
-			out[i].str = " "
+			out[i].str = iconMark
 		}
 		return out
 	}
@@ -352,6 +439,7 @@ func parseToUnicodeCMap(strm pdf.Value) *toUnicodeCMap {
 						entries++
 					}
 				}
+				i++ // past the base, or the next range would start with it
 			}
 		}
 	}
@@ -491,211 +579,4 @@ func addCodeOffset(s string, off uint32) string {
 		carry = (carry >> 8) + (sum >> 8)
 	}
 	return string(b)
-}
-
-type pdfMatrix [3][3]float64
-
-var pdfIdent = pdfMatrix{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
-
-func (x pdfMatrix) mul(y pdfMatrix) pdfMatrix {
-	var z pdfMatrix
-	for i := 0; i < 3; i++ {
-		for j := 0; j < 3; j++ {
-			for k := 0; k < 3; k++ {
-				z[i][j] += x[i][k] * y[k][j]
-			}
-		}
-	}
-	return z
-}
-
-type pdfGState struct {
-	Tc    float64
-	Tw    float64
-	Th    float64
-	Tl    float64
-	Tf    *fontDecoder
-	Tfs   float64
-	Trise float64
-	Tm    pdfMatrix
-	Tlm   pdfMatrix
-	CTM   pdfMatrix
-}
-
-func popAllArgs(stk *pdf.Stack) []pdf.Value {
-	n := stk.Len()
-	args := make([]pdf.Value, n)
-	for i := n - 1; i >= 0; i-- {
-		args[i] = stk.Pop()
-	}
-	return args
-}
-
-// extractPDFPage reads glyphs from p while giving /ToUnicode CMaps priority over /Encoding dictionaries.
-func extractPDFPage(p pdf.Page) []pdf.Text {
-	if p.V.IsNull() || p.V.Key("Contents").Kind() == pdf.Null {
-		return nil
-	}
-	strm := p.V.Key("Contents")
-	decoders := make(map[string]*fontDecoder)
-	g := pdfGState{
-		Th:  1,
-		Tf:  &fontDecoder{},
-		CTM: pdfIdent,
-		Tm:  pdfIdent,
-		Tlm: pdfIdent,
-	}
-	var out []pdf.Text
-	var gstack []pdfGState
-
-	showText := func(raw string) {
-		if len(out) >= maxPDFGlyphs || raw == "" {
-			return
-		}
-		for _, piece := range g.Tf.decode(raw) {
-			if len(out) >= maxPDFGlyphs {
-				return
-			}
-			w0 := g.Tf.width(piece.code)
-			trm := pdfMatrix{{g.Tfs * g.Th, 0, 0}, {0, g.Tfs, 0}, {0, g.Trise, 1}}.mul(g.Tm).mul(g.CTM)
-			wPts := w0 / 1000 * trm[0][0]
-			out = append(out, pdf.Text{
-				Font:     g.Tf.baseName,
-				FontSize: trm[0][0],
-				X:        trm[2][0],
-				Y:        trm[2][1],
-				W:        wPts,
-				S:        piece.str,
-			})
-			tx := (w0/1000*g.Tfs + g.Tc) * g.Th
-			g.Tm = pdfMatrix{{1, 0, 0}, {0, 1, 0}, {tx, 0, 1}}.mul(g.Tm)
-		}
-	}
-
-	pdf.Interpret(strm, func(stk *pdf.Stack, op string) {
-		args := popAllArgs(stk)
-		switch op {
-		case "cm":
-			if len(args) != 6 {
-				return
-			}
-			var m pdfMatrix
-			for i := 0; i < 6; i++ {
-				m[i/2][i%2] = args[i].Float64()
-			}
-			m[2][2] = 1
-			g.CTM = m.mul(g.CTM)
-		case "q":
-			if len(gstack) < 64 {
-				gstack = append(gstack, g)
-			}
-		case "Q":
-			if n := len(gstack) - 1; n >= 0 {
-				g = gstack[n]
-				gstack = gstack[:n]
-			}
-		case "BT":
-			g.Tm = pdfIdent
-			g.Tlm = g.Tm
-		case "T*":
-			x := pdfMatrix{{1, 0, 0}, {0, 1, 0}, {0, -g.Tl, 1}}
-			g.Tlm = x.mul(g.Tlm)
-			g.Tm = g.Tlm
-		case "Tc":
-			if len(args) == 1 {
-				g.Tc = args[0].Float64()
-			}
-		case "Tw":
-			if len(args) == 1 {
-				g.Tw = args[0].Float64()
-			}
-		case "Tz":
-			if len(args) == 1 {
-				g.Th = args[0].Float64() / 100
-			}
-		case "TL":
-			if len(args) == 1 {
-				g.Tl = args[0].Float64()
-			}
-		case "Ts":
-			if len(args) == 1 {
-				g.Trise = args[0].Float64()
-			}
-		case "TD":
-			if len(args) != 2 {
-				return
-			}
-			g.Tl = -args[1].Float64()
-			x := pdfMatrix{{1, 0, 0}, {0, 1, 0}, {args[0].Float64(), args[1].Float64(), 1}}
-			g.Tlm = x.mul(g.Tlm)
-			g.Tm = g.Tlm
-		case "Td":
-			if len(args) != 2 {
-				return
-			}
-			x := pdfMatrix{{1, 0, 0}, {0, 1, 0}, {args[0].Float64(), args[1].Float64(), 1}}
-			g.Tlm = x.mul(g.Tlm)
-			g.Tm = g.Tlm
-		case "Tf":
-			if len(args) != 2 {
-				return
-			}
-			fname := args[0].Name()
-			dec, ok := decoders[fname]
-			if !ok {
-				dec = newFontDecoder(p, fname)
-				decoders[fname] = dec
-			}
-			g.Tf = dec
-			g.Tfs = args[1].Float64()
-		case "Tm":
-			if len(args) != 6 {
-				return
-			}
-			var m pdfMatrix
-			for i := 0; i < 6; i++ {
-				m[i/2][i%2] = args[i].Float64()
-			}
-			m[2][2] = 1
-			g.Tm = m
-			g.Tlm = m
-		case "\"":
-			if len(args) != 3 {
-				return
-			}
-			g.Tw = args[0].Float64()
-			g.Tc = args[1].Float64()
-			x := pdfMatrix{{1, 0, 0}, {0, 1, 0}, {0, -g.Tl, 1}}
-			g.Tlm = x.mul(g.Tlm)
-			g.Tm = g.Tlm
-			showText(args[2].RawString())
-		case "'":
-			if len(args) != 1 {
-				return
-			}
-			x := pdfMatrix{{1, 0, 0}, {0, 1, 0}, {0, -g.Tl, 1}}
-			g.Tlm = x.mul(g.Tlm)
-			g.Tm = g.Tlm
-			showText(args[0].RawString())
-		case "Tj":
-			if len(args) == 1 {
-				showText(args[0].RawString())
-			}
-		case "TJ":
-			if len(args) != 1 {
-				return
-			}
-			v := args[0]
-			for i := 0; i < v.Len(); i++ {
-				el := v.Index(i)
-				if el.Kind() == pdf.String {
-					showText(el.RawString())
-				} else {
-					tx := -el.Float64() / 1000 * g.Tfs * g.Th
-					g.Tm = pdfMatrix{{1, 0, 0}, {0, 1, 0}, {tx, 0, 1}}.mul(g.Tm)
-				}
-			}
-		}
-	})
-	return out
 }

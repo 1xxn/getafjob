@@ -42,9 +42,9 @@ func TestHubBroadcasts(t *testing.T) {
 	}
 }
 
-// A worker's notification (the crawl, for everyone) and a mailbox suggestion (database trigger, for its user)
+// A worker's notification (the crawl, for everyone) and a mail (database trigger, for its user)
 // reach the hub through Postgres.
-func TestNotifyAndSuggestionsReachTheHub(t *testing.T) {
+func TestNotifyAndMailsReachTheHub(t *testing.T) {
 	pool := dbtest.AppPool(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -74,20 +74,19 @@ func TestNotifyAndSuggestionsReachTheHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO tracking_suggestions (id, user_id, application_id, message_uid, message_from,
-			message_subject, message_date, category, suggested_state, created_at, updated_at)
-			VALUES ($1, $2, $3, 1, 'hr@example.org', 'Update', now(), 'confirmation', 'confirmed', now(), now())`, uuid.New(), user, app)
+		_, err := tx.Exec(ctx, `INSERT INTO mail_messages (id, user_id, application_id, via, kind, sealed, is_read, at, created_at)
+			VALUES ($1, $2, $3, 'address', 'received', '', true, now(), now())`, uuid.New(), user, app)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
 	seen := map[string]bool{}
-	for !seen[events.TopicCrawl] || !seen[events.TopicSuggestion] {
+	for !seen[events.TopicCrawl] || !seen[events.TopicMail] {
 		select {
 		case e := <-ch:
 			seen[e.Topic] = true
-			if e.Topic == events.TopicSuggestion && e.App != app {
-				t.Fatalf("suggestion for %v, want %v", e.App, app)
+			if e.Topic == events.TopicMail && e.App != app {
+				t.Fatalf("mail for %v, want %v", e.App, app)
 			}
 		case <-ctx.Done():
 			t.Fatalf("events seen %v", seen)

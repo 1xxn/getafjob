@@ -1,0 +1,8 @@
+{"held_out": true, "language": "en", "kind": "LaTeX, company and place, title and dates, addresses only behind links",
+ "first_name": "Sofia", "last_name": "Marquez", "email": "sofia.marquez@example.com", "phone": "(206) 555-0162", "github": "https://github.com/sofiamarquez", "linkedin": "https://www.linkedin.com/in/sofia-marquez-ml", "current_title": "Machine Learning Engineer",
+ "stations": [
+  {"title": "Machine Learning Engineer", "company": "Emerald Vision Labs", "location": "Seattle, WA", "start": "2021-08", "current": true, "bullets": ["Train detection models in PyTorch for medical scanners and ship them with ONNX to devices in more than forty hospitals", "Built the labelling workflow with Label Studio"]},
+  {"title": "Software Engineer", "company": "Rainier Search, Inc.", "location": "Bellevue, WA", "start": "2019-07", "end": "2021-07", "bullets": ["Wrote ranking features in Java and Scala", "Reduced index size by 30%"]}],
+ "education": [{"degree": "Master of Science", "field": "Computer Science", "school": "Cascade State University", "start": "2017", "end": "2019", "grade": "3.9/4.0"}, {"degree": "Bachelor of Science", "field": "Mathematics", "school": "Yakima College", "start": "2013", "end": "2017"}],
+ "skills": ["Python", "C++", "Java", "Scala", "PyTorch", "NumPy", "OpenCV", "Docker", "AWS", "Kubernetes", "ONNX"], "optional_skills": ["Label Studio"],
+ "languages": [], "certificates": []}

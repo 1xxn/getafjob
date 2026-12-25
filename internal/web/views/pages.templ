@@ -2,12 +2,9 @@ package views
 
 import "github.com/1xxn/getafjob/internal/web/views/ui"
 
-// pubHead is the heading of a page without sign-in: an icon in a soft circle, the title and one line of text.
-templ pubHead(icon, title, text string) {
+// pubHead is the heading of a page without sign-in: the title and one line of text.
+templ pubHead(title, text string) {
 	<div class="pub-head">
-		<span class="pub-icon">
-			@ui.Icon(icon)
-		</span>
 		<h1>{ title }</h1>
 		if text != "" {
 			<p class="pub-text">{ text }</p>
@@ -15,9 +12,9 @@ templ pubHead(icon, title, text string) {
 	</div>
 }
 
-templ Login(email, notice string, passkeys bool) {
-	@Layout(Page{Title: T(ctx, "login.title"), Passkeys: passkeys}) {
-		@pubHead("lock", T(ctx, "login.title"), T(ctx, "login.text"))
+templ Login(email, notice string, passkeys bool, ways LoginWays) {
+	@Layout(Page{Title: T(ctx, "login.title")}) {
+		@pubHead(T(ctx, "login.title"), T(ctx, "login.text"))
 		if notice != "" {
 			@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: notice})
 		}
@@ -25,22 +22,30 @@ templ Login(email, notice string, passkeys bool) {
 			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "email", Label: T(ctx, "login.email_label"),
 				Hint: T(ctx, "login.email_hint"), Required: true}, Type: "email", Value: email, Autocomplete: "email webauthn",
 				MaxLength: 254})
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "login.submit"), Type: "submit", Variant: "primary", Icon: "send"})
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "login.submit"), Type: "submit", Variant: "primary"})
 		</form>
 		if passkeys {
 			<div class="pub-alt" data-passkey-box hidden>
 				<p class="pub-or"><span>{ T(ctx, "login.or") }</span></p>
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "passkey.sign_in"), Icon: "shield",
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "passkey.sign_in"),
 					Attrs: templ.Attributes{"data-passkey": "sign-in", "data-status": "passkey-status", "data-error": T(ctx, "passkey.failed"), "hidden": true}})
 				<p id="passkey-status" role="status" class="pub-status"></p>
 			</div>
+		}
+		if ways.Google {
+			<div class="pub-alt">
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "signup.google"), Href: "/login/google", Attrs: templ.Attributes{"hx-boost": "false"}})
+			</div>
+		}
+		if ways.SignUp {
+			<p class="pub-links">{ T(ctx, "login.new") } <a href="/signup">{ T(ctx, "signup.open.title") }</a></p>
 		}
 	}
 }
 
 templ LoginSent() {
 	@Layout(Page{Title: T(ctx, "login.sent.title")}) {
-		@pubHead("send", T(ctx, "login.sent.title"), T(ctx, "login.sent.text"))
+		@pubHead(T(ctx, "login.sent.title"), T(ctx, "login.sent.text"))
 		<p class="pub-links"><a href="/login">{ T(ctx, "login.sent.again") }</a></p>
 	}
 }
@@ -48,28 +53,25 @@ templ LoginSent() {
 // ConfirmLink asks for a click before a sign-in link is used, so mail scanners cannot use it up.
 templ ConfirmLink(action string) {
 	@Layout(Page{Title: T(ctx, "link.title")}) {
-		@pubHead("lock", T(ctx, "link.title"), T(ctx, "link.text"))
+		@pubHead(T(ctx, "link.title"), T(ctx, "link.text"))
 		<form method="post" action={ templ.SafeURL(action) } class="pub-form">
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "link.submit"), Type: "submit", Variant: "primary", Icon: "chevron-right"})
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "link.submit"), Type: "submit", Variant: "primary"})
 		</form>
 	}
 }
 
 // Invite creates the invited account; signedIn is the address of a session already open in this browser, which the
 // new account replaces.
-templ Invite(action, email, signedIn, name, nameError string, terms bool) {
+templ Invite(action, email, signedIn, name string, terms bool) {
 	@Layout(Page{Title: T(ctx, "invite.title")}) {
-		@pubHead("user", T(ctx, "invite.title"), T(ctx, "invite.text", "email", email))
+		@pubHead(T(ctx, "invite.title"), T(ctx, "invite.text", "email", email))
 		<form method="post" action={ templ.SafeURL(action) } class="pub-form">
 			if signedIn != "" {
 				@ui.Alert(ui.AlertProps{Tone: ui.Warning, Text: T(ctx, "invite.signed_in", "email", signedIn)})
 			}
 			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "name", Label: T(ctx, "invite.name_label"),
-				Hint: T(ctx, "invite.name_hint"), Error: nameError, Required: true}, Value: name, Autocomplete: "name", MaxLength: 200})
-			@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{ID: "f-locale", Name: "locale", Label: T(ctx, "invite.locale_label")},
-				Options: []ui.Option{{Value: "en", Label: T(ctx, "locale.en"), Selected: Locale(ctx) == "en"},
-					{Value: "de", Label: T(ctx, "locale.de"), Selected: Locale(ctx) == "de"}}})
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "invite.submit"), Type: "submit", Variant: "primary", Icon: "check"})
+				Hint: T(ctx, "invite.name_hint")}, Value: name, Autocomplete: "name", MaxLength: 200})
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "invite.submit"), Type: "submit", Variant: "primary"})
 			if terms {
 				<p class="pub-text">{ T(ctx, "invite.terms") }</p>
 				<p class="pub-links">
@@ -87,7 +89,7 @@ templ Invite(action, email, signedIn, name, nameError string, terms bool) {
 templ Maintenance(message string, signedOut bool) {
 	@Layout(Page{Title: T(ctx, "maintenance.title")}) {
 		<div data-maintenance-page>
-			@pubHead("clock", T(ctx, "maintenance.title"), T(ctx, "maintenance.text"))
+			@pubHead(T(ctx, "maintenance.title"), T(ctx, "maintenance.text"))
 			if message != "" {
 				<p class="pub-note" data-maintenance-message>{ message }</p>
 			}
@@ -101,11 +103,11 @@ templ Maintenance(message string, signedOut bool) {
 templ Problem(title, text, userName string) {
 	@Layout(Page{Title: title, UserName: userName}) {
 		if userName != "" {
-			@ui.EmptyState(ui.EmptyProps{Icon: "alert", Title: title, Text: text}) {
+			@ui.EmptyState(ui.EmptyProps{Title: title, Text: text}) {
 				@ui.Button(ui.ButtonProps{Label: T(ctx, "problem.home"), Href: "/"})
 			}
 		} else {
-			@pubHead("alert", title, text)
+			@pubHead(title, text)
 			<p class="pub-links"><a href="/login">{ T(ctx, "problem.login") }</a></p>
 		}
 	}

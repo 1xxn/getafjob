@@ -11,20 +11,24 @@ import (
 	"time"
 
 	"github.com/1xxn/getafjob/internal/platform/places"
+	"github.com/1xxn/getafjob/internal/platform/vocab"
 )
 
 // RulesVersion changes whenever the rules do, so stored results can be recomputed.
-const RulesVersion = 6
+const RulesVersion = 7
 
 // Criteria is what a user wants and brings. Empty fields do not filter.
 type Criteria struct {
 	Titles        []string
 	ExcludeTitles []string
+	ExcludeKinds  []string // values of jobkind.Kind
+	Language      string   // de or en: only postings in that language
 	Locations     []string
 	Remote        bool
 	RemoteRegions []string
 	MinSalary     int // yearly gross in EUR
 	Skills        []string
+	Settled       bool // what is not among the skills the user cannot do
 	Languages     []Language
 	YearsTotal    string // as typed in the profile, e.g. "7" or "5+"
 	// Weights are learned from the user's own choices (#502); nil: the default weights.
@@ -65,6 +69,9 @@ const (
 const (
 	matchFrom = 60
 	maybeFrom = 35
+	// notGood is the most a posting reaches that is far from the user's level or mainly about something they have not
+	// worked with.
+	notGood = matchFrom - 5
 )
 
 // Reason explains one part of a result: Code is an i18n key below match.reason., Params fill it in. The points of
@@ -130,12 +137,17 @@ type Matcher struct {
 	synonyms []term
 	tokens   []string
 	exclude  []term
+	kinds    []string // left out
+	written  string   // only postings in this language
+	settled  bool
+	wanted   []int // technologies the wanted titles name
 	cities   []term
 	places   []wantedPlace // the user's places that the place index knows
 	remote   bool
 	regions  []term
 	skills   []userSkill
 	level    level
+	levels   map[level]bool // named in the wanted titles
 	langs    map[string]bool
 	minPay   int
 	names    map[term]string // user terms as typed, for reasons
@@ -155,9 +167,17 @@ func NewMatcher(c Criteria, emb Embedder) *Matcher {
 			wanted = append(wanted, wantedPlace{place: p, km: float64(km), label: strings.Join(strings.Fields(name), " ")})
 		}
 	}
-	m := &Matcher{titles: terms(c.Titles), exclude: terms(c.ExcludeTitles), cities: terms(cities), places: wanted,
+	m := &Matcher{titles: terms(c.Titles), exclude: terms(c.ExcludeTitles), kinds: c.ExcludeKinds, written: c.Language, settled: c.Settled, wanted: wantedTech(c.Titles), cities: terms(cities), places: wanted,
 		remote: c.Remote, level: levelForYears(c.YearsTotal), langs: spoken(c.Languages), minPay: c.MinSalary,
 		skills: userSkills(c.Skills), emb: emb, learned: c.Weights}
+	for _, t := range m.titles {
+		if l := levelOf(pad(t)); l != levelUnknown {
+			if m.levels == nil {
+				m.levels = map[level]bool{}
+			}
+			m.levels[l] = true
+		}
+	}
 	m.names = map[term]string{}
 	for _, l := range [][]string{c.Titles, c.ExcludeTitles, cities} {
 		for _, s := range l {
@@ -245,11 +265,15 @@ func (m *Matcher) evaluate(p *Prepared, now time.Time) (Result, scored) {
 		r.Reasons = []Reason{{Code: "title.excluded", Hard: true, Params: map[string]string{"term": m.name(ex)}}}
 		return r, scored{excluded: true}
 	}
+	if m.written != "" && p.written != "" && m.written != p.written {
+		r.Reasons = []Reason{{Code: "language.only", Hard: true, Params: map[string]string{"lang": p.written}}}
+		return r, scored{excluded: true}
+	}
 	var sc scored
 	var skillPoints int
 	var skillCode string
 	sc.hits, sc.missing, skillPoints, skillCode = m.skillFit(p)
-	sc.title, sc.skills, sc.level = m.title(p.title), skillReason(sc.hits, sc.missing, skillPoints, skillCode), m.seniority(p.level)
+	sc.title, sc.skills, sc.level = m.title(p.title), skillReason(sc.hits, sc.missing, skillPoints, skillCode), m.seniority(p.level, p.titled)
 	sc.location, sc.language, sc.salary, sc.recency = m.location(j, p.places), m.language(p.lang), m.salary(p.salaryTop), recency(j, now)
 
 	// Core: weighted factors from 0 to 1; each reason carries its share of the score in points.
@@ -279,6 +303,9 @@ func (m *Matcher) evaluate(p *Prepared, now time.Time) (Result, scored) {
 		share(&sc.similarity, simFactor, w.Similarity)
 	}
 	sc.factors = f
+	if n := len(sc.missing); n > maxNamed && (sc.title.Code == "title.exact" || sc.title.Code == "title.synonym") {
+		sc.skills.Params["more"] = strings.Join(sc.missing[maxNamed:], ", ") // counted, not shown
+	}
 	share(&sc.title, f.Title, w.Title)
 	share(&sc.skills, f.Skills, w.Skills)
 	share(&sc.level, f.Level, w.Level)
@@ -298,6 +325,17 @@ func (m *Matcher) evaluate(p *Prepared, now time.Time) (Result, scored) {
 		score += delta
 		parts = append(parts, s.rs)
 	}
+	// Some things no other strength makes up for.
+	if sc.level.Code == "level.too_junior" || sc.level.Code == "level.too_senior" {
+		d := min(score, notGood) - score
+		sc.level.Points += d
+		score += d
+	}
+	if tech := m.lacksMain(p); tech != "" {
+		rs := &Reason{Code: "skills.main", Points: min(score, notGood) - score, Params: map[string]string{"tech": tech}}
+		score += rs.Points
+		parts = append(parts, rs)
+	}
 	if m.learned != nil && m.learned.Samples > 0 {
 		parts = append(parts, &Reason{Code: "weights.learned", Params: map[string]string{"n": strconv.Itoa(m.learned.Samples)}})
 	}
@@ -316,6 +354,11 @@ func (m *Matcher) evaluate(p *Prepared, now time.Time) (Result, scored) {
 		r.Decision = Match
 	case r.Score >= maybeFrom:
 		r.Decision = Maybe
+	}
+	if r.Decision != Skip { // a posting that is out anyway is not looked at any closer
+		if k, ok := p.kindIn(m.kinds); ok {
+			return Result{JobID: j.ID, Decision: Skip, Reasons: []Reason{{Code: "kind." + k, Hard: true}}}, scored{excluded: true}
+		}
 	}
 	return r, sc
 }
@@ -392,4 +435,12 @@ type SkillFit struct {
 func SkillsFor(c Criteria, j Job) SkillFit {
 	have, missing, _, _ := NewMatcher(c, nil).skillFit(Prepare(j, nil))
 	return SkillFit{Have: have, Missing: missing}
+}
+
+// TitleFits reports whether the title of a posting alone can lead to a match: a wanted title, one of the same role, or
+// a word of one. It is much cheaper than an evaluation and sorts out most postings.
+func (m *Matcher) TitleFits(title string) bool {
+	t := vocab.ExpandTitle(normalize(title))
+	_, out := anyIn(m.exclude, t)
+	return !out && m.title(t).Points > 0
 }

@@ -248,3 +248,15 @@ func TestRuleAsksForForeignOrigins(t *testing.T) {
 		t.Fatal("a foreign origin must ask")
 	}
 }
+
+// The first applications wait for a look, also those the user chose; then sending goes on alone.
+func TestRuleWaitsForTheFirstLooks(t *testing.T) {
+	in := RuleInput{Settings: Settings{Level: LevelAutonomous, FirstLook: 2}, Wanted: true}
+	if !slices.Contains(Rule(in, time.Now()), ReasonFirstLook) {
+		t.Fatal("one of the first applications goes out unseen")
+	}
+	in.Settings.FirstLook = 0
+	if got := Rule(in, time.Now()); len(got) > 0 {
+		t.Fatalf("after the last look: %v", got)
+	}
+}

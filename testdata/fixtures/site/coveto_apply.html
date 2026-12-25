@@ -1,0 +1,12 @@
+<!doctype html>
+<!-- coveto: plain fields; the box for files says only how to use it, the heading above what it is for. -->
+<html lang="de"><head><meta charset="utf-8"><title>Online bewerben - Referenznummer 1010</title><script src="apply.js"></script><style>label{display:block}</style></head><body>
+<h1>Online bewerben - Referenznummer 1010, Backend Developer</h1><form id="f" onsubmit="return false">
+<label for="bw_anrede">Anrede *</label><select id="bw_anrede" name="bw_anrede" data-needed><option value="">Bitte wählen</option><option>Herr</option><option>Frau</option><option>Divers</option><option>Keine Angabe</option></select>
+<label for="bw_vorname">Vorname *</label><input id="bw_vorname" name="bw_vorname" data-needed><label for="bw_name">Nachname *</label><input id="bw_name" name="bw_name" data-needed>
+<label for="bw_email">E-Mail *</label><input type="email" id="bw_email" name="bw_email" data-needed><label for="bw_telefon">Telefon *</label><input id="bw_telefon" name="bw_telefon" data-needed>
+<label for="ff3">Verfügbar ab *</label><input type="date" id="ff3" name="freitextfeld3" data-needed>
+<fieldset><legend>Datenschutzerklärung *</legend><label><input type="radio" name="dse" value="ja" data-needed> Ich willige in die Verarbeitung meiner Daten ein</label><label><input type="radio" name="dse" value="nein"> Ich willige nicht ein</label></fieldset>
+<h3>Bewerbungsfoto</h3><div class="drop" role="button" tabindex="0"><label for="ff">Hier klicken, Leertaste drücken oder eine Datei hier hin ziehen, um sie hochzuladen.</label><input type="file" id="ff" name="fotos"></div>
+<h3>Weitere Dateien (z.B. Lebenslauf)</h3><div class="drop" role="button" tabindex="0"><label for="fd">Hier klicken, Leertaste drücken oder Dateien hier hin ziehen, um sie hochzuladen.</label><input type="file" id="fd" name="dokumente" multiple data-needed></div>
+<button type="submit" onclick="send(document.getElementById('f'), 'Vielen Dank für Ihre Bewerbung')">Bewerben</button></form></body></html>

@@ -1,0 +1,17 @@
+{"held_out": true, "language": "de", "kind": "table, dates left",
+ "first_name": "Thomas", "last_name": "Krämer", "email": "thomas.kraemer@example.org", "phone": "0171 3920045",
+ "street": "Lindenstraße 14a", "postal_code": "90402", "city": "Nürnberg", "birth_date": "1988-08-17", "nationality": "deutsch",
+ "current_title": "DevOps Engineer",
+ "stations": [
+  {"title": "DevOps Engineer", "company": "Frankenwerk Digital GmbH", "location": "Nürnberg", "start": "2020-04", "current": true,
+   "bullets": ["Betrieb der Kubernetes-Cluster für 40 Entwicklungsteams", "Umstellung der Auslieferung auf GitLab CI und Argo CD", "Aufbau der Überwachung mit Prometheus und Grafana"]},
+  {"title": "Systemadministrator Linux", "company": "Pegnitz Rechenzentrum AG", "location": "Erlangen", "start": "2014-08", "end": "2020-03",
+   "bullets": ["Verwaltung von 300 Servern unter Debian und Red Hat", "Automatisierung wiederkehrender Aufgaben mit Ansible und Bash"]},
+  {"title": "IT-Techniker im Außendienst", "company": "Computerhaus Meier e. K.", "location": "Fürth", "start": "2011-09", "end": "2014-07",
+   "bullets": ["Einrichtung von Netzwerken und Arbeitsplätzen bei Geschäftskunden"]}],
+ "education": [
+  {"degree": "Ausbildung", "field": "Fachinformatiker für Systemintegration", "school": "Berufsschule 6 Nürnberg", "start": "2008-09", "end": "2011-07", "grade": "1,7"},
+  {"degree": "Allgemeine Hochschulreife", "school": "Hardenberg-Gymnasium Fürth", "start": "1999-09", "end": "2008-07"}],
+ "skills": ["Linux", "Debian", "RHEL", "Windows Server", "Ansible", "Terraform", "Bash", "Python", "Docker", "Kubernetes", "Helm", "GitLab CI", "Argo CD", "Prometheus", "Grafana"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Englisch", "level": "B2"}],
+ "certificates": ["Certified Kubernetes Administrator (CKA)", "Red Hat Certified System Administrator (RHCSA)"]}

@@ -139,6 +139,6 @@ func (s *Server) passkeyDelete(w http.ResponseWriter, r *http.Request, u *identi
 	case err != nil:
 		s.failed(w, r, u, err)
 	default:
-		s.renderAccount(w, r, u, views.T(r.Context(), "passkey.removed"))
+		s.settingsNotice(w, r, u, views.T(r.Context(), "passkey.removed"))
 	}
 }

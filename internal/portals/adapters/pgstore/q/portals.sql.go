@@ -33,6 +33,31 @@ func (q *Queries) ActivePortalRuns(ctx context.Context, arg ActivePortalRunsPara
 	return count, err
 }
 
+const addSiteAccount = `-- name: AddSiteAccount :execrows
+INSERT INTO site_accounts (user_id, site, sealed, created_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING
+`
+
+type AddSiteAccountParams struct {
+	UserID    uuid.UUID
+	Site      string
+	Sealed    []byte
+	CreatedAt time.Time
+}
+
+// Two runs may meet a new site at the same time: the first account stays.
+func (q *Queries) AddSiteAccount(ctx context.Context, arg AddSiteAccountParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addSiteAccount,
+		arg.UserID,
+		arg.Site,
+		arg.Sealed,
+		arg.CreatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deletePortalSession = `-- name: DeletePortalSession :exec
 DELETE FROM portal_sessions
 WHERE user_id = $1 AND portal = $2
@@ -45,6 +70,20 @@ type DeletePortalSessionParams struct {
 
 func (q *Queries) DeletePortalSession(ctx context.Context, arg DeletePortalSessionParams) error {
 	_, err := q.db.Exec(ctx, deletePortalSession, arg.UserID, arg.Portal)
+	return err
+}
+
+const deleteSiteAccount = `-- name: DeleteSiteAccount :exec
+DELETE FROM site_accounts WHERE user_id = $1 AND site = $2
+`
+
+type DeleteSiteAccountParams struct {
+	UserID uuid.UUID
+	Site   string
+}
+
+func (q *Queries) DeleteSiteAccount(ctx context.Context, arg DeleteSiteAccountParams) error {
+	_, err := q.db.Exec(ctx, deleteSiteAccount, arg.UserID, arg.Site)
 	return err
 }
 
@@ -165,6 +204,85 @@ func (q *Queries) SavePortalSession(ctx context.Context, arg SavePortalSessionPa
 		arg.CreatedAt,
 	)
 	return err
+}
+
+const siteAccount = `-- name: SiteAccount :one
+SELECT site, sealed, works_at, created_at FROM site_accounts WHERE user_id = $1 AND site = $2
+`
+
+type SiteAccountParams struct {
+	UserID uuid.UUID
+	Site   string
+}
+
+type SiteAccountRow struct {
+	Site      string
+	Sealed    []byte
+	WorksAt   *time.Time
+	CreatedAt time.Time
+}
+
+func (q *Queries) SiteAccount(ctx context.Context, arg SiteAccountParams) (SiteAccountRow, error) {
+	row := q.db.QueryRow(ctx, siteAccount, arg.UserID, arg.Site)
+	var i SiteAccountRow
+	err := row.Scan(
+		&i.Site,
+		&i.Sealed,
+		&i.WorksAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const siteAccountWorks = `-- name: SiteAccountWorks :exec
+UPDATE site_accounts SET works_at = $3 WHERE user_id = $1 AND site = $2 AND works_at IS NULL
+`
+
+type SiteAccountWorksParams struct {
+	UserID  uuid.UUID
+	Site    string
+	WorksAt *time.Time
+}
+
+func (q *Queries) SiteAccountWorks(ctx context.Context, arg SiteAccountWorksParams) error {
+	_, err := q.db.Exec(ctx, siteAccountWorks, arg.UserID, arg.Site, arg.WorksAt)
+	return err
+}
+
+const siteAccounts = `-- name: SiteAccounts :many
+SELECT site, sealed, works_at, created_at FROM site_accounts WHERE user_id = $1 ORDER BY site
+`
+
+type SiteAccountsRow struct {
+	Site      string
+	Sealed    []byte
+	WorksAt   *time.Time
+	CreatedAt time.Time
+}
+
+func (q *Queries) SiteAccounts(ctx context.Context, userID uuid.UUID) ([]SiteAccountsRow, error) {
+	rows, err := q.db.Query(ctx, siteAccounts, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SiteAccountsRow{}
+	for rows.Next() {
+		var i SiteAccountsRow
+		if err := rows.Scan(
+			&i.Site,
+			&i.Sealed,
+			&i.WorksAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const touchPortalLastUsed = `-- name: TouchPortalLastUsed :exec

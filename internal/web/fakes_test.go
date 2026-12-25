@@ -136,6 +136,13 @@ func (f *fakeAppStore) Settings(context.Context, uuid.UUID) (application.Setting
 	return application.DefaultSettings, nil
 }
 
+func (f *fakeAppStore) LookedAt(_ context.Context, _ uuid.UUID) error {
+	if f.settings != nil && f.settings.FirstLook > 0 {
+		f.settings.FirstLook--
+	}
+	return nil
+}
+
 func (f *fakeAppStore) SaveSettings(_ context.Context, _ uuid.UUID, st application.Settings, _ time.Time) error {
 	f.settings = &st
 	return nil
@@ -187,13 +194,25 @@ func (f *fakeAppStore) Waiting(context.Context, uuid.UUID) ([]application.Waitin
 	return f.waiting, nil
 }
 
-func (f *fakeAppStore) PlannerCandidates(context.Context, uuid.UUID, int) ([]application.PlannerCandidate, error) {
+func (f *fakeAppStore) PutBackPlanned(context.Context, uuid.UUID, application.Choice, time.Time) error {
+	return nil
+}
+
+func (f *fakeAppStore) PlannerPace(context.Context, uuid.UUID) (application.PaceState, error) {
+	return application.PaceState{}, nil
+}
+
+func (f *fakeAppStore) PlannerCandidates(context.Context, uuid.UUID, application.Choice) ([]application.PlannerCandidate, error) {
 	return nil, nil
 }
 
 func (f *fakeAppStore) PlannerReach(context.Context, uuid.UUID, int) (int, error) { return 0, nil }
 
 func (f *fakeAppStore) SubmitsSince(context.Context, uuid.UUID, time.Time) (int, error) {
+	return f.sent, nil
+}
+
+func (f *fakeAppStore) SentSince(context.Context, uuid.UUID, time.Time, time.Time) (int, error) {
 	return f.sent, nil
 }
 
@@ -359,27 +378,13 @@ func (f *fakePortalsService) SetDailyLimit(_ context.Context, _ uuid.UUID, porta
 	return nil
 }
 
-type fakeTrackingSvc struct {
-	suggestions map[uuid.UUID][]tracking.StatusSuggestion
-}
+type fakeTrackingSvc struct{}
 
 func (t *fakeTrackingSvc) GetMailbox(context.Context, uuid.UUID) (tracking.MailboxAccount, error) {
 	return tracking.MailboxAccount{}, nil
 }
 
 func (t *fakeTrackingSvc) SaveMailbox(context.Context, uuid.UUID, string, int, bool, string, string, bool) error {
-	return nil
-}
-
-func (t *fakeTrackingSvc) SuggestionsForApplication(_ context.Context, _, appID uuid.UUID) ([]tracking.StatusSuggestion, error) {
-	return t.suggestions[appID], nil
-}
-
-func (t *fakeTrackingSvc) AcceptSuggestion(context.Context, uuid.UUID, uuid.UUID) error {
-	return nil
-}
-
-func (t *fakeTrackingSvc) DismissSuggestion(context.Context, uuid.UUID, uuid.UUID) error {
 	return nil
 }
 

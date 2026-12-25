@@ -1,0 +1,9 @@
+{"held_out": true, "language": "de", "kind": "tables with a header row and a column each for dates, company and title",
+ "first_name": "Uwe", "last_name": "Brandstetter", "email": "uwe.brandstetter@example.org", "phone": "+43 732 040699", "street": "Ringstraße 61", "postal_code": "4020", "city": "Linz", "country": "Österreich", "birth_date": "1983-01-11", "current_title": "IT-Projektleiter",
+ "stations": [
+  {"title": "IT-Projektleiter", "company": "Donaustahl Informatik GmbH", "location": "Linz", "start": "2019-09", "current": true},
+  {"title": "Softwareentwickler", "company": "Mühlviertel Software OG", "location": "Freistadt", "start": "2012-02", "end": "2019-08"},
+  {"title": "Junior Softwareentwickler", "company": "Traunsee Technik AG", "location": "Gmunden", "start": "2008-07", "end": "2012-01"}],
+ "education": [{"degree": "Diplomingenieur (FH)", "field": "Software Engineering", "school": "Fachhochschule Hagenbrunn", "start": "2003", "end": "2008"}, {"degree": "Matura", "school": "HTL Traunbrück", "start": "1997", "end": "2002"}],
+ "skills": ["C#", ".NET", "SQL Server", "Angular", "Scrum", "MS Project", "PRINCE2"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Englisch", "level": "C1"}, {"name": "Französisch", "level": "A2"}], "certificates": []}

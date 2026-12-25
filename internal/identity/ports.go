@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/1xxn/getafjob/internal/platform/i18n"
 )
 
 // Invitation is a pending invitation.
@@ -67,6 +69,7 @@ type AuditEvent struct {
 // Store persists identity data. Methods that change several rows run in one transaction.
 type Store interface {
 	SignUpStore
+	ExternalStore
 	UserByEmail(ctx context.Context, email string) (User, error)
 	CreateInvitation(ctx context.Context, inv NewInvitation, audit AuditEvent) error
 	InvitationByHash(ctx context.Context, h Hash) (Invitation, error)
@@ -120,11 +123,13 @@ type Store interface {
 	AuditEvents(ctx context.Context, userID uuid.UUID) ([]AuditEntry, error)
 }
 
-// Mail is a plain-text mail.
+// Mail is a mail about an account.
 type Mail struct {
 	To      string
+	Locale  i18n.Locale
 	Subject string
 	Text    string
+	Button  string // label of the link in it
 }
 
 // Mailer sends mail.

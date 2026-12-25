@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- softgarden, single page: hidden selects with a drawn list and a search box beside them (chosen), a button that is no submit button. -->
+<html lang="de"><head><meta charset="utf-8"><title>Karriere Board | Musterwerk</title><script src="apply.js"></script>
+<style>.chosen-container{display:inline-block;width:240px;border:1px solid #999}.chosen-drop{height:0;overflow:hidden}.chosen-search input{width:200px;position:absolute;left:300px}</style></head><body>
+<h2>Bewerbung: Backend Developer (m/w/d)</h2>
+<form id="f" onsubmit="return false"><div class="cv"><label for="cv">Upload your CV</label><input type="file" id="cv" name="cv:upload:row" data-needed><small>Only PDF and DOC files are allowed.</small></div>
+<h3>Ihr Profil</h3>
+<div class="row"><label for="id1">Anrede</label><select id="id1" name="salutation" style="display:none"><option value=""></option><option>Frau</option><option>Herr</option><option>Keine Angabe</option></select>
+<div class="chosen-container" id="id1_chosen" role="combobox"><a class="chosen-single"><span>Bitte wählen</span></a><div class="chosen-search"><input type="text" aria-label="Search options"></div></div></div>
+<div class="row"><label for="id3">Vorname *</label><input id="id3" name="firstName" data-needed></div>
+<div class="row"><label for="id4">Nachname *</label><input id="id4" name="lastName" data-needed></div>
+<div class="row"><label for="id5">Bevorzugter Standort *</label><select id="id5" name="location" data-needed style="display:none"><option value=""></option><option>Berlin</option><option>Hamburg</option></select>
+<div class="chosen-container" id="id5_chosen" role="combobox"><a class="chosen-single"><span>Bitte wählen</span></a><div class="chosen-search"><input type="text" aria-label="Search options"></div></div></div>
+<div class="row"><label for="id6">E-Mail *</label><input type="email" id="id6" name="email" data-needed></div>
+<div class="row"><label for="id9">Telefon</label><input id="id9" name="phone"></div>
+<div class="row"><label for="ida">Anschreiben</label><textarea id="ida" name="coverLetter" placeholder='Anschreiben hier einfügen oder unter "Weitere Anhänge" hochladen'></textarea></div>
+<button type="button" onclick="send(document.getElementById('f'), 'Vielen Dank für Ihre Bewerbung')">Bewerbung absenden</button></form></body></html>

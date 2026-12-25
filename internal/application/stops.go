@@ -14,7 +14,8 @@ const (
 	StopNone      Stop = ""
 	StopAnswers   Stop = "answers"   // form questions wait for the user
 	StopApproval  Stop = "approval"  // filled in; the user checks it before it goes out
-	StopCheck     Stop = "check"     // a CAPTCHA, a code or a sign-in waits for the user
+	StopCheck     Stop = "check"     // a CAPTCHA, a code or a link from a mail waits for the user
+	StopAccount   Stop = "account"   // the site wants an account the user has not allowed, or did not take the one there is
 	StopUser      Stop = "user"      // the user stopped it
 	StopTechnical Stop = "technical" // browser, network or runner trouble: tried again on its own
 	StopForm      Stop = "form"      // the form could not be filled in or did not move on
@@ -43,8 +44,10 @@ func StopOf(reason string) Stop {
 		return StopAnswers
 	case has("waiting for your approval"):
 		return StopApproval
-	case has("handoff window closed", "captcha", "verification", "sign-in"):
+	case has("check:", "handoff window closed", "captcha", "verification"):
 		return StopCheck
+	case has("account:", "sign-in"):
+		return StopAccount
 	case r == strings.ToLower(ErrExcluded.Error()), r == strings.ToLower(ErrDuplicate.Error()),
 		r == strings.ToLower(ErrCompanyWindow.Error()), r == strings.ToLower(ErrClosed.Error()):
 		return StopGuard
@@ -60,7 +63,9 @@ func StopOf(reason string) Stop {
 }
 
 // NeedsYou reports stops that end with something the user does: an answer, a check, a look before sending.
-func (s Stop) NeedsYou() bool { return s == StopAnswers || s == StopApproval || s == StopCheck }
+func (s Stop) NeedsYou() bool {
+	return s == StopAnswers || s == StopApproval || s == StopCheck || s == StopAccount
+}
 
 // Unfinished reports stops after which getafjob could not complete the application: the user may apply by hand.
 func (s Stop) Unfinished() bool { return s == StopTechnical || s == StopForm || s == StopRefused }

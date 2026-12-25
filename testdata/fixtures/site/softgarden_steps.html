@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- softgarden, three steps in one form: the first one only takes files; a consent layer with a checkbox per purpose lies above. -->
+<html lang="de"><head><meta charset="utf-8"><title>Bewerbungsformular</title><script src="apply.js"></script>
+<style>section{display:none}section.on{display:block}.ccm-modal{position:fixed;inset:0;background:#fffd;padding:20px}</style></head><body>
+<h1>Backend Developer (m/w/d)</h1><p>In drei einfachen Schritten zum Traumjob</p>
+<ol><li><button>1 Lebenslauf</button></li><li><button>2 Persönliche Angaben</button></li><li><button>3 Zusätzliche Fragen</button></li></ol>
+<form id="f" onsubmit="return false">
+<section class="on"><h2>Lebenslauf und Anhänge</h2>
+<div><button type="button">Lebenslauf hochladen max. 10 MB</button><label>Lebenslauf hochladen<input type="file" name="cv-file" accept=".pdf,.doc,.docx" data-needed></label></div>
+<button type="button">Mit XING bewerben</button>
+<div><button type="button">Weitere Anhänge hochladen</button><label>Weitere Anhänge hochladen<input type="file" name="attachments" multiple></label></div>
+<button type="button" class="next">zum nächsten Schritt</button></section>
+<section><h2>Persönliche Angaben</h2>
+<label>Vorname *<input name="firstname" data-needed></label><label>Nachname *<input name="lastname" data-needed></label>
+<label>E-Mail *<input type="email" name="email" data-needed></label><label>Telefon<input name="phone"></label>
+<button type="button" class="next">zum nächsten Schritt</button></section>
+<section><h2>Zusätzliche Fragen</h2>
+<label>Gehaltsvorstellung *<input name="salary" data-needed></label>
+<label><input type="checkbox" name="privacy" data-needed> Ich habe die Datenschutzerklärung gelesen und stimme zu *</label>
+<button type="button" class="done">Bewerbung abschicken</button></section></form>
+<div class="ccm-modal ccm-root"><h2>Wir nutzen Cookies und andere Technologien</h2>
+<label><input type="checkbox" id="ccm-widget--purpose-1" checked disabled> Technisch notwendig</label><label><input type="checkbox" id="ccm-widget--purpose-2"> Analyse / Statistiken</label>
+<button>Speichern</button><button class="no">Ablehnen</button><button>Alles akzeptieren</button></div>
+<script>
+const steps = [...document.querySelectorAll("section")];
+document.querySelector(".no").onclick = () => document.querySelector(".ccm-modal").remove();
+steps.forEach((s, i) => { const b = s.querySelector(".next"); if (b) b.onclick = () => { if (complain(s)) return; s.classList.remove("on"); steps[i + 1].classList.add("on"); }; });
+document.querySelector(".done").onclick = () => send(document.getElementById("f"), "Danke für deine Bewerbung");
+</script></body></html>

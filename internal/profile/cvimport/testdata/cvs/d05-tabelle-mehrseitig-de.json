@@ -1,0 +1,11 @@
+{"language": "de", "kind": "table, dates left, company first, two pages with footer, hyphens as bullets",
+ "first_name": "Bernd", "last_name": "Hofmann", "email": "bernd.hofmann@example.org", "phone": "0355 5550122", "street": "Karl-Liebknecht-Ring 120", "postal_code": "03046", "city": "Cottbus", "birth_date": "1970-03-12",
+ "current_title": "SAP-Berater (Module MM und SD)",
+ "stations": [{"title": "SAP-Berater (Module MM und SD)", "company": "Lausitz Energie IT GmbH", "location": "Cottbus", "start": "2014-03", "current": true, "bullets": ["Betreuung von 1.200 Anwendern", "Vorbereitung der Umstellung auf S/4HANA", "Schulungen für neue Kolleginnen und Kollegen"]},
+  {"title": "SAP-Anwendungsbetreuer", "company": "Spreewald Konserven AG", "location": "Lübbenau", "start": "2009-06", "end": "2014-02", "bullets": ["Erste Anlaufstelle für Fragen aus Lager und Vertrieb", "Entwicklung von Auswertungen in ABAP"]},
+  {"title": "EDV-Koordinator", "company": "Handelshaus Niederlausitz", "location": "Cottbus", "start": "2005-01", "end": "2009-05", "bullets": ["Betreuung der Warenwirtschaft und der Kassensysteme", "Beschaffung von Hardware und Verhandlung mit Lieferanten"]},
+  {"title": "Sachbearbeiter Einkauf", "company": "Tuchfabrik Forst GmbH", "location": "Forst (Lausitz)", "start": "1997-08", "end": "2004-12", "bullets": ["Disposition von Garnen und Hilfsstoffen", "Seit 2001 zusätzlich Ansprechpartner für die EDV im Haus"]},
+  {"title": "Soldat auf Zeit, Nachschub", "company": "Bundeswehr", "location": "Standort Doberlug", "start": "1992-09", "end": "1997-07"}],
+ "education": [{"degree": "Ausbildung", "field": "Industriekaufmann", "school": "Chemiewerk Guben", "start": "1989-09", "end": "1992-08", "grade": "gut"}, {"degree": "Mittlere Reife", "school": "Polytechnische Oberschule Guben", "start": "1976", "end": "1989"}],
+ "skills": ["MM", "SD", "ABAP", "S/4HANA", "Excel", "Word", "Access", "SQL"], "optional_skills": ["SAP"],
+ "languages": [{"name": "Englisch", "level": "B1"}, {"name": "Polnisch", "level": "A2"}], "certificates": ["SAP Certified Application Associate, Beschaffung", "ABAP Workbench Grundlagen"]}

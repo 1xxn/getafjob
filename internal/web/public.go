@@ -1,57 +1,142 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
+	"time"
+
+	"golang.org/x/time/rate"
 
 	"github.com/1xxn/getafjob/internal/identity"
+	"github.com/1xxn/getafjob/internal/legal"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
+	"github.com/1xxn/getafjob/internal/preview"
 	"github.com/1xxn/getafjob/internal/web/views"
 )
 
-// TermsVersion names the terms and the privacy policy a new user accepts; change it with their texts.
-const TermsVersion = "2026-12-24"
-
 // Public is what visitors without an account see.
 type Public struct {
-	SignUp   string // closed, waitlist or open
-	Operator views.Operator
-	Model    bool // a language model helps with form questions; the privacy policy says so
+	SignUp  string // closed, waitlist or open
+	Legal   legal.Facts
+	Base    *url.URL         // the public address, for links that leave the page
+	Preview *preview.Service // jobs that fit a CV; nil: visitors only sign up
+	Google  ExternalSignIn   // sign-in with Google; nil: off
+}
+
+// ExternalSignIn signs people in with an account elsewhere (oidc.Provider).
+type ExternalSignIn interface {
+	// Start returns where the browser goes and what it keeps until it is back.
+	Start(ctx context.Context) (addr, keep string, err error)
+	Finish(ctx context.Context, keep, state, code string) (identity.External, error)
 }
 
 func (p Public) open() bool { return p.SignUp == "open" || p.SignUp == "waitlist" }
 
 // publicRoutes adds the pages for visitors.
 func (s *Server) publicRoutes(mux *http.ServeMux) {
+	s.uploads = newLimiter(rate.Every(3*time.Minute), 6)
+	s.declared = newLimiter(rate.Every(10*time.Minute), 5)
 	mux.Handle("GET /{$}", s.page(s.front))
 	mux.Handle("GET /signup", s.page(s.signUpForm))
 	mux.Handle("POST /signup", s.limited(s.page(s.signUpSubmit)))
-	mux.Handle("GET /imprint", s.page(s.imprintPage))
-	mux.Handle("GET /terms", s.page(s.termsPage))
+	mux.Handle("GET /imprint", s.page(s.legalPage("imprint")))
+	mux.Handle("GET /terms", s.page(s.legalPage("terms")))
+	mux.Handle("GET /withdrawal", s.page(s.legalPage("withdrawal")))
 	mux.Handle("GET /privacy", s.page(s.privacyPage))
+	mux.Handle("GET /sitemap.xml", cacheFor(24*time.Hour, http.HandlerFunc(s.sitemap)))
+	mux.Handle("GET /robots.txt", cacheFor(24*time.Hour, http.HandlerFunc(s.robots)))
+	mux.Handle("GET /mail/off/{token}", s.page(s.mailOff))
+	mux.Handle("POST /mail/off/{token}", s.limited(s.page(s.mailOffSubmit)))
+	if s.Public.Preview != nil {
+		mux.Handle("POST /preview", s.page(s.previewUpload))
+		mux.Handle("GET /preview", s.page(s.previewPage))
+		mux.Handle("POST /preview/search", s.limited(s.page(s.previewSearch)))
+		mux.Handle("POST /preview/forget", s.page(s.previewForget))
+	}
+	if s.Public.Google != nil {
+		mux.Handle("GET /login/google", s.limited(s.page(s.googleStart)))
+		mux.Handle("GET /login/google/callback", s.limited(s.page(s.googleBack)))
+	}
+	if s.Billing.Enabled() {
+		s.billingRoutes(mux)
+	}
 }
 
-// inLanguage lets a visitor pick the language of a public page with ?lang=, whatever their browser asks for.
-func inLanguage(r *http.Request) *http.Request {
-	if l := r.URL.Query().Get("lang"); l == string(i18n.EN) || l == string(i18n.DE) {
-		return r.WithContext(views.WithLocale(r.Context(), i18n.Locale(l)))
+// languageCookie keeps the language a visitor picked; users have theirs in the account.
+const languageCookie = "lang"
+
+func languageOf(s string) (i18n.Locale, bool) {
+	l := i18n.Locale(s)
+	return l, slices.Contains(i18n.Locales, l)
+}
+
+// inLanguage lets a visitor pick the language of the public pages with ?lang=, whatever their browser asks for, and
+// remembers it for the next page.
+func inLanguage(w http.ResponseWriter, r *http.Request, u *identity.User) *http.Request {
+	if l, ok := languageOf(r.URL.Query().Get("lang")); ok {
+		if u == nil {
+			http.SetCookie(w, &http.Cookie{Name: languageCookie, Value: string(l), Path: "/", MaxAge: 180 * 24 * 3600,
+				Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		}
+		return r.WithContext(views.WithLocale(r.Context(), l))
 	}
 	return r
 }
 
-func (s *Server) publicData() views.PublicData {
-	return views.PublicData{SignUp: s.Public.SignUp, Operator: s.Public.Operator, Model: s.Public.Model}
+// visitorLocale is the language of a page for someone without an account.
+func visitorLocale(r *http.Request) i18n.Locale {
+	if c, err := r.Cookie(languageCookie); err == nil {
+		if l, ok := languageOf(c.Value); ok {
+			return l
+		}
+	}
+	return i18n.FromAcceptLanguage(r.Header.Get("Accept-Language"))
 }
 
-// front is the start page: Today for users, the product page for visitors where they can get an account, else the
+func (s *Server) publicData(r *http.Request, u *identity.User) views.PublicData {
+	d := views.PublicData{SignUp: s.Public.SignUp, Legal: s.Public.Legal, Path: r.URL.Path, User: u != nil}
+	if s.Public.Base != nil {
+		d.Base = strings.TrimRight(s.Public.Base.String(), "/")
+	}
+	if l, ok := languageOf(r.URL.Query().Get("lang")); ok {
+		d.Lang = string(l)
+	}
+	return d
+}
+
+// minJobs is how many open jobs the start page mentions at least; an instance that has just begun says nothing.
+const minJobs = 500
+
+// front is the start page: the app for users, the product page for visitors where they can get an account, else the
 // sign-in.
 func (s *Server) front(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u != nil || !s.Public.open() {
 		s.home(w, r, u)
 		return
 	}
-	s.render(w, inLanguage(r), http.StatusOK, views.Landing(s.publicData(), "", ""))
+	s.landing(w, inLanguage(w, r, u), http.StatusOK, "")
+}
+
+func (s *Server) landing(w http.ResponseWriter, r *http.Request, status int, problem string) {
+	w.Header().Add("Vary", "Accept-Language, Cookie")
+	d := s.publicData(r, nil)
+	if s.Public.Preview != nil {
+		if n := s.Public.Preview.OpenJobs(r.Context()); n >= minJobs {
+			d.Jobs = n / 100 * 100
+		}
+	}
+	d.Try = s.Public.Preview != nil
+	d.Path = "/"
+	s.render(w, r, status, views.Landing(d, problem))
+}
+
+func (s *Server) signUpData(r *http.Request, email, problem string) views.SignUpData {
+	_, err := r.Cookie(previewCookie)
+	return views.SignUpData{PublicData: s.publicData(r, nil), Email: email, Problem: problem, Google: s.Public.Google != nil, CV: err == nil}
 }
 
 func (s *Server) signUpForm(w http.ResponseWriter, r *http.Request, u *identity.User) {
@@ -61,7 +146,8 @@ func (s *Server) signUpForm(w http.ResponseWriter, r *http.Request, u *identity.
 	case !s.Public.open():
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 	default:
-		s.render(w, inLanguage(r), http.StatusOK, views.SignUpPage(s.publicData(), "", ""))
+		r = inLanguage(w, r, u)
+		s.render(w, r, http.StatusOK, views.SignUpPage(s.signUpData(r, "", "")))
 	}
 }
 
@@ -71,52 +157,118 @@ func (s *Server) signUpSubmit(w http.ResponseWriter, r *http.Request, u *identit
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	r = inLanguage(r)
 	ctx, email := r.Context(), strings.TrimSpace(r.PostFormValue("email"))
 	req := identity.SignUpRequest{Email: email, Locale: views.Locale(ctx), Client: clientIP(r)}
 	var err error
 	if s.Public.SignUp == "open" {
+		// The link carries the key to the CV only to the address in that CV: a mistyped one must not get it.
+		if t := previewToken(r); t != "" && s.Public.Preview != nil {
+			if v, verr := s.Public.Preview.View(ctx, t); verr == nil && strings.EqualFold(v.Email, email) {
+				req.CV = t
+			}
+		}
 		err = s.Identity.SignUp(ctx, req)
 	} else {
 		err = s.Identity.JoinWaitlist(ctx, req)
 	}
+	problem := ""
 	switch {
 	case errors.Is(err, identity.ErrInvalidEmail):
-		s.render(w, r, http.StatusUnprocessableEntity, views.SignUpPage(s.publicData(), email, views.T(ctx, "signup.error.email")))
+		problem = "signup.error.email"
 	case errors.Is(err, identity.ErrThrowaway):
-		s.render(w, r, http.StatusUnprocessableEntity, views.SignUpPage(s.publicData(), email, views.T(ctx, "signup.error.throwaway")))
+		problem = "signup.error.throwaway"
 	case err != nil:
 		s.failed(w, r, nil, err)
-	default:
-		s.render(w, r, http.StatusOK, views.SignUpSent(s.publicData()))
-	}
-}
-
-// imprintPage names the operator; an instance without one has no imprint and no terms.
-func (s *Server) imprintPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if !s.Public.Operator.Known() {
-		s.notFound(w, r, u)
 		return
 	}
-	s.render(w, inLanguage(r), http.StatusOK, views.Imprint(s.publicData()))
-}
-
-func (s *Server) termsPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if !s.Public.Operator.Known() {
-		s.notFound(w, r, u)
+	if problem != "" {
+		s.render(w, r, http.StatusUnprocessableEntity, views.SignUpPage(s.signUpData(r, email, views.T(ctx, problem))))
 		return
 	}
-	s.render(w, inLanguage(r), http.StatusOK, views.Terms(s.publicData()))
+	s.render(w, r, http.StatusOK, views.SignUpSent(s.signUpData(r, "", "")))
+}
+
+// legalPage shows a legal text; an instance that names no operator has none.
+func (s *Server) legalPage(doc string) func(http.ResponseWriter, *http.Request, *identity.User) {
+	return func(w http.ResponseWriter, r *http.Request, u *identity.User) {
+		f := s.Public.Legal
+		if !f.Operator.Known() || doc == "withdrawal" && !f.Billing {
+			s.notFound(w, r, u)
+			return
+		}
+		r = inLanguage(w, r, u)
+		l, d := views.Locale(r.Context()), s.publicData(r, u)
+		switch doc {
+		case "imprint":
+			s.render(w, r, http.StatusOK, views.Imprint(d))
+		case "terms":
+			s.render(w, r, http.StatusOK, views.LegalText(d, doc, legal.Terms(l, f)))
+		default:
+			s.render(w, r, http.StatusOK, views.LegalText(d, doc, legal.Withdrawal(l, f)))
+		}
+	}
 }
 
 func (s *Server) privacyPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if s.Public.Operator.Known() {
-		s.render(w, inLanguage(r), http.StatusOK, views.PrivacyPolicy(s.publicData()))
+	if s.Public.Legal.Operator.Known() {
+		r = inLanguage(w, r, u)
+		s.render(w, r, http.StatusOK, views.LegalText(s.publicData(r, u), "privacy", legal.Privacy(views.Locale(r.Context()), s.Public.Legal)))
 		return
 	}
 	d := views.PrivacyData{}
 	if u != nil {
-		d.UserName, d.Passkeys = u.DisplayName, s.Identity.PasskeysEnabled()
+		d.UserName = u.DisplayName
 	}
 	s.render(w, r, http.StatusOK, views.Privacy(d))
+}
+
+// indexed are the pages search engines may list.
+func (s *Server) indexed() []string {
+	if !s.Public.open() {
+		return nil
+	}
+	list := []string{"/", "/signup", "/imprint", "/terms", "/privacy"}
+	if s.Billing.Enabled() {
+		list = append(list, "/plans", "/withdrawal")
+	}
+	return list
+}
+
+func (s *Server) sitemap(w http.ResponseWriter, r *http.Request) {
+	if len(s.indexed()) == 0 || s.Public.Base == nil {
+		http.NotFound(w, r)
+		return
+	}
+	base := strings.TrimRight(s.Public.Base.String(), "/")
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" +
+		`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">` + "\n")
+	for _, p := range s.indexed() {
+		var alt strings.Builder
+		for _, l := range i18n.Locales {
+			alt.WriteString(`<xhtml:link rel="alternate" hreflang="` + string(l) + `" href="` + base + p + `?lang=` + string(l) + `"/>`)
+		}
+		for _, q := range []string{"", "?lang=en", "?lang=de"} {
+			b.WriteString("<url><loc>" + base + p + q + "</loc>" + alt.String() + "</url>\n")
+		}
+	}
+	b.WriteString("</urlset>\n")
+	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+	_, _ = w.Write([]byte(b.String()))
+}
+
+// robots lets search engines read the pages for visitors, on a closed instance nothing.
+func (s *Server) robots(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if len(s.indexed()) == 0 || s.Public.Base == nil {
+		_, _ = w.Write([]byte("User-agent: *\nDisallow: /\n"))
+		return
+	}
+	var b strings.Builder
+	b.WriteString("User-agent: *\n")
+	for _, p := range s.indexed() {
+		b.WriteString("Allow: " + p + "$\nAllow: " + p + "?lang=\n")
+	}
+	b.WriteString("Allow: /static/\nDisallow: /\n\nSitemap: " + strings.TrimRight(s.Public.Base.String(), "/") + "/sitemap.xml\n")
+	_, _ = w.Write([]byte(b.String()))
 }

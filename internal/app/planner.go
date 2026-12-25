@@ -14,6 +14,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/1xxn/getafjob/internal/application"
+	"github.com/1xxn/getafjob/internal/foresight"
 	"github.com/1xxn/getafjob/internal/platform/config"
 	"github.com/1xxn/getafjob/internal/platform/db"
 	"github.com/1xxn/getafjob/internal/platform/queue"
@@ -41,6 +42,7 @@ type planWorker struct {
 	river.WorkerDefaults[PlanArgs]
 	svc    *application.Service
 	desk   *answerDesk
+	forms  *foresight.Service                                        // nil: forms are not checked first
 	rating func(ctx context.Context, userID uuid.UUID) (bool, error) // nil: ratings are never on their way
 	logger *slog.Logger
 }
@@ -63,15 +65,35 @@ func (w *planWorker) Work(ctx context.Context, job *river.Job[PlanArgs]) error {
 				return cmp.Or(err, river.JobSnooze(ratingWait))
 			}
 		}
+		w.check(ctx, u)
+		if c, cerr := river.ClientFromContextSafely[pgx.Tx](ctx); cerr == nil { // new wishes bring jobs with forms nobody has read
+			_, _ = c.Insert(ctx, FormsArgs{}, nil)
+		}
 		st, planErr = w.svc.PlanFor(ctx, u)
 	} else {
 		again, err = w.svc.RetryDue(ctx)
-		st, planErr = w.svc.Plan(ctx)
+		var users []uuid.UUID
+		if users, planErr = w.svc.PlanUsers(ctx); planErr == nil {
+			w.check(ctx, users...)
+			st, planErr = w.svc.PlanFor(ctx, users...)
+		}
 	}
 	if st.JobsPlanned > 0 || again > 0 {
 		w.logger.InfoContext(ctx, "planner finished", "users", st.UsersEligible, "planned", st.JobsPlanned, "continued", again)
 	}
 	return errors.Join(err, planErr)
+}
+
+// check looks at the known forms of the users' jobs again where something changed. Without it a form counts as unknown.
+func (w *planWorker) check(ctx context.Context, users ...uuid.UUID) {
+	if w.forms == nil {
+		return
+	}
+	for _, u := range users {
+		if n, err := w.forms.Refresh(ctx, u); err != nil {
+			w.logger.WarnContext(ctx, "forms not checked", "checked", n, "err", err)
+		}
+	}
 }
 
 // planNext queues planner runs for one user. A failed insert is only logged: the periodic run catches up.

@@ -1,0 +1,10 @@
+{"held_out": true, "language": "de", "kind": "Word tables without styles, title and company in a sentence with bei",
+ "first_name": "Fatma", "last_name": "Yıldırım-Koch", "email": "fatma.yk@example.org", "phone": "0561 / 040 69 07", "street": "Am Hang 3", "postal_code": "34117", "city": "Kassel", "birth_date": "1984-05-14", "nationality": "deutsch",
+ "current_title": "Systemadministratorin",
+ "stations": [
+  {"title": "Systemadministratorin", "company": "Fuldaaue Energie AG", "location": "Kassel", "start": "2019-08", "current": true, "bullets": ["Betreuung von 200 virtuellen Servern unter VMware", "Automatisierung mit Ansible und PowerShell"]},
+  {"title": "IT-Beraterin", "company": "Habichtswald Consulting", "location": "Göttingen", "start": "2015", "end": "2019-07", "bullets": ["Migration von Kunden nach Microsoft 365"]},
+  {"title": "Wissenschaftliche Mitarbeiterin", "company": "Universität Nordhessen", "start": "2012", "end": "2015", "bullets": ["Lehre im Fach Rechnernetze"]}],
+ "education": [{"degree": "Promotion", "field": "Informatik", "school": "Universität Nordhessen", "start": "2012", "end": "2016"}, {"degree": "Diplom-Informatikerin", "school": "Universität Nordhessen", "start": "2006", "end": "2012", "grade": "sehr gut"}, {"degree": "Abitur", "school": "Domgymnasium Fulda", "end": "2003"}],
+ "skills": ["Windows Server", "Debian", "VMware vSphere", "PowerShell", "Bash", "Python", "Ansible", "Microsoft 365"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Türkisch", "level": "native"}, {"name": "Englisch", "level": "C1"}], "certificates": []}

@@ -6,11 +6,15 @@
 // by ";", each "kind" or "kind:detail" (see Basis):
 //
 //	consent:privacy          the mandate covers it; privacy, terms, truth or notice (an information, no promise)
+//	consent:none             a no to messages the user never agreed to
 //	consent:later            keeping the data for later jobs, always with fact:preferences.talent_pool
 //	saved:<question>         the answer to this earlier question; always alone, the rest of the text is the question
 //	fact:<key>               a profile or preference fact, such as fact:work.salary_expectation; fact:statement.<key>
 //	                         is something the user stated once for all employers, fact:profile.summary their own text
 //	skill:<name>             a skill of the profile
+//	certificate:<name>       a certificate of the profile
+//	story:<topic>            a text the user confirmed: next, proud, ai, problem, team or learn
+//	settled                  the user confirmed that they have not done what the profile does not name
 //	language:<name>          a language of the profile; "languages" alone: the list does not name the one asked for
 //	work, work:<employer>    the positions, or one of them
 //	education[:<school>]     the degrees, or one of them
@@ -114,6 +118,19 @@ type Station struct {
 	Bullets                           []string
 }
 
+// Story is a text of the user on something forms ask for in free text. Its topics are the ones below.
+type Story struct{ Topic, Language, Text string }
+
+// Topics of a story, the same as in the profile.
+const (
+	storyNext    = "next"
+	storyProud   = "proud"
+	storyAI      = "ai"
+	storyTeam    = "team"
+	storyProblem = "problem"
+	storyLearn   = "learn"
+)
+
 // Language is a language of the user with its level as they wrote it.
 type Language struct{ Name, Level string }
 
@@ -124,13 +141,20 @@ type Knowledge struct {
 	Mandate bool
 	// Facts are profile and preference values by key (personal.city, work.salary_expectation, ...); yes/no facts are
 	// "true" or "false" and missing when the user never said.
-	Facts     map[string]string
-	Saved     []Saved
-	Skills    []string
-	Languages []Language
-	Work      []Station
-	Education []Station
-	Job       Job
+	Facts  map[string]string
+	Saved  []Saved
+	Skills []string
+	// SkillYears are full years of work with a skill as the user stated them, by its name.
+	SkillYears map[string]int
+	// Settled: the user confirmed that they have not done what neither profile nor positions name, so that no skill,
+	// tool, industry, activity or certificate there means no.
+	Settled      bool
+	Certificates []string
+	Stories      []Story
+	Languages    []Language
+	Work         []Station
+	Education    []Station
+	Job          Job
 	// Applied are employers the user has sent an application to before.
 	Applied []string
 	// Assist: the user allowed the language model to read parts of their profile and to answer from them.
@@ -318,6 +342,12 @@ func (s *Service) split() (local, distant []Solver) {
 	return local, distant
 }
 
+// Local returns the solvers that work here, without a paid service, in their order.
+func (s *Service) Local() []Solver {
+	local, _ := s.split()
+	return local
+}
+
 // written returns what the language model answered to the same question of this application before.
 func written(before []Resolution, k Knowledge, q Question) *Answer {
 	for _, b := range slices.Backward(before) {
@@ -334,8 +364,7 @@ func written(before []Resolution, k Knowledge, q Question) *Answer {
 // CanAnswer reports whether every question has an answer by now, without storing anything and without the language
 // model: it runs for every waiting application.
 func (s *Service) CanAnswer(ctx context.Context, k Knowledge, qs []Question) bool {
-	local, _ := s.split()
-	found, _ := Solve(ctx, local, k, qs)
+	found, _ := Solve(ctx, s.Local(), k, qs)
 	return len(found) > 0 && !slices.Contains(found, nil)
 }
 

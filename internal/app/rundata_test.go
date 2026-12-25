@@ -104,3 +104,11 @@ func TestPortalOf(t *testing.T) {
 		}
 	}
 }
+
+func TestPlainPhone(t *testing.T) {
+	for in, want := range map[string]string{"+49 30 1234567": "+49301234567", "+49 (0)30 / 123-4567": "+49301234567", "0049 30 1234567": "+49301234567", "030 1234567": "0301234567"} {
+		if got := plainPhone(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}

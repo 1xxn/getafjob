@@ -81,7 +81,7 @@ type AdminMaintenance struct {
 }
 
 var adminSections = []struct{ Key, Href string }{
-	{"admin.users", "/admin/users"}, {"admin.runners", "/admin/runners"},
+	{"admin.users", "/admin/users"}, {"admin.business", "/admin/business"}, {"admin.runners", "/admin/runners"},
 	{"admin.sources", "/admin/sources"}, {"admin.queue", "/admin/queue"},
 	{"admin.system", "/admin/system"},
 }
@@ -458,7 +458,7 @@ func AdminUsersPage(d AdminUsersData) templ.Component {
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = ui.Button(ui.ButtonProps{Label: T(ctx, "admin.invite.revoke"), Type: "submit", Size: "sm", Variant: "ghost", Icon: "x"}).Render(ctx, templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = ui.Button(ui.ButtonProps{Label: T(ctx, "admin.invite.revoke"), Type: "submit", Size: "sm", Variant: "link", Icon: "x"}).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}

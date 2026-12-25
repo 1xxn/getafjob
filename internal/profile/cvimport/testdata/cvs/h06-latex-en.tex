@@ -1,0 +1,24 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage[margin=18mm]{geometry}\usepackage{enumitem,titlesec}\usepackage[hidelinks]{hyperref}
+\pagestyle{empty}\setlength{\parindent}{0pt}\setlist[itemize]{leftmargin=4mm,itemsep=0pt,topsep=2pt}
+\titleformat{\section}{\large\scshape\bfseries}{}{0em}{}[\titlerule]
+\newcommand{\entry}[4]{\begin{minipage}[t]{0.17\textwidth}\raggedright\small #1\end{minipage}\hfill\begin{minipage}[t]{0.81\textwidth}\textbf{#2}, \textit{#3}\par #4\end{minipage}\par\vspace{6pt}}
+\begin{document}
+{\Huge\bfseries Priya Raghunathan}\hfill\begin{tabular}[b]{r}Z\"urich, Switzerland\\\href{mailto:priya.raghunathan@example.com}{priya.raghunathan@example.com}\\+41 44 555 01 77\\\href{https://priya-raghunathan.example.net}{priya-raghunathan.example.net}\end{tabular}
+
+\section{Experience}
+\entry{Aug 2022 -- now}{Machine Learning Engineer}{Alpenglow Robotics, Z\"urich}{\begin{itemize}\item Train and deploy vision models for picking robots with PyTorch and ONNX\item Cut inference latency from 80 to 22 milliseconds on edge devices\item Maintain the training pipeline on Kubernetes and Airflow\end{itemize}}
+\entry{Feb 2020 -- Jul 2022}{Software Engineer, Data Platform}{Monsoon Analytics Pvt Ltd, Bengaluru, India}{\begin{itemize}\item Wrote ingestion services in Scala and Python, different sources with one schema\item Operated Spark jobs that process two terabytes a day\end{itemize}}
+\entry{Jun 2019 -- Aug 2019}{Research Intern}{Institute for Applied Vision, Chennai, India}{\begin{itemize}\item Labelled and cleaned a data set of traffic signs\end{itemize}}
+\section{Education}
+\entry{2018 -- 2020}{M.Tech.\ in Computer Science}{Coromandel Institute of Technology}{CGPA: 9.1/10}
+\entry{2014 -- 2018}{B.E.\ in Electronics Engineering}{Coromandel Institute of Technology}{CGPA: 8.7/10}
+\section{Skills}
+\textbf{Programming:} Python, Scala, C++, SQL\\
+\textbf{Machine learning:} PyTorch, ONNX, OpenCV, Weights \& Biases\\
+\textbf{Infrastructure:} Kubernetes, Airflow, Spark, Docker
+\section{Languages}
+Tamil (native), English (fluent), Hindi (advanced), German (A2)
+\section{Publications}
+P. Raghunathan and M. Mustermann. \emph{Small models for small robots.} Workshop on Example Robotics, 2023.
+\end{document}

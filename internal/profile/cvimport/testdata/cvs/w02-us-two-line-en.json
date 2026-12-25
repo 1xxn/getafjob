@@ -1,0 +1,8 @@
+{"held_out": true, "language": "en", "kind": "US resume, several roles at one company with the whole time above them, companies in capitals",
+ "first_name": "Grace O.", "last_name": "Chen", "email": "grace.chen@example.com", "phone": "619.555.0137", "city": "San Diego", "linkedin": "https://linkedin.com/in/gracechen-pm", "website": "https://gracechen.example.com", "current_title": "Director of Product Management",
+ "stations": [
+  {"title": "Director of Product Management", "company": "Pacific Care Software", "location": "San Diego, CA", "start": "2022", "current": true, "bullets": ["Lead four product managers and the roadmap for the patient portal", "Raised activation from 41% to 63% in one year"]},
+  {"title": "Senior Product Manager", "company": "Pacific Care Software", "location": "San Diego, CA", "start": "2019", "end": "2022", "bullets": ["Launched online scheduling at 120 clinics"]},
+  {"title": "Product Manager", "company": "Mesa Analytics", "location": "Phoenix, AZ", "start": "2014", "end": "2019", "bullets": ["Owned the reporting product, used by 900 customers", "Ran discovery interviews and wrote specifications in Jira"]}],
+ "education": [{"degree": "MBA", "school": "Sonoran State University", "end": "2014"}, {"degree": "BA", "field": "Economics", "school": "College of the Pacific Shore", "end": "2010"}],
+ "skills": ["Roadmapping", "SQL", "Amplitude", "Figma", "Jira", "A/B testing"], "languages": [], "certificates": []}

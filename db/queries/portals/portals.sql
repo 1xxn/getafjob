@@ -48,3 +48,19 @@ JOIN jobs j ON j.id = a.job_id
 WHERE a.user_id = $1
   AND (j.source = $2 OR j.source LIKE ($2 || ':%'))
   AND a.state IN ('running', 'needs_input');
+
+-- name: SiteAccount :one
+SELECT site, sealed, works_at, created_at FROM site_accounts WHERE user_id = $1 AND site = $2;
+
+-- name: SiteAccounts :many
+SELECT site, sealed, works_at, created_at FROM site_accounts WHERE user_id = $1 ORDER BY site;
+
+-- name: AddSiteAccount :execrows
+-- Two runs may meet a new site at the same time: the first account stays.
+INSERT INTO site_accounts (user_id, site, sealed, created_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING;
+
+-- name: SiteAccountWorks :exec
+UPDATE site_accounts SET works_at = $3 WHERE user_id = $1 AND site = $2 AND works_at IS NULL;
+
+-- name: DeleteSiteAccount :exec
+DELETE FROM site_accounts WHERE user_id = $1 AND site = $2;

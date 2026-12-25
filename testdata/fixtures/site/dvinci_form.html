@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- d.vinci: select2 lists beside hidden selects; with ?letters=1 the letters of a picture at the end. -->
+<html lang="de"><head><meta charset="utf-8"><title>Bewerbungsformular</title><script src="apply.js"></script>
+<style>.select2-hidden-accessible{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.select2-selection{display:inline-block;width:220px;border:1px solid #999}label{display:block}</style></head><body>
+<h1>Backend Developer (w/m/d)</h1><form id="f" onsubmit="return false">
+<div class="group"><label for="salutation">Anrede: *</label><select id="salutation" name="salutation" class="select2-hidden-accessible" tabindex="-1" aria-hidden="true" data-needed><option value="">Bitte wählen</option><option>Herr</option><option>Frau</option><option>keine Angabe</option></select>
+<span class="select2 select2-container"><span class="select2-selection" tabindex="0" role="combobox" aria-expanded="false" aria-required="true" aria-label="Anrede, Bitte wählen"><span role="textbox">Bitte wählen</span></span></span></div>
+<label>Vorname: *<input name="firstName" data-needed></label><label>Nachname: *<input name="lastName" data-needed></label>
+<div class="group"><label for="countryIsoA2">Land: *</label><select id="countryIsoA2" name="countryIsoA2" class="select2-hidden-accessible" tabindex="-1" aria-hidden="true" data-needed><option value="">Bitte wählen</option><option value="DE">Deutschland</option><option value="AT">Österreich</option></select>
+<span class="select2 select2-container"><span class="select2-selection" tabindex="0" role="combobox" aria-expanded="false" aria-required="true" aria-label="Land, Bitte wählen"><span role="textbox">Bitte wählen</span></span></span></div>
+<label>E-Mail-Adresse: *<input name="email" data-needed></label><label>Telefon: *<input name="telephone" data-needed></label>
+<label>Kündigungsfrist: *<input name="screeningQuestion.4" data-needed></label>
+<label>Lebenslauf und weitere Unterlagen: Klicken oder Dateien hier ablegen *<input type="file" name="attachmentFile" data-needed></label>
+<h2>Datenschutzerklärung</h2><fieldset><legend>Einwilligung zum Datenschutz: *</legend><label><input type="radio" name="privacy" value="yes" data-needed> Ich stimme zu</label><label><input type="radio" name="privacy" value="no"> Ich stimme nicht zu</label></fieldset>
+<div id="letters"></div><button type="submit" onclick="done()">Absenden</button></form>
+<script>
+if (location.search.includes("letters")) document.getElementById("letters").innerHTML = '<label>Bitte die abgebildeten Zeichen eingeben, um Datenmissbrauch zu vermeiden: *<input name="captcha" id="captcha" data-needed></label>';
+function done() { send(document.getElementById("f"), "Vielen Dank für deine Bewerbung"); }
+</script></body></html>

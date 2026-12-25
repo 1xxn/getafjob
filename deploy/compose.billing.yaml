@@ -1,0 +1,29 @@
+# Optional overlay: plans and payment with Stripe (docs/deployment.md, Sell plans).
+#
+#   COMPOSE_FILES="-f deploy/compose.yaml -f deploy/compose.prod.yaml -f deploy/compose.billing.yaml" ./deploy/deploy.sh ...
+#
+# It needs stripe_key and stripe_webhook_secret next to the other secrets, and the operator variables.
+x-billing: &billing
+  GETAFJOB_STRIPE_KEY_FILE: /run/secrets/stripe_key
+  GETAFJOB_STRIPE_WEBHOOK_SECRET_FILE: /run/secrets/stripe_webhook_secret
+  GETAFJOB_STRIPE_TAX_RATE: ${GETAFJOB_STRIPE_TAX_RATE:-}
+
+services:
+  serve:
+    environment:
+      <<: *billing
+    secrets: [stripe_key, stripe_webhook_secret]
+
+  worker:
+    environment:
+      <<: *billing
+      GETAFJOB_OPERATOR_NAME: ${GETAFJOB_OPERATOR_NAME:-}
+      GETAFJOB_OPERATOR_ADDRESS: ${GETAFJOB_OPERATOR_ADDRESS:-}
+      GETAFJOB_OPERATOR_EMAIL: ${GETAFJOB_OPERATOR_EMAIL:-}
+    secrets: [stripe_key, stripe_webhook_secret]
+
+secrets:
+  stripe_key:
+    file: ${GETAFJOB_SECRETS_DIR:-./secrets}/stripe_key
+  stripe_webhook_secret:
+    file: ${GETAFJOB_SECRETS_DIR:-./secrets}/stripe_webhook_secret

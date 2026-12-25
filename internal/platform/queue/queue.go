@@ -25,6 +25,7 @@ const (
 	Slow  = "slow"
 	Apply = "apply"
 	Mail  = "mail"
+	Post  = "post" // mails of the applications: a code must not wait behind a mailbox that does not answer
 )
 
 // Client is the River client used by the worker (and, for inserts only, by serve).
@@ -80,6 +81,7 @@ func NewWorker(pool *pgxpool.Pool, o Options) (*Client, error) {
 			Slow:               {MaxWorkers: 1},
 			Apply:              {MaxWorkers: 2},
 			Mail:               {MaxWorkers: 2},
+			Post:               {MaxWorkers: 4},
 		},
 		Workers:      o.Workers,
 		PeriodicJobs: o.Periodic,

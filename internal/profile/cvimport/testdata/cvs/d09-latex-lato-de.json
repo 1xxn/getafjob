@@ -1,0 +1,9 @@
+{"language": "de", "kind": "LaTeX, two-line station heads with place on the right, Austrian months",
+ "first_name": "Felix", "last_name": "Brandstätter", "email": "felix@brandstaetter.example.org", "phone": "+43 662 5550143", "street": "Mozartgasse 12", "postal_code": "5020", "city": "Salzburg", "country": "Österreich", "website": "https://gitlab.example.org/fbrand",
+ "current_title": "Softwarearchitekt",
+ "stations": [{"title": "Softwarearchitekt", "company": "Alpenrad Logistik GmbH", "location": "Salzburg", "start": "2021-01", "current": true, "bullets": ["Schnitt eines Monolithen in fachliche Module nach Domain-driven Design", "Einführung von Architekturentscheiden in Textform, inzwischen in allen fünf Teams üblich"]},
+  {"title": "Senior Java-Entwickler", "company": "Alpenrad Logistik GmbH", "location": "Salzburg", "start": "2016-02", "end": "2020-12", "bullets": ["Umsetzung der Tourenplanung mit Quarkus und PostGIS"]},
+  {"title": "Java-Entwickler", "company": "Innviertler Softwareschmiede", "location": "Ried im Innkreis", "start": "2011-07", "end": "2016-01", "bullets": ["Fachanwendungen für Gemeinden mit Jakarta EE und Vaadin"]}],
+ "education": [{"degree": "Dipl.-Ing. (Master)", "field": "Software Engineering", "school": "FH Mühlviertel", "start": "2009", "end": "2011"}, {"degree": "Bachelor", "field": "Software Engineering", "school": "FH Mühlviertel", "start": "2006", "end": "2009"}, {"degree": "Matura", "school": "Bundesgymnasium Braunau", "start": "1998", "end": "2006"}],
+ "skills": ["Java", "Quarkus", "Kotlin", "PostGIS", "RabbitMQ", "OpenShift", "ArchUnit", "Structurizr", "Domain-driven Design", "Jakarta EE", "Vaadin"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Englisch", "level": "C1"}, {"name": "Italienisch", "level": "B1"}], "certificates": []}

@@ -53,9 +53,6 @@ func techsIn(text string) []string {
 	return out
 }
 
-// ambiguousTech are names of technologies that are also ordinary words or letters.
-var ambiguousTech = wordSet("go r c safe agile agil security networking statistics phoenix express spring chef ad node sketch excel accessibility embedded rest ml ts ai dart swift ruby flask bun helm puppet julia assembly unity apex")
-
 // check returns the value and the basis of an answer that holds.
 func (c *checker) check(q modelQuestion, options []int, text string, quotes [][2]string) (value, basis string, ok bool) {
 	reasons, cited, ok := c.evidence(quotes)

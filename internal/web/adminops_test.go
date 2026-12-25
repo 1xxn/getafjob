@@ -17,6 +17,11 @@ type fakeOps struct {
 	retried []int64
 }
 
+func (f *fakeOps) Business(context.Context, time.Time) (web.BusinessStat, error) {
+	return web.BusinessStat{Accounts: 1200, Agents: 800, SentMonth: 4000, Alone: 3000, Confirmed: 2000, Overdue: 2,
+		Forms: []web.FormStat{{System: "greenhouse", Sent: 40, Failed: 2}, {System: "lever", Sent: 1, Failed: 9}}}, nil
+}
+
 func (f *fakeOps) Runners(context.Context, time.Time) ([]web.RunnerStat, error) {
 	return []web.RunnerStat{{ID: "runner-a", LastLease: time.Now(), Active: 1, Runs24h: 3, Submitted24h: 1}}, nil
 }

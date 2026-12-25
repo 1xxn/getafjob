@@ -11,70 +11,89 @@ import (
 	"github.com/go-rod/rod/lib/input"
 )
 
-// A job the user applied to by hand joins the list, is found by phase and search, moves on when the company answers, in
-// a second tab too, and keeps notes and the interview as a calendar entry.
+// A job whose site only lets people in: everything is ready to copy, the user says it is out, and from then on it is
+// found by search, moves on when the company answers, in a second tab too, and keeps notes and the interview.
 func TestApplications(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 1440, 900, "light")
-	job := ""
-	for page := 1; job == "" && page <= 20; page++ {
-		tab.Go("/jobs?page=" + strconv.Itoa(page))
-		job = tab.Text(`return document.querySelector('.job-row[data-mode="portal"][data-phase=""]')?.dataset.job || ''`)
-	}
-	if job == "" {
-		t.Fatal("no job on a job board among the demo jobs")
-	}
-	tab.Go("/jobs/" + job)
+	app := byHand(t, tab)
 	title := tab.Text("return document.querySelector('main h1').innerText")
-	if tab.Has(`.actions [data-action="apply"]`) {
-		t.Error("a job on a job board offers to apply on its own")
+	tab.El(`.kit [data-copy]`)
+	tab.Axe("by hand")
+	tab.FullShot("by-hand")
+	tab.Click(`[data-action="applied"]`)
+	tab.WaitWithin(15*time.Second, "document.getElementById('app')?.dataset.key === 'submitted'")
+	if got := tab.Text("return document.querySelector('main h1').innerText"); got == title {
+		t.Errorf("the page still says %q", got)
 	}
-	tab.Click(`.actions [data-action="applied"]`)
-	tab.WaitWithin(15*time.Second, "document.querySelector(`"+applicationLink+"`)")
-	app := linkedApplication(tab)
-	row := func(phase string) string { return `.app-row[data-app="` + app + `"][data-phase="` + phase + `"]` }
+	company := tab.Text("return document.title.split(' · ')[0]")
+	row := func(group string) string { return `[data-group="` + group + `"] .app-row[data-app="` + app + `"]` }
 
+	tab.Go("/applications?group=waiting")
+	tab.El(row("waiting"))
 	tab.Go("/applications")
 	tab.Axe("/applications")
-	tab.Shot("list")
-	tab.Click(`#apps .ui-tab[href*="phase=sent"]`)
-	tab.WaitFor("location.search.includes('phase=sent') && document.querySelector('" + row("sent") + "') && !document.querySelector('.app-row:not([data-phase=\"sent\"])')")
-	tab.Go("/applications")
+	tab.FullShot("list")
 	tab.Mark()
-	tab.Type(`main input[name="q"]`, title)
-	tab.WaitFor("location.search.includes('q=') && !document.querySelector('.htmx-request') && document.querySelector('" + row("sent") + "')")
+	tab.Type(`#apps-q`, company)
+	tab.WaitFor("location.search.includes('q=') && !document.querySelector('.htmx-request') && document.querySelector('" + row("waiting") + "')")
 	tab.Same("searching")
 
-	// The company invites: report it from the row with the keyboard; the other tab follows without a reload.
+	// The company invites: the user reports it with the keyboard; the other tab follows without a reload.
 	other := OpenIn(t, Demo(t), 375, 812, "dark")
-	other.Go("/applications?phase=interview")
+	other.Go("/applications")
 	other.NoOverflow("/applications")
 	other.Axe("/applications on a phone")
 	other.Mark()
-	must(t, tab.El(row("sent")+` .ui-menu > button`).Focus())
+	_, err := tab.Page.Activate() // a tab in the background takes no keys
+	must(t, err)
+	tab.Go("/applications/" + app)
+	must(t, tab.El(`[popovertarget="app-moves"], [commandfor="app-moves"]`).Focus())
 	must(t, tab.Page.Keyboard.Type(input.Enter))
-	tab.WaitFor("document.querySelector('" + row("sent") + " button[value=\"interview\"]').checkVisibility()")
-	tab.Click(row("sent") + ` button[value="interview"]`)
-	tab.WaitFor("document.querySelector('.ui-toast') && document.querySelector('" + row("interview") + "')")
-	other.WaitWithin(15*time.Second, "document.querySelector('"+row("interview")+"')")
+	tab.WaitFor("document.querySelector('#app-moves button[value=\"interview\"]').checkVisibility()")
+	tab.Click(`#app-moves button[value="interview"]`)
+	tab.WaitFor("document.querySelector('.ui-toast') && document.getElementById('app')?.dataset.key === 'interview'")
+	other.WaitWithin(15*time.Second, "document.querySelector('"+row("you")+"')")
 	other.Same("the live refresh")
 	other.Shot("phone")
 
-	tab.Go("/applications/" + app)
-	must(t, tab.El(`#app-notes`).Input("Asked about the on-call rota."))
-	tab.Eval("document.getElementById('app-interview').value = '2027-01-15T10:00'; return true")
-	tab.Click(`[data-notes-form] button[type="submit"]`)
-	tab.WaitFor("document.querySelector('.app-now a[href$=\"/interview.ics\"]')")
+	// The date of the interview, with a calendar entry; notes stay.
+	tab.Eval("document.getElementById('interview-at').value = '2027-01-15T10:00'; return true")
+	tab.Click(`form[action$="/interview"] button[type="submit"]`)
+	tab.WaitFor("document.querySelector('[data-next] a[href$=\"/interview.ics\"]')")
 	// The form takes local time in the instance's zone (Europe/Berlin on the stack): 10:00 in January is 09:00 UTC.
 	if ics := tab.EvalAsync("return (await fetch('/applications/" + app + "/interview.ics')).text()"); !strings.Contains(ics, "DTSTART:20270115T090000Z") {
 		t.Fatalf("calendar entry: %s", ics)
 	}
-	if got := tab.Text("return document.getElementById('app-notes').value"); got != "Asked about the on-call rota." {
-		t.Errorf("notes = %q", got)
+	if !tab.Has(`details[open] > [data-notes-form]`) {
+		tab.Click(`details:has([data-notes-form]) > summary`)
 	}
-	tab.Click(`.app-history > summary`)
+	tab.Type(`#app-notes`, "Asked about the on-call rota.")
+	tab.Click(`[data-notes-form] button[type="submit"]`)
+	tab.WaitFor("document.querySelector('.ui-toast') && document.getElementById('app-notes').defaultValue === 'Asked about the on-call rota.'")
 	tab.Axe("application")
 	tab.FullShot("interview")
+	tab.Go("/applications")
+	tab.El(row("talk"))
 	other.Go("/applications/" + app)
 	other.NoOverflow("application")
 	other.FullShot("detail")
+}
+
+// byHand opens the folder for the first untouched job that only people may apply to, and returns the application.
+func byHand(t *testing.T, tab *Tab) string {
+	t.Helper()
+	for page := 1; page <= 20; page++ {
+		tab.Go("/jobs?page=" + strconv.Itoa(page))
+		// Such a row offers "do not apply" and nothing else.
+		job := tab.Text(`return [...document.querySelectorAll('.job-list li:not(.job-left)')].find(r => r.querySelector('form') && !r.querySelector('button[name="now"]'))?.dataset.job ?? ''`)
+		if job == "" {
+			continue
+		}
+		tab.Go("/jobs/" + job)
+		tab.Click(`[data-action="hand"]`)
+		tab.WaitWithin(15*time.Second, "document.querySelector('#app .kit')")
+		return tab.Text("return location.pathname.split('/').pop()")
+	}
+	t.Fatal("no job for people only among the demo jobs")
+	return ""
 }

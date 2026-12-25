@@ -1,0 +1,9 @@
+{"language": "en", "kind": "one column, one line per station",
+ "first_name": "Paul", "last_name": "Becker", "email": "paul.becker@example.com", "phone": "+49 711 5550133", "street": "Hauptstrasse 5", "postal_code": "70173", "city": "Stuttgart", "country": "Germany",
+ "current_title": "Test Engineer",
+ "stations": [{"title": "Test Engineer", "company": "Neckar Mobility GmbH", "start": "2019", "current": true},
+  {"title": "QA Analyst", "company": "Contoso AG", "start": "2016", "end": "2019"},
+  {"title": "Working Student Quality Assurance", "company": "Contoso AG", "start": "2014", "end": "2016"}],
+ "education": [{"degree": "Bachelor of Science", "field": "Media Informatics", "school": "Stuttgart University of Example Sciences", "start": "2011", "end": "2016"}],
+ "skills": ["Selenium", "Cypress", "Java", "TestRail", "Jira"],
+ "languages": [{"name": "German", "level": "native"}, {"name": "English", "level": "C1"}], "certificates": []}

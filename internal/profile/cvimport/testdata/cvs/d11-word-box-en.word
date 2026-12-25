@@ -1,0 +1,27 @@
+@header
+Hannah Lindqvist | hannah.lindqvist@example.com | +47 21 55 01 60
+@footer
+Hannah Lindqvist, CV
+@end
+! Hannah Lindqvist
+Business Intelligence Analyst
+@box
+Oslo, Norway
+[linkedin.com/in/hannah-lindqvist](https://www.linkedin.com/in/hannah-lindqvist)
+@end
+# Employment
+|**Business Intelligence Analyst**\\Fjordkraft Retail AS, Oslo|Aug 2020 &ndash; now|
+- Own the reporting for 120 shops in Tableau and dbt
+- Taught SQL to thirty colleagues from sales
+|**Data Analyst**\\Polar Insurance ASA, Bergen|Jan 2017 &ndash; Jul 2020|
+- Analysed claims in R and SQL
+- Automated the monthly report, which used to take three days
+# Education
+|**MSc Economics**\\Vestland Business School|2014 &ndash; 2016|
+|**BSc Economics**\\Vestland Business School|2011 &ndash; 2014|
+# Core skills
+SQL &bull; Tableau &bull; dbt &bull; R &bull; Python &bull; Excel &bull; Statistics
+# Languages
+|Norwegian|native|
+|English|C2|
+|German|B1|

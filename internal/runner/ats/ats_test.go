@@ -17,6 +17,7 @@ func TestAllAdaptersAndTiers(t *testing.T) {
 	want := []string{
 		Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Personio, Recruitee, Workable,
 		ICIMS, Taleo, SuccessFactors, Teamtailor,
+		Softgarden, Join, Rexx, DVinci, Onlyfy, Umantis, Concludis, Coveto, Heyrecruit,
 		LinkedIn, Indeed,
 		Generic,
 	}
@@ -28,12 +29,12 @@ func TestAllAdaptersAndTiers(t *testing.T) {
 			t.Errorf("%s tier = %d, want 1", name, a.Tier)
 		}
 	}
-	for _, name := range want[8:12] {
+	for _, name := range want[8:21] {
 		if a := Lookup(name); a.Tier != 2 {
 			t.Errorf("%s tier = %d, want 2", name, a.Tier)
 		}
 	}
-	for _, name := range want[12:14] {
+	for _, name := range want[21:23] {
 		if a := Lookup(name); a.Tier != 3 {
 			t.Errorf("%s tier = %d, want 3", name, a.Tier)
 		}

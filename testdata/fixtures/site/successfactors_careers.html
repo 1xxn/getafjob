@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- SuccessFactors: a sign-in in front of the form, the way to a new account, and the form behind it. Accounts live in
+     localStorage, the sign-in in the tab. ?mail=1: the address has to be proven by a link first. ?taken=1: somebody has an account already. -->
+<html lang="de"><head><meta charset="utf-8"><title>Karrierechancen</title><script src="apply.js"></script><style>label{display:block}</style></head><body><main id="m"></main>
+<script>
+const q = new URLSearchParams(location.search), m = document.getElementById("m"), store = localStorage, tab = sessionStorage;
+if (q.get("taken") && !store.account) store.account = JSON.stringify({ mail: "max.mustermann@example.org", pw: "their own", ok: true });
+if (q.get("confirm")) { const a = JSON.parse(store.account || "{}"); a.ok = true; store.account = JSON.stringify(a); }
+const account = () => JSON.parse(store.account || "null");
+const at = (p) => { const n = new URLSearchParams(q); n.delete("confirm"); n.set("page", p); history.pushState({}, "", "?" + n); q.set("page", p); q.delete("confirm"); draw(); };
+const error = (t) => { m.querySelector(".error")?.remove(); m.insertAdjacentHTML("beforeend", `<p class="error" role="alert">${t}</p>`); };
+function draw() {
+  if (q.get("confirm")) { m.innerHTML = "<h1>E-Mail bestätigen</h1><p>Mit einem Klick gehört das Konto dir.</p><button>Bestätigen</button>"; m.querySelector("button").onclick = () => { m.innerHTML = "<h1>Dein Konto ist aktiv</h1>"; }; return; }
+  if (tab.signedIn) return form();
+  if (q.get("page") === "new") return create();
+  if (q.get("page") === "mail") { m.innerHTML = "<h1>Fast geschafft</h1><p>Wir haben dir eine E-Mail mit einem Bestätigungslink geschickt.</p>"; return; }
+  m.innerHTML = `<h1>Karrierechancen: Anmelden</h1><form onsubmit="return false"><label>E-Mail-Adresse: *<input name="username"></label><label>Kennwort: *<input type="password" name="password"></label><button>Anmelden</button></form><p>Noch kein Konto? <a href="#" id="new">Konto erstellen</a></p>`;
+  m.querySelector("#new").onclick = (e) => { e.preventDefault(); at("new"); };
+  m.querySelector("button").onclick = () => { const v = m.querySelectorAll("input"), a = account();
+    if (a && a.ok && a.mail === v[0].value && a.pw === v[1].value) { tab.signedIn = 1; at("form"); } else error("E-Mail-Adresse oder Kennwort ungültig"); };
+}
+function create() {
+  m.innerHTML = `<h1>Karrierechancen: Backend Developer (22126)</h1><form id="c" onsubmit="return false"><label>E-Mail-Adresse: *<input name="fbclc_userName" data-needed></label><label>E-Mail-Adresse erneut eingeben: *<input name="fbclc_emailConf" data-needed></label>
+  <label>Wähle ein Passwort: *<input type="password" name="fbclc_pwd" data-needed></label><label>Passwort erneut eingeben *<input type="password" name="fbclc_pwdConf" data-needed></label>
+  <label>Vorname: *<input name="fbclc_fName" data-needed></label><label>Nachname: *<input name="fbclc_lName" data-needed></label>
+  <label><input type="checkbox" name="dpcs" data-needed> Ich akzeptiere die Datenschutzerklärung *</label><button type="submit">Bewerben</button></form><a href="?">Bereits registriert? Anmelden</a>`;
+  m.querySelector("button").onclick = () => { const c = m.querySelector("#c"); if (complain(c)) return;
+    const v = (n) => c.querySelector(`[name=${n}]`).value, a = account();
+    if (a && a.mail === v("fbclc_userName")) return error("Ein Konto mit dieser E-Mail-Adresse existiert bereits.");
+    if (v("fbclc_pwd") !== v("fbclc_pwdConf") || !/[a-z]/.test(v("fbclc_pwd")) || !/[A-Z]/.test(v("fbclc_pwd")) || !/\d/.test(v("fbclc_pwd")) || v("fbclc_pwd").length > 18) return error("Das Passwort ist ungültig");
+    store.account = JSON.stringify({ mail: v("fbclc_userName"), pw: v("fbclc_pwd"), ok: !q.get("mail") });
+    if (q.get("mail")) at("mail"); else { tab.signedIn = 1; at("form"); } };
+}
+function form() {
+  m.innerHTML = `<h1>Bewerbung: Backend Developer</h1><form id="f" onsubmit="return false"><label>Telefonnummer *<input name="phone" data-needed></label><label>Lebenslauf *<input type="file" name="cv" data-needed></label>
+  <label>Kündigungsfrist *<input name="notice" data-needed></label><button type="submit">Bewerbung absenden</button></form>`;
+  m.querySelector("button").onclick = () => send(m.querySelector("#f"), "Vielen Dank für deine Bewerbung", { account: account().mail });
+}
+draw();
+</script></body></html>

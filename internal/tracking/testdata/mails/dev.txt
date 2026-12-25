@@ -1,0 +1,499 @@
+=== d01 received
+From: Nordlicht Software GmbH <karriere@nordlicht-software.example>
+Subject: Eingangsbestätigung
+App: nordlicht
+
+Sehr geehrter Herr Mustermann,
+
+wir haben Ihre Bewerbung erhalten und bedanken uns für Ihr Interesse. Sobald wir Ihre Unterlagen geprüft haben, melden wir uns bei Ihnen.
+
+Mit freundlichen Grüßen
+Nordlicht Software GmbH
+
+=== d02 received
+From: Kieselstein Systems AG <no-reply@kieselstein.jobs.personio.de>
+Subject: Deine Bewerbung bei Kieselstein Systems
+App: kiesel
+
+Hallo Max,
+
+vielen Dank für deine Bewerbung als Senior DevOps Engineer (m/w/d)! Wir haben sie erhalten und schauen sie uns jetzt genau an. Falls es nicht passt, sagen wir dir das auch ehrlich.
+
+Dein Kieselstein-Team
+
+=== d03 received
+From: Blue Barn Labs <no-reply@us.greenhouse-mail.io>
+Subject: Blue Barn Labs has received your application
+App: bluebarn
+
+Dear Max,
+
+Thank you for your interest in joining Blue Barn Labs! This email confirms that we have received your application for Site Reliability Engineer. We will review it and contact you if we would like to invite you to an interview.
+
+=== d04 received
+From: Quill & Harbor <quillharbor@myworkday.com>
+Subject: Thank you for applying
+App: quill
+
+Thank you for applying for the Platform Engineer position. Your application is now under review. If you are selected for an interview, a recruiter will contact you. Unfortunately we can't respond to each applicant personally.
+
+=== d05 received
+From: Tidal Metrics <no-reply@ashbyhq.com>
+Subject: We received your application!
+App: tidal
+
+Hi Max, thanks for applying to the Machine Learning Engineer role at Tidal Metrics. What happens next? Intro call, technical interview, final round, offer. We'll get back to you soon.
+
+=== d06 received
+From: Hansekontor Digital GmbH <noreply@softgarden.de>
+Subject: Bestätigung Ihrer Bewerbung
+App: hanse
+
+Guten Tag Herr Mustermann, Ihre Bewerbung für die Position Softwarearchitekt Java (m/w/d) ist bei uns eingegangen. Wir melden uns so bald wie möglich.
+
+=== d07 received
+From: Fernweh Travel Tech <no-reply@hire.lever.co>
+Subject: Fernweh Travel Tech - Data Engineer (m/f/x) - application received
+App: fernweh-data
+
+Hi Max, your application has been submitted. We'll be in touch either way.
+
+=== d08 received
+From: JOIN <no-reply@join.com>
+Subject: Deine Bewerbung wurde versendet
+App: sonnen
+
+Hallo Max, deine Bewerbung als IT-Systemadministrator (m/w/d) bei Sonnenblume Energie SE wurde erfolgreich versendet. Das Unternehmen meldet sich direkt bei dir. Tipps für dein nächstes Vorstellungsgespräch findest du in unserem Magazin.
+
+=== d09 received
+From: Mono <jobs@mono.recruitee.com>
+Subject: Danke für deine Bewerbung
+App: mono
+
+Hi Max, danke für deine Bewerbung als Frontend Engineer (React). Wir sichten jetzt alles und geben dir bis Ende Januar Bescheid.
+
+=== d10 received
+From: Marek Vzor <marek.vzor@quillharbor.example>
+Subject: Re: Platform Engineer
+App: quill
+
+Hi Max, thanks, got your CV and forwarded it to the team. I'll come back to you as soon as I have news.
+
+Marek
+
+=== d11 rejection
+From: Nordlicht Software GmbH <karriere@nordlicht-software.example>
+Subject: Absage
+App: nordlicht
+
+Sehr geehrter Herr Mustermann,
+
+leider müssen wir Ihnen mitteilen, dass wir Ihre Bewerbung nicht berücksichtigen können. Wir haben uns für einen anderen Kandidaten entschieden.
+
+=== d12 rejection
+From: Kieselstein Systems AG <no-reply@kieselstein.jobs.personio.de>
+Subject: Deine Bewerbung als Senior DevOps Engineer (m/w/d)
+App: kiesel
+
+Hallo Max, vielen Dank für dein Interesse. Wir haben deine Bewerbung geprüft und müssen dir leider absagen. Wir wünschen dir viel Erfolg für deine weitere Jobsuche.
+
+=== d13 rejection
+From: Blue Barn Labs <no-reply@us.greenhouse-mail.io>
+Subject: Thank you from Blue Barn Labs
+App: bluebarn
+
+Hi Max, thank you for applying. Unfortunately, we have decided not to move forward with your application for Site Reliability Engineer. We appreciate the time you invested and wish you success in your job search.
+
+=== d14 rejection
+From: Quill & Harbor <quillharbor@myworkday.com>
+Subject: Your application status
+App: quill
+
+Dear Max, thank you for your interest in the Platform Engineer role. We regret to inform you that you have not been selected for this position. The position has been filled.
+
+=== d15 rejection
+From: Tidal Metrics <no-reply@ashbyhq.com>
+Subject: Your application to Tidal Metrics
+App: tidal
+
+Hi Max, we received a large number of applications and have decided to pursue other candidates at this time. We will keep your resume on file.
+
+=== d16 rejection
+From: Hansekontor Digital GmbH <karriere@hansekontor.example>
+Subject: Ihre Bewerbung
+App: hanse
+
+Guten Tag Herr Mustermann, nach dem Vorstellungsgespräch haben wir uns intern abgestimmt. Wir haben uns gegen eine Zusammenarbeit entschieden. Für die Zukunft wünschen wir Ihnen alles Gute.
+
+=== d17 rejection
+From: Sonnenblume Energie SE <bewerbung@sonnenblume-energie.example>
+Subject: Ihre Bewerbung als IT-Systemadministrator (m/w/d)
+App: sonnen
+
+Sehr geehrter Herr Mustermann, wir bedauern, Ihnen keine positive Rückmeldung geben zu können. Die Stelle konnten wir bereits anderweitig besetzen. Ihre Unterlagen erhalten Sie zurück.
+
+=== d18 rejection
+From: Mono <jobs@mono.recruitee.com>
+Subject: Update zu deiner Bewerbung
+App: mono
+
+Hi Max, es tut uns leid, aber wir können dir diesmal kein Angebot machen. Bleib gern mit uns in Kontakt.
+
+=== d19 rejection
+From: Anna Beispiel <anna@fernweh.example>
+Subject: Fullstack Developer role
+App: fernweh-full
+
+Hi Max, it was great talking to you. After some discussion we feel that you are not the right fit for the Fullstack Developer TypeScript role at the moment, so we will stop the process here. Best of luck!
+
+=== d20 rejection
+From: Quill & Harbor Careers <careers@quillharbor.example>
+Subject: Outcome of your application
+App: quill
+
+Dear Max, we have reviewed your application against the criteria for the role and are unable to take it forward on this occasion. Other candidates more closely matched our requirements.
+
+=== d21 rejection
+From: d.vinci <no-reply@dvinci-easy.com>
+Subject: Ihre Bewerbung bei Sonnenblume Energie SE
+App: sonnen
+
+Guten Tag Herr Mustermann, wir haben uns für andere Bewerber entschieden, deren Qualifikation besser zum Anforderungsprofil passt. Wir hoffen, dass Sie bald eine passende Aufgabe finden.
+
+=== d22 rejection
+From: Mono <jobs@mono.recruitee.com>
+Subject: Stellenausschreibung zurückgezogen
+App: mono
+
+Hallo Max, wir haben die Suche für die Stelle Frontend Engineer (React) leider eingestellt und beenden damit auch das Bewerbungsverfahren.
+
+=== d23 invitation
+From: Julia Schmidt <j.schmidt@nordlicht-software.example>
+Subject: Einladung zum Vorstellungsgespräch
+App: nordlicht
+Slots: 2027-01-14T10:00
+
+Sehr geehrter Herr Mustermann, wir laden Sie herzlich zu einem Vorstellungsgespräch am 14.01.2027 um 10:00 Uhr ein.
+
+=== d24 invitation
+From: Jana Muster <jana.muster@kieselstein.example>
+Subject: Dein Interview bei uns
+App: kiesel
+Slots: 2027-01-12T14:00; 2027-01-13T10:00
+
+Hi Max, wir möchten dich gerne näher kennenlernen! Passt dir einer dieser Termine: Di, 12.1. um 14 Uhr oder Mi, 13.1. um 10 Uhr? Das Gespräch dauert etwa 45 Minuten.
+
+=== d25 invitation
+From: Blue Barn Labs <no-reply@us.greenhouse-mail.io>
+Subject: Interview with Blue Barn Labs
+App: bluebarn
+
+Hi Max, we were impressed by your background and would like to invite you to an interview. Please book a slot that suits you: https://blue-barn.greenhouse.io/schedule/1a2b
+
+=== d26 invitation
+From: Priya N. <priya@tidalmetrics.example>
+Subject: Intro call
+App: tidal
+Slots: 2027-01-12T16:00; 2027-01-14T11:30
+
+Hi Max, I'd love to set up a quick intro call. Are you free on Tuesday, Jan 12 at 4pm or Thursday, Jan 14 at 11:30am CET?
+
+=== d27 invitation
+From: Marek Vzor <marek.vzor@quillharbor.example>
+Subject: Final interview
+App: quill
+Slots: 2027-01-19T15:00
+
+Hi Max, the team really liked you. We would like to schedule the final interview on 19 January 2027 at 14:00 GMT.
+
+=== d28 invitation
+From: Sonnenblume Energie SE <bewerbung@sonnenblume-energie.example>
+Subject: Telefoninterview
+App: sonnen
+Slots: 2027-01-08T10:30
+
+Guten Tag Herr Mustermann, vielen Dank für Ihre Bewerbung. Gerne würden wir mit Ihnen ein erstes Telefoninterview führen. Wir rufen Sie am Freitag, 8. Januar, um 10.30 Uhr an, falls Ihnen das recht ist.
+
+=== d29 invitation
+From: Anna Beispiel <anna@fernweh.example>
+Subject: Data Engineer - next round
+App: fernweh-data
+Slots: 2027-01-11T09:00; 2027-01-11T13:00; 2027-01-12T09:00
+
+Hi Max, congratulations, you made it to the next round! Options for the interview:
+
+Monday 11 January: 9:00 or 13:00
+Tuesday 12 January: 9:00
+
+Which one works for you?
+
+=== d30 invitation
+From: Hansekontor Digital GmbH <karriere@hansekontor.example>
+Subject: Kennenlerngespräch
+App: hanse
+
+Guten Tag Herr Mustermann, Ihr Profil hat uns überzeugt. Bitte wählen Sie unter folgendem Link einen passenden Termin für ein Kennenlerngespräch: https://hansekontor.example/termin/abc
+
+=== d31 invitation
+From: Mono <jobs@mono.example>
+Subject: zweites gespräch
+App: mono
+Slots: 2027-01-06T15:00
+
+hi max, das erste gespräch war super! wollen wir morgen um 15 uhr nochmal sprechen, diesmal mit dem ganzen team?
+
+=== d32 invitation
+From: Sven Muster <s.muster@hansekontor.example>
+Subject: Termin
+App: hanse
+Slots: 2027-01-15T10:00
+
+Hallo Herr Mustermann, wann passt es Ihnen für ein Gespräch? Ich könnte am 15. Januar zwischen 10 und 12 Uhr.
+
+=== d33 question
+From: Julia Schmidt <j.schmidt@nordlicht-software.example>
+Subject: Ihre Bewerbung, fehlende Angaben
+App: nordlicht
+Deadline: 2027-01-12
+
+Guten Tag Herr Mustermann, uns fehlen noch einige Angaben. Bitte teilen Sie uns Ihre Gehaltsvorstellungen und Ihre Kündigungsfrist bis zum 12. Januar mit.
+
+=== d34 question
+From: Jana Muster <jana.muster@kieselstein.example>
+Subject: Rückfrage
+App: kiesel
+
+Hallo Max, kannst du uns noch kurz sagen, ob du für die Stelle umziehen würdest? Danke!
+
+=== d35 question
+From: Blue Barn Labs <no-reply@us.greenhouse-mail.io>
+Subject: Coding challenge
+App: bluebarn
+Deadline: 2027-01-15
+
+Hi Max, please complete the coding challenge by Friday, January 15. You will find the instructions behind this link: https://challenge.bluebarnlabs.example/a1
+
+=== d36 question
+From: Priya N. <priya@tidalmetrics.example>
+Subject: Quick question
+App: tidal
+
+Hi Max, thanks for applying. Could you let me know your salary expectations and when you could start?
+
+=== d37 question
+From: Quill & Harbor Careers <careers@quillharbor.example>
+Subject: References
+App: quill
+Deadline: 2027-01-20
+
+Dear Max, please provide the contact details of two referees no later than 20 January 2027.
+
+=== d38 question
+From: Sonnenblume Energie SE <bewerbung@sonnenblume-energie.example>
+Subject: Unterlagen
+App: sonnen
+
+Sehr geehrter Herr Mustermann, bitte senden Sie uns noch Ihr letztes Arbeitszeugnis als PDF zu.
+
+=== d39 question
+From: Sven Muster <s.muster@hansekontor.example>
+Subject: Online-Test
+App: hanse
+Deadline: 2027-01-13
+
+Hallo Herr Mustermann, im nächsten Schritt möchten wir Sie bitten, einen kurzen Online-Test zu bearbeiten. Der Link ist bis zum 13.01.2027 gültig: https://test.hansekontor.example/x
+
+=== d40 code
+From: Blue Barn Labs <no-reply@us.greenhouse-mail.io>
+Subject: Your security code
+App: bluebarn
+Code: Zt9bQ4kL
+
+Hi Max, enter this security code to submit your application: Zt9bQ4kL
+
+=== d41 code
+From: Workday <quillharbor@myworkday.com>
+Subject: Verification code
+App: quill
+Code: 551204
+
+Your verification code is 551204. It expires in 10 minutes. Call us at 0800 123456 if you need help.
+
+=== d42 code
+From: Sonnenblume Energie Karriere <no-reply@sonnenblume-energie.example>
+Subject: E-Mail-Adresse bestätigen
+App: sonnen
+Link: https://karriere.sonnenblume-energie.example/verify?t=998877aa
+
+Bitte klicken Sie auf den folgenden Link, um Ihre E-Mail-Adresse zu bestätigen:
+https://karriere.sonnenblume-energie.example/verify?t=998877aa
+Der Link ist 48 Stunden gültig.
+
+=== d43 code
+From: Hansekontor Digital GmbH <noreply@softgarden.de>
+Subject: Ihr Sicherheitscode
+App: hanse
+Code: 004417
+
+Ihr Sicherheitscode: 004417
+
+=== d44 code
+From: Fernweh Travel Tech <no-reply@fernweh.teamtailor-mail.com>
+Subject: Activate your account
+HTML: yes
+App: ?
+Link: https://careers.fernweh.example/activate/77f
+
+<p>Hello Max!</p><p>Please confirm your email to finish your application.</p><p><a href="https://careers.fernweh.example/activate/77f">Activate account</a></p><img src="https://careers.fernweh.example/pixel.gif">
+
+=== d45 code
+From: Mono <no-reply@mono.recruitee.com>
+Subject: Dein Code: 8842
+App: mono
+Code: 8842
+
+Gib den Code 8842 ein, um deine Bewerbung abzuschicken. Er ist bis 09:30 Uhr gültig.
+
+=== d46 offer
+From: Jana Muster <jana.muster@kieselstein.example>
+Subject: Dein Angebot
+App: kiesel
+
+Hallo Max, wir freuen uns, dir ein Angebot zu machen! Im Anhang findest du deinen Arbeitsvertrag. Bitte schick ihn uns unterschrieben zurück.
+
+=== d47 offer
+From: Marek Vzor <marek.vzor@quillharbor.example>
+Subject: Job offer
+App: quill
+Deadline: 2027-01-14
+
+Dear Max, we are pleased to offer you the position of Platform Engineer. Please find your offer letter attached and let us know by 14 January 2027 whether you accept.
+
+=== d48 offer
+From: Sven Muster <s.muster@hansekontor.example>
+Subject: Zusage
+App: hanse
+
+Guten Tag Herr Mustermann, wir haben uns für Sie entschieden und möchten Ihnen die Stelle anbieten. Die Vertragsunterlagen erhalten Sie in den nächsten Tagen.
+
+=== d49 offer
+From: Fernweh Travel Tech <talent@fernweh.example>
+Subject: Offer letter: Data Engineer
+App: fernweh-data
+
+Hi Max, congratulations! We are excited to extend an offer for the Data Engineer role. The contract is attached for your signature.
+
+=== d50 other
+From: Personio <news@personio.de>
+Subject: Webinar: Bewerbermanagement leicht gemacht
+App: -
+
+Jetzt anmelden und mehr über modernes Recruiting erfahren. Abmelden.
+
+=== d51 other
+From: Tidal Metrics <no-reply@ashbyhq.com>
+Subject: Application update
+App: tidal
+
+Hi Max, your application is still being reviewed. Thank you for your patience, we will get back to you in the coming weeks.
+
+=== d52 other
+From: Marek Vzor <marek.vzor@quillharbor.example>
+Subject: Automatic reply: Platform Engineer
+App: quill
+
+I am out of the office until 11 January with limited access to email. For urgent matters please contact careers@quillharbor.example.
+
+=== d53 other
+From: Job Alert <alerts@jobs.example>
+Subject: 12 neue Jobs für dich: DevOps Engineer
+App: -
+
+Diese Stellen könnten zu dir passen: DevOps Engineer bei Beispiel AG, Cloud Engineer bei Muster GmbH. Jetzt bewerben! Benachrichtigungen verwalten.
+
+=== d54 other
+From: Hansekontor Digital GmbH <noreply@softgarden.de>
+Subject: Bitte bewerten Sie unseren Bewerbungsprozess
+App: -
+
+Wie zufrieden waren Sie mit dem Ablauf? Nehmen Sie an unserer Umfrage teil.
+
+=== d55 other
+From: Beispiel Shop <service@shop.example>
+Subject: Deine Bestellung 5512
+App: -
+
+Danke für deine Bestellung. Wir haben sie erhalten und packen sie gerade.
+
+=== d56 rejection
+From: Priya N. <priya@tidalmetrics.example>
+Subject: Re: Technical interview
+App: tidal
+
+Hi Max, thank you for interviewing with us. We've gone with someone else for the Machine Learning Engineer role. I'm sorry it didn't work out.
+
+On Mon, 4 Jan 2027 at 10:00, Max Mustermann wrote:
+> Thank you for the invitation to the interview, Wednesday at 5pm works for me.
+
+=== d57 invitation
+From: Quill & Harbor Careers <careers@quillharbor.example>
+Subject: Interview confirmation
+App: quill
+Slots: 2027-01-21T10:00
+
+Dear Max, this is to confirm your interview for Platform Engineer:
+
+Date: Thursday, 21 January 2027
+Time: 10:00 - 11:00 CET
+Location: Google Meet
+
+=== d58 received
+From: Sonnenblume Energie SE <bewerbung@sonnenblume-energie.example>
+Subject: Ihre Bewerbung
+App: sonnen
+
+Sehr geehrter Herr Mustermann, hiermit bestätigen wir den Eingang Ihrer Bewerbung. Bitte sehen Sie von Rückfragen ab. Sollten Sie eine Absage erhalten, werden Ihre Daten gelöscht.
+
+=== d59 invitation
+From: Fernweh Travel Tech <talent@fernweh.example>
+Subject: Let's talk
+App: ?
+
+Hi Max, your application caught our eye and we would like to get to know you. When would be a good time for a 30 minute call next week?
+
+=== d60 rejection
+From: Fernweh Travel Tech <no-reply@hire.lever.co>
+Subject: Fernweh Travel Tech application
+App: ?
+
+Hi Max, thank you for your interest in Fernweh Travel Tech. We have chosen to move forward with other applicants.
+
+=== d61 question
+From: Mono <jobs@mono.example>
+Subject: noch was
+App: mono
+
+hi max, schickst du uns noch deinen lebenslauf als pdf? der anhang war leider leer.
+
+=== d62 other
+From: Mono <jobs@mono.example>
+Subject: danke!
+App: mono
+
+hi max, danke für die schnelle antwort, wir freuen uns auf das gespräch. bis dann!
+
+=== d63 invitation
+From: Kieselstein Systems AG <jobs@kieselstein.example>
+Subject: Einladung: Probetag
+App: kiesel
+Slots: 2027-01-25T09:00
+
+Hallo Max, wir würden dich gerne zu einem Probetag einladen, und zwar am Montag, 25.01.2027 ab 9 Uhr bei uns in Musterstadt.
+
+=== d64 code
+From: Quill & Harbor <quillharbor@myworkday.com>
+Subject: Reset your password
+App: quill
+Link: https://quillharbor.wd3.myworkdayjobs.com/careers/passwordreset/aa11
+
+We received a request to reset your password. Use this link to choose a new one: https://quillharbor.wd3.myworkdayjobs.com/careers/passwordreset/aa11

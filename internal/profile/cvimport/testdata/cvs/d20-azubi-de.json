@@ -1,0 +1,9 @@
+{"language": "de", "kind": "young applicant, apprenticeship, school, internships, ratings in tables",
+ "first_name": "Jonas", "last_name": "Yıldırım", "email": "jonas.yildirim@example.org", "phone": "0171/3920066", "street": "Zechenstr. 101", "postal_code": "45879", "city": "Gelsenkirchen", "birth_date": "2004-01-30", "nationality": "deutsch / türkisch",
+ "current_title": "Junior Systemadministrator",
+ "stations": [{"title": "Junior Systemadministrator", "company": "Ruhrpott Datentechnik GmbH", "location": "Essen", "start": "2026-08", "current": true, "bullets": ["Betreuung kleiner Unternehmen vor Ort und aus der Ferne"]},
+  {"title": "Praktikum im IT-Support", "company": "Klinikum Westpark", "location": "Bochum", "start": "2022-06", "end": "2022-07"},
+  {"title": "Praktikum als Elektroniker", "company": "Elektro Kowalski", "location": "Gelsenkirchen", "start": "2019-03", "end": "2019-04"}],
+ "education": [{"degree": "Ausbildung", "field": "Fachinformatiker für Systemintegration", "school": "Ruhrpott Datentechnik GmbH", "start": "2023-08", "end": "2026-07", "grade": "gut"}, {"degree": "Fachabitur", "school": "Berufskolleg Schalke", "start": "2020-08", "end": "2023-07", "grade": "2,4"}, {"degree": "Fachoberschulreife", "school": "Gesamtschule Buer", "start": "2014-08", "end": "2020-07"}],
+ "skills": ["Windows", "Windows Server", "Linux", "MS Office"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Türkisch", "level": "native"}, {"name": "Englisch", "level": "B1"}], "certificates": []}

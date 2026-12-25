@@ -3,6 +3,7 @@ package answers
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -22,8 +23,8 @@ type rule func(p *person, r *reading) (a *Answer, claimed bool)
 var rules []rule
 
 func init() { // conditional asks the rules again
-	rules = []rule{demographics, conditional, aboutOthers, demanded, standing, citizenship, identity, referral, untouched, employedHere, heardFrom, history, situation, workRights, salary, startAndNotice, spokenLanguage,
-		education, region, relocationAndOffice, travel, livingPlace, offeredLocation, currentJob, experience, birthAndNationality, licenseAndRemote}
+	rules = []rule{demographics, exportControl, conditional, toolUse, expertise, ties, aboutOthers, demanded, standing, citizenship, identity, referral, untouched, employedHere, heardFrom, history, situation, workRights, salary, startAndNotice, spokenLanguage,
+		education, region, relocationAndOffice, travel, livingPlace, offeredLocation, currentJob, birthAndNationality, licenseAndRemote, ownWords, experience}
 }
 
 // Solve implements Solver.
@@ -53,11 +54,23 @@ func (d Derived) Solve(_ context.Context, k Knowledge, qs []Question) ([]*Answer
 // hangsRx cuts "If no," off a question that hangs on the one before it.
 var hangsRx = regexp.MustCompile(`(?i)^\W*(if|falls|wenn)\s+["“']?(yes|no|so|not|ja|nein)["”']?\s*[,:]?\s*(.+)$`)
 
+// ifAnyRx hangs on a list where "none" may have been picked.
+var ifAnyRx = regexp.MustCompile(`(?i)^\W*if you (checked|selected|ticked|chose) (any|either|an? (response|answer|option|box))\b`)
+
 // followUp answers a question that hangs on the answer right before it. Between the two the form may have had others
 // that are answered already, so both must be about the same thing.
 func (p *person) followUp(q, before Question, a *Answer) *Answer {
-	m := hangsRx.FindStringSubmatch(q.Label)
 	said := stance(words(a.Value))
+	if none := noneOfRx.MatchString(words(a.Value)); (said < 0 || none) && has(words(q.Hint), `\bif you answered (n a or )?no\b.{0,60}\b(choose|select|type|enter) n a\b`) || none && ifAnyRx.MatchString(q.Label) {
+		again := read(q, p.k.Job.Language)
+		if v, ok := again.only(func(_ int, o string) bool { return noneOfRx.MatchString(o) }); ok {
+			out, _ := derived(v, true, Reasons(a.Basis)...)
+			return out
+		}
+		out, _ := again.notApplicable(Reasons(a.Basis)...)
+		return out
+	}
+	m := hangsRx.FindStringSubmatch(q.Label)
 	if m == nil || said == 0 || !sameMatter(before.Label, m[3]) {
 		return nil
 	}
@@ -96,14 +109,24 @@ func (p *person) derive(q Question) *Answer {
 	if q.Input == "file" || q.Input == "password" || strings.TrimSpace(q.Label) == "" {
 		return nil
 	}
-	if en, lang, ok := translated(q, p.k.Job.Company); ok {
-		a := p.asWritten(en)
-		if a != nil && !q.Choice() {
-			a.Value = inTongue(a.Value, lang)
-		}
-		return a
+	en, lang, foreign := translated(q, p.k.Job.Company)
+	if foreign {
+		q = en
 	}
-	return p.asWritten(q)
+	r := read(q, p.k.Job.Language)
+	a := p.asWritten(q)
+	if a != nil && !p.stands(r, a) {
+		a = nil
+	}
+	if c, ok := reworded(q); ok && a == nil && !foreign {
+		if a = p.asWritten(c); a != nil && !p.stands(r, a) {
+			return nil
+		}
+	}
+	if a != nil && foreign && !q.Choice() {
+		a.Value = inTongue(a.Value, lang)
+	}
+	return a
 }
 
 // asWritten answers a question in English or German.
@@ -119,11 +142,22 @@ func (p *person) asWritten(q Question) *Answer {
 	if r.asks > 1 {
 		return p.severalAsks(q, r)
 	}
+	if one, other, ok := pair(q); ok { // "Desired pay and notice period"
+		a, b := p.one(read(one, p.k.Job.Language)), p.one(read(other, p.k.Job.Language))
+		if a == nil || b == nil {
+			return nil
+		}
+		return &Answer{Value: strings.TrimSuffix(a.Value, ".") + ". " + b.Value, Method: MethodDerived, Basis: Basis(append(Reasons(a.Basis), Reasons(b.Basis)...)...)}
+	}
 	a := p.one(r)
-	if a == nil && r.asks == 0 && len(strings.Fields(r.label)) <= 4 && strings.Count(q.Hint, "?") == 1 && !untouchable(r) {
+	confirms := func(s string) bool { return has(words(s), `^please confirm (that )?you are aware\b`) }
+	if hs := sentences(q.Hint); a == nil && r.asks == 0 && len(strings.Fields(r.label)) <= 4 && (strings.Count(q.Hint, "?") == 1 || len(hs) > 0 && confirms(hs[0])) && !untouchable(r) {
 		// "Visa", and the question itself stands below.
-		for _, s := range sentences(q.Hint) {
-			if strings.Contains(s, "?") {
+		for i, s := range hs {
+			if i > 0 && strings.Contains(s, "?") && has(words(hs[0]), `^(tell|describe|share|give|walk|explain|please|think)\b`) {
+				break // the question is only a part of what they want to read
+			}
+			if strings.Contains(s, "?") || confirms(s) {
 				c := q
 				c.Label, c.Hint = s, q.Label
 				return p.one(read(c, p.k.Job.Language))
@@ -167,12 +201,23 @@ func (p *person) severalAsks(q Question, r *reading) *Answer {
 			a, _ := heardFrom(p, &whole)
 			return a
 		}
+		whole := *r
+		whole.ask, whole.raw = r.label, q.Label
+		for _, f := range []rule{toolUse, ownWords} {
+			if a, _ := f(p, &whole); a != nil {
+				return a
+			}
+		}
 		var vs, bs []string
 		for i, c := range parts {
 			if i > 0 && len(vs) > 0 && settledBy(words(c.Label), vs[len(vs)-1]) {
 				continue // "Are you bound by an agreement? If so, how long?" after a no
 			}
-			a := p.one(read(c, p.k.Job.Language))
+			part := read(c, p.k.Job.Language)
+			a := p.one(part)
+			if a == nil && len(vs) > 0 && (didRx.MatchString(part.ask) || has(part.ask, `^(what|which|how|and|have) .*\byou\b`) && strings.Contains(bs[0], ":") && !moreRx.MatchString(part.ask)) && !p.inquire(c.Label).known() {
+				continue // "Are you familiar with the practices?" and "What have you built?" ask for more of the same
+			}
 			if a == nil {
 				// "What is your notice period? When can you start?" is one matter for the rule that knows both.
 				whole := *r
@@ -186,7 +231,7 @@ func (p *person) severalAsks(q Question, r *reading) *Answer {
 				vs, bs = append(vs, a.Value), append(bs, Reasons(a.Basis)...)
 			}
 		}
-		return &Answer{Value: strings.Join(vs, ". "), Method: MethodDerived, Basis: Basis(bs...)}
+		return &Answer{Value: strings.ReplaceAll(strings.Join(vs, ". "), "..", "."), Method: MethodDerived, Basis: Basis(bs...)}
 	}
 	whole := *r
 	whole.ask, whole.raw = r.label, q.Label
@@ -238,9 +283,16 @@ var (
 	somebodyRx = regexp.MustCompile(`\b(emergency contact|notfallkontakt|references?|referees?|referrer|who referred|person (that|who) referred|employee who|name of (the |your )?(manager|supervisor|recruiter|person|employee|referr\w*|contact)|von wem|vorgesetzte\w*|line manager|spouse|parents?|guardian|erziehungsberechtigte\w*|ansprechpartner\w*|contact person)\b`)
 )
 
+// healthWorkRx are industries, not anybody's health.
+var healthWorkRx = regexp.MustCompile(`\b(digital )?(health ?(care|tech)|medical (devices?|technology|software)|health (tech|sector|industry|insurance compan\w+))\b`)
+
+func sensitive(label string) bool {
+	return sensitiveRx.MatchString(healthWorkRx.ReplaceAllString(label, " "))
+}
+
 // untouchable reports a label that is about something no rule may answer.
 func untouchable(r *reading) bool {
-	return sensitiveRx.MatchString(r.label) || somebodyRx.MatchString(r.label) || demographicRx.MatchString(r.label) || followUpRx.MatchString(r.label)
+	return sensitive(r.label) || somebodyRx.MatchString(r.label) || demographicRx.MatchString(r.label) || followUpRx.MatchString(r.label)
 }
 
 const otherPeople = `(partner|spouse|wife|husband|famil(y|ies)|child(ren)?|kids|parents|landlord|team|clients?|customers?|boss|manager|colleagues?|friends?|users?|partner\w*|ehe\w+|familie|kinder|eltern|vermieter|chef\w*|kund\w+|kolleg\w+)`
@@ -251,7 +303,7 @@ var (
 	// againstRx turns a question round: a yes says that it does not suit them.
 	againstRx = regexp.MustCompile(`\b(do|would|will|is|are|does|have|hast|ist|waere\w*|spricht) .{0,80}\b(mind|object(ions?)?( to)?|a problem|problems? (with|for)|an issue|issues? with|too (much|many|far|long)|against|oppose\w*|refuse|decline|unable to|any reason|gegen|dagegen|problem|stoer\w*)\b`)
 	// lookingBackRx: what somebody likes, or has lived through.
-	lookingBackRx = regexp.MustCompile(`^(did|had|were) you\b.*\b(visa|permit|sponsor\w*|relocat\w*|move|office|commut\w*|part time|full time|notice|salary|travel\w*|recorded|clearance)\b|^have you (ever |already |previously |once )?(needed|relocated|moved|worked (part|full) time|negotiated|failed|breached|violated|recorded|handed|refused|lost|received|started)\b|^hast du .*\b(frueher|schon einmal|jemals)\b.*\b(teilzeit|vollzeit|umgezogen|buero)\b|^(do you know|are you aware|weisst du) (the|what|how|why|that|if|whether|was|wie|dass|ob)\b|\b(would|do|could|should) you (not|never)\b|\bwhich .{0,30}\bnot\b|\bheard (good|bad|great|interesting|anything|much) |\bin your opinion\b|\b(wish|want|like|plan|hope) to (become|settle|stay|be seen)\b|\b(favou?rite|like to (visit|see|travel to)|ever been (refused|denied|rejected|revoked|cancell?ed)|(been|was|were) (refused|denied|rejected|revoked))\b|^(do you have|have you)\b.*\b(experience|familiar|implement\w*|managed|handled)\b.*\b(sponsor\w*|visa|permits?|gdpr|privacy|data protection|contractors?|recording|background checks?|relocat\w*|payroll|remote teams?)\b`)
+	lookingBackRx = regexp.MustCompile(`^(did|had|were) you\b.*\b(visa|permit|sponsor\w*|relocat\w*|move|office|commut\w*|part time|full time|notice|salary|travel\w*|recorded|clearance)\b|^have you (ever |already |previously |once )?(needed|relocated|moved|worked (part|full) time|negotiated|failed|breached|violated|recorded|handed|refused|lost|received|started)\b|^hast du .*\b(frueher|schon einmal|jemals)\b.*\b(teilzeit|vollzeit|umgezogen|buero)\b|^(do you know|are you aware|weisst du) (the|what|how|why|that|if|whether|was|wie|dass|ob)\b|\b(would|do|could|should) you (not|never)\b|\bwhich .{0,30}\bnot\b|\bheard (good|bad|great|interesting|anything|much) |\bin your opinion\b|\b(wish|want|like|plan|hope) to (become|settle|stay|be seen)\b|\b(favou?rite|like to (visit|see|travel to)|ever been (refused|denied|rejected|revoked|cancell?ed)|(been|was|were) (refused|denied|rejected|revoked))\b|^(do you have|have you)\b.*\b(experience|familiar|implement\w*|managed|handled)\b.*\b(sponsor\w*|visa|permits?|recording|background checks?|relocat\w*)\b`)
 )
 
 // aboutOthers leaves open what is asked about somebody else, except whether they work for the employer.
@@ -267,7 +319,7 @@ var workplacesRx = regexp.MustCompile(`\b(office|location|hq|headquarters)\b`)
 
 // untouched claims what no rule may answer.
 func untouched(_ *person, r *reading) (*Answer, bool) {
-	if sensitiveRx.MatchString(r.label) || somebodyRx.MatchString(r.label) {
+	if sensitive(r.label) || somebodyRx.MatchString(r.label) {
 		return nil, true
 	}
 	return nil, followUpRx.MatchString(r.label) && !relocateRx.MatchString(r.label)
@@ -278,9 +330,15 @@ var (
 	declineRx     = regexp.MustCompile(`^(i |ich )?(do not|don t|prefer not|prefer to not|rather not|choose not|decline|wish not|keine angabe|ohne angabe|unbestimmt|undefined|not specified|no answer|not to (say|disclose|answer)|moechte .*(nicht|keine)|will not disclose)\b`)
 )
 
+var (
+	isMaleRx   = regexp.MustCompile(`^(male|man|maennlich|mann|er ihm\b.*|he him\b.*)$`)
+	isFemaleRx = regexp.MustCompile(`^(female|woman|weiblich|frau|sie ihr\b.*|she her\b.*)$`)
+)
+
 // demographics declines where the form lets the applicant decline; it never states anything about the person.
 func demographics(p *person, r *reading) (*Answer, bool) {
-	if !demographicRx.MatchString(r.label) {
+	gendered := slices.ContainsFunc(r.opts, isMaleRx.MatchString) && slices.ContainsFunc(r.opts, isFemaleRx.MatchString)
+	if !demographicRx.MatchString(r.label) && !gendered { // "Which describes you?"
 		return nil, false
 	}
 	if !r.q.Required || !r.q.Choice() || p.fact("preferences.diversity") == "answer" {

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/1xxn/getafjob/internal/answers"
 	"github.com/1xxn/getafjob/internal/runner/browser"
 	"github.com/1xxn/getafjob/internal/runner/engine"
 	"github.com/1xxn/getafjob/internal/runner/executor"
@@ -162,6 +163,9 @@ func choose(f browser.Field, v executor.Value) (executor.Value, bool) {
 		return v, true
 	}
 	labels := optionLabels(f)
+	if slices.Contains(labels, "AK") && slices.Contains(labels, "DE") && strings.HasPrefix(v.Source, "profile.personal.") {
+		return v, false // Delaware, not Germany
+	}
 	if f.Kind == "checkbox_group" && len(v.Options) > 0 { // a stored answer names all choices
 		for _, o := range v.Options {
 			if _, ok := executor.Match(o, labels); !ok {
@@ -246,23 +250,38 @@ func (p *Planner) answer(f browser.Field, pg page) (executor.Value, bool) {
 	if q.others && !clearAloneRx.MatchString(r.key) {
 		return executor.Value{}, false // the fact would answer only half of it
 	}
+	var v executor.Value
 	if r.value != nil {
-		return r.value(p, f, q, pg)
+		v, ok = r.value(p, f, q, pg)
+	} else {
+		text, _ := p.fact(r.key)
+		v, ok = p.from(r.key, text)
 	}
-	v, _ := p.fact(r.key)
-	return p.from(r.key, v)
+	return v, ok && !answers.Half(answers.Question{Label: q.cleaned, Input: f.Kind, Options: optionLabels(f)}, v.Text, r.key)
 }
 
 // clearAloneRx are facts that answer a second question on the same subject too.
-var clearAloneRx = regexp.MustCompile(`^(personal\.(linkedin|github|website|email|phone|pronouns)|work\.(notice_period|earliest_start|salary_expectation|heard_from))$`)
+var clearAloneRx = regexp.MustCompile(`^(personal\.(linkedin|github|website|email|phone|pronouns)|work\.heard_from)$`)
 
 // Files by what the field is for.
 var (
 	cvAndLetterRx = regexp.MustCompile(`resume|\bcv\b|lebenslauf|curriculum`)
 	// proofRx names one certain document; another certificate would be the wrong one.
-	proofRx = regexp.MustCompile(`transcript|arbeitszeugnis|reference letter|employment reference|diplom|urkunde|abschluss|bachelor|master|abitur|high school|recommendation`)
-	stemRx  = regexp.MustCompile(`transcript|arbeitszeugnis|zeugnis|reference|diplom|urkunde|abschluss|bachelor|master|abitur|school|recommendation|certificat|zertifikat`)
+	proofRx = regexp.MustCompile(`(education|academic|highest|hoechst)|transcript|schulzeugnis|language certificate|sprachzertifikat|sprachzeugnis|university certificate|training|course|weiterbildung|fortbildung|schulung|arbeitszeugnis|reference letter|(employment|work|job) (reference|letter|certificate)|diplom|urkunde|abschluss|bachelor|master|abitur|high school|recommendation`)
 )
+
+// proofs are kinds of certificates by the words of a field and of a file name: a "Masterzeugnis" is what a field for a
+// diploma asks for, an "Arbeitszeugnis" is not.
+var proofs = []struct{ field, name *regexp.Regexp }{
+	{regexp.MustCompile(`transcripts? (and|or) (\w+ )?certificates`), regexp.MustCompile(`diplom|urkunde|abschluss|bachelor|master|degree|transcript`)},
+	{regexp.MustCompile(`(education\w*|academic|highest|hoechst\w*) .{0,30}(certificat|zeugnis|degree|abschluss)`), regexp.MustCompile(`diplom|urkunde|abschluss|bachelor|master|degree`)},
+	{regexp.MustCompile(`language certificate|sprachzertifikat|sprachzeugnis`), regexp.MustCompile(`sprach|language|ielts|toefl|telc|goethe|toeic`)},
+	{regexp.MustCompile(`abitur|high school|schulzeugnis`), regexp.MustCompile(`abitur|high school|schulzeugnis|reifezeugnis`)},
+	{regexp.MustCompile(`training|course|weiterbildung|fortbildung|schulung`), regexp.MustCompile(`training|course|kurs|weiterbildung|fortbildung|schulung|teilnahme`)},
+	{regexp.MustCompile(`arbeitszeugnis|(employment|work|job) (letter|certificate)|reference|recommendation|empfehlung`), regexp.MustCompile(`arbeitszeugnis|zwischenzeugnis|reference|referenz|recommendation|empfehlung`)},
+	{regexp.MustCompile(`diplom|urkunde|abschluss|bachelor|master|degree|university certificate`), regexp.MustCompile(`diplom|urkunde|abschluss|bachelor|master|degree`)},
+	{regexp.MustCompile(`transcript`), regexp.MustCompile(`transcript|notenspiegel|leistungsnachweis`)},
+}
 
 func (p *Planner) file(kind string, f browser.Field) (executor.Value, bool) {
 	label := executor.Normalize(f.Label)
@@ -280,10 +299,9 @@ func (p *Planner) file(kind string, f browser.Field) (executor.Value, bool) {
 	}
 	if kind == "certificates" && !f.Multiple && proofRx.MatchString(label) && len(docs) > 0 {
 		docs = slices.DeleteFunc(docs, func(d Document) bool {
-			name := executor.Normalize(d.File)
-			for _, w := range stemRx.FindAllString(label, -1) {
-				if strings.Contains(name, w) {
-					return false
+			for _, k := range proofs { // the first kind the field names counts
+				if k.field.MatchString(label) {
+					return !k.name.MatchString(executor.Normalize(d.File))
 				}
 			}
 			return true

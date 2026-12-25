@@ -107,6 +107,8 @@ type Change struct {
 	Urgent  bool
 	Retries int
 	RetryAt *time.Time
+	// StartAt is when a planned application starts; nil: as soon as a runner is free.
+	StartAt *time.Time
 }
 
 // Waiting is an application whose last run asked something.
@@ -214,10 +216,12 @@ type ScreenshotDeleter interface {
 	Delete(ctx context.Context, userID uuid.UUID, key string) error
 }
 
-// PlannerCandidate is an open job matching the user's criteria.
+// PlannerCandidate is an open job matching the user's criteria, with how far its form can be filled in alone
+// (Standing...).
 type PlannerCandidate struct {
-	JobID int64
-	Score int
+	JobID    int64
+	Score    int
+	Standing string
 }
 
 // PlanStats summarizes what a run of the planner queued.
@@ -260,6 +264,8 @@ type Store interface {
 
 	// Settings returns the user's autonomy settings, DefaultSettings if they saved none.
 	Settings(ctx context.Context, userID uuid.UUID) (Settings, error)
+	// LookedAt counts one of the first applications the user wanted to see (Settings.FirstLook).
+	LookedAt(ctx context.Context, userID uuid.UUID) error
 	SaveSettings(ctx context.Context, userID uuid.UUID, st Settings, at time.Time) error
 	// SaveHomeRunnerToken records a home runner token hash for the user.
 	SaveHomeRunnerToken(ctx context.Context, userID uuid.UUID, hash []byte, at time.Time) error
@@ -287,12 +293,20 @@ type Store interface {
 	PlanUsers(ctx context.Context) ([]uuid.UUID, error)
 	// ActiveApplicationsCount counts applications in queued, running, or submitting for the user.
 	ActiveApplicationsCount(ctx context.Context, userID uuid.UUID) (int, error)
-	// PlannerCandidates returns open matching jobs for the user ordered by match score descending.
-	PlannerCandidates(ctx context.Context, userID uuid.UUID, minScore int) ([]PlannerCandidate, error)
-	// PlannerReach counts the jobs PlannerCandidates could choose from at minScore, without its limit.
+	// PlannerCandidates returns the jobs the autopilot may choose, in the order it should: what it can fill in alone,
+	// forms nobody has read, strong fits with an open question.
+	PlannerCandidates(ctx context.Context, userID uuid.UUID, c Choice) ([]PlannerCandidate, error)
+	// PutBackPlanned drops planned applications, not started yet, whose jobs c does not allow any more.
+	PutBackPlanned(ctx context.Context, userID uuid.UUID, c Choice, now time.Time) error
+	// PlannerPace returns what the autopilot did and planned for the user.
+	PlannerPace(ctx context.Context, userID uuid.UUID) (PaceState, error)
+	// PlannerReach counts the jobs the autopilot could apply to at minScore.
 	PlannerReach(ctx context.Context, userID uuid.UUID, minScore int) (int, error)
 	// SubmitsSince counts the submit attempts of the user started since at.
 	SubmitsSince(ctx context.Context, userID uuid.UUID, since time.Time) (int, error)
+	// SentSince counts the applications that went out since a time, and the submits begun after underWay that have no
+	// result yet.
+	SentSince(ctx context.Context, userID uuid.UUID, since, underWay time.Time) (int, error)
 	// UserApplications returns all applications of the user, ordered by creation descending.
 	UserApplications(ctx context.Context, userID uuid.UUID) ([]ApplicationSummary, error)
 	// UserScreenshots returns all distinct screenshot blob keys belonging to the user's run checkpoints.
@@ -349,6 +363,7 @@ type PipelineApplication struct {
 	HandoffUntil    *time.Time // when a waiting run gives up on the user
 	Wanted          *time.Time // when the user chose the job themselves
 	RetryAt         *time.Time // when a stopped one is tried again on its own
+	StartAt         *time.Time // when a planned one starts
 	Company         string
 	Title           string
 	Location        string

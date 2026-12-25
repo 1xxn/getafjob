@@ -6,9 +6,11 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/1xxn/getafjob/internal/application"
+	"github.com/1xxn/getafjob/internal/documents"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/matching"
 	"github.com/1xxn/getafjob/internal/notify"
+	"github.com/1xxn/getafjob/internal/portals"
 	"github.com/1xxn/getafjob/internal/profile"
 	"github.com/1xxn/getafjob/internal/tracking"
 )
@@ -37,10 +39,28 @@ type StationService interface {
 // Extras are the further parts of the export; a nil field leaves its part out.
 type Extras struct {
 	Notes     NoteReader
+	Made      MadeReader
 	Searches  SearchLister
 	Blocklist BlocklistReader
 	Notify    NotifyReader
 	Mailbox   MailboxReader
+	Sites     SiteAccountLister
+	Wishes    WishLister
+}
+
+// MadeReader returns the documents made for applications (documents.ErrNotFound when there are none) and the letters the user
+// changed.
+type MadeReader interface {
+	Sent(ctx context.Context, userID, appID uuid.UUID) (documents.Sent, error)
+	Edits(ctx context.Context, userID uuid.UUID) (map[int64]documents.Letter, error)
+}
+
+// ContractKeeper knows the paid plans of a user.
+type ContractKeeper interface {
+	// Contracts returns the orders, cancellations and withdrawals; nil: none.
+	Contracts(ctx context.Context, userID uuid.UUID) (any, error)
+	// Close ends a running contract, so that nobody pays on without an account.
+	Close(ctx context.Context, userID uuid.UUID) error
 }
 
 // NoteReader returns the private notes of an application (application.ErrNotFound when there are none).
@@ -63,10 +83,19 @@ type NotifyReader interface {
 	GetPreferences(ctx context.Context, userID uuid.UUID) (notify.Preferences, error)
 }
 
-// MailboxReader returns the inbox tracking settings and suggestions.
+// MailboxReader returns the mails of the applications and the settings of the user's own mailbox.
 type MailboxReader interface {
 	GetMailbox(ctx context.Context, userID uuid.UUID) (tracking.MailboxAccount, error)
-	Suggestions(ctx context.Context, userID uuid.UUID, status string) ([]tracking.StatusSuggestion, error)
+	Messages(ctx context.Context, userID uuid.UUID) ([]tracking.Message, error)
+	// ExportAddress is the user's application address, "" without one.
+	ExportAddress(ctx context.Context, userID uuid.UUID) (string, error)
+	// PurgeFiles deletes the originals of the mails.
+	PurgeFiles(ctx context.Context, userID uuid.UUID) error
+}
+
+// SiteAccountLister lists the user's accounts with employers' sites.
+type SiteAccountLister interface {
+	List(ctx context.Context, userID uuid.UUID) ([]portals.SiteAccount, error)
 }
 
 // ItemService supplies answer bank and text blocks.
@@ -103,4 +132,9 @@ type KeyManager interface {
 // BlobStore removes stored files and screenshots.
 type BlobStore interface {
 	Delete(ctx context.Context, userID uuid.UUID, key string) error
+}
+
+// WishLister lists what the user told the agent in a sentence.
+type WishLister interface {
+	Wishes(ctx context.Context, userID uuid.UUID) ([]WishSummary, error)
 }

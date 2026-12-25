@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/1xxn/getafjob/internal/application"
+	"github.com/1xxn/getafjob/internal/documents"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/tracking"
 )
@@ -17,17 +18,18 @@ import (
 // Service coordinates data export, account erasure with cryptographic shredding,
 // and retention cleanup.
 type Service struct {
-	identity IdentityService
-	profile  ProfileService
-	items    ItemService
-	docs     DocumentService
-	apps     ApplicationService
-	matching MatchingService
-	stations StationService // nil: no work history in the export
-	extras   Extras
-	keys     KeyManager
-	blobs    BlobStore
-	now      func() time.Time
+	identity  IdentityService
+	profile   ProfileService
+	items     ItemService
+	docs      DocumentService
+	apps      ApplicationService
+	matching  MatchingService
+	stations  StationService // nil: no work history in the export
+	extras    Extras
+	contracts ContractKeeper
+	keys      KeyManager
+	blobs     BlobStore
+	now       func() time.Time
 }
 
 // NewService returns a new privacy service.
@@ -63,6 +65,12 @@ func (s *Service) WithClock(now func() time.Time) *Service {
 // WithExtras adds notes, saved searches, the blocklist, notification and inbox settings to the export.
 func (s *Service) WithExtras(e Extras) *Service {
 	s.extras = e
+	return s
+}
+
+// WithContracts adds the paid plans to the export and ends them with the account.
+func (s *Service) WithContracts(c ContractKeeper) *Service {
+	s.contracts = c
 	return s
 }
 
@@ -210,6 +218,15 @@ func (s *Service) collect(ctx context.Context, userID uuid.UUID) (ExportData, ma
 					return fail("notes", err)
 				}
 			}
+			if s.extras.Made != nil {
+				sent, err := s.extras.Made.Sent(ctx, userID, a.ID)
+				switch {
+				case err == nil:
+					sum.Sent = &sent
+				case !errors.Is(err, documents.ErrNotFound):
+					return fail("documents of applications", err)
+				}
+			}
 			data.Applications = append(data.Applications, sum)
 		}
 		st, err := s.apps.Settings(ctx, userID)
@@ -226,6 +243,11 @@ func (s *Service) collect(ctx context.Context, userID uuid.UUID) (ExportData, ma
 		return ExportData{}, nil, err
 	}
 
+	if s.contracts != nil {
+		if data.Contracts, err = s.contracts.Contracts(ctx, userID); err != nil {
+			return fail("contracts", err)
+		}
+	}
 	events, err := s.identity.AuditEvents(ctx, userID)
 	if err != nil {
 		return fail("audit log", err)
@@ -240,6 +262,13 @@ func (s *Service) collect(ctx context.Context, userID uuid.UUID) (ExportData, ma
 // mailbox password) stay out.
 func (s *Service) collectExtras(ctx context.Context, userID uuid.UUID, data *ExportData) error {
 	e := s.extras
+	if e.Made != nil {
+		letters, err := e.Made.Edits(ctx, userID)
+		if err != nil {
+			return fmt.Errorf("export letters: %w", err)
+		}
+		data.Letters = letters
+	}
 	if e.Searches != nil {
 		list, err := e.Searches.List(ctx, userID)
 		if err != nil {
@@ -275,14 +304,31 @@ func (s *Service) collectExtras(ctx context.Context, userID uuid.UUID, data *Exp
 		case !errors.Is(err, tracking.ErrNotFound):
 			return fmt.Errorf("export inbox tracking: %w", err)
 		}
-		sugs, err := e.Mailbox.Suggestions(ctx, userID, "")
-		if err != nil {
-			return fmt.Errorf("export mail suggestions: %w", err)
+		if data.MailAddress, err = e.Mailbox.ExportAddress(ctx, userID); err != nil {
+			return fmt.Errorf("export mail address: %w", err)
 		}
-		for _, x := range sugs {
-			data.MailSuggestions = append(data.MailSuggestions, SuggestionSummary{ApplicationID: x.ApplicationID,
-				From: x.MessageFrom, Subject: x.MessageSubject, MessageDate: x.MessageDate,
-				SuggestedState: x.SuggestedState, Status: x.Status})
+		mails, err := e.Mailbox.Messages(ctx, userID)
+		if err != nil {
+			return fmt.Errorf("export mails: %w", err)
+		}
+		for _, x := range mails {
+			data.Mails = append(data.Mails, MailSummary{ApplicationID: x.Application, Sent: x.Out, From: x.From, To: x.To,
+				Subject: x.Subject, Text: x.Text, Files: x.Files, At: x.At, Kind: string(x.Kind), Folder: x.Folder})
+		}
+	}
+	if e.Wishes != nil {
+		var err error
+		if data.Wishes, err = e.Wishes.Wishes(ctx, userID); err != nil {
+			return fmt.Errorf("export wishes: %w", err)
+		}
+	}
+	if e.Sites != nil {
+		list, err := e.Sites.List(ctx, userID)
+		if err != nil {
+			return fmt.Errorf("export accounts with employers: %w", err)
+		}
+		for _, x := range list {
+			data.SiteAccounts = append(data.SiteAccounts, SiteAccountSummary{Site: x.Host, Login: x.Login, Password: x.Password, CreatedAt: x.CreatedAt})
 		}
 	}
 	return nil
@@ -293,6 +339,13 @@ func (s *Service) collectExtras(ctx context.Context, userID uuid.UUID, data *Exp
 // the per-user data key.
 func (s *Service) DeleteAccount(ctx context.Context, userID uuid.UUID) error {
 	var errs []error
+
+	// First the contract: without it nothing is deleted, or the user would go on paying.
+	if s.contracts != nil {
+		if err := s.contracts.Close(ctx, userID); err != nil {
+			return fmt.Errorf("end contract: %w", err)
+		}
+	}
 
 	// 1. Delete documents from blob store
 	if s.docs != nil && s.blobs != nil {
@@ -315,6 +368,12 @@ func (s *Service) DeleteAccount(ctx context.Context, userID uuid.UUID) error {
 					errs = append(errs, fmt.Errorf("delete screenshot %s: %w", key, err))
 				}
 			}
+		}
+	}
+
+	if s.extras.Mailbox != nil {
+		if err := s.extras.Mailbox.PurgeFiles(ctx, userID); err != nil {
+			errs = append(errs, fmt.Errorf("delete mails: %w", err))
 		}
 	}
 

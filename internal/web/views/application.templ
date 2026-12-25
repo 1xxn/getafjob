@@ -1,0 +1,702 @@
+package views
+
+import (
+	"slices"
+	"context"
+	"strconv"
+	"time"
+
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// SentField is one entered value with where it came from.
+type SentField struct {
+	Label, Value string
+	Kind         string // field kind; a checkbox shows as yes or no
+	Source       string // internal; only the review form carries it
+	From         string // catalog key of where it came from
+	// Concluded: no word of the user says it, it follows from what the profile leaves out or is a text put together.
+	Concluded bool
+	// A value can be changed at its source (#624): Edit is "text", "long", "choice" (of Options) or "yesno", Current the
+	// source's value now, Changed whether that differs from what was filled in and Saved whether it was just changed.
+	Edit    string
+	Options []string
+	Current string
+	Changed bool
+	Saved   bool
+}
+
+// Shown is the value as the user reads it: a checkbox is yes or no, a changed value the new one.
+func (f SentField) Shown(ctx context.Context) string {
+	if !f.Changed {
+		return f.Filled(ctx)
+	}
+	if f.Edit == "yesno" {
+		return yesNo(ctx, f.Current == "true")
+	}
+	return f.Current
+}
+
+// Filled is the value that went into the form, as the user reads it.
+func (f SentField) Filled(ctx context.Context) string {
+	if f.Kind == "checkbox" || f.Kind == "aria_checkbox" {
+		return yesNo(ctx, f.Value == "checked")
+	}
+	return f.Value
+}
+
+func yesNo(ctx context.Context, v bool) string {
+	if v {
+		return T(ctx, "word.yes")
+	}
+	return T(ctx, "word.no")
+}
+
+// HistoryRow is one step of an application, in words.
+type HistoryRow struct {
+	At   time.Time
+	Text string
+	Shot string // screenshot of the page at that moment
+}
+
+// AppNotes are the user's private notes.
+type AppNotes struct {
+	Text, Salary string
+	Interview    string // 2006-01-02T15:04
+}
+
+func (n AppNotes) any() bool { return n != AppNotes{} }
+
+// Prep helps with an interview: what of the profile fits, what is missing and what the posting leaves open.
+type Prep struct {
+	Have, Missing []string
+	Tell          string   // the piece of work that fits best
+	Ask           []string // questions the posting leaves open
+}
+
+// CopyRow is a value the user copies into a form themselves.
+type CopyRow struct {
+	ID, Label, Value string
+	Long             bool
+}
+
+// Kit is everything an application by hand needs.
+type Kit struct {
+	Rows  []CopyRow
+	Files []DocumentRow
+	Mail  bool // the company takes applications by mail
+}
+
+// AppDetail fills the page of one application.
+type AppDetail struct {
+	Name                     string
+	ID                       string
+	JobID                    int64
+	Title, Company, Location string
+	State                    string
+	Key                      string // where it stands (status.go)
+	Headline, Lead, Next     string
+	Reasons                  []string // why the user should look before it is sent
+	Watchable, CanRetry      bool
+	ApplyURL                 string
+	Moves                    []string
+	Needs                    Needs
+	AccountsOn               bool // the agent may open accounts at employers
+	SentAt                   time.Time
+	Confirmed                bool
+	ConfirmationURL          string
+	Fields                   []SentField
+	Error                    string // a change that was not saved
+	CV                       CVChoice
+	CVNotes      []string // what was changed in the CV for this job, in words
+	LetterOpen   bool     // the user may still change it
+	LetterEdited bool     // it is in the user's own words
+	LetterLocked bool     // the browser has it already
+	OwnCV                    bool   // a CV made for this job can be looked at
+	CVFile                   string // name of the file that was sent
+	Letter                   string // the cover letter
+	BeforeShot, AfterShot    string
+	History                  []HistoryRow
+	Notes                    AppNotes
+	InterviewAt              time.Time
+	StartsAt                 time.Time // of a planned one
+	Out                      bool      // the company has it
+	CanStart                 bool
+	Ask                      *MailAsk // a mail whose meaning is only a guess
+	ByMail                   string   // the mail that led to where it stands, "" when the user or the form did
+	Reply                    string   // a draft for the answer
+	CounterOpen              bool     // other times were asked for without naming one
+	FollowUp                 string   // the question to a company that has been silent, "" without need
+	WithdrawText             string
+	Thread                   []MailRow
+	CanReply                 bool
+	Prep                     *Prep
+	Kit                      *Kit
+}
+
+func (d AppDetail) self() string { return "/applications/" + d.ID }
+
+// slots are the appointments of the company's last mail, while none is agreed.
+func (d AppDetail) slots() []MailSlot {
+	if !d.CanReply || !d.InterviewAt.IsZero() || len(d.Thread) == 0 || d.Thread[len(d.Thread)-1].Out {
+		return nil
+	}
+	return d.Thread[len(d.Thread)-1].Slots
+}
+
+// has reports that the company has something from the user, or will have.
+func (d AppDetail) has() bool {
+	return len(d.Fields) > 0 || d.Letter != "" || d.CVFile != "" || d.AfterShot != "" || d.ConfirmationURL != ""
+}
+
+templ AppPage(d AppDetail) {
+	@Layout(Page{Title: joinDot(d.Company, d.Title), UserName: d.Name}) {
+		@AppBody(d)
+	}
+}
+
+// AppBody is the whole page of an application; it follows live changes.
+templ AppBody(d AppDetail) {
+	<div id="app" data-live data-state={ d.State } data-key={ d.Key } { HX(ctx, "hx-get", d.self(), "hx-trigger", "getafjob:app from:body delay:700ms", "hx-swap", "outerMorph transition:false")... }>
+		@ui.PageHead(ui.HeadProps{Title: d.Headline, Lead: d.Lead, Back: "/applications", BackLabel: T(ctx, "apps.all")})
+		<div class="cols">
+			<div>
+				@appNext(d)
+				if len(d.Thread) > 0 {
+					@mailThread(d)
+				}
+				if p := d.Prep; p != nil {
+					@prepCard(*p)
+				}
+			</div>
+			<div>
+				if d.has() {
+					@whatTheyHave(d)
+				}
+				@appMore(d)
+			</div>
+		</div>
+	</div>
+}
+
+// appNext is the one next step.
+templ appNext(d AppDetail) {
+	<section class={ "card", templ.KV("ask-invite", d.Key == "interview" || d.Key == "offer"), templ.KV("ask", d.Key == "answers" || d.Key == "account" || d.Key == "check" || d.Key == "waiting" || d.Key == "review" || d.Key == "unclear" || d.Key == "interview" && d.InterviewAt.IsZero() || d.Key == "offer") } aria-labelledby="next-step" data-next={ d.Key }>
+		if len(d.slots()) > 0 {
+			<h2 id="next-step">{ T(ctx, "app.next.slots") }</h2>
+		} else {
+			<h2 id="next-step">{ T(ctx, "app.next."+d.Key) }</h2>
+		}
+		if d.Next != "" && d.FollowUp == "" {
+			<p>{ d.Next }</p>
+		}
+		if d.Ask != nil {
+			<div class="notice">
+				<h3>{ mailTitle(ctx, *d.Ask) }</h3>
+				@MailQuestion(*d.Ask, d.self())
+			</div>
+		}
+		if d.ByMail != "" && d.Key == "rejected" {
+			@mailUndo(d.ByMail, d.self(), T(ctx, "mail.did."+d.State), T(ctx, "mail.undo"))
+		}
+		if d.FollowUp != "" && d.Ask == nil {
+			@followUp(d)
+		}
+		switch d.Key {
+			case "review":
+				if len(d.Reasons) > 0 {
+					<ul class="bullets">
+						for _, r := range d.Reasons {
+							<li>{ UpperFirst(r) }</li>
+						}
+					</ul>
+				}
+				@SentFields(d)
+				if len(d.CV.Variants) > 1 {
+					@CVPicker(d.CV)
+				}
+				<div class="actions">
+					@appPost(d.ID, "send", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.send"), Variant: "primary", Attrs: templ.Attributes{"data-action": "send"}})
+					@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip")})
+				</div>
+			case "answers", "check", "waiting":
+				@appNeeds(d)
+			case "account":
+				if !d.AccountsOn {
+					<div class="actions">
+						@allowAccounts(d.self())
+						@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "link"})
+					</div>
+				} else {
+					<div class="actions">
+						if d.ApplyURL != "" {
+							@ui.Button(ui.ButtonProps{Label: T(ctx, "app.open_there"), Href: d.ApplyURL, Variant: "primary", Attrs: templ.Attributes{"rel": "noopener noreferrer external", "target": "_blank"}})
+						}
+						@appPost(d.ID, "retry", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.retry"), Attrs: templ.Attributes{"data-action": "retry"}})
+						@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "link"})
+					</div>
+				}
+			case "unclear":
+				if d.ApplyURL != "" {
+					<p><a href={ templ.URL(d.ApplyURL) } rel="noopener noreferrer external" target="_blank">{ T(ctx, "app.open_there") }</a></p>
+				}
+				@unclearButtons(d.ID, d.self())
+			case "running", "submitting":
+				if d.Watchable {
+					@LiveScreen(d.ID)
+				}
+				if d.Key == "running" {
+					@appPost(d.ID, "stop", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.stop"), Size: "sm", Attrs: templ.Attributes{"data-action": "stop"}})
+				}
+			case "planned":
+				<div class="actions">
+					if d.CanStart {
+						@appPost(d.ID, "start", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.start"), Attrs: templ.Attributes{"data-action": "start"}})
+					}
+					@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "link"})
+				</div>
+			case "held":
+				<div class="actions">
+					@appPost(d.ID, "release", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.release"), Variant: "primary"})
+					@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip")})
+				</div>
+			case "retry", "stopped", "skipped", "left_out":
+				<div class="actions">
+					if d.CanRetry {
+						@appPost(d.ID, "retry", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.retry"), Attrs: templ.Attributes{"data-action": "retry"}})
+					}
+					if d.Key == "retry" {
+						@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "link"})
+					}
+				</div>
+			case "unfinished", "by_hand":
+				if d.Kit != nil {
+					@handKit(d)
+				}
+			case "saved":
+				<div class="actions">
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "app.job"), Href: "/jobs/" + i64(d.JobID), Variant: "primary"})
+				</div>
+			case "interview":
+				if slots := d.slots(); len(slots) > 0 {
+					<form method="post" action={ templ.URL(d.self() + "/slot") } class="slots">
+						for _, s := range slots {
+							<button type="submit" class="ui-btn ui-btn-secondary" name="slot" value={ s.Value }>{ s.Label }</button>
+						}
+					</form>
+					<p class="card-note">{ T(ctx, "app.slots_text") }</p>
+					@otherTimes(d)
+				} else if !d.InterviewAt.IsZero() {
+					<div class="actions">
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "app.calendar"), Href: d.self() + "/interview.ics", Icon: "calendar", Attrs: HX(ctx, "hx-boost", "false")})
+					</div>
+				} else {
+					@interviewDate(d)
+				}
+		}
+	</section>
+}
+
+// appNeeds is what the application waits for: answers, a code or a page only a person can pass.
+templ appNeeds(d AppDetail) {
+	for _, c := range d.Needs.Checks {
+		if c.LeftMin >= 0 {
+			<p class="card-note">{ T(ctx, "round.left", "min", c.LeftMin) }</p>
+		}
+		if c.Live {
+			if c.Kind == "code" {
+				@codeForm(d.ID, d.self())
+			}
+			@LiveScreen(d.ID)
+		} else {
+			@appPost(d.ID, "resume", d.self(), ui.ButtonProps{Label: T(ctx, "round.open_again"), Variant: "primary", Attrs: templ.Attributes{"data-action": "resume"}})
+		}
+	}
+	if len(d.Needs.Questions) > 0 {
+		@AnswerForm(d.Needs.Questions, d.self())
+	}
+	@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "link"})
+}
+
+templ interviewDate(d AppDetail) {
+	<form method="post" action={ templ.URL(d.self() + "/interview") } class="inline-form">
+		@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "interview-at", Name: "interview", Label: T(ctx, "app.interview_at"), Required: true}, Type: "datetime-local", Value: d.Notes.Interview})
+		@ui.Button(ui.ButtonProps{Label: T(ctx, "word.save"), Type: "submit", Variant: "primary"})
+	</form>
+}
+
+templ prepCard(p Prep) {
+	<section class="card prep" aria-labelledby="prep">
+		<h2 id="prep">{ T(ctx, "app.prep") }</h2>
+		if len(p.Have) > 0 {
+			<p><b>{ T(ctx, "app.prep.have") }</b> { SentenceList(ctx, p.Have) }.</p>
+		}
+		if p.Tell != "" {
+			<p><b>{ T(ctx, "app.prep.tell") }</b> { p.Tell }</p>
+		}
+		if len(p.Missing) > 0 {
+			<p><b>{ T(ctx, "app.prep.missing") }</b> { SentenceList(ctx, p.Missing) }. { T(ctx, "app.prep.missing_text") }</p>
+		}
+		if len(p.Ask) > 0 {
+			<p><b>{ T(ctx, "app.prep.ask") }</b></p>
+			<ul class="bullets">
+				for _, a := range p.Ask {
+					<li>{ a }</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+// whatTheyHave lists everything the company got: documents, answers with their source and the proof.
+templ whatTheyHave(d AppDetail) {
+	<section class="card" aria-labelledby="has" data-has>
+		<h2 id="has">
+			if !d.Out {
+				{ T(ctx, "app.has_ready") }
+			} else {
+				{ T(ctx, "app.has") }
+			}
+		</h2>
+		<div class="docs">
+			if d.CVFile != "" || d.OwnCV {
+				<div class="doc">
+					<p>
+						<b>{ T(ctx, "app.has.cv") }</b>
+						if len(d.CVNotes) > 0 {
+							for _, n := range d.CVNotes {
+								<small>{ n }</small>
+							}
+						} else {
+							<small>{ or(d.CVFile, T(ctx, "app.has.cv_made")) }</small>
+						}
+					</p>
+					if d.OwnCV {
+						<a href={ templ.URL(d.self() + "/cv") } target="_blank">{ T(ctx, "word.look") }<span class="ui-sr">: { T(ctx, "app.has.cv") }</span></a>
+					}
+				</div>
+			}
+			if d.Letter != "" {
+				<details class="doc">
+					<summary>
+						<b>{ T(ctx, "app.has.letter") }</b>
+						<small>
+							if d.LetterEdited {
+								{ T(ctx, "app.has.letter_yours") }
+							} else {
+								{ T(ctx, "app.has.letter_text") }
+							}
+						</small>
+					</summary>
+					if d.LetterOpen {
+						<form method="post" action={ templ.URL(d.self() + "/letter") } class="form" id="letter-form">
+							@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "letter", Name: "text", Label: T(ctx, "app.has.letter"), HideLabel: true, Hint: T(ctx, "app.letter_hint"), Required: true}, Value: d.Letter, Rows: 14, MaxLength: 8000})
+							<div class="actions">
+								@ui.Button(ui.ButtonProps{Label: T(ctx, "word.save"), Type: "submit", Variant: "primary", Size: "sm"})
+								if d.LetterEdited {
+									@ui.Button(ui.ButtonProps{Label: T(ctx, "app.letter_reset"), Type: "submit", Variant: "link", Attrs: templ.Attributes{"name": "reset", "value": "1", "formnovalidate": true, "data-confirm": T(ctx, "app.letter_reset_confirm")}})
+								}
+							</div>
+						</form>
+					} else {
+						<p class="mail-text">{ d.Letter }</p>
+						if d.LetterLocked {
+							<p class="card-note">{ T(ctx, "app.letter_locked") }</p>
+						}
+					}
+				</details>
+			}
+			if len(d.Fields) > 0 && d.Key != "review" {
+				<details class="doc" id="sent">
+					<summary>
+						<b>{ T(ctx, "app.has.answers", "n", len(d.Fields)) }</b>
+						<small>{ T(ctx, "app.has.answers_text") }</small>
+					</summary>
+					@SentFields(d)
+				</details>
+			}
+			if d.BeforeShot != "" || d.AfterShot != "" || d.ConfirmationURL != "" {
+				<details class="doc" id="proof">
+					<summary>
+						<b>{ T(ctx, "app.has.proof") }</b>
+						<small>
+							if d.Confirmed {
+								{ T(ctx, "app.has.proof_confirmed") }
+							} else {
+								{ T(ctx, "app.has.proof_text") }
+							}
+						</small>
+					</summary>
+					<div class="proof">
+						if d.AfterShot != "" {
+							@shotFigure(d.AfterShot, T(ctx, "app.has.after"))
+						}
+						if d.BeforeShot != "" {
+							@shotFigure(d.BeforeShot, T(ctx, "app.has.before"))
+						}
+						if d.ConfirmationURL != "" {
+							<p><a href={ templ.URL(d.ConfirmationURL) } rel="noopener noreferrer external" target="_blank">{ T(ctx, "app.has.page") }</a></p>
+						}
+					</div>
+				</details>
+			}
+		</div>
+	</section>
+}
+
+templ shotFigure(src, label string) {
+	<figure>
+		<a href={ templ.URL(src) } target="_blank"><img src={ src } alt={ label } loading="lazy"/></a>
+		<figcaption>{ label }</figcaption>
+	</figure>
+}
+
+// appMore holds what is seldom needed: what came back, the notes, the posting and the history.
+templ appMore(d AppDetail) {
+	<section class="card more" aria-label={ T(ctx, "app.more") }>
+		if len(d.Moves) > 0 {
+			@ui.Menu(ui.MenuProps{ID: "app-moves", Label: T(ctx, "app.moved"), Small: true}) {
+				<form method="post" action={ templ.URL(d.self() + "/move") }>
+					for _, k := range d.Moves {
+						<button type="submit" name="to" value={ k } class="ui-menu-item">{ T(ctx, "app.move."+k) }</button>
+					}
+				</form>
+			}
+		}
+		if d.JobID > 0 && d.Key != "saved" {
+			<p><a href={ templ.URL("/jobs/" + i64(d.JobID)) }>{ T(ctx, "app.job") }</a></p>
+		}
+		if d.WithdrawText != "" {
+			@withdraw(d)
+		}
+		<details class="fold" open?={ d.Notes.any() }>
+			<summary>{ T(ctx, "app.notes") }</summary>
+			<form method="post" action={ templ.URL(d.self() + "/notes") } class="form" data-notes-form>
+				@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "app-notes", Name: "notes", Label: T(ctx, "app.notes"), HideLabel: true}, Value: d.Notes.Text, Rows: 3, MaxLength: 10000})
+				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "app-interview", Name: "interview", Label: T(ctx, "app.interview_at")}, Type: "datetime-local", Value: d.Notes.Interview})
+				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "app-salary", Name: "salary", Label: T(ctx, "app.salary")}, Value: d.Notes.Salary, MaxLength: 200})
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "word.save"), Type: "submit", Size: "sm"})
+			</form>
+		</details>
+		if len(d.History) > 0 {
+			<details class="fold">
+				<summary>{ T(ctx, "app.history") }</summary>
+				<ol class="history">
+					for _, h := range d.History {
+						<li>
+							<time datetime={ h.At.UTC().Format(time.RFC3339) } title={ When(ctx, h.At) }>{ DateTime(ctx, h.At) }</time>
+							if h.Shot != "" {
+								<a href={ templ.URL(h.Shot) } target="_blank">{ h.Text }</a>
+							} else {
+								<span>{ h.Text }</span>
+							}
+						</li>
+					}
+				</ol>
+			</details>
+		}
+	</section>
+}
+
+// SentFields lists every value of the form with where it came from. What the agent concluded comes first and open, what
+// the user said themselves is folded. A change counts for all later forms, before and after this one is sent.
+templ SentFields(d AppDetail) {
+	{{ concluded, own := sentGroups(d.Fields) }}
+	<div class="sent" data-review={ d.ID }>
+		if d.Error != "" {
+			@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: d.Error})
+		}
+		if len(concluded) > 0 {
+			<h3>{ T(ctx, "app.concluded") }</h3>
+			<p class="card-note">{ T(ctx, "app.concluded_text") }</p>
+			@sentList(d, concluded, "c")
+		}
+		if len(own) > 0 {
+			<details class="fold" data-own-answers open?={ slices.ContainsFunc(own, func(f SentField) bool { return f.Saved }) }>
+				<summary>{ T(ctx, "app.own_answers", "n", len(own)) }</summary>
+				@sentList(d, own, "o")
+			</details>
+		}
+	</div>
+}
+
+func sentGroups(fs []SentField) (concluded, own []SentField) {
+	for _, f := range fs {
+		if f.Concluded {
+			concluded = append(concluded, f)
+		} else {
+			own = append(own, f)
+		}
+	}
+	return concluded, own
+}
+
+templ sentList(d AppDetail, fields []SentField, id string) {
+	<dl>
+		for i, f := range fields {
+			<div>
+				<dt>{ questionText(f.Label) }</dt>
+				<dd>
+					if d.Out {
+						<span class="sent-value">{ f.Filled(ctx) }</span>
+						if f.Changed {
+							<small class="sent-later">{ T(ctx, "app.from_now_on", "value", f.Shown(ctx)) }</small>
+						} else {
+							<small>{ T(ctx, f.From) }</small>
+						}
+					} else {
+						<span class="sent-value">{ f.Shown(ctx) }</span>
+						<small>
+							if f.Saved {
+								{ T(ctx, "app.changed") }
+							} else {
+								{ T(ctx, f.From) }
+							}
+						</small>
+					}
+					if f.Edit != "" {
+						@sentEdit(d, f, id+strconv.Itoa(i))
+					}
+				</dd>
+			</div>
+		}
+	</dl>
+}
+
+templ sentEdit(d AppDetail, f SentField, id string) {
+	<details class="sent-edit">
+		<summary>{ T(ctx, "word.change") }<span class="ui-sr">: { questionText(f.Label) }</span></summary>
+		<form
+			method="post"
+			action={ templ.URL(d.self() + "/field") }
+			class="inline-form"
+			{ HX(ctx, "hx-post", d.self()+"/field", "hx-target", "closest [data-review]", "hx-swap", "outerHTML transition:false")... }
+		>
+			<input type="hidden" name="source" value={ f.Source }/>
+			<input type="hidden" name="label" value={ f.Label }/>
+			{{ field := ui.FieldProps{ID: "rv-" + id, Name: "value", Label: questionText(f.Label), HideLabel: true} }}
+			switch f.Edit {
+				case "yesno":
+					@ui.Picks(ui.PicksProps{ID: field.ID, Name: "value", Legend: questionText(f.Label), HideLegend: true, Options: []ui.Option{
+						{Value: "true", Label: T(ctx, "word.yes"), Selected: f.Current == "true"},
+						{Value: "false", Label: T(ctx, "word.no"), Selected: f.Current == "false"}}})
+				case "choice":
+					{{ var opts []ui.Option }}
+					for _, o := range f.Options {
+						{{ opts = append(opts, ui.Option{Value: o, Label: o, Selected: o == f.Current}) }}
+					}
+					@ui.Select(ui.SelectProps{FieldProps: field, Options: opts})
+				case "long":
+					@ui.Textarea(ui.TextareaProps{FieldProps: field, Value: f.Current, Rows: 5, MaxLength: 5000})
+				default:
+					@ui.Input(ui.InputProps{FieldProps: field, Value: f.Current, MaxLength: 5000})
+			}
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "word.save"), Type: "submit", Size: "sm"})
+		</form>
+	</details>
+}
+
+// CVVariant is a CV of the user as a choice for one job.
+type CVVariant struct {
+	ID, Name, Language string
+	Selected           bool
+	Fits               bool // the one that would be taken without a choice
+}
+
+// CVChoice is which CV goes to a job.
+type CVChoice struct {
+	JobID    int64
+	Variants []CVVariant
+}
+
+// Chosen is the CV an application to the job sends.
+func (c CVChoice) Chosen() (CVVariant, bool) {
+	for _, v := range c.Variants {
+		if v.Selected {
+			return v, true
+		}
+	}
+	return CVVariant{}, false
+}
+
+// CVPicker lets the user send another CV to this job; without a script the button saves it.
+templ CVPicker(c CVChoice) {
+	{{ id := i64(c.JobID) }}
+	{{ opts := []ui.Option{} }}
+	for _, v := range c.Variants {
+		{{ hint := "" }}
+		if v.Fits {
+			{{ hint = T(ctx, "jobs.cv_fits") }}
+		}
+		{{ opts = append(opts, ui.Option{Value: v.ID, Label: v.Name, Hint: hint, Selected: v.Selected}) }}
+	}
+	<form method="post" action={ templ.URL("/jobs/" + id + "/cv") } class="form" data-cv-pick { HX(ctx, "hx-post", "/jobs/"+id+"/cv", "hx-trigger", "change", "hx-swap", "outerHTML transition:false")... }>
+		@ui.Picks(ui.PicksProps{ID: "cv-" + id, Name: "cv_id", Legend: T(ctx, "jobs.cv"), Options: opts})
+		<noscript>
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "word.save"), Type: "submit", Size: "sm"})
+		</noscript>
+	</form>
+}
+
+// handKit is a finished folder for a site that only lets people in: answers to copy, the files, the link.
+templ handKit(d AppDetail) {
+	<ol class="kit">
+		<li>
+			<h3>{ T(ctx, "kit.open") }</h3>
+			if d.ApplyURL != "" {
+				@ui.Button(ui.ButtonProps{Label: kitOpen(ctx, d.Kit.Mail), Href: d.ApplyURL, Variant: "primary", Icon: "external",
+					Attrs: templ.Attributes{"rel": "noopener noreferrer external", "target": "_blank"}})
+			}
+		</li>
+		if len(d.Kit.Files) > 0 {
+			<li>
+				<h3>{ T(ctx, "kit.files") }</h3>
+				<ul class="kit-files">
+					for _, f := range d.Kit.Files {
+						<li><a href={ templ.URL("/documents/" + f.ID) } { HX(ctx, "hx-boost", "false")... }>{ f.Name }</a> <small>{ f.Size }</small></li>
+					}
+				</ul>
+			</li>
+		}
+		if len(d.Kit.Rows) > 0 {
+			<li>
+				<h3>{ T(ctx, "kit.copy") }</h3>
+				<ul class="copies">
+					for _, r := range d.Kit.Rows {
+						<li>
+							<label for={ "copy-" + r.ID }>{ r.Label }</label>
+							if r.Long {
+								<textarea id={ "copy-" + r.ID } class="ui-input" rows="4" readonly>{ r.Value }</textarea>
+							} else {
+								<input id={ "copy-" + r.ID } class="ui-input" type="text" readonly value={ r.Value }/>
+							}
+							<button type="button" class="ui-btn ui-btn-secondary ui-btn-sm" data-copy={ "copy-" + r.ID } data-copied={ T(ctx, "kit.copied") }>
+								<span>{ T(ctx, "kit.copy_one") }</span><span class="ui-sr">: { r.Label }</span>
+							</button>
+						</li>
+					}
+				</ul>
+			</li>
+		}
+		<li>
+			<h3>{ T(ctx, "kit.done") }</h3>
+			<div class="actions">
+				<form method="post" action={ templ.URL("/jobs/" + i64(d.JobID) + "/applied") }>
+					<input type="hidden" name="back" value={ d.self() }/>
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "kit.sent"), Type: "submit", Attrs: templ.Attributes{"data-action": "applied"}})
+				</form>
+				if d.CanRetry {
+					@appPost(d.ID, "retry", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.retry"), Attrs: templ.Attributes{"data-action": "retry"}})
+				}
+				@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "link"})
+			</div>
+		</li>
+	</ol>
+}
+
+func kitOpen(ctx context.Context, mail bool) string {
+	if mail {
+		return T(ctx, "kit.open_mail")
+	}
+	return T(ctx, "kit.open_form")
+}

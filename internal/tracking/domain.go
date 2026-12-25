@@ -1,395 +1,214 @@
-// Package tracking checks user inboxes (IMAP) read-only for application updates,
-// applies heuristic rules for confirmations, rejections, and interview invitations,
-// and produces status suggestions for user approval.
-// Security codes are strictly excluded and never read automatically (ADR 0015).
+// Package tracking is the application mailbox: every user gets an address for employers, what arrives is read by rules,
+// assigned to the application it is about and passed on to the user. The mail itself is never an instruction, only data.
 package tracking
 
 import (
 	"errors"
-	"net/mail"
-	"regexp"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/1xxn/getafjob/internal/platform/mail"
 )
 
-// Category classifies an incoming email message.
+// Category is what a mail is about.
 type Category string
 
+// Categories.
 const (
-	CategoryReceived     Category = "received"
-	CategoryRejection    Category = "rejection"
-	CategoryInvitation   Category = "invitation"
-	CategorySecurityCode Category = "security_code"
-	CategoryOther        Category = "other"
+	CategoryReceived   Category = "received"   // the application arrived
+	CategoryRejection  Category = "rejection"  // a no
+	CategoryInvitation Category = "invitation" // a talk, with proposed times or a link to choose one
+	CategoryQuestion   Category = "question"   // the company wants an answer, a document or a task done
+	CategoryCode       Category = "code"       // a one-time code or a confirmation link for a form
+	CategoryOffer      Category = "offer"      // a job offer
+	CategoryOther      Category = "other"      // anything else
+	CategoryFollowUp   Category = "follow_up"  // the user's question to a company that does not answer
 )
 
-// Suggestion statuses.
-const (
-	SuggestionPending   = "pending"
-	SuggestionAccepted  = "accepted"
-	SuggestionDismissed = "dismissed"
-)
+// Categories lists what a user may say a mail is.
+var Categories = []Category{CategoryReceived, CategoryRejection, CategoryInvitation, CategoryQuestion, CategoryOffer, CategoryOther}
 
-// Target application states.
+// Application states a mail leads to.
 const (
 	StateConfirmed = "confirmed"
 	StateRejected  = "rejected"
 	StateInterview = "interview"
 )
 
-// ErrInvalidSuggestion reports an invalid or already processed suggestion.
-var ErrInvalidSuggestion = errors.New("invalid or already processed suggestion")
-
-// SuggestedState maps a category to the corresponding target application state.
-func SuggestedState(cat Category) (string, bool) {
-	switch cat {
+// effect is the application state a kind of mail proves; "" for kinds that change nothing.
+func effect(k Category) string {
+	switch k {
 	case CategoryReceived:
-		return StateConfirmed, true
+		return StateConfirmed
 	case CategoryRejection:
-		return StateRejected, true
+		return StateRejected
 	case CategoryInvitation:
-		return StateInterview, true
+		return StateInterview
 	default:
-		return "", false
-	}
-}
-
-// EmailMessage holds a fetched email message from IMAP.
-type EmailMessage struct {
-	UID       uint32
-	MessageID string
-	From      string
-	To        []string
-	Subject   string
-	Date      time.Time
-	Body      string // plain text representation
-}
-
-// ApplicationSummary holds minimal application details needed for matching incoming emails.
-type ApplicationSummary struct {
-	ID           uuid.UUID
-	UserID       uuid.UUID
-	JobID        int64
-	CurrentState string
-	Company      string
-	Title        string
-	MatchKey     string
-	URL          string
-}
-
-// StatusSuggestion is a proposed application status change based on an email.
-type StatusSuggestion struct {
-	ID             uuid.UUID
-	UserID         uuid.UUID
-	ApplicationID  uuid.UUID
-	MessageUID     uint32
-	MessageID      string
-	MessageFrom    string
-	MessageSubject string
-	// SealedMail holds MessageID, MessageFrom and MessageSubject sealed with the user's data key (#578); the store
-	// keeps only this, the service opens it.
-	SealedMail     []byte
-	MessageDate    time.Time
-	Category       Category
-	SuggestedState string
-	Reasons        []string
-	Status         string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-
-	// View/display fields
-	Company      string
-	JobTitle     string
-	CurrentState string
-}
-
-// Classify classifies an incoming email using heuristic rules in English and German.
-// Security codes are identified first and strictly excluded (ADR 0015).
-func Classify(msg EmailMessage) (Category, []string) {
-	subj := strings.ToLower(msg.Subject)
-	body := strings.ToLower(msg.Body)
-	full := subj + " " + body
-
-	// 1. Security codes: NEVER read automatically, always ignored for applications.
-	if isSecurityCode(subj, body) {
-		return CategorySecurityCode, nil
-	}
-
-	// 2. Rejection before invitation: a no after an interview mentions the interview too.
-	if match, reasons := isRejection(subj, body, full); match {
-		return CategoryRejection, reasons
-	}
-
-	// 3. Invitation to interview
-	if match, reasons := isInvitation(subj, body, full); match {
-		return CategoryInvitation, reasons
-	}
-
-	// 4. Confirmation / Received
-	if match, reasons := isReceived(subj, body, full); match {
-		return CategoryReceived, reasons
-	}
-
-	return CategoryOther, nil
-}
-
-// securityWordRx finds short security terms as whole words ("otp" but not "footprint").
-var securityWordRx = regexp.MustCompile(`\b(otp|2fa)\b`)
-
-// isSecurityCode detects 2FA, OTP, verification and security codes.
-func isSecurityCode(subj, body string) bool {
-	if securityWordRx.MatchString(subj) || securityWordRx.MatchString(body) {
-		return true
-	}
-	secTerms := []string{
-		"verification code", "security code", "one-time password", "two-factor",
-		"authentication code", "login code", "confirm your email", "password reset", "temporary code",
-		"sicherheitscode", "verifizierungscode", "einmal-passwort", "einmalpasswort", "bestätigungscode",
-		"anmeldecode", "anmelde-code", "prüfcode", "verifiziere deine", "bestätige deine e-mail",
-	}
-	for _, term := range secTerms {
-		if strings.Contains(subj, term) || strings.Contains(body, term) {
-			return true
-		}
-	}
-	return false
-}
-
-// isInvitation detects interview or meeting invitations.
-func isInvitation(subj, body, full string) (bool, []string) {
-	inviteTerms := []string{
-		"einladung zum vorstellungsgespräch",
-		"einladung zum interview",
-		"einladung zum kennenlerngespräch",
-		"einladung zu einem",
-		"terminvorschlag für ein",
-		"vorstellungsgespräch",
-		"kennenlerngespräch",
-		"telefoninterview",
-		"videointerview",
-		"gesprächstermin",
-		"interview invitation",
-		"invite you to an interview",
-		"schedule an interview",
-		"invitation to interview",
-		"next steps in our process",
-		"chat about your application",
-		"phone screen",
-		"technical interview",
-		"like to invite you",
-	}
-
-	for _, it := range inviteTerms {
-		if strings.Contains(full, it) {
-			return true, []string{"track.reason.invitation"}
-		}
-	}
-	return false, nil
-}
-
-// isRejection detects rejection notices.
-func isRejection(subj, body, full string) (bool, []string) {
-	rejectTerms := []string{
-		"leider müssen wir ihnen mitteilen",
-		"nicht näher in betracht ziehen",
-		"anderweitig entschieden",
-		"haben uns für einen anderen",
-		"haben uns für eine andere",
-		"leider eine absage",
-		"können ihre bewerbung nicht berücksichtigen",
-		"müssen ihnen leider absagen",
-		"nicht für die engere auswahl",
-		"unable to offer you an interview",
-		"decided not to move forward",
-		"pursuing other candidates",
-		"not selected for this role",
-		"position has been filled",
-		"will not be moving forward",
-		"other applicants whose qualifications",
-		"cannot consider your application further",
-		"regret to inform you",
-	}
-
-	for _, rt := range rejectTerms {
-		if strings.Contains(full, rt) {
-			return true, []string{"track.reason.rejection"}
-		}
-	}
-	return false, nil
-}
-
-// isReceived detects confirmation and receipt notices.
-func isReceived(subj, body, full string) (bool, []string) {
-	receivedTerms := []string{
-		"eingangsbestätigung",
-		"haben ihre bewerbung erhalten",
-		"vielen dank für ihre bewerbung",
-		"bestätigung ihrer bewerbung",
-		"eingang ihrer bewerbung",
-		"bewerbung ist bei uns eingegangen",
-		"bewerbungseingang",
-		"thank you for your application",
-		"we have received your application",
-		"application received",
-		"successfully submitted",
-		"confirmation of application",
-		"received your resume",
-		"application has been received",
-	}
-
-	for _, rt := range receivedTerms {
-		if strings.Contains(full, rt) {
-			return true, []string{"track.reason.received"}
-		}
-	}
-	return false, nil
-}
-
-// MatchApplication tries to match an incoming email to one of the user's active applications.
-// Returns the matched application and explanation reasons, or nil if no confident match.
-func MatchApplication(msg EmailMessage, apps []ApplicationSummary) (*ApplicationSummary, []string) {
-	if len(apps) == 0 {
-		return nil, nil
-	}
-
-	fromAddr := extractEmailAddress(msg.From)
-	fromDomain := extractDomain(fromAddr)
-	subj := strings.ToLower(msg.Subject)
-	body := strings.ToLower(msg.Body)
-
-	type scoredApp struct {
-		app     ApplicationSummary
-		score   int
-		reasons []string
-	}
-
-	var matches []scoredApp
-
-	for _, app := range apps {
-		company := strings.ToLower(strings.TrimSpace(app.Company))
-		if company == "" {
-			continue
-		}
-
-		score := 0
-		var reasons []string
-
-		// Check if company domain matches email domain; an ATS or job board domain is shared by many employers
-		// and says nothing about which application the mail belongs to.
-		appDomain := extractDomainFromURL(app.URL)
-		if fromDomain != "" && appDomain != "" && !sharedDomain(fromDomain) && (fromDomain == appDomain || strings.HasSuffix(fromDomain, "."+appDomain) || strings.HasSuffix(appDomain, "."+fromDomain)) {
-			score += 50
-			reasons = append(reasons, "track.match.domain")
-		}
-
-		// Check company name in sender address / display name
-		if strings.Contains(strings.ToLower(msg.From), company) {
-			score += 40
-			reasons = append(reasons, "track.match.company")
-		}
-
-		// Check company name in subject
-		if strings.Contains(subj, company) {
-			score += 35
-			reasons = append(reasons, "track.match.company")
-		} else if strings.Contains(body, company) {
-			score += 20
-			reasons = append(reasons, "track.match.company")
-		}
-
-		// Check job title keywords in subject or body
-		title := strings.ToLower(strings.TrimSpace(app.Title))
-		if title != "" && len(title) >= 4 {
-			if strings.Contains(subj, title) {
-				score += 30
-				reasons = append(reasons, "track.match.title")
-			} else if strings.Contains(body, title) {
-				score += 15
-				reasons = append(reasons, "track.match.title")
-			}
-		}
-
-		if score >= 35 {
-			matches = append(matches, scoredApp{app: app, score: score, reasons: reasons})
-		}
-	}
-
-	if len(matches) == 0 {
-		return nil, nil
-	}
-
-	// Pick the highest scoring match; a tie between applications is no confident match.
-	best, tie := matches[0], false
-	for _, m := range matches[1:] {
-		switch {
-		case m.score > best.score:
-			best, tie = m, false
-		case m.score == best.score:
-			tie = true
-		}
-	}
-	if tie {
-		return nil, nil
-	}
-	return &best.app, best.reasons
-}
-
-// sharedDomains are mail and job hosts that send for many employers (ATS, job boards, mail providers).
-var sharedDomains = []string{
-	"greenhouse.io", "lever.co", "myworkdayjobs.com", "workday.com", "ashbyhq.com", "smartrecruiters.com",
-	"personio.de", "personio.com", "recruitee.com", "join.com", "teamtailor.com", "workable.com", "bamboohr.com",
-	"softgarden.io", "softgarden.de", "jobvite.com", "icims.com", "successfactors.com", "successfactors.eu",
-	"linkedin.com", "indeed.com", "stepstone.de", "xing.com", "gmail.com", "googlemail.com", "outlook.com",
-}
-
-// sharedDomain reports a domain that belongs to one of sharedDomains.
-func sharedDomain(d string) bool {
-	for _, s := range sharedDomains {
-		if d == s || strings.HasSuffix(d, "."+s) {
-			return true
-		}
-	}
-	return false
-}
-
-func extractEmailAddress(from string) string {
-	addr, err := mail.ParseAddress(from)
-	if err == nil && addr != nil {
-		return strings.ToLower(strings.TrimSpace(addr.Address))
-	}
-	// fallback if not a full standard RFC 5322 header
-	s := strings.TrimSpace(from)
-	if start := strings.Index(s, "<"); start >= 0 {
-		if end := strings.Index(s[start:], ">"); end > 0 {
-			return strings.ToLower(strings.TrimSpace(s[start+1 : start+end]))
-		}
-	}
-	return strings.ToLower(s)
-}
-
-func extractDomain(email string) string {
-	parts := strings.Split(email, "@")
-	if len(parts) == 2 {
-		return strings.ToLower(strings.TrimSpace(parts[1]))
-	}
-	return ""
-}
-
-func extractDomainFromURL(rawURL string) string {
-	if rawURL == "" {
 		return ""
 	}
-	s := rawURL
-	if idx := strings.Index(s, "://"); idx >= 0 {
-		s = s[idx+3:]
-	}
-	if slash := strings.Index(s, "/"); slash >= 0 {
-		s = s[:slash]
-	}
-	if colon := strings.Index(s, ":"); colon >= 0 {
-		s = s[:colon]
-	}
-	return strings.ToLower(strings.TrimSpace(s))
+}
+
+// Errors of the module.
+var (
+	ErrNotFound = errors.New("tracking record not found")
+	ErrOff      = errors.New("the application mailbox is off")
+	// ErrNoAnswer reports that nobody reads answers at the company's last address (no-reply) or that it never wrote.
+	ErrNoAnswer = errors.New("the company has no address that takes answers")
+	ErrInvalid  = errors.New("invalid input")
+	// ErrTooMany reports that the user has written maxSent mails today.
+	ErrTooMany = errors.New("too many mails today")
+	// ErrUndone reports that there is nothing to undo any more: the application moved on.
+	ErrUndone = errors.New("nothing to undo")
+)
+
+// Mail is a received mail as the rules see it.
+type Mail struct {
+	mail.Parsed
+	UID uint32 // in the user's own mailbox
+}
+
+// Application is what a mail is compared with.
+type Application struct {
+	ID        uuid.UUID
+	State     string
+	Company   string
+	Title     string
+	URL       string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// inRun are the states in which a browser may wait for a code.
+func (a Application) inRun() bool {
+	return a.State == "running" || a.State == "needs_input" || a.State == "submitting"
+}
+
+// Content is what is kept sealed of a mail.
+type Content struct {
+	MessageID  string    `json:"message_id,omitempty"`
+	From       string    `json:"from"` // name and address
+	Subject    string    `json:"subject"`
+	Address    string    `json:"address,omitempty"`  // of the sender
+	ReplyTo    string    `json:"reply_to,omitempty"` // where answers go
+	To         string    `json:"to,omitempty"`
+	Text       string    `json:"text,omitempty"`
+	Files      []string  `json:"files,omitempty"`
+	References []string  `json:"references,omitempty"`
+	Auth       mail.Auth `json:"auth,omitzero"`
+	Code       string    `json:"code,omitempty"` // only until a form has taken it or it is too old
+	Link       string    `json:"link,omitempty"`
+	Language   string    `json:"language,omitempty"`
+	Informal   bool      `json:"informal,omitempty"`
+	// Envelope and Answers are set until the mail is read: the sender of the envelope and the mail a reply address names.
+	Envelope string    `json:"envelope,omitempty"`
+	Answers  uuid.UUID `json:"answers,omitzero"`
+}
+
+// Record is a mail as it is stored.
+type Record struct {
+	ID, UserID  uuid.UUID
+	Application *uuid.UUID
+	Candidates  []uuid.UUID
+	Out         bool
+	Via         string
+	Folder      string
+	Kind        Category
+	Unsure      bool
+	Slots       []time.Time
+	Deadline    *time.Time
+	Agreed      *time.Time
+	State       string // what the mail made of the application
+	Before      string // what it was before
+	Hash        []byte
+	Sealed      []byte
+	HasFile     bool // the original is in the file store
+	Read        bool
+	CodeWaits   bool
+	Delivery    string
+	At          time.Time
+	CreatedAt   time.Time
+}
+
+// Address is the user's address for employers.
+type Address struct {
+	UserID       uuid.UUID
+	Local        string // the part before the @
+	InForms      bool   // forms get it; off, they get the user's own address
+	AutoFollowUp bool   // the question to a silent company goes out by itself
+}
+
+// MailboxAccount holds the IMAP settings of the user's own mailbox.
+type MailboxAccount struct {
+	UserID            uuid.UUID
+	Host              string
+	Port              int
+	TLS               bool
+	Username          string
+	EncryptedPassword []byte
+	Enabled           bool
+	LastUID           uint32
+	UIDValidity       uint32
+	LastCheckedAt     *time.Time
+	LastError         string
+	CreatedAt         time.Time
+}
+
+// Folders of the mailbox.
+const (
+	FolderInbox = "inbox"
+	FolderSpam  = "spam"
+)
+
+// Ways a mail came.
+const (
+	ViaAddress = "address" // to the application address
+	ViaMailbox = "mailbox" // read from the user's own mailbox
+	ViaApp     = "app"     // written in getafjob
+	ViaReply   = "reply"   // written in the user's own mail program
+)
+
+// Delivery states of a mail that has to go out: forwarded to the user or sent to the company.
+const (
+	DeliveryNone    = ""
+	DeliveryPending = "pending"
+	DeliverySent    = "sent"
+	DeliveryFailed  = "failed"
+)
+
+// Message is a mail of an application's thread, in either direction.
+type Message struct {
+	ID      uuid.UUID
+	Out     bool
+	From    string // name and address
+	Subject string
+	Text    string
+	At      time.Time
+	Kind    Category
+	Slots   []time.Time // proposed times
+
+	To       string
+	Files    []string   // names of the attachments
+	Deadline *time.Time // the day an answer or task is due
+	Agreed   *time.Time // the time the user said yes to
+	Folder   string
+	Via      string
+	Delivery string
+	Auth     mail.Auth
+
+	// Application is the one the mail belongs to; without it the mail waits for the user ("belongs to?") and
+	// Candidates are the likely ones, best first.
+	Application *uuid.UUID
+	Candidates  []uuid.UUID
+	Unsure      bool // the kind is only a guess: nothing was changed
+	// State is what the mail made of the application; empty when it changed nothing or was undone.
+	State string
+	// CanAnswer: somebody reads answers to this mail.
+	CanAnswer bool
+}
+
+// Open reports that the user has to say which application the mail belongs to.
+func (m Message) Open() bool {
+	return !m.Out && m.Folder == FolderInbox && m.Application == nil && m.Kind != CategoryOther && m.Kind != CategoryCode
 }

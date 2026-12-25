@@ -78,8 +78,8 @@ func TestConcurrentLoadSLO(t *testing.T) {
 		{Path: "/jobs?page=10", Weight: 15},
 		{Path: "/jobs?remote=1", Weight: 15},
 		{Path: "/jobs/" + strconv.FormatInt(jobID, 10), Weight: 10},
-		{Path: "/profile", Weight: 5},
-		{Path: "/autopilot", Weight: 5},
+		{Path: "/me", Weight: 5},
+		{Path: "/", Weight: 5},
 	}
 
 	cfg := loadtest.Config{

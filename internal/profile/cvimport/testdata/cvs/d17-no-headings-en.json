@@ -1,0 +1,8 @@
+{"language": "en", "kind": "no headings, dates in brackets behind the title",
+ "first_name": "Ryan", "last_name": "Fletcher", "email": "ryan.fletcher@example.com", "phone": "07700 900456", "city": "Leeds", "country": "UK",
+ "current_title": "Network Engineer",
+ "stations": [{"title": "Network Engineer", "company": "Aire Valley Broadband", "location": "Leeds", "start": "2018-11", "current": true, "bullets": ["Design and run the core network with Juniper and Cisco equipment.", "Automated switch configuration with Ansible."]},
+  {"title": "IT Support Technician", "company": "Fabrikam Logistics", "location": "Wakefield", "start": "2015-01", "end": "2018-10", "bullets": ["First and second line support for 400 users."]}],
+ "education": [{"degree": "HND", "field": "Computer Networking", "school": "Calder College", "start": "2012", "end": "2014"}],
+ "skills": ["Cisco", "Juniper", "BGP", "OSPF", "Ansible", "Python", "Wireshark"], "optional_skills": ["Networking"],
+ "languages": [{"name": "English", "level": "native"}, {"name": "Punjabi", "level": "C1"}], "certificates": ["CCNP Enterprise", "JNCIA-Junos"]}

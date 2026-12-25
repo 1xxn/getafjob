@@ -1,0 +1,8 @@
+{"language": "en", "kind": "Word with styles, page header, text box, dates in a right table cell",
+ "first_name": "Hannah", "last_name": "Lindqvist", "email": "hannah.lindqvist@example.com", "phone": "+47 21 55 01 60", "city": "Oslo", "country": "Norway", "linkedin": "https://www.linkedin.com/in/hannah-lindqvist",
+ "current_title": "Business Intelligence Analyst",
+ "stations": [{"title": "Business Intelligence Analyst", "company": "Fjordkraft Retail AS", "location": "Oslo", "start": "2020-08", "current": true, "bullets": ["Own the reporting for 120 shops in Tableau and dbt", "Taught SQL to thirty colleagues from sales"]},
+  {"title": "Data Analyst", "company": "Polar Insurance ASA", "location": "Bergen", "start": "2017-01", "end": "2020-07", "bullets": ["Analysed claims in R and SQL", "Automated the monthly report, which used to take three days"]}],
+ "education": [{"degree": "MSc", "field": "Economics", "school": "Vestland Business School", "start": "2014", "end": "2016"}, {"degree": "BSc", "field": "Economics", "school": "Vestland Business School", "start": "2011", "end": "2014"}],
+ "skills": ["SQL", "Tableau", "dbt", "R", "Python", "Excel", "Statistics"],
+ "languages": [{"name": "Norwegian", "level": "native"}, {"name": "English", "level": "C2"}, {"name": "German", "level": "B1"}], "certificates": []}

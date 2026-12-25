@@ -32,6 +32,8 @@ func TestTransitions(t *testing.T) {
 		{Parked, EvBeginSubmit},     // only a running application submits
 		{Queued, EvSubmitted},
 		{Withdrawn, EvRequeue},
+		{Running, EvSooner},
+		{Skipped, EvStart}, // only the user brings a job back, and it waits for its turn
 	}
 	for _, r := range refused {
 		if _, err := Next(r.from, r.ev); !errors.Is(err, ErrTransition) {
@@ -64,7 +66,7 @@ func TestEveryStateIsReachableAndEventsLeadToKnownStates(t *testing.T) {
 	}
 }
 
-func terminal(s State) bool { return s == Rejected || s == Withdrawn || s == Skipped }
+func terminal(s State) bool { return s == Rejected || s == Withdrawn }
 
 func TestGuard(t *testing.T) {
 	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
@@ -99,7 +101,8 @@ func TestIsWaitingForUserPark(t *testing.T) {
 		{"waiting for your approval", true},
 		{"waiting for your answers; the browser was closed to free the runner", true},
 		{"waiting for your answers", true},
-		{"captcha", false},
+		{"check: a check for humans on jobs.example.org", true},
+		{"account: an account is needed on jobs.example.org", true},
 		{"runner lost: the browser of this run stopped (restart or crash)", false},
 		{"", false},
 	} {

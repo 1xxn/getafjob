@@ -36,6 +36,9 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request, u *identity
 	last, _ := strconv.ParseUint(r.Header.Get("Last-Event-ID"), 10, 64)
 	past, ch, cancel := s.Events.Subscribe(u.ID, last)
 	defer cancel()
+	if s.Presence != nil {
+		defer s.Presence.Open(u.ID)()
+	}
 	send := func(id uint64, data events.Event) bool {
 		b, err := json.Marshal(data)
 		if err != nil {
@@ -74,7 +77,7 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request, u *identity
 }
 
 // eventName is the SSE event type: "jobs" for the crawl and new ratings (job lists, the dashboard), "app" for
-// application changes and mailbox suggestions.
+// application changes and mails.
 func eventName(e events.Event) string {
 	if e.Topic == events.TopicCrawl || e.Topic == events.TopicMatches {
 		return "jobs"

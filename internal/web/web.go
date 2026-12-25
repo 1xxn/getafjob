@@ -20,6 +20,7 @@ import (
 
 	"github.com/1xxn/getafjob/internal/application"
 	"github.com/1xxn/getafjob/internal/assist"
+	"github.com/1xxn/getafjob/internal/billing"
 	"github.com/1xxn/getafjob/internal/discovery"
 	"github.com/1xxn/getafjob/internal/discovery/urlimport"
 	"github.com/1xxn/getafjob/internal/identity"
@@ -28,12 +29,14 @@ import (
 	"github.com/1xxn/getafjob/internal/platform/events"
 	"github.com/1xxn/getafjob/internal/platform/httpx"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
+	"github.com/1xxn/getafjob/internal/platform/presence"
 	"github.com/1xxn/getafjob/internal/platform/webpush"
 	"github.com/1xxn/getafjob/internal/portals"
 	"github.com/1xxn/getafjob/internal/profile"
 	"github.com/1xxn/getafjob/internal/profile/cvimport"
 	"github.com/1xxn/getafjob/internal/tracking"
 	"github.com/1xxn/getafjob/internal/web/views"
+	"github.com/1xxn/getafjob/internal/wishes"
 )
 
 //go:generate go run ./tsbuild
@@ -41,13 +44,10 @@ import (
 //go:embed static
 var staticFiles embed.FS
 
-// TrackingService manages user mailbox settings and status suggestions.
+// TrackingService keeps the access to the user's own mailbox.
 type TrackingService interface {
 	GetMailbox(ctx context.Context, userID uuid.UUID) (tracking.MailboxAccount, error)
 	SaveMailbox(ctx context.Context, userID uuid.UUID, host string, port int, tls bool, username, password string, enabled bool) error
-	SuggestionsForApplication(ctx context.Context, userID, appID uuid.UUID) ([]tracking.StatusSuggestion, error)
-	AcceptSuggestion(ctx context.Context, userID, suggestionID uuid.UUID) error
-	DismissSuggestion(ctx context.Context, userID, suggestionID uuid.UUID) error
 }
 
 // NotificationService manages user notification settings and test alerts.
@@ -55,8 +55,11 @@ type NotificationService interface {
 	GetPreferences(ctx context.Context, userID uuid.UUID) (notify.Preferences, error)
 	SavePreferences(ctx context.Context, prefs notify.Preferences) error
 	SendTestNotification(ctx context.Context, userID uuid.UUID) error
+	// OffKind says which mails the link in one of them switches off; SwitchOff does it. Both are false for a link
+	// that is not ours.
+	OffKind(token string) (kind string, ok bool)
+	SwitchOff(ctx context.Context, token string) (bool, error)
 	Activity(ctx context.Context, userID uuid.UUID, before time.Time, limit int) (notify.Activity, error)
-	MarkRead(ctx context.Context, userID uuid.UUID) error
 }
 
 // AssistService manages extension pairing and tokens.
@@ -109,19 +112,28 @@ type Server struct {
 	Privacy        PrivacyService
 	Shots          Screenshots
 	Handoffs       HandoffHub
-	Found          FoundAnswers       // what the server answered itself; nil: such values show without their basis
-	Events         *events.Hub        // live application changes; nil turns /events off
-	StyleGuide     bool               // serve /dev/styleguide (development builds only)
+	Found          FoundAnswers      // what the server answered itself; nil: such values show without their basis
+	Events         *events.Hub       // live application changes; nil turns /events off
+	Presence       *presence.Tracker // who is in front of the app; nil: nobody asks
+	Foresight      Foresight         // looks at forms ahead; this and the parts below may be nil (ports.go)
+	Papers         Papers
+	Mail           Mail
+	SiteAccounts   SiteAccounts
+	Wishes         Wishes
+	Looks          wishes.Looks
 	Features       views.Features     // optional features the operator switched on (ADR 0034)
 	TimeZone       *time.Location     // instance time zone of UI times, summaries and quiet hours
 	System         SystemService      // nil: the system page shows the build only
 	Ops            AdminOps           // nil: no runner, source and queue pages
 	Maintenance    MaintenanceService // nil: no maintenance mode
 	Public         Public             // pages and sign-up for visitors
+	Billing        *billing.Service   // plans; nil or without a provider: none are sold
 	PushStore      webpush.Store
 	VAPIDPublicKey string
 	Logger         *slog.Logger
 	limiter        *limiter
+	uploads        *limiter // CVs of visitors
+	declared       *limiter // cancellations and withdrawals without sign-in
 }
 
 // Register adds all UI routes to mux.
@@ -147,15 +159,21 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("GET /invite/{token}", s.page(s.inviteForm))
 	mux.Handle("POST /invite/{token}", s.limited(s.page(s.inviteSubmit)))
 	mux.Handle("POST /logout", s.page(s.logout))
+	mux.Handle("GET /shell/state", s.page(s.shellState))
+	mux.Handle("POST /pause", s.page(s.pause))
+	mux.Handle("POST /tell", s.limited(s.page(s.tell)))
+	mux.Handle("POST /tell/{id}/undo", s.page(s.tellUndo))
+	mux.Handle("POST /later", s.page(s.later))
+	mux.Handle("POST /answers", s.page(s.answersSave))
+	mux.Handle("GET /round", s.page(s.roundPage))
+	mux.Handle("POST /round", s.page(s.roundStep))
+	mux.Handle("GET /report", s.page(s.reportPage))
 	mux.Handle("GET /jobs", s.page(s.jobsPage))
-	mux.Handle("GET /jobs/since", s.page(s.jobsSince))
 	mux.Handle("POST /jobs/import", s.limited(s.page(s.importJob)))
-	mux.Handle("GET /jobs/{id}", s.page(s.showJob(false)))
-	mux.Handle("GET /jobs/{id}/panel", s.page(s.showJob(true)))
-	mux.Handle("GET /jobs/{id}/apply", s.page(s.jobApplyMoved))
+	mux.Handle("GET /jobs/{id}", s.page(s.jobPage))
 	mux.Handle("POST /jobs/{id}/apply", s.page(s.jobDo(s.jobApply)))
-	mux.Handle("POST /jobs/{id}/save", s.page(s.jobDo(s.jobSave)))
-	mux.Handle("POST /jobs/{id}/hide", s.page(s.jobDo(s.jobHide)))
+	mux.Handle("POST /jobs/{id}/leave", s.page(s.jobLeave))
+	mux.Handle("POST /jobs/{id}/hand", s.page(s.jobHand))
 	mux.Handle("POST /jobs/{id}/hide-company", s.page(s.jobDo(s.jobHideCompany)))
 	mux.Handle("POST /jobs/{id}/applied", s.page(s.jobDo(s.jobApplied)))
 	mux.Handle("POST /jobs/{id}/skills", s.page(s.addJobSkill))
@@ -163,12 +181,14 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("GET /places", s.page(s.suggestPlaces))
 	mux.Handle("GET /applications", s.page(s.applicationsPage))
 	mux.Handle("POST /applications/add", s.limited(s.page(s.applicationAdd)))
-	mux.Handle("POST /applications/answers", s.page(s.answersSave))
 	mux.Handle("GET /applications/{id}", s.page(s.applicationPage))
-	mux.Handle("GET /applications/{id}/review", s.page(s.appReview))
+	mux.Handle("GET /applications/{id}/cv", s.page(s.appCV))
+	mux.Handle("GET /jobs/{id}/cv", s.page(s.jobCV))
+	mux.Handle("POST /applications/{id}/letter", s.page(s.appDo(s.appLetter, "flash.saved")))
 	mux.Handle("POST /applications/{id}/field", s.page(s.appField))
 	mux.Handle("POST /applications/{id}/send", s.page(s.appDo(s.appSend, "flash.apps.sending")))
 	mux.Handle("POST /applications/{id}/skip", s.page(s.appDo(s.appSkip, "flash.apps.skipped")))
+	mux.Handle("POST /applications/{id}/start", s.page(s.appDo(s.appStart, "flash.jobs.started")))
 	mux.Handle("POST /applications/{id}/stop", s.page(s.appDo(s.appStop, "flash.apps.stopped")))
 	mux.Handle("POST /applications/{id}/code", s.limited(s.page(s.appDo(s.appCode, "flash.apps.code"))))
 	mux.Handle("POST /applications/{id}/resume", s.page(s.appDo(s.appResume, "flash.apps.resumed")))
@@ -176,53 +196,63 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /applications/{id}/release", s.page(s.appDo(s.appRelease, "flash.apps.retry")))
 	mux.Handle("POST /applications/{id}/reconcile", s.page(s.appDo(s.appReconcile, "flash.saved")))
 	mux.Handle("POST /applications/{id}/move", s.page(s.appDo(s.appMove, "flash.saved")))
-	mux.Handle("POST /applications/{id}/mail/{suggestion}", s.page(s.appDo(s.appSuggestion, "flash.saved")))
+	mux.Handle("POST /mails/{mail}/kind", s.page(s.mailDo(s.mailKind, "flash.saved")))
+	mux.Handle("POST /mails/{mail}/assign", s.page(s.mailDo(s.mailAssign, "flash.saved")))
+	mux.Handle("POST /mails/{mail}/undo", s.page(s.mailDo(s.mailUndo, "flash.mail.undone")))
+	mux.Handle("POST /applications/{id}/counter", s.page(s.appCounter))
+	mux.Handle("POST /applications/{id}/reply", s.limited(s.page(s.appDo(s.appWrite(func(m Mail) func(context.Context, uuid.UUID, uuid.UUID, string) error { return m.Reply }), "flash.apps.replied"))))
+	mux.Handle("POST /applications/{id}/follow-up", s.limited(s.page(s.appDo(s.appWrite(func(m Mail) func(context.Context, uuid.UUID, uuid.UUID, string) error { return m.SendFollowUp }), "flash.mail.asked"))))
+	mux.Handle("POST /applications/{id}/withdraw", s.limited(s.page(s.appDo(s.appWrite(func(m Mail) func(context.Context, uuid.UUID, uuid.UUID, string) error { return m.Withdraw }), "flash.mail.withdrawn"))))
+	mux.Handle("POST /applications/{id}/slot", s.limited(s.page(s.appDo(s.appSlot, "flash.apps.agreed"))))
+	mux.Handle("POST /applications/{id}/interview", s.page(s.appDo(s.appInterview, "flash.saved")))
 	mux.Handle("POST /applications/{id}/notes", s.page(s.appDo(s.appNotes, "flash.saved")))
 	mux.Handle("GET /applications/{id}/interview.ics", s.page(s.appCalendar))
 	mux.Handle("GET /applications/{id}/screenshots/{checkpoint}", s.page(s.applicationScreenshot))
 	mux.Handle("GET /applications/{id}/screen", s.page(s.screenWebSocket))
 	mux.Handle("GET /events", s.page(s.eventStream))
-	for _, old := range []string{"/tracker", "/pipeline"} {
-		mux.Handle("GET "+old, http.RedirectHandler("/applications", http.StatusMovedPermanently))
-	}
-	for _, old := range []string{"/approvals", "/needs-input", "/inbox", "/live"} {
-		mux.Handle("GET "+old, http.HandlerFunc(oldInbox))
-	}
-	mux.Handle("GET /profile", s.page(s.profilePage))
-	mux.Handle("POST /profile", s.page(s.profileSave))
-	mux.Handle("POST /profile/facts", s.page(s.profileFacts))
-	mux.Handle("POST /profile/autosave", s.page(s.profileAutosave))
-	for path, kind := range map[string]string{"/profile/experiences": "experience", "/profile/educations": "education"} {
-		mux.Handle("POST "+path, s.page(s.stationSave(kind)))
-		mux.Handle("POST "+path+"/{id}", s.page(s.stationSave(kind)))
-		mux.Handle("POST "+path+"/{id}/autosave", s.page(s.stationAutosave(kind)))
-		mux.Handle("POST "+path+"/{id}/{step}", s.page(s.stationStep(kind)))
-	}
-	mux.Handle("GET /autopilot", s.page(s.autopilotPage))
-	mux.Handle("POST /autopilot", s.page(s.autopilotSave))
-	mux.Handle("POST /autopilot/pause", s.page(s.autopilotPause))
-	mux.Handle("GET /preferences", http.RedirectHandler("/autopilot", http.StatusMovedPermanently))
-	mux.Handle("GET /settings", http.RedirectHandler("/settings/notifications", http.StatusSeeOther))
-	mux.Handle("GET /settings/account", s.page(s.account))
-	mux.Handle("GET /settings/{section}", s.page(s.settingsPage))
-	mux.Handle("POST /settings/notifications", s.page(s.notificationsSave))
-	mux.Handle("POST /settings/notifications/test", s.page(s.notifyTest))
-	mux.Handle("POST /settings/searches/{id}/delete", s.page(s.searchDelete))
-	mux.Handle("POST /settings/connections", s.page(s.connectionsSave))
-	mux.Handle("POST /settings/connections/extension", s.page(s.assistPair))
-	mux.Handle("POST /settings/connections/computer", s.page(s.runnerToken))
+	mux.Handle("GET /me", s.page(s.mePage))
+	mux.Handle("GET /me/fact/{key}", s.page(s.factPart))
+	mux.Handle("POST /me/fact/{key}", s.page(s.factSave))
+	mux.Handle("GET /me/skills", s.page(s.skillsPart))
+	mux.Handle("POST /me/skills", s.page(s.skillsSave))
+	mux.Handle("GET /me/story/{topic}", s.page(s.storyPart))
+	mux.Handle("POST /me/story/{topic}", s.page(s.storySave))
+	mux.Handle("GET /me/station/{kind}/{id}", s.page(s.stationPart))
+	mux.Handle("POST /me/station/{kind}/{id}", s.page(s.stationSave))
+	mux.Handle("POST /me/station/{kind}/{id}/{step}", s.page(s.stationStep))
+	mux.Handle("POST /answers/{id}", s.page(s.answerSave))
+	mux.Handle("POST /answers/{id}/delete", s.page(s.answerDelete(profile.ItemAnswer)))
+	mux.Handle("POST /texts/{id}", s.page(s.textSave))
+	mux.Handle("POST /texts/{id}/delete", s.page(s.answerDelete(profile.ItemText)))
 	mux.Handle("POST /documents", s.limited(s.page(s.documentUpload)))
 	mux.Handle("GET /documents/{id}", s.page(s.documentDownload))
 	mux.Handle("POST /documents/{id}/read", s.limited(s.page(s.documentRead)))
 	mux.Handle("POST /documents/{id}/variant", s.page(s.documentVariant))
 	mux.Handle("POST /documents/{id}/delete", s.page(s.documentDelete))
-	for path, kind := range map[string]string{"/answers": profile.ItemAnswer, "/texts": profile.ItemText} {
-		mux.Handle("POST "+path, s.page(s.itemSave(kind)))
-		mux.Handle("POST "+path+"/{id}", s.page(s.itemSave(kind)))
-		mux.Handle("POST "+path+"/{id}/delete", s.page(s.itemDelete(kind)))
-	}
-	for old, now := range map[string]string{"/documents": "/profile#documents", "/documents/{id}/review": "/profile#documents", "/answers": "/profile#answers", "/texts": "/profile#answers"} {
+	mux.Handle("GET /settings", s.page(s.settingsPage))
+	mux.Handle("GET /settings/{section}", http.HandlerFunc(oldSettingsPage))
+	mux.Handle("POST /settings/apply", s.page(s.applySave))
+	mux.Handle("POST /settings/notifications", s.page(s.notificationsSave))
+	mux.Handle("POST /settings/notifications/test", s.page(s.notifyTest))
+	mux.Handle("POST /settings/searches/{id}/delete", s.page(s.searchDelete))
+	mux.Handle("POST /settings/address", s.page(s.addressSave))
+	mux.Handle("POST /settings/mailbox", s.page(s.mailboxSave))
+	mux.Handle("POST /settings/accounts/allow", s.page(s.accountsAllow))
+	mux.Handle("POST /settings/accounts/forget", s.page(s.accountForget))
+	mux.Handle("POST /settings/accounts/password", s.limited(s.page(s.sitePassword)))
+	mux.Handle("POST /settings/connections", s.page(s.connectionsSave))
+	mux.Handle("POST /settings/connections/extension", s.page(s.assistPair))
+	mux.Handle("POST /settings/connections/computer", s.page(s.runnerToken))
+	mux.Handle("POST /settings/theme", s.page(s.setTheme))
+	mux.Handle("POST /settings/language", s.page(s.setLanguage))
+	// Addresses of earlier versions, for bookmarks and links in mails.
+	for old, now := range map[string]string{"/tracker": "/applications", "/pipeline": "/applications", "/profile": "/me", "/autopilot": "/settings#apply",
+		"/preferences": "/me", "/answers": "/me#answers", "/texts": "/me#stories", "/documents": "/me#documents", "/activity": "/", "/searches": "/settings#notify",
+		"/account": "/settings#sign-in"} {
 		mux.Handle("GET "+old, http.RedirectHandler(now, http.StatusMovedPermanently))
+	}
+	for _, old := range []string{"/approvals", "/needs-input", "/inbox", "/live"} {
+		mux.Handle("GET "+old, http.HandlerFunc(oldInbox))
 	}
 	mux.Handle("GET /admin", http.RedirectHandler("/admin/users", http.StatusSeeOther))
 	mux.Handle("GET /admin/users", s.adminOnly(s.adminUsers))
@@ -233,6 +263,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /admin/users/{id}/disable", s.adminOnly(s.adminDisable(true)))
 	mux.Handle("POST /admin/users/{id}/enable", s.adminOnly(s.adminDisable(false)))
 	mux.Handle("POST /admin/users/{id}/delete", s.adminOnly(s.adminDelete))
+	mux.Handle("GET /admin/business", s.adminOnly(s.adminBusiness))
 	mux.Handle("GET /admin/system", s.adminOnly(s.adminSystem))
 	mux.Handle("POST /admin/maintenance", s.adminOnly(s.adminMaintenance))
 	mux.Handle("GET /admin/runners", s.adminOnly(s.adminRunners))
@@ -244,32 +275,21 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /admin/sources/{id}/disable", s.adminOnly(s.adminSourceSwitch(false)))
 	mux.Handle("GET /admin/queue", s.adminOnly(s.adminQueue))
 	mux.Handle("POST /admin/queue/{id}/retry", s.adminOnly(s.adminRetry))
-	mux.Handle("GET /notifications/bell", s.page(s.bell))
-	mux.Handle("POST /notifications/read", s.page(s.markRead))
-	mux.Handle("GET /activity", http.RedirectHandler("/", http.StatusMovedPermanently))
-	mux.Handle("GET /searches", http.RedirectHandler("/settings/notifications", http.StatusMovedPermanently))
 	mux.Handle("GET /setup", s.page(s.setupStart))
 	mux.Handle("GET /setup/{step}", s.page(s.setupPage))
 	mux.Handle("POST /setup/{step}", s.page(s.setupSave))
+	mux.Handle("POST /setup/look/read", s.page(s.setupRead))
 	mux.Handle("POST /setup/cv", s.limited(s.page(s.setupCVUpload)))
 	mux.Handle("POST /setup/cv/import/{id}", s.limited(s.page(s.setupCVImport)))
-	mux.Handle("GET /account", http.RedirectHandler("/settings/account", http.StatusPermanentRedirect))
 	mux.Handle("POST /account/sessions/others", s.page(s.signOutOthers))
 	mux.Handle("POST /account/passkeys/options", s.page(s.passkeyAddOptions))
 	mux.Handle("POST /account/passkeys", s.page(s.passkeyAdd))
 	mux.Handle("POST /account/passkeys/{id}/delete", s.page(s.passkeyDelete))
-	mux.Handle("POST /account/passkeys/nudge/dismiss", s.page(s.dismissPasskeyNudge))
 	mux.Handle("POST /account/recovery/cancel", s.page(s.cancelRecovery))
 	mux.Handle("GET /account/export", s.page(s.accountExport))
 	mux.Handle("POST /account/delete", s.page(s.accountDelete))
 	mux.Handle("POST /login/passkey/options", s.limited(s.page(s.passkeyLoginOptions)))
 	mux.Handle("POST /login/passkey", s.limited(s.page(s.passkeyLogin)))
-	mux.Handle("GET /shell/counts", s.page(s.shellCounts))
-	mux.Handle("POST /settings/theme", s.page(s.setTheme))
-	mux.Handle("POST /settings/language", s.page(s.setLanguage))
-	if s.StyleGuide {
-		mux.Handle("GET /dev/styleguide", s.page(s.styleGuide))
-	}
 	mux.Handle("/", s.page(s.notFound))
 }
 
@@ -279,10 +299,19 @@ func (s *Server) page(h func(http.ResponseWriter, *http.Request, *identity.User)
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Speculation-Rules", `"/speculation-rules"`)
 		w.Header().Add("Vary", "HX-Request")
+		if r.Method == http.MethodPost {
+			// What the user sent is done, also when they are already on the next page: a code half delivered is lost.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
+			defer cancel()
+			r = r.WithContext(ctx)
+		}
 		u, token := s.currentUser(w, r)
-		l := i18n.FromAcceptLanguage(r.Header.Get("Accept-Language"))
+		l := visitorLocale(r)
 		if u != nil {
 			l = u.Locale
+			if s.Presence != nil && !byScript(r.URL.Path) {
+				s.Presence.Seen(u.ID)
+			}
 		}
 		ctx := context.WithValue(views.WithZone(views.WithLocale(r.Context(), l), s.TimeZone), tokenKey{}, token)
 		ctx = views.WithFeatures(ctx, s.Features)
@@ -296,6 +325,11 @@ func (s *Server) page(h func(http.ResponseWriter, *http.Request, *identity.User)
 		sh.Maintenance = maint.On && sh.Admin
 		h(w, r.WithContext(views.WithShell(ctx, sh)), u)
 	})
+}
+
+// byScript reports requests an open page makes by itself, which say nothing about the person.
+func byScript(path string) bool {
+	return path == "/events" || path == "/jobs/since" || strings.HasPrefix(path, "/shell")
 }
 
 func cacheFor(d time.Duration, h http.Handler) http.Handler {
@@ -422,18 +456,4 @@ func staticCache(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// styleGuide shows every design system component; registered only in development builds.
-func (s *Server) styleGuide(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	s.render(w, r, http.StatusOK, views.StyleGuide(views.Page{
-		Title:      views.T(r.Context(), "styleguide.title"),
-		UserName:   u.DisplayName,
-		Theme:      views.ParseTheme(r.URL.Query().Get("theme")),
-		StyleGuide: true,
-	}))
 }

@@ -23,6 +23,8 @@ type fakeStore struct {
 	pending   []notify.PendingEmail
 	nextID    int64
 	lastSent  map[string]time.Time
+	weekly    []uuid.UUID
+	week      notify.WeekStats
 }
 
 func newFakeStore() *fakeStore {
@@ -183,6 +185,14 @@ func (f *fakeStore) ClaimEmail(_ context.Context, userID uuid.UUID, kind string,
 	return true, nil
 }
 
+func (f *fakeStore) WeeklyUsers(context.Context, time.Time) ([]uuid.UUID, error) {
+	return f.weekly, nil
+}
+
+func (f *fakeStore) WeekStats(context.Context, uuid.UUID, time.Time) (notify.WeekStats, error) {
+	return f.week, nil
+}
+
 type fakeNtfyClient struct {
 	sent []notify.Notification
 }
@@ -196,12 +206,14 @@ type fakeEmailClient struct {
 	sentTo   []string
 	sentSubj []string
 	sentBody []string
+	off      []string
 }
 
-func (f *fakeEmailClient) SendEmail(_ context.Context, to, subject, body string) error {
-	f.sentTo = append(f.sentTo, to)
-	f.sentSubj = append(f.sentSubj, subject)
-	f.sentBody = append(f.sentBody, body)
+func (f *fakeEmailClient) SendEmail(_ context.Context, m notify.Email) error {
+	f.sentTo = append(f.sentTo, m.To)
+	f.sentSubj = append(f.sentSubj, m.Subject)
+	f.sentBody = append(f.sentBody, m.Body)
+	f.off = append(f.off, m.Off)
 	return nil
 }
 
@@ -311,7 +323,7 @@ func TestQuietHoursSuppression(t *testing.T) {
 	// 1. Normal priority notification must be skipped
 	lowNotice := notify.Notification{
 		UserID:   u,
-		Event:    notify.EventStatusSuggestion,
+		Event:    notify.EventNeedsInput,
 		Priority: notify.PriorityNormal,
 	}
 	if err := svc.Notify(ctx, lowNotice); err != nil {

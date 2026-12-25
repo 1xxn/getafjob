@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -31,183 +32,146 @@ func with(f views.Features, h func(http.ResponseWriter, *http.Request, *identity
 	}
 }
 
-func autopilotValues(change map[string]string) url.Values {
-	f := url.Values{"mode": {"autonomous"}, "daily_limit": {"7"}, "fit": {"strong"}, "titles": {"Go Engineer\nSRE"}, "locations": {"Berlin"}, "remote": {"on"}, "min_salary": {"70000"}}
+func applyValues(change map[string]string) url.Values {
+	f := url.Values{"mode": {"alone"}, "daily_limit": {"7"}, "fit": {"strong"}, "mandate": {"on"}}
 	for k, v := range change {
-		f.Set(k, v)
+		if f.Set(k, v); v == "" {
+			f.Del(k)
+		}
 	}
 	return f
 }
 
-// The page stores mode, wishes, selectivity, the mandate with its time and the standing answers; the mandate ends with
-// its tick, and settings of other pages stay.
-func TestAutopilotSave(t *testing.T) {
-	ctx, u := t.Context(), &identity.User{ID: uuid.New(), DisplayName: "Max"}
+// How the agent applies: the way, the limit, how picky, and the permission with its time. Without the permission it
+// does not start, and taking it back stops the agent.
+func TestApplySave(t *testing.T) {
+	u := &identity.User{ID: uuid.New()}
 	st := &fakeAppStore{userID: u.ID, settings: &application.Settings{Level: application.LevelSuggest, MinScore: 60, DailyLimit: 10, RunnerChoice: application.RunnerHomeRunner}}
 	srv := settingsServer(st, views.Features{})
-	save := func(change map[string]string) int {
-		return postForm(srv.autopilotSave, u, autopilotValues(change), nil).Code
+	if rec := postForm(srv.applySave, u, applyValues(map[string]string{"mandate": ""}), nil); rec.Code != http.StatusUnprocessableEntity || st.settings.On() ||
+		!strings.Contains(rec.Body.String(), "Without this I cannot apply for you.") {
+		t.Fatalf("without permission: %d %+v", rec.Code, st.settings)
 	}
-	if code := save(map[string]string{"mandate": "on", "work_eu": "on", "work_countries": "Norway", "office_days": "2", "travel": "25", "willing_to_relocate": "no",
-		"heard_from": "Career page", "salutation": "ms", "birth_date": "1990-05-17", "nationality": "German", "diversity_self": "on"}); code != http.StatusSeeOther {
-		t.Fatalf("save: %d", code)
+	if rec := postForm(srv.applySave, u, applyValues(nil), nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/settings#apply" {
+		t.Fatalf("save: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
-	got := *st.settings
-	if got.Level != application.LevelAutonomous || got.DailyLimit != 7 || got.MinScore != strongFit || got.Mandate == nil || got.RunnerChoice != application.RunnerHomeRunner {
+	if got := *st.settings; got.Level != application.LevelAutonomous || got.DailyLimit != 7 || got.MinScore != strongFit || got.Mandate == nil || got.RunnerChoice != application.RunnerHomeRunner {
 		t.Fatalf("settings = %+v", got)
 	}
-	snap, _ := srv.Profile.Get(ctx, u.ID)
-	if w := snap.Profile.Work; strings.Join(w.WorkCountries, ",") != "EU,Norway" || w.WorkAuthorizedEU != profile.Yes || w.OfficeDays != "2" || w.Travel != "25" ||
-		w.WillingToRelocate != profile.No || w.HeardFrom != "Career page" || snap.Profile.Personal.BirthDate != "1990-05-17" {
-		t.Errorf("standing answers = %+v", snap.Profile)
+	since := *st.settings.Mandate
+	postForm(srv.applySave, u, applyValues(map[string]string{"mode": "each"}), nil)
+	if st.settings.Level != application.LevelApprove || !st.settings.Mandate.Equal(since) {
+		t.Fatalf("the permission lost its time: %+v", st.settings)
 	}
-	if p := snap.Preferences; len(p.Titles) != 2 || !p.Remote || p.MinSalary != 70000 || p.Diversity != "answer" || p.TalentPool {
-		t.Errorf("wishes = %+v", p)
-	}
-	page := getPage(srv.autopilotPage, u, "/autopilot", nil).Body.String()
-	for _, want := range []string{`value="autonomous" checked`, `value="strong" checked`, "Allowed since", `value="Career page"`, "0 of 7 sent in the last 24 hours"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("page lacks %q", want)
+	for _, bad := range []map[string]string{{"mode": "whatever"}, {"daily_limit": "0"}, {"daily_limit": "many"}} {
+		if rec := postForm(srv.applySave, u, applyValues(bad), nil); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%v: %d", bad, rec.Code)
 		}
 	}
-
-	// Saving again keeps the time of the mandate; without the tick it ends. An answer taken back counts as not given.
-	given := *got.Mandate
-	save(map[string]string{"mandate": "on"})
-	if st.settings.Mandate == nil || !st.settings.Mandate.Equal(given) {
-		t.Errorf("mandate = %v, want %v", st.settings.Mandate, given)
-	}
-	if snap, _ := srv.Profile.Get(ctx, u.ID); snap.Profile.Work.WorkAuthorizedEU != profile.Unknown || len(snap.Profile.Work.WorkCountries) != 0 {
-		t.Errorf("visa answer = %+v", snap.Profile.Work)
-	}
-	save(nil)
-	if st.settings.Mandate != nil {
-		t.Error("the mandate cannot be withdrawn")
-	}
-
-	// Wrong values come back with what was typed; nothing is stored.
-	for name, v := range map[string]string{"min_salary": "a lot", "daily_limit": "0", "mode": "wild", "birth_date": "tomorrow"} {
-		rec := postForm(srv.autopilotSave, u, autopilotValues(map[string]string{name: v}), nil)
-		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "This value is not valid.") {
-			t.Errorf("%s=%q: %d", name, v, rec.Code)
-		}
-	}
-	if st.settings.DailyLimit != 7 {
-		t.Errorf("a wrong form was stored: %+v", st.settings)
+	if rec := postForm(srv.applySave, u, applyValues(map[string]string{"mandate": ""}), nil); rec.Code != http.StatusSeeOther || st.settings.On() || st.settings.Mandate != nil {
+		t.Fatalf("taken back: %d %+v", rec.Code, st.settings)
 	}
 }
 
-// The language model answers only after its own tick, and the page asks for it only when the server has one. Saving
-// without the question leaves the consent alone.
-func TestAutopilotAssist(t *testing.T) {
+// "Show me the first ones": every look counts, and after the last one the agent sends alone.
+func TestFirstLooks(t *testing.T) {
+	u := &identity.User{ID: uuid.New()}
+	asked := time.Now()
+	st := &fakeAppStore{userID: u.ID, app: application.App{ID: uuid.New(), State: application.Parked, ApprovalAsked: &asked, ApprovalReasons: []application.Reason{application.ReasonFirstLook}}}
+	srv := settingsServer(st, views.Features{})
+	first := applyValues(map[string]string{"mode": "first"})
+	postForm(srv.applySave, u, first, nil)
+	if st.settings.FirstLook != firstLooks || st.settings.Level != application.LevelAutonomous {
+		t.Fatalf("%+v", st.settings)
+	}
+	id := map[string]string{"id": st.app.ID.String()}
+	postForm(srv.appDo(srv.appSend, "flash.apps.sending"), u, nil, id)
+	if st.settings.FirstLook != firstLooks-1 {
+		t.Fatalf("after a look %d are left", st.settings.FirstLook)
+	}
+	postForm(srv.applySave, u, first, nil) // saving another part of the form does not start the count again
+	if st.settings.FirstLook != firstLooks-1 {
+		t.Fatalf("saved again: %d are left", st.settings.FirstLook)
+	}
+	st.app.State = application.Parked
+	postForm(srv.appDo(srv.appSkip, "flash.apps.skipped"), u, nil, id) // leaving one out is a look as well
+	if st.settings.FirstLook != firstLooks-2 {
+		t.Fatalf("after leaving one out %d are left", st.settings.FirstLook)
+	}
+	postForm(srv.applySave, u, applyValues(map[string]string{"mode": "alone"}), nil)
+	if st.settings.FirstLook != 0 {
+		t.Fatal("sending alone still waits for looks")
+	}
+}
+
+// Accounts at employers are a tick of their own and never go without the permission to apply.
+func TestAccountsAtEmployers(t *testing.T) {
+	u := &identity.User{ID: uuid.New()}
+	st := &fakeAppStore{userID: u.ID}
+	srv := settingsServer(st, views.Features{})
+	postForm(srv.applySave, u, applyValues(nil), nil)
+	if st.settings.Accounts {
+		t.Fatal("allowed without a tick")
+	}
+	if rec := postForm(srv.accountsAllow, u, url.Values{"back": {"/"}}, nil); rec.Header().Get("Location") != "/" || !st.settings.Accounts {
+		t.Fatalf("one tap: %s %+v", rec.Header().Get("Location"), st.settings)
+	}
+	postForm(srv.applySave, u, applyValues(map[string]string{"mandate": "", "accounts": "on"}), nil)
+	if st.settings.Accounts {
+		t.Fatal("accounts stay allowed without the permission to apply")
+	}
+	if rec := postForm(srv.accountsAllow, u, url.Values{"back": {"/"}}, nil); rec.Header().Get("Location") != "/settings#apply" || st.settings.Accounts {
+		t.Fatalf("allowed without the permission: %s", rec.Header().Get("Location"))
+	}
+}
+
+// The language model is a permission of its own, asked only where there is one.
+func TestApplyAssist(t *testing.T) {
 	u := &identity.User{ID: uuid.New()}
 	st := &fakeAppStore{userID: u.ID, settings: &application.Settings{Level: application.LevelAutonomous, MinScore: 60, DailyLimit: 10}}
 	srv := settingsServer(st, views.Features{})
 	asks := func() bool {
-		return strings.Contains(getPage(srv.autopilotPage, u, "/autopilot", nil).Body.String(), `name="assist"`)
+		return strings.Contains(getPage(srv.settingsPage, u, "/settings", nil).Body.String(), `name="assist"`)
 	}
-	postForm(srv.autopilotSave, u, autopilotValues(map[string]string{"assist": "on"}), nil)
+	postForm(srv.applySave, u, applyValues(map[string]string{"assist": "on"}), nil)
 	if asks() || st.settings.Assist != nil {
 		t.Fatal("asks without a model")
 	}
-	srv.Public.Model = true
-	if !asks() {
-		t.Fatal("does not ask with a model")
+	srv.Public.Legal.Model = true
+	postForm(srv.applySave, u, applyValues(nil), nil)
+	if !asks() || st.settings.Assist != nil {
+		t.Fatal("does not ask, or the other permission allows the model too")
 	}
-	postForm(srv.autopilotSave, u, autopilotValues(map[string]string{"mandate": "on"}), nil)
-	if st.settings.Assist != nil {
-		t.Fatal("the mandate allows the model too")
-	}
-	postForm(srv.autopilotSave, u, autopilotValues(map[string]string{"assist": "on"}), nil)
-	if st.settings.Assist == nil || !strings.Contains(getPage(srv.autopilotPage, u, "/autopilot", nil).Body.String(), `data-since="assist"`) {
+	postForm(srv.applySave, u, applyValues(map[string]string{"assist": "on"}), nil)
+	if st.settings.Assist == nil {
 		t.Fatal("the consent was not kept")
 	}
-	srv.Public.Model = false
-	postForm(srv.autopilotSave, u, autopilotValues(nil), nil)
+	srv.Public.Legal.Model = false
+	postForm(srv.applySave, u, applyValues(nil), nil)
 	if st.settings.Assist == nil {
 		t.Fatal("a page without the question withdrew the consent")
 	}
-	srv.Public.Model = true
-	postForm(srv.autopilotSave, u, autopilotValues(nil), nil)
+	srv.Public.Legal.Model = true
+	postForm(srv.applySave, u, applyValues(nil), nil)
 	if st.settings.Assist != nil {
 		t.Fatal("the consent cannot be withdrawn")
 	}
 }
 
-// Every statement has a field on the page that takes each of its values and empties again; a value that does not exist
-// is refused.
-func TestAutopilotStatements(t *testing.T) {
-	u := &identity.User{ID: uuid.New()}
-	srv := settingsServer(&fakeAppStore{userID: u.ID}, views.Features{})
-	fact := func(key string) string {
-		snap, err := srv.Profile.Get(t.Context(), u.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		v, _, ok := snap.Profile.Fact(key)
-		if !ok {
-			t.Fatalf("no fact %s", key)
-		}
-		return v
-	}
-	for key, values := range profile.StatementValues {
-		name := strings.TrimPrefix(key, "statement.")
-		for _, v := range values {
-			send, shown := v, `value="`+v+`" selected`
-			if len(values) == 1 {
-				send, shown = "on", `name="`+name+`" value="on" checked`
-			}
-			if rec := postForm(srv.autopilotSave, u, autopilotValues(map[string]string{name: send}), nil); rec.Code != http.StatusSeeOther || fact(key) != v {
-				t.Fatalf("%s = %q after %q: %d", key, fact(key), send, rec.Code)
-			}
-			if page := getPage(srv.autopilotPage, u, "/autopilot", nil).Body.String(); !strings.Contains(page, `name="`+name+`"`) || !strings.Contains(page, shown) {
-				t.Errorf("the page does not show %s = %s", key, v)
-			}
-		}
-		if rec := postForm(srv.autopilotSave, u, autopilotValues(map[string]string{name: "maybe"}), nil); rec.Code != http.StatusUnprocessableEntity {
-			t.Errorf("%s takes any value: %d", key, rec.Code)
-		}
-		if postForm(srv.autopilotSave, u, autopilotValues(nil), nil); fact(key) != "" {
-			t.Errorf("%s cannot be taken back", key)
-		}
-	}
-}
-
 // Settings that cannot be read are an error on every page that saves them, never a reason to store the defaults.
 func TestUnreadableSettingsAreNotOverwritten(t *testing.T) {
-	u := &identity.User{ID: uuid.New()}
+	u := &identity.User{ID: uuid.New(), Email: "max@example.org"}
 	was := application.Settings{Level: application.LevelAutonomous, MinScore: 85, DailyLimit: 25}
 	st := &fakeAppStore{userID: u.ID, settings: &was, err: errors.New("no connection")}
-	f := views.Features{Mailbox: true}
-	srv := settingsServer(st, f)
-	for name, h := range map[string]func(http.ResponseWriter, *http.Request, *identity.User){
-		"autopilot": srv.autopilotSave, "setup": srv.setupSaveStart, "connections": with(f, srv.connectionsSave), "pause": srv.autopilotPause} {
-		if rec := postForm(h, u, autopilotValues(nil), nil); rec.Code != http.StatusInternalServerError || st.settings != &was {
+	srv := settingsServer(st, views.Features{})
+	for name, h := range map[string]func(http.ResponseWriter, *http.Request, *identity.User){"apply": srv.applySave, "connections": srv.connectionsSave, "pause": srv.pause} {
+		if rec := postForm(h, u, applyValues(nil), nil); rec.Code != http.StatusInternalServerError || st.settings != &was {
 			t.Errorf("%s: %d, settings %+v", name, rec.Code, st.settings)
 		}
 	}
 }
 
-// A plan shows what is left of it, and says when nothing more goes out.
-func TestAutopilotShowsThePlan(t *testing.T) {
-	u := &identity.User{ID: uuid.New()}
-	st := &fakeAppStore{userID: u.ID, sent: 5, settings: &application.Settings{Level: application.LevelAutonomous, MinScore: 60, DailyLimit: 10}}
-	srv := settingsServer(st, views.Features{})
-	page := func() string { return getPage(srv.autopilotPage, u, "/autopilot", nil).Body.String() }
-	if strings.Contains(page(), "data-plan") {
-		t.Error("a plan shows without one")
-	}
-	st.perMonth = 30
-	if !strings.Contains(page(), "5 of 30 from your plan") {
-		t.Error("the plan does not show")
-	}
-	st.perMonth = 5
-	if !strings.Contains(page(), "Your plan is used up.") {
-		t.Error("nothing says that the plan is used up")
-	}
-}
-
-// The fit words stand for a range of scores: a score inside it stays, the other word moves it.
+// The words stand for a range of scores: a score inside it stays, the other word moves it.
 func TestFitWordsKeepTheScore(t *testing.T) {
 	u := &identity.User{ID: uuid.New()}
 	for _, c := range []struct {
@@ -216,54 +180,33 @@ func TestFitWordsKeepTheScore(t *testing.T) {
 		want int
 	}{{70, "good", 70}, {85, "strong", 85}, {85, "good", 60}, {70, "strong", 80}, {40, "good", 60}} {
 		st := &fakeAppStore{userID: u.ID, settings: &application.Settings{Level: application.LevelApprove, MinScore: c.have, DailyLimit: 5}}
-		postForm(settingsServer(st, views.Features{}).autopilotSave, u, autopilotValues(map[string]string{"fit": c.fit}), nil)
+		postForm(settingsServer(st, views.Features{}).applySave, u, applyValues(map[string]string{"fit": c.fit}), nil)
 		if st.settings.MinScore != c.want {
 			t.Errorf("%d and %s: %d, want %d", c.have, c.fit, st.settings.MinScore, c.want)
 		}
 	}
 }
 
-// Jobs the user started count too: past the limit the line does not claim "12 of 1".
-func TestSentPastTheLimit(t *testing.T) {
-	u := &identity.User{ID: uuid.New()}
-	for sent, want := range map[int]string{1: "1 of 2 sent in the last 24 hours", 12: "12 sent in the last 24 hours, limit 2"} {
-		st := &fakeAppStore{userID: u.ID, sent: sent, settings: &application.Settings{Level: application.LevelAutonomous, MinScore: 60, DailyLimit: 2}}
-		if body := getPage(settingsServer(st, views.Features{}).autopilotPage, u, "/autopilot", nil).Body.String(); !strings.Contains(body, want) {
-			t.Errorf("%d sent: page lacks %q", sent, want)
-		}
-	}
-}
-
-func TestAutopilotPause(t *testing.T) {
+func TestPause(t *testing.T) {
 	u := &identity.User{ID: uuid.New()}
 	given := time.Now()
 	st := &fakeAppStore{userID: u.ID, settings: &application.Settings{Level: application.LevelAutonomous, MinScore: 60, DailyLimit: 5, Mandate: &given}}
 	srv := settingsServer(st, views.Features{})
-	postForm(srv.autopilotPause, u, url.Values{"on": {"1"}}, nil)
-	if st.settings.Paused == nil || st.settings.Mandate == nil || !st.settings.On() {
+	if rec := postForm(srv.pause, u, url.Values{"on": {"1"}, "back": {"/me"}}, nil); rec.Header().Get("Location") != "/me" || st.settings.Paused == nil || st.settings.Mandate == nil || !st.settings.On() {
 		t.Fatalf("paused = %+v", st.settings)
 	}
-	if body := getPage(srv.autopilotPage, u, "/autopilot", nil).Body.String(); !strings.Contains(body, `data-autopilot="paused"`) {
-		t.Error("the page does not show the pause")
-	}
-	postForm(srv.autopilotPause, u, url.Values{"on": {"0"}}, nil)
+	postForm(srv.pause, u, url.Values{"on": {"0"}, "back": {"//evil.example"}}, nil)
 	if st.settings.Paused != nil {
 		t.Fatal("still paused")
 	}
 }
 
-func TestOldSettingsPagesRedirect(t *testing.T) {
-	u := &identity.User{ID: uuid.New()}
-	srv := settingsServer(&fakeAppStore{userID: u.ID}, views.Features{})
-	for section, want := range map[string]string{"search": "/autopilot", "automation": "/autopilot", "integrations": "/settings/connections"} {
-		if rec := getPage(srv.settingsPage, u, "/", map[string]string{"section": section}); rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != want {
-			t.Errorf("%s: %d %s", section, rec.Code, rec.Header().Get("Location"))
-		}
-	}
-	// Without anything to connect there is no such page.
-	for _, section := range []string{"connections", "nonsense"} {
-		if rec := getPage(srv.settingsPage, u, "/", map[string]string{"section": section}); rec.Code != http.StatusNotFound {
-			t.Errorf("%s: %d, want 404", section, rec.Code)
+func TestOldAddresses(t *testing.T) {
+	s := newScenery("week", "en")
+	for path, want := range map[string]string{"/settings/search": "/settings#apply", "/settings/account": "/settings#sign-in", "/settings/nonsense": "/settings", "/autopilot": "/settings#apply",
+		"/profile": "/me", "/tracker": "/applications", "/documents": "/me#documents", "/setup/check": "/setup/found", "/account": "/settings#sign-in", "/activity": "/"} {
+		if rec := s.get(path, false); rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != want {
+			t.Errorf("%s: %d %s, want %s", path, rec.Code, rec.Header().Get("Location"), want)
 		}
 	}
 }
@@ -291,8 +234,11 @@ func TestConnectionsRunner(t *testing.T) {
 	if rec := postForm(with(off, srv.connectionsSave), u, form, nil); rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("saving a runner that is switched off = %d, want 422", rec.Code)
 	}
-	if body := getPage(with(off, srv.settingsPage), u, "/", map[string]string{"section": "connections"}).Body.String(); !strings.Contains(body, views.T(t.Context(), "profile.runner.off.home_runner")) {
+	if body := getPage(with(off, srv.settingsPage), u, "/", nil).Body.String(); !strings.Contains(body, "The way you chose is no longer offered.") {
 		t.Error("a runner that is switched off is not explained")
+	}
+	if rec := postForm(with(off, srv.connectionsSave), u, url.Values{"runner_choice": {"server"}}, nil); rec.Code != http.StatusSeeOther || st.settings.RunnerChoice != application.RunnerServer {
+		t.Errorf("back to the server: %d %s", rec.Code, st.settings.RunnerChoice)
 	}
 }
 
@@ -303,7 +249,7 @@ func TestConnectionsEasyApply(t *testing.T) {
 	on := views.Features{EasyApply: true}
 	srv := settingsServer(st, on)
 	srv.Portals = accounts
-	body := getPage(with(on, srv.settingsPage), u, "/", map[string]string{"section": "connections"}).Body.String()
+	body := getPage(with(on, srv.settingsPage), u, "/", nil).Body.String()
 	for _, want := range []string{`name="easy_apply_enabled"`, `name="easy_apply_terms_accepted"`, "LinkedIn", `name="disconnect_portal"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -335,18 +281,24 @@ func (m *mailboxSvc) SaveMailbox(_ context.Context, _ uuid.UUID, _ string, port 
 	return nil
 }
 
-func TestConnectionsMailbox(t *testing.T) {
+func TestMailboxSave(t *testing.T) {
 	u := &identity.User{ID: uuid.New()}
 	on := views.Features{Mailbox: true}
 	srv, box := settingsServer(&fakeAppStore{userID: u.ID}, on), &mailboxSvc{}
 	srv.Tracking = box
+	save := func(form url.Values) *httptest.ResponseRecorder {
+		return postForm(with(on, srv.mailboxSave), u, form, nil)
+	}
 	form := url.Values{"mailbox_host": {"imap.example.org"}, "mailbox_username": {"max"}, "mailbox_port": {"99999"}}
-	if rec := postForm(with(on, srv.connectionsSave), u, form, nil); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `value="99999"`) || box.port != 0 {
+	if rec := save(form); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `value="99999"`) || box.port != 0 {
 		t.Fatalf("invalid port: %d", rec.Code)
 	}
 	form.Set("mailbox_port", "")
-	if rec := postForm(with(on, srv.connectionsSave), u, form, nil); rec.Code != http.StatusSeeOther || box.port != 993 {
+	if rec := save(form); rec.Code != http.StatusSeeOther || box.port != 993 {
 		t.Fatalf("save: %d, port %d", rec.Code, box.port)
+	}
+	if rec := save(url.Values{"mailbox_host": {""}}); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("without a server: %d", rec.Code)
 	}
 }
 
@@ -364,5 +316,16 @@ func TestMailboxState(t *testing.T) {
 		if got, _ := mailboxState(t.Context(), c.mb); got != c.want {
 			t.Errorf("%+v: %q, want %q", c.mb, got, c.want)
 		}
+	}
+}
+
+// The password of an account at a company shows only on request.
+func TestSitePasswordOnRequest(t *testing.T) {
+	s := newScenery("week", "en")
+	if strings.Contains(s.get("/settings", false).Body.String(), "Muster-Wort") {
+		t.Fatal("the password is on the page")
+	}
+	if body := s.post("/settings/accounts/password", url.Values{"host": {"karriere.seestern.example"}}, false).Body.String(); !strings.Contains(body, "Muster-Wort-7-Beispiel") {
+		t.Fatal("the password does not show")
 	}
 }

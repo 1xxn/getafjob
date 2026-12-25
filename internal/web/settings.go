@@ -3,6 +3,8 @@ package web
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/1xxn/getafjob/internal/application"
+	"github.com/1xxn/getafjob/internal/documents"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/notify"
 	"github.com/1xxn/getafjob/internal/portals"
@@ -17,38 +20,231 @@ import (
 	"github.com/1xxn/getafjob/internal/web/views"
 )
 
-// oldSettings lead the earlier settings pages to where their fields are now.
-var oldSettings = map[string]string{"search": "/autopilot", "automation": "/autopilot", "integrations": "/settings/connections"}
+// The settings: one page with short sections. Each section saves on its own and leads back to itself.
 
-// settingsPage shows notifications or connections; the account has its own handler.
+// oldSettings lead the earlier settings pages to their section.
+var oldSettings = map[string]string{"notifications": "notify", "connections": "connections", "integrations": "connections", "account": "sign-in",
+	"search": "apply", "automation": "apply"}
+
+func oldSettingsPage(w http.ResponseWriter, r *http.Request) {
+	to := "/settings"
+	if part := oldSettings[r.PathValue("section")]; part != "" {
+		to += "#" + part
+	}
+	http.Redirect(w, r, to, http.StatusMovedPermanently)
+}
+
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	s.renderSettings(w, r, u, http.StatusOK, nil)
+}
+
+// renderSettings shows the page; change puts in what a section has to say.
+func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, u *identity.User, status int, change func(*views.SettingsData)) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	section := r.PathValue("section")
-	if to, ok := oldSettings[section]; ok {
-		http.Redirect(w, r, to, http.StatusMovedPermanently)
+	d, err := s.settingsData(r, u)
+	if err != nil {
+		s.failed(w, r, u, err)
 		return
 	}
-	switch {
-	case section == "notifications":
-		np, err := s.notifyPreferences(r.Context(), u)
-		if err != nil {
-			s.failed(w, r, u, err)
-			return
-		}
-		s.renderNotifications(w, r, u, http.StatusOK, notifyForm(np))
-	case section == "connections" && s.Features.Connections():
-		f, err := s.connectionsForm(r.Context(), u)
-		if err != nil {
-			s.failed(w, r, u, err)
-			return
-		}
-		s.renderConnections(w, r, u, http.StatusOK, f)
-	default:
-		s.notFound(w, r, u)
+	if change != nil {
+		change(&d)
+		w.Header().Set("HX-Replace-Url", "/settings")
 	}
+	s.render(w, r, status, views.SettingsPage(d))
+}
+
+func (s *Server) settingsData(r *http.Request, u *identity.User) (views.SettingsData, error) {
+	ctx := r.Context()
+	d := views.SettingsData{Name: u.DisplayName, Email: u.Email, Push: s.VAPIDPublicKey != "", Model: s.Public.Legal.Model,
+		Papers: s.Papers != nil, Exportable: s.Privacy != nil, Theme: cookieTheme(r)}
+	if r.URL.Query().Get("added") == "1" {
+		d.Notice = T(ctx, "passkey.added")
+	}
+	var err error
+	if d.Form, err = s.applyForm(ctx, u); err != nil {
+		return d, err
+	}
+	np, err := s.notifyPreferences(ctx, u)
+	if err != nil {
+		return d, err
+	}
+	merge(d.Form, notifyForm(np))
+	if s.Papers != nil {
+		o, err := s.Papers.Options(ctx, u.ID)
+		if err != nil {
+			return d, err
+		}
+		d.Form.Checks["tailor_cv"], d.Form.Checks["letters"] = o.TailorCV, o.Letters
+	}
+	if s.Searches != nil {
+		list, err := s.Searches.List(ctx, u.ID)
+		if err != nil {
+			return d, err
+		}
+		for _, x := range list {
+			d.Searches = append(d.Searches, views.SearchRow{ID: strconv.FormatInt(x.ID, 10), Name: x.Name})
+		}
+	}
+	if err := s.mailSettings(ctx, u, &d); err != nil {
+		return d, err
+	}
+	if err := s.connectionSettings(ctx, u, &d); err != nil {
+		return d, err
+	}
+	return d, s.signInSettings(r, u, &d)
+}
+
+func merge(f, more views.Form) {
+	for k, v := range more.Values {
+		f.Values[k] = v
+	}
+	for k, v := range more.Checks {
+		f.Checks[k] = v
+	}
+}
+
+// mailSettings fills the user's address, their mailbox and the accounts at employers.
+func (s *Server) mailSettings(ctx context.Context, u *identity.User, d *views.SettingsData) error {
+	if s.Mail != nil {
+		addr, _, err := s.Mail.Address(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if d.Address = addr; addr != "" {
+			a, err := s.Mail.AddressSettings(ctx, u.ID)
+			if err != nil {
+				return err
+			}
+			d.Form.Checks["in_forms"], d.Form.Checks["follow_up"] = a.InForms, a.AutoFollowUp
+		}
+	}
+	if s.Tracking != nil && s.Features.Mailbox {
+		mb, err := s.Tracking.GetMailbox(ctx, u.ID)
+		if err == nil {
+			d.Form.Values["mailbox_host"], d.Form.Values["mailbox_username"] = mb.Host, mb.Username
+			d.Form.Values["mailbox_port"] = strconv.Itoa(cmp.Or(mb.Port, 993))
+			d.Form.Checks["mailbox_enabled"] = mb.Enabled
+			d.MailboxState, d.Checked = mailboxState(ctx, mb)
+		}
+	}
+	if s.SiteAccounts != nil {
+		list, err := s.SiteAccounts.List(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		for _, a := range list {
+			d.Accounts = append(d.Accounts, views.SiteAccountRow{Host: a.Host, Login: a.Login, Created: views.Date(ctx, a.CreatedAt)})
+		}
+	}
+	return nil
+}
+
+// signInSettings fills the passkeys and the signed-in browsers.
+func (s *Server) signInSettings(r *http.Request, u *identity.User, d *views.SettingsData) error {
+	if s.Identity == nil {
+		return nil
+	}
+	ctx := r.Context()
+	list, err := s.Identity.Sessions(ctx, u.ID, sessionToken(r))
+	if err != nil {
+		return err
+	}
+	for _, si := range list {
+		d.Sessions = append(d.Sessions, views.SessionRow{Method: string(si.Method), LastSeen: views.Since(ctx, si.LastSeen), Current: si.Current})
+	}
+	if d.PasskeysOn = s.Identity.PasskeysEnabled(); d.PasskeysOn {
+		keys, err := s.Identity.Passkeys(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		for _, k := range keys {
+			p := views.PasskeyRow{ID: base64.RawURLEncoding.EncodeToString(k.ID), Name: k.Name}
+			if !k.LastUsed.IsZero() {
+				p.LastUsed = views.Since(ctx, k.LastUsed)
+			}
+			d.Passkeys = append(d.Passkeys, p)
+		}
+	}
+	rec, err := s.Identity.Recovery(ctx, u.ID)
+	if err != nil || rec == nil {
+		return err
+	}
+	d.Recovery = T(ctx, "account.recovery.pending", "requested", views.DateTime(ctx, rec.RequestedAt), "ready", views.DateTime(ctx, rec.ReadyAt),
+		"until", views.DateTime(ctx, rec.ExpiresAt))
+	return nil
+}
+
+// settingsInvalid shows the page again with the typed values and what is wrong about them.
+func (s *Server) settingsInvalid(w http.ResponseWriter, r *http.Request, u *identity.User, errs map[string]string) {
+	s.renderSettings(w, r, u, http.StatusUnprocessableEntity, func(d *views.SettingsData) {
+		for k := range r.PostForm {
+			d.Form.Values[k], d.Form.Checks[k] = r.PostForm.Get(k), r.PostForm.Get(k) == "on"
+		}
+		d.Form.Errors, d.Notice, d.Failed = errs, T(r.Context(), "me.invalid"), true
+	})
+}
+
+// settingsNotice shows the page with a message of the action just done, e.g. a fresh code. It is never put into the
+// address, and with it into the history or the logs.
+func (s *Server) settingsNotice(w http.ResponseWriter, r *http.Request, u *identity.User, notice string) {
+	s.renderSettings(w, r, u, http.StatusOK, func(d *views.SettingsData) { d.Notice = notice })
+}
+
+func (s *Server) settingsSaved(w http.ResponseWriter, r *http.Request, part string) {
+	s.flash(w, "flash.saved")
+	http.Redirect(w, r, "/settings#"+part, http.StatusSeeOther)
+}
+
+// applySave stores how the agent applies.
+func (s *Server) applySave(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	if u == nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	ctx := r.Context()
+	st, err := s.settings(ctx, u)
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	if st.Mandate != nil && r.PostFormValue("mandate") != "on" {
+		// The user takes the permission back: the agent stops, whatever else the form says.
+		st.Mandate, st.Accounts, st.Level = nil, false, application.LevelSuggest
+		if err := s.saveApply(ctx, u, st); err != nil {
+			s.failed(w, r, u, err)
+			return
+		}
+		s.flash(w, "flash.run.withdrawn")
+		http.Redirect(w, r, "/settings#apply", http.StatusSeeOther)
+		return
+	}
+	st, errs := s.readApply(r, st)
+	if len(errs) > 0 {
+		s.settingsInvalid(w, r, u, fieldErrors(ctx, errs))
+		return
+	}
+	// A score set in between stays as long as its word does.
+	switch strong := posted(r)("fit") == "strong"; {
+	case strong && st.MinScore < strongFit:
+		st.MinScore = strongFit
+	case !strong && (st.MinScore < goodFit || st.MinScore >= strongFit):
+		st.MinScore = goodFit
+	}
+	if s.Public.Legal.Model { // without a model the page does not ask
+		st.Assist = readConsent(r, "assist", st.Assist)
+	}
+	err = s.saveApply(ctx, u, st)
+	if err == nil && s.Papers != nil {
+		err = s.Papers.SetOptions(ctx, u.ID, documents.Options{TailorCV: r.PostFormValue("tailor_cv") == "on", Letters: r.PostFormValue("letters") == "on"})
+	}
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	s.settingsSaved(w, r, "apply")
 }
 
 // notifyPreferences are the user's notification preferences, the defaults until they save some.
@@ -64,24 +260,9 @@ func notifyForm(np notify.Preferences) views.Form {
 		Values: map[string]string{"summary_time": cmp.Or(np.DailySummaryTime, "18:00"), "quiet_start": cmp.Or(np.QuietHoursStart, "22:00"),
 			"quiet_end": cmp.Or(np.QuietHoursEnd, "08:00"), "ntfy_url": cmp.Or(np.NtfyURL, "https://ntfy.sh"), "ntfy_topic": np.NtfyTopic, "ntfy_token": np.NtfyToken},
 		Checks: map[string]bool{"mail_needs_you": np.EmailNeedsInput || np.EmailApprovals, "mail_new_jobs": np.EmailNewJobs,
-			"mail_summary": np.EmailDailySummary, "push": np.WebPushEnabled, "push_new_jobs": np.NewJobs, "push_summary": np.DailySummaryEnabled,
+			"mail_summary": np.EmailDailySummary, "mail_weekly": np.EmailWeekly, "push": np.WebPushEnabled, "push_new_jobs": np.NewJobs, "push_summary": np.DailySummaryEnabled,
 			"quiet": np.QuietHoursEnabled, "ntfy": np.NtfyEnabled},
 	}
-}
-
-func (s *Server) renderNotifications(w http.ResponseWriter, r *http.Request, u *identity.User, status int, f views.Form) {
-	d := views.NotificationsData{Name: u.DisplayName, Email: u.Email, Form: f, Push: s.VAPIDPublicKey != "", Zone: s.TimeZone.String()}
-	if s.Searches != nil {
-		list, err := s.Searches.List(r.Context(), u.ID)
-		if err != nil {
-			s.failed(w, r, u, err)
-			return
-		}
-		for _, x := range list {
-			d.Searches = append(d.Searches, views.SearchRow{ID: strconv.FormatInt(x.ID, 10), Name: x.Name})
-		}
-	}
-	s.render(w, r, status, views.NotificationsPage(d))
 }
 
 func (s *Server) notificationsSave(w http.ResponseWriter, r *http.Request, u *identity.User) {
@@ -97,7 +278,7 @@ func (s *Server) notificationsSave(w http.ResponseWriter, r *http.Request, u *id
 		return
 	}
 	np.EmailNeedsInput, np.EmailApprovals = on("mail_needs_you"), on("mail_needs_you")
-	np.EmailNewJobs, np.EmailDailySummary = on("mail_new_jobs"), on("mail_summary")
+	np.EmailNewJobs, np.EmailDailySummary, np.EmailWeekly = on("mail_new_jobs"), on("mail_summary"), on("mail_weekly")
 	np.EmailEnabled = np.AnyEmailEvent()
 	if s.VAPIDPublicKey != "" {
 		np.WebPushEnabled = on("push")
@@ -111,13 +292,12 @@ func (s *Server) notificationsSave(w http.ResponseWriter, r *http.Request, u *id
 		np.NtfyURL, np.NtfyToken = cmp.Or(v("ntfy_url"), np.NtfyURL), cmp.Or(v("ntfy_token"), np.NtfyToken)
 	}
 	if bad := np.Invalid(); len(bad) > 0 {
-		f := posted(r)
+		errs := map[string]string{}
 		names := map[string]string{"daily_summary_time": "summary_time", "quiet_hours_start": "quiet_start", "quiet_hours_end": "quiet_end"}
 		for _, b := range bad {
-			f.Errors[cmp.Or(names[b], b)] = views.T(r.Context(), "profile.error.invalid")
+			errs[cmp.Or(names[b], b)] = T(r.Context(), "profile.error.invalid")
 		}
-		f.Notice, f.Failed = views.T(r.Context(), "profile.invalid"), true
-		s.renderNotifications(w, r, u, http.StatusUnprocessableEntity, f)
+		s.settingsInvalid(w, r, u, errs)
 		return
 	}
 	if s.Notify != nil {
@@ -126,8 +306,7 @@ func (s *Server) notificationsSave(w http.ResponseWriter, r *http.Request, u *id
 			return
 		}
 	}
-	s.flash(w, "flash.saved")
-	http.Redirect(w, r, "/settings/notifications", http.StatusSeeOther)
+	s.settingsSaved(w, r, "notify")
 }
 
 func (s *Server) notifyTest(w http.ResponseWriter, r *http.Request, u *identity.User) {
@@ -142,11 +321,11 @@ func (s *Server) notifyTest(w http.ResponseWriter, r *http.Request, u *identity.
 		}
 	}
 	s.flash(w, "flash.tested")
-	http.Redirect(w, r, "/settings/notifications", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings#notify", http.StatusSeeOther)
 }
 
-// searchDelete ends the alerts of a saved search. Searches can no longer be saved: the autopilot looks for one set
-// of wishes.
+// searchDelete ends the alerts of a saved search. Searches can no longer be saved: the agent looks for one set of
+// wishes.
 func (s *Server) searchDelete(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil || s.Searches == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -161,70 +340,75 @@ func (s *Server) searchDelete(w http.ResponseWriter, r *http.Request, u *identit
 		s.failed(w, r, u, err)
 		return
 	}
-	http.Redirect(w, r, "/settings/notifications#searches", http.StatusSeeOther)
+	s.settingsSaved(w, r, "notify")
 }
 
-// connectionsForm holds the mailbox, the job portals and where applications are sent from.
-func (s *Server) connectionsForm(ctx context.Context, u *identity.User) (views.Form, error) {
+// connectionSettings fills the other ways of sending the operator allows.
+func (s *Server) connectionSettings(ctx context.Context, u *identity.User, d *views.SettingsData) error {
 	st, err := s.settings(ctx, u)
 	if err != nil {
-		return views.Form{}, err
+		return err
 	}
-	f := views.Form{Values: map[string]string{"runner_choice": string(cmp.Or(st.RunnerChoice, application.RunnerServer))},
-		Checks: map[string]bool{"easy_apply_enabled": st.EasyApplyEnabled, "easy_apply_terms_accepted": st.EasyApplyTermsAcceptedAt != nil}}
+	f := d.Form
+	f.Values["runner_choice"] = string(cmp.Or(st.RunnerChoice, application.RunnerServer))
+	f.Checks["easy_apply_enabled"], f.Checks["easy_apply_terms_accepted"] = st.EasyApplyEnabled, st.EasyApplyTermsAcceptedAt != nil
 	// A way of sending the operator switched off keeps the user's applications waiting; say so and offer the server.
-	if c := f.Values["runner_choice"]; !slices.Contains(s.Features.Runners(), c) {
-		f.Values["runner_off"], f.Values["runner_choice"] = c, string(application.RunnerServer)
+	if !slices.Contains(s.Features.Runners(), f.Values["runner_choice"]) {
+		d.RunnerOff, f.Values["runner_choice"] = true, string(application.RunnerServer)
 	}
-	if s.Tracking != nil {
-		if mb, err := s.Tracking.GetMailbox(ctx, u.ID); err == nil {
-			f.Values["mailbox_host"], f.Values["mailbox_username"] = mb.Host, mb.Username
-			if mb.Port > 0 {
-				f.Values["mailbox_port"] = strconv.Itoa(mb.Port)
-			}
-			f.Checks["mailbox_enabled"] = mb.Enabled
-			f.Values["mailbox_state"], f.Values["mailbox_checked"] = mailboxState(ctx, mb)
-		}
+	if s.Portals == nil || !s.Features.EasyApply {
+		return nil
 	}
-	if s.Portals != nil {
-		if accounts, err := s.Portals.ListAccounts(ctx, u.ID); err == nil {
-			for _, a := range accounts {
-				f.Values["portal_status_"+a.Portal] = a.Status
-				if a.DailyLimit > 0 {
-					f.Values["portal_limit_"+a.Portal] = strconv.Itoa(a.DailyLimit)
-				}
-			}
-		}
+	accounts, err := s.Portals.ListAccounts(ctx, u.ID)
+	for _, a := range accounts {
+		d.Portals = append(d.Portals, views.PortalRow{Key: a.Portal, Status: a.Status, Limit: a.DailyLimit})
 	}
-	return f, nil
+	return err
 }
 
-func (s *Server) renderConnections(w http.ResponseWriter, r *http.Request, u *identity.User, status int, f views.Form) {
-	if n, ok := r.Context().Value(secretNoticeKey{}).(string); ok {
-		f.Notice = n
+// mailboxSave connects the user's own mailbox, read only.
+func (s *Server) mailboxSave(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	if u == nil || s.Tracking == nil || !s.Features.Mailbox {
+		s.notFound(w, r, u)
+		return
 	}
-	s.render(w, r, status, views.ConnectionsPage(u.DisplayName, f))
+	v := posted(r)
+	port, err := strconv.ParseUint(cmp.Or(v("mailbox_port"), "993"), 10, 16)
+	if err != nil || port == 0 {
+		s.settingsInvalid(w, r, u, map[string]string{"mailbox_port": T(r.Context(), "profile.error.invalid")})
+		return
+	}
+	errs := map[string]string{}
+	for _, name := range []string{"mailbox_host", "mailbox_username"} {
+		if v(name) == "" {
+			errs[name] = T(r.Context(), "profile.error.required")
+		}
+	}
+	if len(errs) > 0 {
+		s.settingsInvalid(w, r, u, errs)
+		return
+	}
+	if err := s.Tracking.SaveMailbox(r.Context(), u.ID, v("mailbox_host"), int(port), true, v("mailbox_username"), r.PostFormValue("mailbox_password"), v("mailbox_enabled") == "on"); err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	s.settingsSaved(w, r, "mail")
 }
 
 func (s *Server) connectionsSave(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	if !s.Features.Connections() {
 		s.notFound(w, r, u)
 		return
 	}
-	ctx := r.Context()
-	w.Header().Set("HX-Replace-Url", "/settings/connections")
-	if portal := strings.TrimSpace(r.PostFormValue("disconnect_portal")); portal != "" {
+	ctx, v := r.Context(), posted(r)
+	if portal := v("disconnect_portal"); portal != "" {
 		if s.Portals != nil && portals.ValidatePortal(portal) == nil {
 			if err := s.Portals.Disconnect(ctx, u.ID, portal); err != nil {
 				s.failed(w, r, u, err)
 				return
 			}
 		}
-		s.connectionsSaved(w, r)
+		s.settingsSaved(w, r, "connections")
 		return
 	}
 	st, err := s.settings(ctx, u)
@@ -233,103 +417,104 @@ func (s *Server) connectionsSave(w http.ResponseWriter, r *http.Request, u *iden
 		return
 	}
 	errs := map[string]string{}
-	if c := application.RunnerChoice(r.PostFormValue("runner_choice")); c != "" {
+	if c := application.RunnerChoice(v("runner_choice")); c != "" {
 		st.RunnerChoice = c
 		if !slices.Contains(s.Features.Runners(), string(c)) {
-			errs["runner_choice"] = "profile.error.invalid"
+			errs["runner_choice"] = T(ctx, "profile.error.invalid")
 		}
 	}
 	if s.Features.EasyApply {
-		st.EasyApplyEnabled = r.PostFormValue("easy_apply_enabled") == "on"
-		if r.PostFormValue("easy_apply_terms_accepted") == "on" && st.EasyApplyTermsAcceptedAt == nil {
+		st.EasyApplyEnabled = v("easy_apply_enabled") == "on"
+		if v("easy_apply_terms_accepted") == "on" && st.EasyApplyTermsAcceptedAt == nil {
 			now := time.Now()
 			st.EasyApplyTermsAcceptedAt = &now
 		}
 		if st.EasyApplyEnabled && st.EasyApplyTermsAcceptedAt == nil {
-			errs["easy_apply_terms_accepted"] = "profile.error.terms_required"
-		}
-	}
-	port := 993
-	if v := strings.TrimSpace(r.PostFormValue("mailbox_port")); v != "" && s.Features.Mailbox {
-		n, err := strconv.ParseUint(v, 10, 16)
-		if port = int(n); err != nil || n == 0 {
-			errs["mailbox_port"] = "profile.error.invalid"
+			errs["easy_apply_terms_accepted"] = T(ctx, "profile.error.terms_required")
 		}
 	}
 	if len(errs) > 0 {
-		f, err := s.connectionsForm(ctx, u)
-		if err != nil {
-			s.failed(w, r, u, err)
-			return
-		}
-		p := posted(r)
-		for k, v := range p.Values {
-			f.Values[k], f.Checks[k] = v, p.Checks[k]
-		}
-		f.Errors = map[string]string{}
-		for k, code := range errs {
-			f.Errors[k] = views.T(ctx, code)
-		}
-		f.Notice, f.Failed = views.T(ctx, "profile.invalid"), true
-		s.renderConnections(w, r, u, http.StatusUnprocessableEntity, f)
+		s.settingsInvalid(w, r, u, errs)
 		return
 	}
-	if err := s.saveConnections(r, u, st, port); err != nil {
-		s.failed(w, r, u, err)
-		return
-	}
-	s.connectionsSaved(w, r)
-}
-
-func (s *Server) connectionsSaved(w http.ResponseWriter, r *http.Request) {
-	s.flash(w, "flash.saved")
-	http.Redirect(w, r, "/settings/connections", http.StatusSeeOther)
-}
-
-func (s *Server) saveConnections(r *http.Request, u *identity.User, st application.Settings, port int) error {
-	ctx := r.Context()
 	if s.Apps != nil {
-		if err := s.Apps.SaveSettings(ctx, u.ID, st); err != nil {
-			return err
-		}
+		err = s.Apps.SaveSettings(ctx, u.ID, st)
 	}
-	if s.Portals != nil {
+	if err == nil && s.Portals != nil {
 		for _, portal := range []string{portals.PortalLinkedIn, portals.PortalIndeed} {
-			if n, err := strconv.Atoi(r.PostFormValue("portal_limit_" + portal)); err == nil && n >= portals.MinDailyLimit && n <= portals.MaxDailyLimit {
-				if err := s.Portals.SetDailyLimit(ctx, u.ID, portal, n); err != nil {
-					return err
-				}
+			if n, bad := strconv.Atoi(v("portal_limit_" + portal)); bad == nil && n >= portals.MinDailyLimit && n <= portals.MaxDailyLimit && err == nil {
+				err = s.Portals.SetDailyLimit(ctx, u.ID, portal, n)
 			}
 		}
 	}
-	host, user := strings.TrimSpace(r.PostFormValue("mailbox_host")), strings.TrimSpace(r.PostFormValue("mailbox_username"))
-	if s.Tracking == nil || !s.Features.Mailbox || host == "" || user == "" {
-		return nil
-	}
-	return s.Tracking.SaveMailbox(ctx, u.ID, host, port, true, user, r.PostFormValue("mailbox_password"), r.PostFormValue("mailbox_enabled") == "on")
-}
-
-// secretNoticeKey carries a notice with a fresh secret (pairing code, connection key) into the settings page.
-type secretNoticeKey struct{}
-
-// showSecret answers the POST with the connections page and the secret in its notice. A redirect would put the
-// secret into the URL, and with it into the history, logs and referrers; the answer is never cached.
-func (s *Server) showSecret(w http.ResponseWriter, r *http.Request, u *identity.User, notice string) {
-	w.Header().Set("HX-Replace-Url", "/settings/connections")
-	f, err := s.connectionsForm(r.Context(), u)
 	if err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
-	s.renderConnections(w, r.WithContext(context.WithValue(r.Context(), secretNoticeKey{}, notice)), u, http.StatusOK, f)
+	s.settingsSaved(w, r, "connections")
+}
+
+// sitePassword shows the password of an account the agent opened at an employer.
+func (s *Server) sitePassword(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	if u == nil || s.SiteAccounts == nil {
+		s.notFound(w, r, u)
+		return
+	}
+	list, err := s.SiteAccounts.List(r.Context(), u.ID)
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	host := posted(r)("host")
+	s.renderSettings(w, r, u, http.StatusOK, func(d *views.SettingsData) {
+		for i := range d.Accounts {
+			if j := slices.IndexFunc(list, func(a portals.SiteAccount) bool { return a.Host == host }); j >= 0 && d.Accounts[i].Host == host {
+				d.Accounts[i].Password = list[j].Password
+			}
+		}
+	})
+}
+
+// accountForget deletes what is known of an account; the account itself stays at the employer.
+func (s *Server) accountForget(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	if u == nil || s.SiteAccounts == nil {
+		s.notFound(w, r, u)
+		return
+	}
+	if err := s.SiteAccounts.Forget(r.Context(), u.ID, posted(r)("host")); err != nil && !errors.Is(err, portals.ErrNoSiteAccount) {
+		s.failed(w, r, u, err)
+		return
+	}
+	s.flash(w, "flash.accounts.forgotten")
+	http.Redirect(w, r, "/settings#mail", http.StatusSeeOther)
+}
+
+// accountsAllow is the user's yes to accounts at employers, where an application waits for it. It is a part of acting
+// for them, so without that permission the settings ask for both.
+func (s *Server) accountsAllow(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	if u == nil || s.Apps == nil {
+		s.notFound(w, r, u)
+		return
+	}
+	st, err := s.settings(r.Context(), u)
+	if err == nil && st.Mandate == nil {
+		http.Redirect(w, r, "/settings#apply", http.StatusSeeOther)
+		return
+	}
+	if err == nil {
+		st.Accounts = true
+		err = s.Apps.SaveSettings(r.Context(), u.ID, st)
+	}
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	s.flash(w, "flash.accounts.allowed")
+	http.Redirect(w, r, localBack(r.PostFormValue("back")), http.StatusSeeOther) //nolint:gosec // localBack keeps only paths on this site
 }
 
 func (s *Server) assistPair(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	if s.Assist == nil || !s.Features.Extension {
+	if u == nil || s.Assist == nil || !s.Features.Extension {
 		s.notFound(w, r, u)
 		return
 	}
@@ -338,15 +523,11 @@ func (s *Server) assistPair(w http.ResponseWriter, r *http.Request, u *identity.
 		s.failed(w, r, u, err)
 		return
 	}
-	s.showSecret(w, r, u, views.T(r.Context(), "profile.assist.code", "code", code))
+	s.settingsNotice(w, r, u, T(r.Context(), "settings.extension_code", "code", code))
 }
 
 func (s *Server) runnerToken(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	if s.Apps == nil || !s.Features.HomeRunner {
+	if u == nil || s.Apps == nil || !s.Features.HomeRunner {
 		s.notFound(w, r, u)
 		return
 	}
@@ -355,7 +536,7 @@ func (s *Server) runnerToken(w http.ResponseWriter, r *http.Request, u *identity
 		s.failed(w, r, u, err)
 		return
 	}
-	s.showSecret(w, r, u, views.T(r.Context(), "profile.home_runner.token_notice", "key", tok, "env", "GETAFJOB_GATEWAY_TOKEN"))
+	s.settingsNotice(w, r, u, T(r.Context(), "settings.computer_key", "key", tok, "env", "GETAFJOB_GATEWAY_TOKEN"))
 }
 
 // mailboxState says what the last inbox check found: "" (no mailbox), "waiting" (not checked yet), "ok" or

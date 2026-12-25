@@ -3,76 +3,40 @@ package ui
 // Overlays use native elements and need no script: <dialog> opened with invoker commands (commandfor/command),
 // menus with the popover attribute.
 
-// OpenDialog returns the attributes that make a button open the dialog with this id.
-func OpenDialog(id string) templ.Attributes {
-	return templ.Attributes{"commandfor": id, "command": "show-modal", "aria-haspopup": "dialog"}
-}
-
 // CloseDialog returns the attributes that make a button close the dialog with this id.
 func CloseDialog(id string) templ.Attributes {
 	return templ.Attributes{"commandfor": id, "command": "close"}
 }
 
-// DialogProps describe a modal dialog; Esc, the close button and a click outside close it.
-type DialogProps struct {
-	ID         string
-	Title      string
-	CloseLabel string
-	Open       bool // start opened (e.g. re-rendering validation errors)
-}
-
-templ Dialog(p DialogProps) {
-	<dialog id={ p.ID } class="ui-dialog" aria-labelledby={ p.ID + "-title" } closedby="any" open?={ p.Open }>
-		<header class="ui-dialog-head">
-			<h2 id={ p.ID + "-title" }>{ p.Title }</h2>
-			<button type="button" class="ui-btn ui-btn-ghost ui-btn-icon" aria-label={ p.CloseLabel } title={ p.CloseLabel } { CloseDialog(p.ID)... }>
-				@Icon("x")
-			</button>
-		</header>
-		<div class="ui-dialog-body">
-			{ children... }
-		</div>
-	</dialog>
-}
-
 // MenuProps describe a dropdown menu: a button that toggles a popover list of links or buttons.
 type MenuProps struct {
-	ID       string
-	Label    string // button text, or its accessible name with IconOnly
-	Icon     string
-	IconOnly bool
-	AlignEnd bool // open towards the start edge (menus at the right end of a bar)
+	ID    string
+	Label string // button text, or its accessible name with Icon
+	Icon  string // the button shows only this icon
+	Small bool
 }
 
 templ Menu(p MenuProps) {
 	<div class="ui-menu">
-		if p.IconOnly {
-			<button type="button" class="ui-btn ui-btn-ghost ui-btn-icon" popovertarget={ p.ID } aria-label={ p.Label } title={ p.Label }>
+		if p.Icon != "" {
+			<button type="button" class="ui-btn-icon" popovertarget={ p.ID } aria-label={ p.Label } title={ p.Label }>
 				@Icon(p.Icon)
 			</button>
 		} else {
-			<button type="button" class="ui-btn ui-btn-ghost" popovertarget={ p.ID }>
-				if p.Icon != "" {
-					@Icon(p.Icon)
-				}
+			<button type="button" class={ "ui-btn", "ui-btn-secondary", templ.KV("ui-btn-sm", p.Small) } popovertarget={ p.ID }>
 				<span>{ p.Label }</span>
 				@Icon("chevron-down")
 			</button>
 		}
-		<div id={ p.ID } popover class={ "ui-menu-list", templ.KV("ui-menu-end", p.AlignEnd) }>
+		<div id={ p.ID } popover class="ui-menu-list">
 			{ children... }
 		</div>
 	</div>
 }
 
 // MenuItem is a link in a menu; for actions that post, put a form with a button.ui-menu-item in the menu.
-templ MenuItem(label, href, icon string) {
-	<a href={ templ.URL(href) } class="ui-menu-item">
-		if icon != "" {
-			@Icon(icon)
-		}
-		<span>{ label }</span>
-	</a>
+templ MenuItem(label, href string) {
+	<a href={ templ.URL(href) } class="ui-menu-item">{ label }</a>
 }
 
 // ToastRegion holds toasts; it is a polite live region, so new toasts are read out.
@@ -82,12 +46,11 @@ templ ToastRegion() {
 	</div>
 }
 
-// Toast is the result of an action; success and info fade out, danger stays until closed.
+// Toast is the result of an action; it fades out unless something went wrong.
 templ Toast(tone Tone, text, closeLabel string) {
-	<div class={ "ui-toast", "ui-tone-" + string(tone.or(Info)) } role={ alertRole(tone) }>
-		@Icon(alertIcon(tone.or(Info)))
+	<div class={ "ui-toast", "ui-tone-" + string(tone.or(Info)) } role="status">
 		<p>{ text }</p>
-		<button type="button" class="ui-btn ui-btn-ghost ui-btn-icon" data-dismiss aria-label={ closeLabel } title={ closeLabel }>
+		<button type="button" class="ui-btn-icon" data-dismiss aria-label={ closeLabel } title={ closeLabel }>
 			@Icon("x")
 		</button>
 	</div>

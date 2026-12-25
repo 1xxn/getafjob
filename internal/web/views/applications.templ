@@ -1,8 +1,6 @@
 package views
 
 import (
-	"context"
-	"strconv"
 	"time"
 
 	"github.com/1xxn/getafjob/internal/web/views/ui"
@@ -10,474 +8,134 @@ import (
 
 // AppRow is one application in a list.
 type AppRow struct {
-	ID      string
-	JobID   int64
-	Title   string
-	Company string
-	Phase   string
-	Status  string // where it stands, in words
-	Tone    ui.Tone
-	Live    bool // worked on right now
-	Planned bool
-	Order   int      // place among the planned ones
-	Held    bool     // planned, but held back
-	Moves   []string // what the user may report ("apps.move.<key>")
-	Updated time.Time
+	ID, Title, Company string
+	JobID              int64
+	Key                string // where it stands (status.go)
+	Text               string // the same in words
+	Good               bool   // an invitation or an offer
+	At                 time.Time
+	Href               string // a job without an application yet; "": the page of the application
 }
 
-// AppPhase is one filter of the list; the empty key shows all.
-type AppPhase struct {
-	Key    string
-	Href   string
-	Count  int
-	Active bool
+func (a AppRow) url() string { return or(a.Href, "/applications/"+a.ID) }
+
+// AppGroup is a part of the list: your turn, waiting for the company, by hand or over.
+type AppGroup struct {
+	Key   string
+	Count int
+	Rows  []AppRow
+	All   string // address of the whole group, when only its first rows are shown
 }
 
-// AppsData fills the application list.
+// AppsData fills the list of applications.
 type AppsData struct {
-	Name    string
-	Query   string
-	Phase   string
-	Phases  []AppPhase
-	Rows    []AppRow
-	Any     bool   // the user has applications at all
-	Self    string // this list's URL: refresh and return target
-	PrevURL string
-	NextURL string
-}
-
-func phaseTabs(ctx context.Context, d AppsData) []ui.Tab {
-	out := make([]ui.Tab, len(d.Phases))
-	for i, p := range d.Phases {
-		out[i] = ui.Tab{Label: T(ctx, "apps.phase."+or(p.Key, "all")), Href: p.Href, Active: p.Active, Count: p.Count}
-	}
-	return out
+	Name         string
+	Headline     string
+	Lead         string
+	Query, Group string // Group: only this one is shown
+	Any          bool   // the user has applications at all
+	Groups       []AppGroup
+	Self         string
+	Prev, Next   string
+	Planned      int // on their way, on the agent page
+	CanAdd       bool
+	AddError     string
+	Mails []MailAsk // that wait for a word of the user
 }
 
 templ AppsPage(d AppsData) {
 	@Layout(Page{Title: T(ctx, "nav.applications"), UserName: d.Name}) {
-		@ui.PageHead(ui.HeadProps{Title: T(ctx, "nav.applications")}) {
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.add"), Icon: "plus", Attrs: ui.OpenDialog("dlg-add")})
-		}
+		@ui.PageHead(ui.HeadProps{Title: d.Headline, Lead: d.Lead})
 		if d.Any {
-			<form
-				method="get"
-				action="/applications"
-				class="search"
-				role="search"
-				{ HX(ctx, "hx-get", "/applications", "hx-target", "#apps", "hx-swap", "outerHTML transition:false", "hx-push-url", "true",
-					"hx-sync", "this:replace", "hx-trigger", "submit, input changed delay:400ms target:input")... }
-			>
-				if d.Phase != "" {
-					<input type="hidden" name="phase" value={ d.Phase }/>
+			<form method="get" action="/applications" role="search" class="search" { HX(ctx, "hx-get", "/applications", "hx-trigger", "submit, input changed delay:300ms target:input", "hx-target", "#apps", "hx-swap", "outerMorph transition:false", "hx-push-url", "true")... }>
+				if d.Group != "" {
+					<input type="hidden" name="group" value={ d.Group }/>
 				}
 				@ui.Icon("search")
-				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "q", Label: T(ctx, "apps.search"), HideLabel: true},
-					Type: "search", Value: d.Query, Placeholder: T(ctx, "apps.search"), MaxLength: 200})
+				<label class="ui-sr" for="apps-q">{ T(ctx, "apps.search") }</label>
+				<input id="apps-q" type="search" name="q" value={ d.Query } maxlength="200" autocomplete="off" placeholder={ T(ctx, "apps.search") }/>
 			</form>
 		}
 		@AppsList(d)
-		@ui.Dialog(ui.DialogProps{ID: "dlg-add", Title: T(ctx, "apps.add"), CloseLabel: T(ctx, "shell.close")}) {
-			<form method="post" action="/applications/add">
-				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "add-url", Name: "url", Label: T(ctx, "apps.add_link"), Hint: T(ctx, "apps.add_hint"), Required: true},
-					Type: "url", MaxLength: 500, Placeholder: "https://"})
-				<div class="ui-dialog-actions">
-					@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.add_go"), Type: "submit", Variant: "primary"})
-				</div>
-			</form>
-		}
 	}
 }
 
-// AppsList is the part that the search, the phases and live changes replace; the first application appears in it too.
+// AppsList is everything below the search; it follows live changes.
 templ AppsList(d AppsData) {
 	<div id="apps" data-live { HX(ctx, "hx-get", d.Self, "hx-trigger", "getafjob:app from:body delay:700ms", "hx-swap", "outerMorph transition:false")... }>
-		if d.Any {
-			@ui.Tabs(T(ctx, "apps.phases"), phaseTabs(ctx, d))
+		if d.Group != "" {
+			<p>
+				<a class="say-back" href="/applications">
+					@ui.Icon("chevron-left")
+					<span>{ T(ctx, "apps.all") }</span>
+				</a>
+			</p>
 		}
 		if !d.Any {
-			@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "apps.empty"), Text: T(ctx, "apps.empty_text")}) {
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.to_jobs"), Href: "/jobs", Variant: "primary"})
-			}
-		} else if len(d.Rows) == 0 {
 			@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "apps.none"), Text: T(ctx, "apps.none_text")}) {
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.show_all"), Href: "/applications"})
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.none_go"), Href: "/", Variant: "primary"})
 			}
-		} else {
-			<ul class="ui-rows">
-				for _, a := range d.Rows {
-					<li class="ui-row app-row" data-app={ a.ID } data-phase={ a.Phase }>
-						<div class="ui-row-main">
-							<a href={ templ.URL("/applications/" + a.ID) } class="ui-row-title">{ or(a.Title, T(ctx, "apps.untitled")) }</a>
-							<span class="ui-row-meta">{ a.Company }</span>
-						</div>
-						<div class="ui-row-end">
-							@ui.StatusPill(ui.StatusProps{Label: a.Status, Tone: a.Tone, Live: a.Live})
-							<time class="app-when" datetime={ a.Updated.UTC().Format(time.RFC3339) } title={ When(ctx, a.Updated) }>{ Since(ctx, a.Updated) }</time>
-							<span class="app-menu">
-								if len(a.Moves) > 0 {
-									@moveMenu(a.ID, a.Moves, d.Self, ui.MenuProps{ID: "menu-" + a.ID, Label: T(ctx, "apps.reply_for", "title", a.Title), Icon: "more", IconOnly: true, AlignEnd: true})
-								} else if a.Held {
-									@appPost(a.ID, "release", d.Self, ui.ButtonProps{Label: T(ctx, "apps.do.release"), Size: "sm"})
-								} else if a.Planned {
-									@appPost(a.ID, "skip", d.Self, ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "ghost", Size: "sm"})
-								}
-							</span>
-						</div>
-					</li>
+		} else if len(d.Groups) == 0 {
+			@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "apps.not_found"), Text: T(ctx, "apps.not_found_text")}) {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.all"), Href: "/applications"})
+			}
+		}
+		if len(d.Mails) > 0 && d.Group == "" && d.Query == "" {
+			@OpenMails(d.Mails)
+		}
+		for _, g := range d.Groups {
+			<section class={ "group", templ.KV("group-calm", g.Key != "you") } aria-labelledby={ "group-" + g.Key } data-group={ g.Key }>
+				<h2 id={ "group-" + g.Key }>
+					{ T(ctx, "apps.group."+g.Key) }
+					if g.Count > 0 {
+						<span>{ itoa(g.Count) }</span>
+					}
+				</h2>
+				if g.Key == "hand" {
+					<p class="group-note">{ T(ctx, "apps.group.hand_text") }</p>
 				}
-			</ul>
-			if d.PrevURL != "" || d.NextURL != "" {
-				@ui.Pagination(ui.PaginationProps{Label: T(ctx, "apps.pages"), PrevLabel: T(ctx, "jobs.prev"), NextLabel: T(ctx, "jobs.next"),
-					PrevHref: d.PrevURL, NextHref: d.NextURL})
-			}
+				<ul>
+					for _, a := range g.Rows {
+						@appRow(a)
+					}
+				</ul>
+				if g.Key == "work" && d.Planned > 0 && d.Group == "" {
+					<p class="group-all"><a href="/">{ T(ctx, "apps.planned", "n", d.Planned) }</a></p>
+				}
+				if g.All != "" {
+					<p class="group-all"><a href={ templ.URL(g.All) }>{ T(ctx, "apps.group.all", "n", g.Count) }</a></p>
+				}
+			</section>
+		}
+		@ui.Pager(ui.PagerProps{Label: T(ctx, "apps.pages"), Prev: T(ctx, "word.newer"), Next: T(ctx, "word.older"), PrevHref: d.Prev, NextHref: d.Next})
+		if d.CanAdd && d.Any && d.Group == "" {
+			@addOwn(d.AddError)
 		}
 	</div>
 }
 
-// moveMenu reports what came back from the employer.
-templ moveMenu(id string, moves []string, back string, m ui.MenuProps) {
-	@ui.Menu(m) {
-		<form method="post" action={ templ.URL("/applications/" + id + "/move") }>
-			<input type="hidden" name="back" value={ back }/>
-			for _, k := range moves {
-				<button type="submit" name="to" value={ k } class="ui-menu-item">{ T(ctx, "apps.move."+k) }</button>
+templ appRow(a AppRow) {
+	<li>
+		<a href={ templ.URL(a.url()) } class={ "app-row", templ.KV("app-row-good", a.Good) } data-app={ a.ID } data-key={ a.Key }>
+			<span class="app-row-who">
+				<b>{ or(a.Company, T(ctx, "apps.untitled")) }</b>
+				<span>{ a.Title }</span>
+			</span>
+			<span class="app-row-what">{ a.Text }</span>
+			if !a.At.IsZero() {
+				<time datetime={ a.At.UTC().Format(time.RFC3339) }>{ Short(ctx, a.At) }</time>
 			}
+		</a>
+	</li>
+}
+
+// addOwn records an application the user sent themselves, by the link of its posting.
+templ addOwn(problem string) {
+	<details class="add-own" open?={ problem != "" }>
+		<summary>{ T(ctx, "apps.add") }</summary>
+		<form method="post" action="/applications/add" class="inline-form">
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "own-url", Name: "url", Label: T(ctx, "apps.add_url"), Hint: T(ctx, "apps.add_hint"), Error: problem, Required: true}, Type: "url", Placeholder: "https://", MaxLength: 2000})
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.add_go"), Type: "submit"})
 		</form>
-	}
-}
-
-// SentField is one entered value with where it came from.
-type SentField struct {
-	Label, Value string
-	Kind         string // field kind; a checkbox shows as yes or no
-	Source       string // internal; only the review form carries it
-	From         string // catalog key of where it came from
-	// Until it is sent, a value can be changed at its source (#624): Edit is "text" or "yesno", Current the source's
-	// value now, Changed whether that differs from what was filled in and Saved whether it was just changed.
-	Edit    string
-	Current string
-	Changed bool
-	Saved   bool
-}
-
-// Shown is the value as the user reads it: a checkbox is yes or no, a changed value the new one.
-func (f SentField) Shown(ctx context.Context) string {
-	yes := func(v bool) string {
-		if v {
-			return T(ctx, "profile.tri.yes")
-		}
-		return T(ctx, "profile.tri.no")
-	}
-	switch {
-	case f.Changed && f.Edit == "yesno":
-		return yes(f.Current == "true")
-	case f.Changed:
-		return f.Current
-	case f.Kind == "checkbox" || f.Kind == "aria_checkbox":
-		return yes(f.Value == "checked")
-	}
-	return f.Value
-}
-
-// Suggestion is a status a mail of the employer suggests.
-type Suggestion struct{ ID, State, From, Subject string }
-
-// HistoryRow is one step of an application, in words.
-type HistoryRow struct {
-	At   time.Time
-	Text string
-	Shot string // screenshot of the page at that moment
-}
-
-// AppNotes are the user's private notes.
-type AppNotes struct {
-	Text, Salary string
-	Interview    string // 2006-01-02T15:04
-	FollowUp     string // 2006-01-02
-}
-
-func (n AppNotes) any() bool { return n != AppNotes{} }
-
-// AppDetail fills the page of one application.
-type AppDetail struct {
-	Name                                string
-	ID                                  string
-	JobID                               int64
-	Title, Company, Location            string
-	State                               string
-	Phase, Key, Status                  string // where it stands (status.go)
-	Tone                                ui.Tone
-	Why                                 string // why it stopped, one sentence
-	Reasons                             []string // why the user should look before it is sent
-	Watchable, CanRetry, Attempted      bool
-	Mail                                bool // the employer takes applications by mail
-	ApplyURL                            string
-	Moves                               []string
-	Needs                               Needs
-	SentAt                              time.Time
-	Confirmed                           bool
-	ConfirmationURL                     string
-	Fields                              []SentField
-	Error                               string // a change that was not saved
-	CV                                  CVChoice
-	BeforeShot, AfterShot               string
-	History                             []HistoryRow
-	Notes                               AppNotes
-	InterviewAt                         time.Time
-	Suggestion                          *Suggestion
-}
-
-func (d AppDetail) self() string { return "/applications/" + d.ID }
-
-// out reports that the application left, so replies, follow-ups and interviews matter.
-func (d AppDetail) out() bool { return !d.SentAt.IsZero() || len(d.Moves) > 0 }
-
-// sentence says what happened and what comes next.
-func (d AppDetail) sentence(ctx context.Context) string {
-	switch {
-	case d.Key == "submitted" && d.Confirmed, d.Key == "confirmed":
-		return T(ctx, "apps.now.confirmed", "when", DateTime(ctx, d.SentAt))
-	case d.Key == "submitted":
-		return T(ctx, "apps.now.submitted", "when", DateTime(ctx, d.SentAt))
-	case d.Key == "interview" && !d.InterviewAt.IsZero():
-		return T(ctx, "apps.now.interview_at", "when", DateTime(ctx, d.InterviewAt))
-	case d.Attempted && d.Phase == "unfinished":
-		return d.Why + " " + T(ctx, "apps.now.attempted")
-	case d.Why != "":
-		return d.Why + " " + T(ctx, "apps.now."+d.Key)
-	}
-	return T(ctx, "apps.now."+d.Key)
-}
-
-templ AppPage(d AppDetail) {
-	@Layout(Page{Title: or(d.Title, T(ctx, "nav.applications")), UserName: d.Name}) {
-		<div hidden data-watch-app={ d.ID } data-watch-state={ d.State }></div>
-		@ui.PageHead(ui.HeadProps{Title: or(d.Title, T(ctx, "apps.untitled")), Lead: d.Company, Back: "/applications", BackLabel: T(ctx, "nav.applications")}) {
-			<div class="actions">
-				if d.JobID > 0 {
-					@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.job"), Href: "/jobs/" + i64(d.JobID), Icon: "briefcase"})
-				}
-				if len(d.Moves) > 0 {
-					@moveMenu(d.ID, d.Moves, d.self(), ui.MenuProps{ID: "app-moves", Label: T(ctx, "apps.reply"), AlignEnd: true})
-				}
-			</div>
-		}
-		@AppBody(d)
-	}
-}
-
-// AppBody is everything below the title; it follows live changes.
-templ AppBody(d AppDetail) {
-	<div id="app" data-live data-state={ d.State } data-phase={ d.Phase } { HX(ctx, "hx-get", d.self(), "hx-trigger", "getafjob:app from:body delay:700ms", "hx-swap", "outerMorph transition:false")... }>
-		<div class="ui-split">
-			<div>
-				<section class="app-now" aria-label={ T(ctx, "apps.status") }>
-					@ui.StatusPill(ui.StatusProps{Label: d.Status, Tone: d.Tone, Live: d.Key == "running" || d.Key == "submitting"})
-					<p class="app-now-text">{ d.sentence(ctx) }</p>
-					if len(d.Reasons) > 0 {
-						<ul class="app-why">
-							for _, r := range d.Reasons {
-								<li>{ UpperFirst(r) }</li>
-							}
-						</ul>
-					}
-					@appSteps(d)
-				</section>
-				if d.Suggestion != nil {
-					@ui.Alert(ui.AlertProps{Tone: ui.Info, Title: T(ctx, "apps.mail", "state", T(ctx, "apps.is."+d.Suggestion.State)), Text: d.Suggestion.From + ": " + d.Suggestion.Subject}) {
-						<form method="post" action={ templ.URL(d.self() + "/mail/" + d.Suggestion.ID) } class="actions">
-							@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.mail_yes"), Type: "submit", Variant: "primary", Size: "sm", Attrs: templ.Attributes{"name": "take", "value": "1"}})
-							@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.mail_no"), Type: "submit", Size: "sm", Attrs: templ.Attributes{"name": "take", "value": "0"}})
-						</form>
-					}
-				}
-				if d.Phase == "needs_you" {
-					@NeedsList(d.Needs, d.self(), true)
-				}
-				if d.Watchable && len(d.Needs.Checks) == 0 && d.State != "queued" {
-					<details class="app-fold" data-watch>
-						<summary>{ T(ctx, "apps.watch") }</summary>
-						@LiveScreen(d.ID, true)
-					</details>
-				}
-				if len(d.Fields) > 0 {
-					@ui.Section(ui.SectionProps{ID: "sent", Title: sentTitle(ctx, d), Text: T(ctx, "apps.fields_text")}) {
-						@SentFields(d)
-					}
-				}
-				if len(d.CV.Variants) > 1 {
-					@ui.Section(ui.SectionProps{ID: "cv", Title: T(ctx, "jobs.cv")}) {
-						@CVPicker(d.CV)
-					}
-				}
-			</div>
-			<div>
-				if d.BeforeShot != "" || d.AfterShot != "" || d.ConfirmationURL != "" {
-					@ui.Section(ui.SectionProps{ID: "proof", Title: T(ctx, "apps.proof"), Text: T(ctx, "apps.proof_text")}) {
-						<div class="app-shots">
-							if d.AfterShot != "" {
-								@shot(d.AfterShot, T(ctx, "apps.proof.after"))
-							}
-							if d.BeforeShot != "" {
-								@shot(d.BeforeShot, T(ctx, "apps.proof.before"))
-							}
-							if d.ConfirmationURL != "" {
-								<p class="ui-note"><a href={ templ.URL(d.ConfirmationURL) } rel="noopener noreferrer external" target="_blank">{ T(ctx, "apps.proof.page") }</a></p>
-							}
-						</div>
-					}
-				}
-				if d.out() || d.Notes.any() {
-					@ui.Section(ui.SectionProps{ID: "notes", Title: T(ctx, "apps.notes")}) {
-						@appNotes(d)
-					}
-				}
-				if len(d.History) > 0 {
-					<details class="app-fold app-history">
-						<summary>{ T(ctx, "apps.history") }</summary>
-						<ol>
-							for _, h := range d.History {
-								<li>
-									<time datetime={ h.At.UTC().Format(time.RFC3339) } title={ When(ctx, h.At) }>{ DateTime(ctx, h.At) }</time>
-									if h.Shot != "" {
-										<a href={ templ.URL(h.Shot) }>{ h.Text }</a>
-									} else {
-										<span>{ h.Text }</span>
-									}
-								</li>
-							}
-						</ol>
-					</details>
-				}
-			</div>
-		</div>
-	</div>
-}
-
-func sentTitle(ctx context.Context, d AppDetail) string {
-	if d.SentAt.IsZero() {
-		return T(ctx, "apps.fields_ready")
-	}
-	return T(ctx, "apps.fields")
-}
-
-// appSteps are what the user can do about the status: one primary step at most.
-templ appSteps(d AppDetail) {
-	<div class="actions">
-		switch d.Key {
-			case "review":
-				@appPost(d.ID, "send", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.send"), Variant: "primary", Attrs: templ.Attributes{"data-action": "send"}})
-				@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "ghost"})
-			case "planned", "answers", "check", "waiting":
-				@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Size: "sm"})
-			case "held":
-				@appPost(d.ID, "release", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.release"), Variant: "primary"})
-				@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "ghost"})
-			case "running":
-				@appPost(d.ID, "stop", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.stop"), Attrs: templ.Attributes{"data-action": "stop"}})
-			case "retry", "stopped":
-				if d.CanRetry {
-					@appPost(d.ID, "retry", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.retry_now"), Attrs: templ.Attributes{"data-action": "retry"}})
-				}
-				@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "ghost"})
-			case "unfinished", "by_hand":
-				@applyByHand(d.JobID, d.ApplyURL, d.Mail)
-				if d.CanRetry {
-					@appPost(d.ID, "retry", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.retry"), Variant: "ghost", Attrs: templ.Attributes{"data-action": "retry"}})
-				}
-			case "saved":
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.job"), Href: "/jobs/" + i64(d.JobID), Variant: "primary"})
-			case "interview":
-				if !d.InterviewAt.IsZero() {
-					@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.do.calendar"), Href: d.self() + "/interview.ics", Icon: "calendar", Attrs: HX(ctx, "hx-boost", "false")})
-				}
-		}
-	</div>
-}
-
-// applyByHand leads to the employer's own page and records the application once the user sent it.
-templ applyByHand(jobID int64, link string, mail bool) {
-	if link != "" {
-		@ui.Button(ui.ButtonProps{Label: byHandLabel(ctx, mail), Href: link, Variant: "primary", Icon: "external",
-			Attrs: templ.Attributes{"rel": "noopener noreferrer external", "target": "_blank"}})
-	}
-	if jobID > 0 {
-		<form method="post" action={ templ.URL("/jobs/" + i64(jobID) + "/applied") }>
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.do.applied"), Type: "submit", Attrs: templ.Attributes{"data-action": "applied"}})
-		</form>
-	}
-}
-
-func byHandLabel(ctx context.Context, mail bool) string {
-	if mail {
-		return T(ctx, "jobs.do.open_posting")
-	}
-	return T(ctx, "jobs.do.apply_there")
-}
-
-templ shot(src, label string) {
-	<figure>
-		<a href={ templ.URL(src) }><img src={ src } alt={ label } loading="lazy"/></a>
-		<figcaption class="ui-note">{ label }</figcaption>
-	</figure>
-}
-
-// SentFields lists every value of the form with where it came from; before it is sent, a value can be changed there.
-templ SentFields(d AppDetail) {
-	<div class="sent-fields" data-review={ d.ID }>
-		if d.Error != "" {
-			@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: d.Error})
-		}
-		if len(d.Fields) == 0 {
-			<p class="ui-note">{ T(ctx, "apps.fields_none") }</p>
-		}
-		<dl class="ui-facts">
-			for i, f := range d.Fields {
-				@ui.Fact(questionText(f.Label)) {
-					<span class="sent-value">{ f.Shown(ctx) }</span>
-					<span class="sent-from">
-						if f.Saved {
-							{ T(ctx, "apps.changed") }
-						} else {
-							{ T(ctx, f.From) }
-						}
-					</span>
-					if f.Edit != "" {
-						<details class="sent-edit">
-							<summary>{ T(ctx, "setup.check.change") }<span class="ui-sr">: { questionText(f.Label) }</span></summary>
-							<form
-								method="post"
-								action={ templ.URL(d.self() + "/field") }
-								class="actions"
-								{ HX(ctx, "hx-post", d.self()+"/field", "hx-target", "closest [data-review]", "hx-swap", "outerHTML transition:false")... }
-							>
-								<input type="hidden" name="source" value={ f.Source }/>
-								if f.Edit == "yesno" {
-									@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{ID: "rv-" + strconv.Itoa(i), Name: "value", Label: f.Label, HideLabel: true}, Options: []ui.Option{
-										{Value: "true", Label: T(ctx, "profile.tri.yes"), Selected: f.Current == "true"},
-										{Value: "false", Label: T(ctx, "profile.tri.no"), Selected: f.Current == "false"}}})
-								} else {
-									@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "rv-" + strconv.Itoa(i), Name: "value", Label: f.Label, HideLabel: true}, Value: f.Current, MaxLength: 5000})
-								}
-								@ui.Button(ui.ButtonProps{Label: T(ctx, "profile.save"), Type: "submit"})
-							</form>
-						</details>
-					}
-				}
-			}
-		</dl>
-	</div>
-}
-
-templ appNotes(d AppDetail) {
-	<form method="post" action={ templ.URL(d.self() + "/notes") } class="stack" data-notes-form>
-		@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "app-notes", Name: "notes", Label: T(ctx, "apps.notes"), HideLabel: true}, Value: d.Notes.Text, Rows: 3, MaxLength: 10000})
-		@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "app-interview", Name: "interview", Label: T(ctx, "apps.notes.interview")}, Type: "datetime-local", Value: d.Notes.Interview})
-		@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "app-follow", Name: "follow_up", Label: T(ctx, "apps.notes.follow_up")}, Type: "date", Value: d.Notes.FollowUp})
-		@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "app-salary", Name: "salary", Label: T(ctx, "apps.notes.salary")}, Value: d.Notes.Salary, MaxLength: 200})
-		<div>
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "apps.notes.save"), Type: "submit"})
-		</div>
-	</form>
+	</details>
 }

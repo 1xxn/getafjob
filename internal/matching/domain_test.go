@@ -124,10 +124,17 @@ func TestSeniority(t *testing.T) {
 		{"viele", "Senior Developer", "level.open"},
 	}
 	for _, tt := range tests {
-		r := NewMatcher(Criteria{YearsTotal: tt.years}, nil).seniority(levelOf(normalize(tt.title)))
+		r := NewMatcher(Criteria{YearsTotal: tt.years}, nil).seniority(levelOf(normalize(tt.title)), true)
 		if r.Code != tt.code {
 			t.Errorf("%s years, %q: %+v, want %s", tt.years, tt.title, r, tt.code)
 		}
+	}
+	// "3+ years" is the least a posting wants, and a level the user looks for is theirs.
+	if r := NewMatcher(Criteria{YearsTotal: "12"}, nil).seniority(levelMid, false); r.Code != "level.fit" {
+		t.Errorf("more years than asked: %+v", r)
+	}
+	if r := NewMatcher(Criteria{YearsTotal: "8", Titles: []string{"Head of Engineering"}}, nil).seniority(levelHead, true); r.Code != "level.fit" {
+		t.Errorf("wanted level: %+v", r)
 	}
 	if levelForYears("5+") != levelMid || levelForYears("") != levelUnknown {
 		t.Error("levelForYears")
@@ -359,5 +366,34 @@ func TestCoreReasonsCarryTheirMaximum(t *testing.T) {
 	}
 	if total != 100 {
 		t.Errorf("core maxima add up to %d, want 100", total)
+	}
+}
+
+func TestManagersAndBareTitles(t *testing.T) {
+	now := time.Now()
+	german := []Language{{Name: "German", Level: "native"}}
+	engineer := NewMatcher(Criteria{Titles: []string{"Platform Engineer", "Systemadministrator"}, Languages: german}, nil)
+	code := func(m *Matcher, title, text, kind string) string {
+		for _, r := range m.Evaluate(Job{Title: title, Description: text, Location: "Berlin"}, now).Reasons {
+			if strings.HasPrefix(r.Code, kind) {
+				return r.Code
+			}
+		}
+		return ""
+	}
+	if got := code(engineer, "Engineering Manager, Platform Engineer Team", "", "title."); got != "title.leads" {
+		t.Errorf("a manager's job for an engineer: %s", got)
+	}
+	if got := code(NewMatcher(Criteria{Titles: []string{"Engineering Manager"}}, nil), "Engineering Manager", "", "title."); got != "title.exact" {
+		t.Errorf("a manager's job for a manager: %s", got)
+	}
+	if got := code(NewMatcher(Criteria{Titles: []string{"Frontend Engineer"}}, nil), "Senior Front-End Engineer", "", "title."); got != "title.exact" {
+		t.Errorf("front-end: %s", got)
+	}
+	// Without a description the language is what the title shows, or unknown, never a reason to leave the job out.
+	for title, want := range map[string]string{"IT-Systemadministrator (m/w/d)": "language.fit", "Systemadministrator": "language.unknown", "Systemadministrator for the team in the office": "language.missing"} {
+		if got := code(engineer, title, "", "language."); got != want {
+			t.Errorf("%s: %s, want %s", title, got, want)
+		}
 	}
 }

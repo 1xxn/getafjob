@@ -1,0 +1,9 @@
+{"held_out": true, "language": "de", "kind": "consultant profile, a table for each project, employment after it",
+ "first_name": "Ralf", "last_name": "Sommerfeld", "email": "ralf@sommerfeld-it.example.com", "postal_code": "45130", "city": "Essen", "website": "http://www.sommerfeld-it.example.com", "current_title": "Data Engineer",
+ "stations": [
+  {"title": "Data Engineer", "company": "Ruhrgas Handel AG", "location": "Essen", "start": "2024-02", "current": true, "bullets": ["Aufbau eines Data Lakehouse auf Databricks"]},
+  {"title": "ETL-Entwickler", "company": "Lippe Logistik GmbH", "location": "Dortmund", "start": "2021-06", "end": "2024-01", "bullets": ["Ablösung von Informatica durch Airflow"]},
+  {"title": "BI-Entwickler", "company": "Emscher Datenhaus GmbH", "location": "Bochum", "start": "2010", "end": "2021"}],
+ "education": [{"degree": "Diplom", "field": "Informatik", "school": "Fachhochschule Emschertal", "start": "2005", "end": "2010"}],
+ "skills": ["Databricks", "PySpark", "Azure Data Factory", "Terraform", "Airflow", "Python", "Snowflake"], "optional_skills": ["Informatica", "Data Lakehouse", "Data Engineering"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Englisch", "level": "C1"}], "certificates": []}

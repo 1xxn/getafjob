@@ -173,22 +173,24 @@ func Companies() []string { return slices.Clone(companies) }
 
 // freshJobs are the postings of the end to end journeys, one per journey that starts a run.
 var freshJobs = []struct{ title, page string }{
-	{"Go Developer", "question.html"}, // these three ask the same question no profile answers
+	{"Go Developer", "question.html"}, // these two ask the same question no profile answers
 	{"Go Developer", "question.html"},
-	{"Go Developer", "question.html"},
+	{"Go Developer", ownQuestion},                     // another question: the answer to the first two does not help here
 	{"Go Developer", "captcha_gate.html"},             // only a person gets past the first page
 	{"Go Developer", "greenhouse_header_submit.html"}, // every value is known
 	{"Go Developer", "security_code.html"},            // asks for a code from a mail
-	// A title no other posting has: the autopilot of a user who looks for it has one job to pick. Its form has two steps
-	// in a frame and asks for the privacy consent.
 	// Spares: an autopilot that a journey turns on may take one of these first.
 	{"Go Developer", "question.html"},
 	{"Go Developer", "question.html"},
 	{"Go Developer", "captcha_gate.html"},
 	{"Go Developer", "greenhouse_header_submit.html"},
 	{"Go Developer", "security_code.html"},
+	// A title no other posting has: the autopilot of a user who looks for it has one job to pick. Its form has two steps
+	// in a frame and asks for the privacy consent.
 	{"Haskell Developer", "posting.html"},
 }
+
+const ownQuestion = "question.html?own"
 
 // Fresh returns n postings on the fixture site at base, freshJobs in turn, each at a company of its own named after
 // tag, so no company window or earlier application stands in the way.
@@ -198,8 +200,13 @@ func Fresh(n int, tag string, base *url.URL, now time.Time) []discovery.Posting 
 		id, j := fmt.Sprintf("fresh-%s-%d", tag, i+1), freshJobs[i%len(freshJobs)]
 		company := fmt.Sprintf("Fixture %s-%d GmbH", tag, i+1)
 		u := *base
-		u.Path = path.Join("/", base.Path, j.page)
-		u.RawQuery = url.Values{"job": {id}, "tag": {tag}}.Encode()
+		page, _, own := strings.Cut(j.page, "?")
+		u.Path = path.Join("/", base.Path, page)
+		asks := tag
+		if own {
+			asks = id
+		}
+		u.RawQuery = url.Values{"job": {id}, "tag": {asks}}.Encode()
 		out[i] = discovery.Posting{Source: Source, ExternalID: id, Company: company, Title: j.title,
 			Location: "Remote - Germany", Workplace: discovery.WorkplaceRemote, URL: u.String(),
 			Description: description(rand.New(rand.NewPCG(uint64(i), 1)), roles[1], company, false), //nolint:gosec // demo data

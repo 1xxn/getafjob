@@ -34,10 +34,10 @@ type rankingSet struct {
 // when the ranking gets better. Lower one only for a change that is right on its own, named in the PR (the larger
 // skill dictionary finds that d2 asks for MLOps the data profile lacks, which moves it from 2nd to 4th).
 const (
-	minNDCGModel     = 0.96
-	minPairsModel    = 0.93
-	minNDCGRules     = 0.915
-	minPairsRules    = 0.765
+	minNDCGModel     = 0.975
+	minPairsModel    = 0.945
+	minNDCGRules     = 0.918
+	minPairsRules    = 0.768
 	rankingModelDims = 256
 )
 

@@ -287,18 +287,21 @@ func formatDate(t time.Time, f browser.Field, _ question, language, as string) s
 			return t.Format(x.layout)
 		}
 	}
-	if language == "de" {
+	if language == "de" || germanDateRx.MatchString(f.Label) {
 		return t.Format("02.01.2006")
 	}
 	return as
 }
+
+// germanDateRx is a German question for a day, on a posting in another language too.
+var germanDateRx = regexp.MustCompile(`(?i)(eintritt|einstieg|start)s?(datum|termin)|fr[üu]e?hest|verf[üu]e?gbar|\bab wann\b|\bwann\b|\bbeginn\b|arbeitsbeginn`)
 
 var (
 	currentPayRx = regexp.MustCompile(`\b(current|currently|aktuell\w*|derzeit\w*|bisherig\w*|momentan\w*|present|previous|last|gegenwaertig\w*)\b`)
 	yearlyRx     = regexp.MustCompile(`\b(annual\w*|year\w*|per annum|annum|p a|jahr\w*|jaehrlich\w*|brutto ?jahr\w*|\w*jahres\w*|yearly)\b`)
 	otherPaceRx  = regexp.MustCompile(`\b(month\w*|monat\w*|\w*monats\w*|mensual|mensile|maand|hour\w*|stunden\w*|daily|day|tagessatz|week|weekly)\b`)
 	currencyRx   = regexp.MustCompile(`(?i)€|\beuros?\b|\beur\b`)
-	foreignRx    = regexp.MustCompile(`(?i)\$|£|\b(usd|gbp|chf|nzd|aud|cad|sek|nok|dkk|pln|huf|czk|ron|inr|sgd|dollars?|pounds?|franken|local currency|lokale\w* w[äa]hrung)\b`)
+	foreignRx    = regexp.MustCompile(`(?i)\$|£|\b(usd|gbp|chf|nzd|aud|cad|sek|nok|dkk|pln|huf|czk|ron|inr|sgd|zar|hkd|jpy|brl|mxn|ils|try|php|myr|thb|bgn|uah|aed|sar|egp|ngn|kes|pkr|cop|clp|ars|pen|cny|krw|dollars?|pounds?|franken|local currency|lokale\w* w[äa]hrung)\b`)
 	sayMoneyRx   = regexp.MustCompile(`(state|include|specify|mention|indicate|with|and|incl\w*|provide|angabe der|inkl\w*) (the |your |a |die )?(currency|waehrung)`)
 	chooseMoney  = regexp.MustCompile(`\b(select|choose|which|what|pick) (the |your |a |right )*currency\b|\bcurrency (for|of)\b`)
 	plainRx      = regexp.MustCompile(`\b(numbers? only|only numbers?|full numbers|digits only|nur zahlen|without (any )?(commas|letters|currency|symbols))\b`)

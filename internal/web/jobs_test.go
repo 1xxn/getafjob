@@ -65,19 +65,28 @@ func addJobs(t *testing.T, a *app, c matching.Criteria, postings ...discovery.Po
 var goCriteria = matching.Criteria{Titles: []string{"Go Developer"}, Locations: []string{"Berlin"}, Remote: true, Skills: []string{"Go", "PostgreSQL"}, YearsTotal: "5+",
 	Languages: []matching.Language{{Name: "English", Level: "C1"}}}
 
-// startAutopilot takes the signed-in user through the onboarding.
-func startAutopilot(t *testing.T, a *app, session, mode string) {
+// startAgent takes the signed-in user through the setup; mode is alone or each.
+func startAgent(t *testing.T, a *app, session, mode string) {
 	t.Helper()
 	for _, step := range []struct {
 		path, next string
 		form       url.Values
 	}{
-		{"/setup/check", "/setup/start", url.Values{"first_name": {"Max"}, "last_name": {"Mustermann"}, "email": {"max.mustermann@example.org"}, "titles": {"Go Developer"}, "locations": {"Berlin"}}},
-		{"/setup/start", "/", url.Values{"mode": {mode}, "daily_limit": {"5"}}},
+		{"/setup/found", "/setup/look", url.Values{"first_name": {"Max"}, "last_name": {"Mustermann"}, "city": {"Berlin"}}},
+		{"/setup/look", "/setup/pay", url.Values{"titles": {"Go Developer"}, "locations": {"Berlin"}}},
+		{"/setup/apply", "/", url.Values{"mode": {mode}, "daily_limit": {"5"}, "mandate": {"on"}}},
 	} {
 		if rec := a.do(http.MethodPost, step.path, step.form, session, nil); rec.Header().Get("Location") != step.next {
 			t.Fatalf("%s: %d %s", step.path, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+// saveFact stores one statement of the page about the user.
+func saveFact(t *testing.T, a *app, session, key string, form url.Values) {
+	t.Helper()
+	if rec := a.do(http.MethodPost, "/me/fact/"+key, form, session, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/me#fact-"+key {
+		t.Fatalf("%s: %d %s", key, rec.Code, rec.Body.String())
 	}
 }
 
@@ -92,7 +101,7 @@ func TestJobPages(t *testing.T) {
 	list := func(query string) string {
 		return a.do(http.MethodGet, "/jobs"+query, nil, session, nil).Body.String()
 	}
-	if body := list(""); !strings.Contains(body, `href="/autopilot"`) || strings.Contains(body, "data-job=") {
+	if body := list(""); !strings.Contains(body, `href="/me"`) || strings.Contains(body, "data-job=") {
 		t.Fatalf("empty list: %s", body)
 	}
 	_, ids := addJobs(t, a, goCriteria,
@@ -105,7 +114,7 @@ func TestJobPages(t *testing.T) {
 	rec := a.do(http.MethodGet, "/jobs", nil, session, nil)
 	checkNonces(t, rec)
 	body := rec.Body.String()
-	for _, want := range []string{`href="` + jobPath(goID) + `"`, "Senior Go Developer", "Apply by hand", `<option value="newest" selected`, "<time datetime="} {
+	for _, want := range []string{`href="` + jobPath(goID) + `"`, "Senior Go Developer", "Only by hand", `<option value="match" selected`, `action="` + jobPath(goID) + `/leave"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("list lacks %q", want)
 		}
@@ -116,9 +125,9 @@ func TestJobPages(t *testing.T) {
 	if rec := a.do(http.MethodGet, "/jobs?q="+strings.Repeat("%22", 300)+"&page=-4&workplace=x", nil, session, nil); rec.Code != http.StatusOK {
 		t.Fatalf("odd input: %d", rec.Code)
 	}
-	// The four filters, the search and the links the earlier list left in bookmarks.
-	for query, want := range map[string]string{"?remote=1": "Go Developer", "?workplace=remote": "Go Developer", "?new=1": "Go Developer Senior Go Developer", "?q=beispiel": "Senior Go Developer", "?q=postgresql": "Go Developer Senior Go Developer",
-		"?saved=1": "", "?decision=saved": "", "?q=nothing": ""} {
+	// The filters and the search.
+	for query, want := range map[string]string{"?remote=1": "Go Developer", "?new=1": "Go Developer Senior Go Developer", "?q=beispiel": "Senior Go Developer", "?q=postgresql": "Go Developer Senior Go Developer",
+		"?q=nothing": ""} {
 		body := list(query)
 		for _, title := range []string{"Go Developer", "Senior Go Developer"} {
 			if has := strings.Contains(body, `>`+title+`</a>`); has != slices.Contains(titlesIn(want), title) {
@@ -137,18 +146,18 @@ func TestJobPages(t *testing.T) {
 		t.Fatal("history restore got a fragment")
 	}
 
-	// One job in full: its page, the panel beside the list and the panel in the page say the same.
+	// One job in full.
 	page := a.do(http.MethodGet, jobPath(goID), nil, session, nil)
 	checkNonces(t, page)
-	for name, body := range map[string]string{"page": page.Body.String(), "panel": a.do(http.MethodGet, jobPath(goID)+"/panel", nil, session, nil).Body.String(),
-		"list with the job open": list("?job=" + strconv.FormatInt(goID, 10))} {
+	{
+		body := page.Body.String()
 		for _, want := range []string{`The title fits &#34;Go Developer&#34;.`, "&lt;b&gt;PostgreSQL", "The posting is in English, a language you work in.", `action="` + jobPath(goID) + `/apply"`, "Apply now"} {
 			if !strings.Contains(body, want) {
-				t.Errorf("%s lacks %q", name, want)
+				t.Errorf("the page lacks %q", want)
 			}
 		}
 		if strings.Contains(body, "match.reason.") {
-			t.Errorf("%s: untranslated reason", name)
+			t.Error("untranslated reason")
 		}
 	}
 	sales := a.do(http.MethodGet, jobPath(ids["Sales Manager"]), nil, session, nil).Body.String()
@@ -156,9 +165,13 @@ func TestJobPages(t *testing.T) {
 		t.Error("unsafe link rendered, or the reason that rules the job out is missing")
 	}
 	// A job on a portal is applied for by hand.
-	if body := a.do(http.MethodGet, jobPath(ids["Senior Go Developer"]), nil, session, nil).Body.String(); strings.Contains(body, "Apply now") ||
-		!strings.Contains(body, `href="https://www.stepstone.de/stellenangebote--1"`) || !strings.Contains(body, "/applied") {
-		t.Error("a job on a portal does not lead to its page")
+	portal := jobPath(ids["Senior Go Developer"])
+	if body := a.do(http.MethodGet, portal, nil, session, nil).Body.String(); strings.Contains(body, "Apply now") || !strings.Contains(body, `action="`+portal+`/hand"`) {
+		t.Error("a job on a portal does not offer the folder for doing it by hand")
+	}
+	kit := a.do(http.MethodPost, portal+"/hand", nil, session, nil).Header().Get("Location")
+	if body := a.do(http.MethodGet, kit, nil, session, nil).Body.String(); !strings.Contains(body, `href="https://www.stepstone.de/stellenangebote--1"`) || !strings.Contains(body, `action="`+portal+`/applied"`) {
+		t.Errorf("%s is no folder: %s", kit, body)
 	}
 	for _, path := range []string{"/jobs/0", "/jobs/abc", "/jobs/999999"} {
 		if rec := a.do(http.MethodGet, path, nil, session, nil); rec.Code != http.StatusNotFound {
@@ -177,35 +190,21 @@ func titlesIn(s string) (out []string) {
 	return out
 }
 
-// The list says when new jobs came after it was shown (ADR 0039).
-func TestJobsSince(t *testing.T) {
-	a := newApp(t)
-	session := signedIn(t, a)
-	_, ids := addJobs(t, a, goCriteria, discovery.Posting{ExternalID: "1", Company: "Acme GmbH", Title: "Go Developer", Location: "Berlin", Description: "Go and PostgreSQL."})
-	since := "/jobs/since?latest=" + strconv.FormatInt(ids["Go Developer"], 10)
-	if body := a.do(http.MethodGet, "/jobs", nil, session, nil).Body.String(); !strings.Contains(body, `hx-get="`+since+`"`) {
-		t.Fatal("the list does not ask for new jobs")
-	}
-	if body := a.do(http.MethodGet, since, nil, session, nil).Body.String(); strings.Contains(body, `href="/jobs"`) {
-		t.Fatalf("notice without new jobs: %s", body)
-	}
-	addJobs(t, a, goCriteria, discovery.Posting{ExternalID: "2", Company: "Acme GmbH", Title: "Senior Go Developer", Location: "Berlin", Description: "Go and PostgreSQL."})
-	if body := a.do(http.MethodGet, since, nil, session, nil).Body.String(); !strings.Contains(body, "Show 1 new job") || !strings.Contains(body, `href="/jobs"`) {
-		t.Fatalf("notice of a new job: %s", body)
-	}
-}
-
-// Saving, hiding and leaving out a company; the way back stays on this site.
+// Leaving out a job or a company, and taking it back; the way back stays on this site.
 func TestJobSteps(t *testing.T) {
 	a := newApp(t)
 	session := signedIn(t, a)
 	_, ids := addJobs(t, a, goCriteria,
 		discovery.Posting{ExternalID: "1", Company: "Acme GmbH", Title: "Go Developer", Location: "Berlin", Description: "Go and PostgreSQL."},
 		discovery.Posting{ExternalID: "2", Company: "Muster AG", Title: "Senior Go Developer", Location: "Berlin", Description: "Go and PostgreSQL."},
-		discovery.Posting{ExternalID: "3", Company: "Beispiel AG", Title: "Lead Go Developer", Location: "Berlin", Description: "Go and PostgreSQL."})
-	do := func(title, step, back, flash string) {
+		discovery.Posting{ExternalID: "3", Company: "Beispiel AG", Title: "Go Developer Cloud", Location: "Berlin", Description: "Go and PostgreSQL."})
+	do := func(title, step, back, flash string, more url.Values) {
 		t.Helper()
-		rec := a.do(http.MethodPost, jobPath(ids[title])+"/"+step, url.Values{"back": {back}}, session, nil)
+		form := url.Values{"back": {back}}
+		for k, v := range more {
+			form[k] = v
+		}
+		rec := a.do(http.MethodPost, jobPath(ids[title])+"/"+step, form, session, nil)
 		if rec.Code != http.StatusSeeOther || flashOf(rec) != flash {
 			t.Fatalf("%s: %d %q", step, rec.Code, flashOf(rec))
 		}
@@ -213,45 +212,36 @@ func TestJobSteps(t *testing.T) {
 			t.Errorf("%s leads to %q, want %q", step, rec.Header().Get("Location"), want)
 		}
 	}
-	shown := func(query string) (out []string) {
-		body := a.do(http.MethodGet, "/jobs"+query, nil, session, nil).Body.String()
-		for title := range ids {
-			if strings.Contains(body, ">"+title+"</a>") {
-				out = append(out, title)
-			}
-		}
-		slices.Sort(out)
-		return out
+	status := func(title string) string {
+		return a.do(http.MethodGet, jobPath(ids[title]), nil, session, nil).Body.String()
 	}
-	do("Go Developer", "save", "/jobs?sort=match", "flash.jobs.saved")
-	if got := shown("?saved=1"); !slices.Equal(got, []string{"Go Developer"}) {
-		t.Fatalf("saved = %v", got)
+	do("Senior Go Developer", "leave", "https://evil.example/", "flash.jobs.left", nil)
+	if body := status("Senior Go Developer"); !strings.Contains(body, "You did not want this job.") {
+		t.Fatal("the job is not left out")
 	}
-	do("Senior Go Developer", "hide", "https://evil.example/", "flash.jobs.hidden")
-	do("Lead Go Developer", "hide-company", "/jobs", "flash.jobs.company_hidden")
-	if got := shown(""); !slices.Equal(got, []string{"Go Developer"}) {
-		t.Fatalf("list = %v, want neither the hidden job nor the company", got)
+	do("Senior Go Developer", "leave", "/jobs", "flash.jobs.back", url.Values{"undo": {"1"}})
+	if body := status("Senior Go Developer"); !strings.Contains(body, "Planned") {
+		t.Fatal("the job does not come back")
 	}
-	// The company is among the wishes and can be taken back there.
-	if body := a.do(http.MethodGet, "/autopilot", nil, session, nil).Body.String(); !strings.Contains(body, "Beispiel AG") {
-		t.Fatal("the company is not listed on the autopilot page")
+	list := func() string { return a.do(http.MethodGet, "/jobs", nil, session, nil).Body.String() }
+	if !strings.Contains(list(), ">Go Developer Cloud</a>") {
+		t.Fatal("the job is not in the list")
 	}
-	if rec := a.do(http.MethodPost, "/autopilot", autopilotValues("exclude_companies", ""), session, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("autopilot: %d %s", rec.Code, rec.Body.String())
+	do("Go Developer Cloud", "hide-company", "/jobs", "flash.jobs.company_hidden", nil)
+	if strings.Contains(list(), ">Go Developer Cloud</a>") {
+		t.Fatal("a job of the company is still in the list")
 	}
-	if got := shown(""); !slices.Contains(got, "Lead Go Developer") {
-		t.Fatalf("list = %v after taking the company back", got)
+	// The company is among the statements and can be taken back there.
+	if body := a.do(http.MethodGet, "/me", nil, session, nil).Body.String(); !strings.Contains(body, "Beispiel AG") {
+		t.Fatal("the company is not on the page about the user")
 	}
-	if rec := a.do(http.MethodPost, "/jobs/0/save", nil, session, nil); rec.Code != http.StatusNotFound {
+	saveFact(t, a, session, "out", url.Values{"exclude_companies": {""}})
+	if !strings.Contains(list(), ">Go Developer Cloud</a>") {
+		t.Fatal("the company does not come back")
+	}
+	if rec := a.do(http.MethodPost, "/jobs/0/leave", nil, session, nil); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown job: %d", rec.Code)
 	}
-}
-
-// autopilotValues is a complete form of the autopilot page with one value changed.
-func autopilotValues(name, value string) url.Values {
-	f := url.Values{"mode": {"suggest"}, "daily_limit": {"5"}, "fit": {"good"}, "titles": {"Go Developer"}, "locations": {"Berlin"}, "remote": {"on"}}
-	f.Set(name, value)
-	return f
 }
 
 func TestJobByLink(t *testing.T) {
@@ -333,12 +323,15 @@ func TestJobByLink(t *testing.T) {
 		t.Errorf("first import flash = %q, want flash.import.new", got)
 	}
 
-	// Import job via HTMX: now the job is known and in the list.
-	htmxImport := a.do(http.MethodPost, "/jobs/import", url.Values{"url": {ts.URL + "/jobs/99"}}, session, map[string]string{"HX-Request": "true"})
-	if htmxImport.Code != http.StatusOK || htmxImport.Header().Get("HX-Location") == "" {
-		t.Fatalf("htmx job import failed: code %d, HX-Location %q", htmxImport.Code, htmxImport.Header().Get("HX-Location"))
+	// The second time the job is known; a link nobody can read says so next to the field.
+	again := a.do(http.MethodPost, "/jobs/import", url.Values{"url": {ts.URL + "/jobs/99"}}, session, nil)
+	if again.Code != http.StatusSeeOther {
+		t.Fatalf("second import: %d", again.Code)
 	}
-	if got := flashOf(htmxImport); got != "flash.import.known" {
+	if rec := a.do(http.MethodPost, "/jobs/import", url.Values{"url": {"no address"}}, session, nil); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "This is not a web address.") {
+		t.Errorf("a bad link: %d", rec.Code)
+	}
+	if got := flashOf(again); got != "flash.import.known" {
 		t.Errorf("second import flash = %q, want flash.import.known", got)
 	}
 	if c, err := discoverystore.New(a.pool).Coverage(t.Context(), time.Now().AddDate(0, 0, -90), 5); err != nil || c.Reports != 2 || c.New != 1 || c.Known != 1 {
@@ -363,7 +356,7 @@ func TestJobSkillsAndCV(t *testing.T) {
 		if rec := a.upload("cv", "cv-"+name+".pdf", []byte("%PDF-1.7\nCV of Max Mustermann "+name), session); rec.Code != http.StatusSeeOther {
 			t.Fatalf("upload %s: %d", name, rec.Code)
 		}
-		page := a.do(http.MethodGet, "/profile", nil, session, nil).Body.String()
+		page := a.do(http.MethodGet, "/me", nil, session, nil).Body.String()
 		for _, m := range regexp.MustCompile(`data-doc="([0-9a-f-]{36})"`).FindAllStringSubmatch(page, -1) {
 			if !slices.Contains(cvs, m[1]) {
 				cvs = append(cvs, m[1])
@@ -375,8 +368,9 @@ func TestJobSkillsAndCV(t *testing.T) {
 			t.Fatalf("variant %d: %d", i, rec.Code)
 		}
 	}
-	if rec := a.do(http.MethodPost, "/profile", url.Values{"version": {"0"}, "first_name": {"Max"}, "last_name": {"Mustermann"}, "skills": {"Go"}, "languages": {"English: C1"}}, session, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("profile: %d", rec.Code)
+	saveFact(t, a, session, "speak", url.Values{"language-0": {"English"}, "level-0": {"C1"}})
+	if rec := a.do(http.MethodPost, "/me/skills", url.Values{"new_skills": {"Go"}}, session, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("skills: %d", rec.Code)
 	}
 	c := goCriteria
 	c.Skills = []string{"Go"}
@@ -384,20 +378,20 @@ func TestJobSkillsAndCV(t *testing.T) {
 		Description: "We are seeking a Senior Go Developer. You will build distributed systems using Go, PostgreSQL, and Docker."})
 	path := jobPath(ids["Senior Go Developer"])
 	body := a.do(http.MethodGet, path, nil, session, nil).Body.String()
-	for _, want := range []string{`data-skill="PostgreSQL"`, `data-skill="Docker"`, "Backend CV", "Frontend CV", "fits best"} {
+	for _, want := range []string{`name="skill" value="PostgreSQL"`, `name="skill" value="Docker"`, "Backend CV", "Frontend CV", "fits this job best"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
 	hx := map[string]string{"HX-Request": "true"}
-	if rec := a.do(http.MethodPost, path+"/skills", url.Values{"skill": {"Docker"}}, session, hx); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `data-skill="Docker"`) ||
-		!strings.Contains(rec.Body.String(), `data-skill="PostgreSQL"`) {
+	if rec := a.do(http.MethodPost, path+"/skills", url.Values{"skill": {"Docker"}}, session, hx); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `name="skill" value="Docker"`) ||
+		!strings.Contains(rec.Body.String(), `name="skill" value="PostgreSQL"`) {
 		t.Fatalf("add skill %d: %s", rec.Code, rec.Body.String())
 	}
-	if body := a.do(http.MethodGet, "/profile", nil, session, nil).Body.String(); !strings.Contains(body, "Go\nDocker") {
+	if body := a.do(http.MethodGet, "/me", nil, session, nil).Body.String(); !strings.Contains(body, "Docker") {
 		t.Error("the skill is not in the profile")
 	}
-	if rec := a.do(http.MethodPost, path+"/cv", url.Values{"cv_id": {cvs[1]}}, session, hx); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Saved") {
+	if rec := a.do(http.MethodPost, path+"/cv", url.Values{"cv_id": {cvs[1]}}, session, hx); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "data-cv-pick") {
 		t.Fatalf("set cv %d: %s", rec.Code, rec.Body.String())
 	}
 	var stored *uuid.UUID
@@ -421,10 +415,8 @@ func TestJobSkillsAndCV(t *testing.T) {
 func TestApplyNow(t *testing.T) {
 	a := newApp(t)
 	ctx := t.Context()
-	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		if rec := a.do(method, "/jobs/1/apply", nil, "", nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
-			t.Fatalf("%s without session: %d %s", method, rec.Code, rec.Header().Get("Location"))
-		}
+	if rec := a.do(http.MethodPost, "/jobs/1/apply", nil, "", nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
+		t.Fatalf("without session: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
 	session := signedIn(t, a)
 	for _, path := range []string{"/jobs/0/apply", "/jobs/-1/apply", "/jobs/999999/apply"} {
@@ -437,10 +429,6 @@ func TestApplyNow(t *testing.T) {
 		discovery.Posting{Source: "arbeitnow", ExternalID: "2", Company: "Muster AG", Title: "Senior Go Developer", Location: "Berlin", URL: "https://example.org/2",
 			ApplyURL: "mailto:jobs@example.org", Description: "Go and PostgreSQL."})
 	path := jobPath(ids["Go Developer"])
-	// The earlier preview had this address.
-	if rec := a.do(http.MethodGet, path+"/apply", nil, session, nil); rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != path {
-		t.Errorf("old preview: %d %s", rec.Code, rec.Header().Get("Location"))
-	}
 	rec := a.do(http.MethodPost, path+"/apply", nil, session, nil)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path || flashOf(rec) != "flash.jobs.started" {
 		t.Fatalf("apply: %d %s %q", rec.Code, rec.Header().Get("Location"), flashOf(rec))

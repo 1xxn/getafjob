@@ -19,13 +19,11 @@ type (
 
 // Features are the optional features the operator switched on (ADR 0034); pages show nothing of the others.
 type Features struct {
-	Extension, HomeRunner, Ntfy, Mailbox, EasyApply bool
+	Extension, HomeRunner, Ntfy, Mailbox, EasyApply, Billing bool
 }
 
-// Connections reports whether Settings > Connections has anything to offer.
-func (f Features) Connections() bool {
-	return f.Extension || f.HomeRunner || f.Mailbox || f.EasyApply
-}
+// Connections reports whether the settings offer another way of sending than the server.
+func (f Features) Connections() bool { return f.Extension || f.HomeRunner || f.EasyApply }
 
 // Runners are the places applications can be sent from: the server, and the home runner and the extension when on.
 func (f Features) Runners() []string {
@@ -97,17 +95,10 @@ func T(ctx context.Context, key string, params ...any) string {
 type Page struct {
 	Title    string
 	UserName string // empty: signed out
-	// Passkeys loads the passkey script (pages with passkey buttons).
-	Passkeys bool
-	// Theme forces "light" or "dark"; empty follows the system setting.
+	// Theme forces "light" or "dark"; empty follows the reader's choice.
 	Theme string
-	// StyleGuide loads the style guide styles (development builds only).
-	StyleGuide bool
-	// Width WidthForm keeps the page in one column of form width; empty is the full page.
-	Width string
-	// Focus frames a task without the navigation: the brand and a way out (the setup).
-	Focus bool
+	// Slim keeps the page in one reading column.
+	Slim bool
+	// Focus frames a task without the navigation: the brand and this way out, which leads to FocusHref.
+	Focus, FocusHref string
 }
-
-// WidthForm is the width of forms, see Page.Width.
-const WidthForm = "form"

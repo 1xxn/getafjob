@@ -1,0 +1,8 @@
+{"language": "en", "kind": "Europass, dates left, title and company on one line",
+ "first_name": "Elena", "last_name": "Popescu", "email": "elena.popescu@example.com", "phone": "(+40) 215550134", "street": "Strada Exemplului 14", "postal_code": "400001", "city": "Cluj-Napoca", "country": "Romania", "birth_date": "1994-06-21", "nationality": "Romanian", "linkedin": "https://www.linkedin.com/in/elena-popescu",
+ "current_title": "Data Engineer",
+ "stations": [{"title": "Data Engineer", "company": "Napoca Analytics SRL", "location": "Cluj-Napoca, Romania", "start": "2022-03", "current": true, "bullets": ["Build and test pipelines in dbt and Snowflake for sales reporting", "Model data together with analysts of four countries"]},
+  {"title": "BI Developer", "company": "Carpatia Telecom", "location": "Bucharest, Romania", "start": "2018-08", "end": "2022-02", "bullets": ["Developed Power BI reports on SQL Server"]}],
+ "education": [{"degree": "Master of Science", "field": "Databases", "school": "Transylvania Institute of Informatics", "start": "2016-10", "end": "2018-06", "grade": "9.6"}, {"degree": "Bachelor of Science", "field": "Computer Science", "school": "Transylvania Institute of Informatics", "start": "2013-10", "end": "2016-06"}],
+ "skills": ["Python", "SQL", "dbt", "Snowflake", "Airflow", "Power BI", "SQL Server"],
+ "languages": [{"name": "Romanian", "level": "native"}, {"name": "English", "level": "C1"}, {"name": "French", "level": "A2"}], "certificates": []}

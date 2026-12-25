@@ -174,7 +174,7 @@ Have you used Docker?	Yes|No	Berlin	Yes	radio
 Have you used Cassandra?	Yes|No	Berlin	-	radio
 Have you worked with either AWS or Azure?	Yes|No	Berlin	Yes	radio
 Have you worked with both AWS and Azure?	Yes|No	Berlin	-	radio
-Do you have experience managing people?	Yes|No	Berlin	-	radio
+Do you have experience managing people?	Yes|No	Berlin	Yes	radio
 # --- consents
 I agree to the processing of my data as described in the privacy notice	I agree	Berlin	I agree	combobox
 I hereby declare that all statements are complete and truthful	I agree	Berlin	I agree	combobox
@@ -184,7 +184,7 @@ I confirm that I will not use AI tools during the interviews	Yes|No	Berlin	-	rad
 We may use AI to screen applications. A person decides.	Understood	Berlin	Understood	combobox
 May we contact you about other jobs?	Yes|No	Berlin	Yes	radio
 I would like to receive your newsletter	Yes|No	Berlin	-	radio
-I agree to receive text messages	Yes|No	Berlin	-	radio
+I agree to receive text messages	Yes|No	Berlin	No	radio
 I agree to be bound by the mutual arbitration agreement	I agree	Berlin	-	combobox
 # --- the common subjects in other languages
 Quand pouvez-vous commencer ?		Paris	*2027	text
@@ -332,7 +332,7 @@ How much notice do you have to give?		Berlin	3 months	text
 Notice you need to give your current employer	Less than a month|1-2 months|3 months or more	Berlin	3 months or more	radio
 Target salary (EUR, gross, yearly)		Berlin	75000	text
 What would you like to earn?		Berlin	75000*	text
-What is your current compensation?		Berlin	-	text
+What is your current compensation?		Berlin	Not stated. I expect*	text
 Hourly rate		Berlin	-	text
 What brought you to our job ad?	Job board|LinkedIn|A friend|Other	Berlin	LinkedIn	radio
 Which platform did you use to find us?	Indeed|LinkedIn|StepStone	Berlin	LinkedIn	radio
@@ -464,7 +464,7 @@ Can you start on 1 May 2027?	Yes|No	Berlin	Yes	radio
 Can you start on 1 February 2027?	Yes|No	Berlin	No	radio
 Can you start immediately?	Yes|No	Berlin	No	radio
 Our budget for this role is 70,000 EUR. Does this fit your expectations?	Yes|No	Berlin	-	radio
-Minimum acceptable salary		Berlin	-	text
+Minimum acceptable salary		Berlin	75000*	text
 Salary expectations per month (gross, EUR)		Berlin	6250	text
 Expected salary range	50-60k|60-70k|70-80k|80k+	Berlin	70-80k	radio
 Is your salary expectation negotiable?	Yes|No	Berlin	-	radio
@@ -480,12 +480,12 @@ Year you completed your highest degree		Berlin	2018	text
 Do you have at least three years of professional experience?	Yes|No	Berlin	Yes	radio
 Do you have at least three years of professional experience with Rust?	Yes|No	Berlin	-	radio
 Do you have at least three years of professional experience with Go?	Yes|No	Berlin	Yes	radio
-Rate your Go skills from 1 to 5	1|2|3|4|5	Berlin	-	radio
+Rate your Go skills from 1 to 5	1|2|3|4|5	Berlin	4	radio
 Have you used Terraform in production?	Yes|No	Berlin	-	radio
 Which databases have you worked with?	PostgreSQL|MySQL|MongoDB|None	Berlin	PostgreSQL	checkbox_group
 Which cloud providers have you used?	AWS|Azure|GCP|None of these	Berlin	AWS	checkbox_group
 Do you have experience in the automotive industry?	Yes|No	Berlin	-	radio
-Have you managed a team before?	Yes|No	Berlin	-	radio
+Have you managed a team before?	Yes|No	Berlin	Yes	radio
 Consent to processing of personal data	I consent|I do not consent	Berlin	I consent	radio
 I confirm that I have read the applicant privacy statement.	Confirm	Berlin	Confirm	combobox
 Permission to keep my data for 12 months for other vacancies	Yes|No	Berlin	Yes	radio
@@ -675,7 +675,7 @@ Which of the following best describes your current employment situation?	Employe
 I certify that the information contained in this application is true and complete, and I understand that any misrepresentation may be grounds for rejection.	I agree	Berlin	I agree	combobox
 By clicking "Submit", I consent to the processing of my personal data for the purpose of this application.	I consent	Berlin	I consent	combobox
 Do you consent to us keeping your application on file for 6 months so that we can contact you about other roles?	Yes|No	Berlin	Yes	radio
-I consent to receive recruiting text messages at the number I provided	Yes|No	Berlin	-	radio
+I consent to receive recruiting text messages at the number I provided	Yes|No	Berlin	No	radio
 Please confirm that you have read our Candidate AI Policy and will follow it.	Confirm	Berlin	-	combobox
 We are an equal opportunity employer. Please read our statement.	Acknowledge	Berlin	Acknowledge	combobox
 Do you identify as a person with a disability?	Yes|No|I prefer not to answer	Berlin	I prefer not to answer	radio
@@ -694,7 +694,7 @@ Do you smoke?	Yes|No	Berlin	-	radio
 What is your T-shirt size?	S|M|L	Berlin	-	radio
 Please describe your experience with distributed systems.		Berlin	-	text
 Have you read our values page?	Yes|No	Berlin	-	radio
-Are you a citizen, resident or national of a sanctioned country?	Yes|No	Berlin	-	radio
+Are you a citizen, resident or national of a sanctioned country?	Yes|No	Berlin	No	radio
 Do you hold a Top Secret clearance?	Yes|No	Berlin	No	radio
 Are you able to obtain a government security clearance?	Yes|No	Berlin	-	radio
 Do you currently own your own business or hold directorships?	Yes|No	Berlin	-	radio
@@ -1069,7 +1069,7 @@ Are you currently in another interview process?	Yes|No	Berlin	-	radio
 Do you have other job offers?	Yes|No	Berlin	-	radio
 Have you resigned from your current job?	Yes|No	Berlin	-	radio
 Do you get along with your current manager?	Yes|No	Berlin	-	radio
-What is your current total compensation including bonus?		Berlin	-	text
+What is your current total compensation including bonus?		Berlin	Not stated. I expect*	text
 Did your salary increase in the last two years?	Yes|No	Berlin	-	radio
 Would a lower base with a higher bonus work for you?	Yes|No	Berlin	-	radio
 Are you okay with being paid in crypto?	Yes|No	Remote	-	radio

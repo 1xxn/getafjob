@@ -1,0 +1,10 @@
+{"held_out": true, "language": "de", "kind": "plain letter style: address on the right, date with a colon, company in brackets, dashes as bullets",
+ "first_name": "Björn", "last_name": "Østergaard", "email": "bjoern.oe@example.org", "phone": "0481-0406931", "street": "Deichstr. 22", "postal_code": "25746", "city": "Heide", "birth_date": "1979-09-03",
+ "current_title": "Softwareentwickler C#/.NET",
+ "stations": [
+  {"title": "Softwareentwickler C#/.NET", "company": "Westküste Software GmbH & Co. KG", "location": "Heide", "start": "2018-04", "current": true, "bullets": ["Weiterentwicklung einer Warenwirtschaft in C# und WPF", "Datenbankentwicklung mit SQL Server"]},
+  {"title": "Anwendungsentwickler", "company": "Eiderstedt Datentechnik", "location": "Tönning", "start": "2009-03", "end": "2018-03", "bullets": ["Schnittstellen zu DATEV und SAP", "Betreuung der Auszubildenden"]},
+  {"title": "IT-Techniker", "company": "Computerladen Husum", "start": "2005-08", "end": "2009-02", "bullets": ["Reparatur und Beratung"]}],
+ "education": [{"degree": "Ausbildung", "field": "Fachinformatiker für Anwendungsentwicklung", "school": "Eiderstedt Datentechnik", "start": "2002-08", "end": "2005-07"}, {"degree": "Fachabitur", "school": "Berufliche Schule Husum", "end": "1999"}],
+ "skills": ["C#", ".NET", "WPF", "SQL Server", "Entity Framework", "Git", "Azure DevOps", "SAP"], "optional_skills": ["DATEV"],
+ "languages": [{"name": "Englisch", "level": "B2"}, {"name": "Dänisch", "level": "native"}], "certificates": []}

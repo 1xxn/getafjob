@@ -1,0 +1,9 @@
+{"held_out": true, "language": "en", "kind": "side bar right, unusual headings, title, company, date on lines of their own",
+ "first_name": "Chiara", "last_name": "Lombardi", "email": "chiara@lombardi.example.com", "phone": "+45 20 40 69 11", "city": "Copenhagen", "country": "Denmark", "website": "https://lombardi.example.com", "current_title": "UX Engineer",
+ "stations": [
+  {"title": "UX Engineer", "company": "Fjord Banking Group", "location": "Copenhagen", "start": "2021", "current": true, "bullets": ["Own the design system, used in eleven products", "Bridge the gap between Figma and React, with tokens generated from one source and checked on every commit"]},
+  {"title": "Frontend Developer", "company": "Nordlys Travel ApS", "location": "Aarhus", "start": "2018", "end": "2021", "bullets": ["Rebuilt the booking flow with Vue and TypeScript", "Raised the accessibility score from 61 to 98"]},
+  {"title": "Web Designer", "company": "Studio Bianchi", "location": "Milan", "start": "2015", "end": "2018", "bullets": ["Designed and coded sites for museums"]}],
+ "education": [{"degree": "MA", "field": "Interaction Design", "school": "Politecnico della Brianza", "start": "2013", "end": "2015"}],
+ "skills": ["Figma", "Sketch", "Framer", "React", "Vue", "TypeScript", "Sass", "Storybook", "Playwright"], "optional_skills": ["Design System", "Design Systems"],
+ "languages": [{"name": "Italian", "level": "native"}, {"name": "English", "level": "C2"}, {"name": "Danish", "level": "B1"}], "certificates": []}

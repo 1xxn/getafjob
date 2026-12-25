@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/1xxn/getafjob/internal/application"
-	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
 
 // stopReasons covers every reason the runner and the service write, with the status and the sentence it leads to.
@@ -26,18 +25,18 @@ var stopReasons = []struct{ reason, key, why string }{
 	{application.ParkedForMaintenance, "unfinished", "There was a technical problem."},
 	{"submit had no effect after one retry", "unfinished", "The form did not accept the application."},
 	{"the form rejected the submit: [email]", "unfinished", "The form did not accept the application."},
-	{"next page: no button", "unfinished", "The form could not be filled in to the end."},
-	{application.ErrExcluded.Error(), "left_out", "Your wishes leave this job out."},
-	{application.ErrDuplicate.Error(), "left_out", "You already applied for the same job through another site."},
-	{application.ErrCompanyWindow.Error(), "left_out", "You already sent two applications to this company in the last 30 days."},
-	{"external: apply by email to jobs@example.org", "by_hand", "This job takes applications by mail."},
-	{"external: the posting has no application form", "by_hand", "This job has no form that can be filled in from here."},
+	{"next page: no button", "unfinished", "I could not fill in the form to the end."},
+	{application.ErrExcluded.Error(), "left_out", "You do not want jobs like this."},
+	{application.ErrDuplicate.Error(), "left_out", "I already applied for the same job through another site."},
+	{application.ErrCompanyWindow.Error(), "left_out", "This company got two applications from you in the last 30 days."},
+	{"external: apply by email to jobs@example.org", "by_hand", "This company takes applications by mail."},
+	{"external: the posting has no application form", "by_hand", "This site only lets people in."},
 }
 
 func TestStopsInWords(t *testing.T) {
 	for _, c := range stopReasons {
 		s := stand{State: application.Parked, Reason: c.reason}
-		if _, key, _ := s.status(); key != c.key || s.why(t.Context()) != c.why {
+		if _, key := s.status(); key != c.key || s.why(t.Context()) != c.why {
 			t.Errorf("%q: %s %q, want %s %q", c.reason, key, s.why(t.Context()), c.key, c.why)
 		}
 		if w := s.words(t.Context()); strings.HasPrefix(w, "apps.") {
@@ -46,7 +45,7 @@ func TestStopsInWords(t *testing.T) {
 	}
 }
 
-// The badge counts an application exactly when its phase is "Needs you" (#661).
+// The badge counts an application exactly when it is in the part "your turn" (#661).
 func TestBadgeCountsWhatNeedsYou(t *testing.T) {
 	soon := time.Now().Add(time.Hour)
 	var all []stand
@@ -55,16 +54,15 @@ func TestBadgeCountsWhatNeedsYou(t *testing.T) {
 			stand{State: application.Failed, Reason: c.reason})
 	}
 	for _, st := range []application.State{application.NeedsInput, application.SubmitUnknown, application.Failed, application.Running, application.Submitting,
-		application.Queued, application.Submitted, application.Offer, application.Skipped} {
+		application.Queued, application.Submitted, application.Skipped, application.Interview, application.Offer} {
 		all = append(all, stand{State: st})
 	}
 	all = append(all, stand{State: application.Parked, Reason: "waiting for your approval", Review: true}, stand{State: application.NeedsInput, Review: true})
 	for _, s := range all {
 		var c application.NavCounts
 		c.Count(s.State, s.Review, s.Reason, s.RetryAt != nil)
-		phase, _, tone := s.status()
-		if counted := c.NeedsYou() == 1; counted != (phase == phaseNeeds) || counted != (tone == ui.Warning) {
-			t.Errorf("%+v: counted %v, phase %s, tone %s", s, counted, phase, tone)
+		if group, _ := s.status(); (c.NeedsYou() == 1) != (group == groupYou) {
+			t.Errorf("%+v: counted %d, part %s", s, c.NeedsYou(), group)
 		}
 	}
 }
@@ -73,8 +71,8 @@ func TestBadgeCountsWhatNeedsYou(t *testing.T) {
 func TestRetryInWords(t *testing.T) {
 	at := time.Now().UTC().Add(time.Minute)
 	s := stand{State: application.Parked, Reason: application.RunnerLost, RetryAt: &at}
-	if phase, key, _ := s.status(); phase != phaseWorking || key != "retry" || !strings.Contains(s.words(t.Context()), at.Format("15:04")) {
-		t.Errorf("%s %s %q", phase, key, s.words(t.Context()))
+	if group, key := s.status(); group != groupWork || key != "retry" || !strings.Contains(s.words(t.Context()), at.Format("15:04")) {
+		t.Errorf("%s %s %q", group, key, s.words(t.Context()))
 	}
 }
 
@@ -92,24 +90,30 @@ func TestMovesFollowTheStateMachine(t *testing.T) {
 		}
 	}
 	for _, m := range moves {
-		if w := T(t.Context(), "apps.move."+m.Key); strings.HasPrefix(w, "apps.") {
+		if w := T(t.Context(), "app.move."+m.Key); strings.HasPrefix(w, "app.") {
 			t.Errorf("no words for the move %s", m.Key)
 		}
 	}
 }
 
-// Every phase and every state in the history has words.
-func TestPhasesAndHistoryHaveWords(t *testing.T) {
-	keys := []string{"apps.phase.all"}
-	for _, p := range phases {
-		keys = append(keys, "apps.phase."+p)
+// Every part of the list, every status with its page and every state in the history has words.
+func TestStatusAndHistoryHaveWords(t *testing.T) {
+	var keys []string
+	for _, g := range groups {
+		keys = append(keys, "apps.group."+g)
+	}
+	for _, c := range stopReasons {
+		keys = append(keys, "app.head."+c.key, "app.next."+c.key, "app.text."+c.key)
 	}
 	for _, st := range []application.State{application.Matched, application.Queued, application.Running, application.NeedsInput, application.Submitting, application.Submitted,
 		application.Confirmed, application.Interview, application.Rejected, application.Offer, application.Withdrawn, application.Skipped, application.Parked,
 		application.Failed, application.SubmitUnknown} {
-		keys = append(keys, "apps.history."+string(st))
-		if _, key, _ := (stand{State: st}).status(); key != "" {
-			keys = append(keys, "apps.is."+key, "apps.now."+key)
+		keys = append(keys, "app.history."+string(st))
+		if _, key := (stand{State: st}).status(); key != "" {
+			if w := (stand{State: st}).words(t.Context()); strings.HasPrefix(w, "apps.") {
+				t.Errorf("no words for %s", st)
+			}
+			keys = append(keys, "app.head."+key, "app.next."+key)
 		}
 	}
 	for _, k := range slices.Compact(keys) {

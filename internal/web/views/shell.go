@@ -7,10 +7,23 @@ import (
 	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
 
-// NavCounts are the numbers next to navigation items.
-type NavCounts struct {
-	NeedsYou int // everything that waits for the user
-	Running  int
+// RunState is what the agent does right now, in the top bar.
+type RunState struct {
+	Mode            string // on, paused or off
+	Sent, Limit     int    // today
+	Month, PerMonth int    // the plan's applications; PerMonth 0: no limit
+}
+
+// Done reports that nothing more goes out today, Used that the plan's applications are used up.
+func (r RunState) Done() bool { return r.Limit > 0 && r.Sent >= r.Limit }
+
+// Used reports that the plan's applications are used up.
+func (r RunState) Used() bool { return r.PerMonth > 0 && r.Month >= r.PerMonth }
+
+// NavState are the numbers of the frame: what waits for the user, and what the agent does.
+type NavState struct {
+	NeedsYou int
+	Run      RunState
 }
 
 // Shell is what the app frame needs besides the page: who is signed in, the theme, the current path and the
@@ -18,11 +31,11 @@ type NavCounts struct {
 type Shell struct {
 	UserName string
 	Admin    bool
-	Theme    string            // light, dark or empty (system)
-	Path     string            // current path, for the active navigation item
-	Back     string            // current path and query, where the theme and language forms return to
-	Flash    string            // catalog key of a one-time message, shown as a toast
-	Counts   func() *NavCounts // nil or returning nil: no counters
+	Theme    string           // light, dark or empty (system)
+	Path     string           // current path, for the active navigation item
+	Back     string           // current path and query, where the forms of the frame return to
+	Flash    string           // catalog key of a one-time message, shown as a toast
+	Nav      func() *NavState // nil or returning nil: no numbers
 	// Maintenance shows admins the banner that the instance is in maintenance, with the button to end it.
 	Maintenance bool
 }
@@ -43,21 +56,26 @@ func ShellFrom(ctx context.Context) Shell {
 type navItem struct {
 	Key  string // catalog key of the label
 	Href string
-	Icon string
+	Icon string   // on phones
+	Also []string // paths that belong to the place
 }
 
-// navItems are the five pages of the product; everything else is reached from them or from the user menu.
+// navItems are the three places of the product; everything else is reached from them or from the menu.
 var navItems = []navItem{
-	{Key: "nav.today", Href: "/", Icon: "home"},
-	{Key: "nav.jobs", Href: "/jobs", Icon: "briefcase"},
-	{Key: "nav.applications", Href: "/applications", Icon: "send"},
-	{Key: "nav.profile", Href: "/profile", Icon: "user"},
-	{Key: "nav.autopilot", Href: "/autopilot", Icon: "compass"},
+	{Key: "nav.agent", Href: "/", Icon: "play", Also: []string{"/jobs", "/report"}},
+	{Key: "nav.applications", Href: "/applications", Icon: "send", Also: []string{"/round"}},
+	{Key: "nav.me", Href: "/me", Icon: "user"},
 }
 
 // active reports whether the navigation item is the current page or one of its sub pages.
 func (n navItem) active(path string) bool {
-	return path == n.Href || n.Href != "/" && strings.HasPrefix(path, n.Href+"/")
+	under := func(p string) bool { return path == p || p != "/" && strings.HasPrefix(path, p+"/") }
+	for _, p := range n.Also {
+		if under(p) {
+			return true
+		}
+	}
+	return under(n.Href)
 }
 
 // layoutTheme is the page's forced theme, else the reader's choice.
@@ -68,21 +86,12 @@ func layoutTheme(ctx context.Context, p Page) string {
 	return ShellFrom(ctx).Theme
 }
 
-func themeIcon(t string) string {
-	switch t {
-	case "light":
-		return "sun"
-	case "dark":
-		return "moon"
+// ParseTheme accepts the manual theme values; anything else means "follow the system".
+func ParseTheme(s string) string {
+	if s == "light" || s == "dark" {
+		return s
 	}
-	return "monitor"
-}
-
-func themeLabel(t string) string {
-	if t == "" {
-		return "nav.theme.system"
-	}
-	return "nav.theme." + t
+	return ""
 }
 
 func boolAttr(b bool) string {
@@ -110,4 +119,19 @@ func flashTone(key string) ui.Tone {
 		return ui.Warning
 	}
 	return ui.Success
+}
+
+// runLabel is the running state in words, short on phones.
+func runLabel(ctx context.Context, r RunState, short bool) string {
+	key := "run." + r.Mode
+	switch {
+	case r.Mode == "on" && r.Used():
+		key = "run.used"
+	case r.Mode == "on" && r.Done():
+		key = "run.done"
+	}
+	if short {
+		key += ".short"
+	}
+	return T(ctx, key, "sent", r.Sent, "limit", r.Limit)
 }

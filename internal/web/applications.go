@@ -17,9 +17,9 @@ import (
 	"github.com/1xxn/getafjob/internal/application"
 	runnerv1 "github.com/1xxn/getafjob/internal/gen/proto/runner/v1"
 	"github.com/1xxn/getafjob/internal/identity"
+	"github.com/1xxn/getafjob/internal/matching"
 	"github.com/1xxn/getafjob/internal/platform/applymode"
 	"github.com/1xxn/getafjob/internal/platform/blob"
-	"github.com/1xxn/getafjob/internal/tracking"
 	"github.com/1xxn/getafjob/internal/web/views"
 )
 
@@ -33,24 +33,26 @@ type FoundAnswers interface {
 	List(ctx context.Context, userID, appID uuid.UUID) ([]answers.Resolution, error)
 }
 
-// appsPageSize bounds one page of the application list.
+// The list shows the first rows of each part, and one part in full on its own address.
 const appsPageSize = 50
 
+var groupShown = map[string]int{groupYou: 30, groupTalk: 10, groupHand: 5, groupWork: 5, groupWaiting: 10, groupOver: 5}
+
 // oldPhases are the filters of the earlier list.
-var oldPhases = map[string]string{"planned": phaseWorking, "in_progress": phaseWorking}
+var oldPhases = map[string]string{"needs_you": groupYou, "sent": groupWaiting, "interview": groupYou, "offer": groupYou, "unfinished": groupHand, "closed": groupOver}
 
 type appsQuery struct {
-	Query, Phase string
+	Query, Group string
 	Page         int
 }
 
 func parseAppsQuery(v url.Values) appsQuery {
-	q := appsQuery{Query: strings.TrimSpace(v.Get("q")), Phase: cmp.Or(oldPhases[v.Get("phase")], v.Get("phase"))}
+	q := appsQuery{Query: strings.TrimSpace(v.Get("q")), Group: cmp.Or(v.Get("group"), oldPhases[v.Get("phase")])}
 	if len(q.Query) > 200 {
-		q.Query = q.Query[:200]
+		q.Query = strings.ToValidUTF8(q.Query[:200], "")
 	}
-	if !slices.Contains(phases, q.Phase) {
-		q.Phase = ""
+	if !slices.Contains(groups, q.Group) {
+		q.Group = ""
 	}
 	if n, err := strconv.Atoi(v.Get("page")); err == nil && n > 1 && n <= 1000 {
 		q.Page = n
@@ -63,8 +65,8 @@ func (q appsQuery) url() string {
 	if q.Query != "" {
 		v.Set("q", q.Query)
 	}
-	if q.Phase != "" {
-		v.Set("phase", q.Phase)
+	if q.Group != "" {
+		v.Set("group", q.Group)
 	}
 	if q.Page > 1 {
 		v.Set("page", strconv.Itoa(q.Page))
@@ -75,100 +77,178 @@ func (q appsQuery) url() string {
 	return "/applications?" + v.Encode()
 }
 
-// applicationsPage lists all applications by phase, what needs the user first.
+// applicationsPage lists all applications: what waits for the user, what the company has and what is over.
 func (s *Server) applicationsPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	s.renderApplications(w, r, u, http.StatusOK, "")
+}
+
+func (s *Server) renderApplications(w http.ResponseWriter, r *http.Request, u *identity.User, status int, problem string) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
 	q := parseAppsQuery(r.URL.Query())
-	d := views.AppsData{Name: u.DisplayName, Query: q.Query, Phase: q.Phase, Self: q.url()}
+	d := views.AppsData{Name: u.DisplayName, Query: q.Query, Group: q.Group, Self: q.url(), CanAdd: s.Discovery != nil && s.Apps != nil, AddError: problem}
 	if s.Apps != nil {
-		apps, _, err := s.appRows(r.Context(), u)
+		apps, _, err := s.Apps.List(r.Context(), u.ID)
+		if err == nil {
+			d.Mails, err = s.openMails(r.Context(), u, apps)
+		}
 		if err != nil {
 			s.failed(w, r, u, err)
 			return
 		}
-		listApps(&d, q, apps)
+		rows, err := s.appRows(r.Context(), u)
+		if err != nil {
+			s.failed(w, r, u, err)
+			return
+		}
+		if s.Foresight != nil && len(rows) > 0 {
+			rows = append(rows, s.handRows(r.Context(), u)...)
+		}
+		listApps(&d, q, rows)
+		d.Headline, d.Lead = appsHeadline(r.Context(), rows, len(d.Mails))
 	}
 	if partial(r) {
-		s.render(w, r, http.StatusOK, views.AppsList(d))
+		s.render(w, r, status, views.AppsList(d))
 		return
 	}
-	s.render(w, r, http.StatusOK, views.AppsPage(d))
+	s.render(w, r, status, views.AppsPage(d))
 }
 
-// appRows are the user's applications as list rows, and the jobs they only saved.
-func (s *Server) appRows(ctx context.Context, u *identity.User) (rows []views.AppRow, saved []int64, err error) {
+// handShown is how many jobs that only people may apply to are proposed.
+const handShown = 3
+
+// handRows are very good fits whose site only lets people in; the page of the job makes everything ready to copy.
+func (s *Server) handRows(ctx context.Context, u *identity.User) []listedApp {
+	list, err := s.Foresight.ByHand(ctx, u.ID, handShown)
+	if err != nil {
+		s.Logger.WarnContext(ctx, "jobs to apply to by hand", "err", err)
+		return nil
+	}
+	var out []listedApp
+	for _, c := range list {
+		out = append(out, listedApp{Group: groupHand, AppRow: views.AppRow{JobID: c.JobID, Title: c.Title, Company: c.Company, Key: "by_hand", Text: T(ctx, "apps.hand_fit"),
+			Href: "/jobs/" + strconv.FormatInt(c.JobID, 10)}})
+	}
+	return out
+}
+
+// listedApp is an application with its place in the list.
+type listedApp struct {
+	views.AppRow
+	Group string
+	State application.State
+	Order int // of planned ones
+}
+
+// appRows are the user's applications as list rows; jobs they only saved are left out.
+func (s *Server) appRows(ctx context.Context, u *identity.User) ([]listedApp, error) {
 	apps, reasons, err := s.Apps.List(ctx, u.ID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	queue, err := s.Apps.QueueItems(ctx, u.ID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	order, held := map[uuid.UUID]int{}, map[uuid.UUID]bool{}
 	for i, x := range queue {
 		order[x.ID], held[x.ID] = i, x.Paused
 	}
+	var rows []listedApp
 	for _, a := range apps {
-		st := stand{State: a.State, Reason: reasons[a.ID], RetryAt: a.RetryAt, Paused: held[a.ID],
-			Review: a.ApprovalAskedAt != nil && a.ApprovedAt == nil && (a.State == application.NeedsInput || a.State == application.Parked)}
-		phase, key, tone := st.status()
-		if phase == "" {
-			saved = append(saved, a.JobID)
+		st := standOf(a, reasons[a.ID], held[a.ID])
+		group, key := st.status()
+		if group == "" {
 			continue
 		}
-		rows = append(rows, views.AppRow{ID: a.ID.String(), JobID: a.JobID, Title: a.Title, Company: a.Company, Phase: phase, Status: st.words(ctx), Tone: tone,
-			Live: key == "running" || key == "submitting", Order: order[a.ID], Planned: a.State == application.Queued, Held: key == "held",
-			Moves: movesFrom(a.State), Updated: a.UpdatedAt})
+		rows = append(rows, listedApp{Group: group, State: a.State, Order: order[a.ID], AppRow: views.AppRow{ID: a.ID.String(), JobID: a.JobID, Title: a.Title, Company: a.Company,
+			Key: key, Text: st.words(ctx), Good: a.State == application.Interview || a.State == application.Offer, At: a.UpdatedAt}})
 	}
-	return rows, saved, nil
+	return rows, nil
 }
 
-// listApps filters by search and phase, counts the phases after the search and cuts one page.
-func listApps(d *views.AppsData, q appsQuery, apps []views.AppRow) {
+// appsHeadline counts what matters in one sentence; mails wait for a word as well.
+func appsHeadline(ctx context.Context, rows []listedApp, mails int) (title, lead string) {
+	var sent, invited, declined int
+	you := mails
+	for _, a := range rows {
+		if a.State.Sent() {
+			sent++
+		}
+		switch a.State {
+		case application.Interview, application.Offer:
+			invited++
+		case application.Rejected:
+			declined++
+		default:
+		}
+		if a.Group == groupYou {
+			you++
+		}
+	}
+	switch {
+	case sent == 0:
+		title = T(ctx, "apps.head.none")
+	case invited == 0 && declined == 0:
+		title = T(ctx, "apps.head.sent", "n", sent)
+	default:
+		title = T(ctx, "apps.head.all", "n", sent, "invited", invited, "declined", declined)
+	}
+	if you > 0 {
+		return title, T(ctx, "apps.lead.you", "n", you)
+	}
+	return title, T(ctx, "apps.lead.none")
+}
+
+// listApps filters by search and puts the rows into their parts; planned ones show only when they are searched for.
+func listApps(d *views.AppsData, q appsQuery, apps []listedApp) {
 	d.Any = len(apps) > 0
 	needle := strings.ToLower(q.Query)
-	counts, all := map[string]int{}, 0
-	var rows []views.AppRow
+	parts := map[string][]listedApp{}
 	for _, a := range apps {
 		if needle != "" && !strings.Contains(strings.ToLower(a.Title+" "+a.Company), needle) {
 			continue
 		}
-		all++
-		counts[a.Phase]++
-		if q.Phase == "" || q.Phase == a.Phase {
-			rows = append(rows, a)
+		if a.State == application.Queued && needle == "" && q.Group != groupWork {
+			d.Planned++
+			continue
 		}
+		parts[a.Group] = append(parts[a.Group], a)
 	}
-	// What needs the user comes first, then the newest change; planned ones in the order they start.
-	slices.SortStableFunc(rows, func(x, y views.AppRow) int {
-		if q.Phase == "" && (x.Phase == phaseNeeds) != (y.Phase == phaseNeeds) {
-			return map[bool]int{true: -1, false: 1}[x.Phase == phaseNeeds]
+	for _, g := range groups {
+		rows := parts[g]
+		planned := g == groupWork && d.Planned > 0 // these have a line of their own there
+		if len(rows) == 0 && !planned || q.Group != "" && q.Group != g {
+			continue
 		}
-		if x.Planned && y.Planned {
-			return cmp.Compare(x.Order, y.Order)
+		// The newest change first; planned ones in the order they start.
+		slices.SortStableFunc(rows, func(x, y listedApp) int {
+			if x.State == application.Queued && y.State == application.Queued {
+				return cmp.Compare(x.Order, y.Order)
+			}
+			return y.At.Compare(x.At)
+		})
+		part := views.AppGroup{Key: g, Count: len(rows)}
+		start, end := 0, min(len(rows), groupShown[g])
+		if q.Group == g {
+			page := max(q.Page, 1)
+			start = min((page-1)*appsPageSize, len(rows))
+			end = min(start+appsPageSize, len(rows))
+			if page > 1 {
+				d.Prev = appsQuery{Query: q.Query, Group: g, Page: page - 1}.url()
+			}
+			if end < len(rows) {
+				d.Next = appsQuery{Query: q.Query, Group: g, Page: page + 1}.url()
+			}
+		} else if end < len(rows) {
+			part.All = appsQuery{Query: q.Query, Group: g}.url()
 		}
-		return y.Updated.Compare(x.Updated)
-	})
-	d.Phases = append(d.Phases, views.AppPhase{Href: appsQuery{Query: q.Query}.url(), Count: all, Active: q.Phase == ""})
-	for _, p := range phases {
-		if p == phaseUnfinished && counts[p] == 0 && q.Phase != p {
-			continue // shown only when something could not be completed
+		for _, a := range rows[start:end] {
+			part.Rows = append(part.Rows, a.AppRow)
 		}
-		d.Phases = append(d.Phases, views.AppPhase{Key: p, Href: appsQuery{Query: q.Query, Phase: p}.url(), Count: counts[p], Active: p == q.Phase})
-	}
-	page := max(q.Page, 1)
-	start := min((page-1)*appsPageSize, len(rows))
-	end := min(start+appsPageSize, len(rows))
-	d.Rows = rows[start:end]
-	if page > 1 {
-		d.PrevURL = appsQuery{Query: q.Query, Phase: q.Phase, Page: page - 1}.url()
-	}
-	if end < len(rows) {
-		d.NextURL = appsQuery{Query: q.Query, Phase: q.Phase, Page: page + 1}.url()
+		d.Groups = append(d.Groups, part)
 	}
 }
 
@@ -222,60 +302,150 @@ func (s *Server) appDetail(ctx context.Context, u *identity.User, id uuid.UUID) 
 	if err != nil {
 		return views.AppDetail{}, err
 	}
+	d := views.AppDetail{Name: u.DisplayName, ID: id.String(), JobID: app.JobID, State: string(app.State),
+		Watchable: liveStates[app.State] && app.State != application.Queued, Moves: movesFrom(app.State)}
 	st := stand{State: app.State, Reason: reason, RetryAt: app.RetryAt, Review: app.AwaitingApproval()}
-	d := views.AppDetail{Name: u.DisplayName, ID: id.String(), JobID: app.JobID, State: string(app.State), Status: st.words(ctx),
-		Why: st.why(ctx), Watchable: liveStates[app.State], Attempted: app.Attempted, Moves: movesFrom(app.State)}
-	d.Phase, d.Key, d.Tone = st.status()
-	if d.Phase == "" {
-		d.Key, d.Status = "saved", T(ctx, "apps.is.saved")
+	if n, err := s.Apps.GetNotes(ctx, u.ID, id); err == nil {
+		d.Notes = views.AppNotes{Text: n.Notes, Salary: n.SalaryDiscussed}
+		if st.Interview = n.InterviewAt; n.InterviewAt != nil {
+			d.InterviewAt = *n.InterviewAt
+			d.Notes.Interview = n.InterviewAt.In(views.Zone(ctx)).Format("2006-01-02T15:04")
+		}
+	}
+	d.Out = app.State.Sent()
+	group, key := st.status()
+	if d.Key = key; group == "" {
+		d.Key = "saved"
 	}
 	for _, re := range app.ApprovalReasons {
 		if st.Review && re != application.ReasonLevel { // that the user checks each one needs no explanation
 			d.Reasons = append(d.Reasons, T(ctx, "rule.reason."+string(re)))
 		}
 	}
-	if s.Jobs != nil {
-		if j, err := s.Jobs.Detail(ctx, u.ID, app.JobID); err == nil {
-			d.Title, d.Company, d.Location = j.Title, j.Company, j.Location
-			d.ApplyURL, d.Mail = webLink(cmp.Or(j.ApplyURL, j.URL)), applymode.Of(j.URL, j.ApplyURL) == applymode.Email
-			d.CanRetry = applymode.Of(j.URL, j.ApplyURL) == applymode.Form && !app.Attempted
-			if st.Review {
-				d.CV = s.cvChoice(ctx, u.ID, j)
-			}
-		}
+	job, err := s.appJob(ctx, u, app, &d)
+	if err != nil {
+		return d, err
 	}
-	if d.Phase == phaseNeeds {
+	if group == groupYou {
 		if d.Needs, err = s.needs(ctx, u, id); err != nil {
 			return d, err
 		}
+		if key == "waiting" && len(d.Needs.Questions) > 0 && len(d.Needs.Checks) == 0 {
+			d.Key = "answers" // the page is open, but all it wants is an answer in words
+		}
+	}
+	if key == "account" {
+		set, err := s.settings(ctx, u)
+		if err != nil {
+			return d, err
+		}
+		d.AccountsOn = set.Accounts
 	}
 	if err := s.appProof(ctx, u, id, &d); err != nil {
 		return d, err
 	}
-	if st.Review {
+	if app.State == application.Queued {
+		s.appPlanned(ctx, u, app, &d)
+	}
+	if changeable(app) {
 		s.reviewEdits(ctx, u, &d)
 	}
-	if n, err := s.Apps.GetNotes(ctx, u.ID, id); err == nil {
-		d.Notes = views.AppNotes{Text: n.Notes, Salary: n.SalaryDiscussed}
-		if n.InterviewAt != nil {
-			d.InterviewAt = *n.InterviewAt
-			d.Notes.Interview = n.InterviewAt.In(views.Zone(ctx)).Format("2006-01-02T15:04")
+	if err := s.appMail(ctx, u, id, app.State, &d); err != nil {
+		return d, err
+	}
+	s.appPapers(ctx, u, app, &d)
+	s.appWords(ctx, st, app, &d)
+	switch {
+	case group == groupHand:
+		d.Kit, err = s.handKit(ctx, u, job, d.Letter)
+	case job != nil && (app.State == application.Interview || app.State == application.Offer):
+		d.Prep, err = s.prep(ctx, u, job.JobID)
+	}
+	return d, err
+}
+
+// appJob fills what the posting says; nil when the job is gone.
+func (s *Server) appJob(ctx context.Context, u *identity.User, app application.App, d *views.AppDetail) (*matching.Detail, error) {
+	if s.Jobs == nil {
+		return nil, nil
+	}
+	j, err := s.Jobs.Detail(ctx, u.ID, app.JobID)
+	if errors.Is(err, matching.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	d.Title, d.Company, d.Location = j.Title, j.Company, jobRow(ctx, j.Item, time.Now()).Place(ctx)
+	d.ApplyURL = webLink(cmp.Or(j.ApplyURL, j.URL))
+	d.CanRetry = applymode.Of(j.URL, j.ApplyURL) == applymode.Form && !app.Attempted && j.Open
+	d.CV = s.cvChoice(ctx, u.ID, j)
+	return &j, nil
+}
+
+// appPlanned shows what the company will get and when the agent starts.
+func (s *Server) appPlanned(ctx context.Context, u *identity.User, app application.App, d *views.AppDetail) {
+	if s.Foresight != nil && len(d.Fields) == 0 {
+		fields, err := s.Foresight.Preview(ctx, u.ID, app.JobID)
+		if err != nil {
+			s.Logger.WarnContext(ctx, "preview of an application", "err", err)
 		}
-		if n.FollowUpAt != nil {
-			d.Notes.FollowUp = n.FollowUpAt.Format(time.DateOnly)
+		for _, f := range fields {
+			d.Fields = append(d.Fields, sentField(f.Label, f.Value, f.Source, "", "", f.Basis, nil))
 		}
 	}
-	if s.Tracking != nil {
-		if sugs, err := s.Tracking.SuggestionsForApplication(ctx, u.ID, id); err == nil {
-			for _, sg := range sugs {
-				if sg.Status == tracking.SuggestionPending {
-					d.Suggestion = &views.Suggestion{ID: sg.ID.String(), State: sg.SuggestedState, From: sg.MessageFrom, Subject: sg.MessageSubject}
-					break
-				}
-			}
+	queue, err := s.Apps.QueueItems(ctx, u.ID)
+	if err != nil {
+		s.Logger.WarnContext(ctx, "start of an application", "err", err)
+		return
+	}
+	for _, q := range queue {
+		if q.ID == app.ID && q.StartAt != nil && q.StartAt.After(time.Now()) {
+			d.StartsAt, d.CanStart = *q.StartAt, true
 		}
 	}
-	return d, nil
+}
+
+// appWords says where the application stands, what it is and what comes next.
+func (s *Server) appWords(ctx context.Context, st stand, app application.App, d *views.AppDetail) {
+	company := cmp.Or(d.Company, T(ctx, "app.the_company"))
+	d.Headline = T(ctx, "app.head."+d.Key, "company", company)
+	sent := ""
+	if !d.SentAt.IsZero() {
+		sent = T(ctx, "app.sent", "when", views.Since(ctx, d.SentAt))
+	}
+	d.Lead = strings.Join(nonEmpty(d.Title, d.Location, sent), ", ")
+	why := st.why(ctx)
+	switch d.Key {
+	case "submitted", "confirmed":
+		d.Next = T(ctx, "app.text."+d.Key)
+	case "interview":
+		switch {
+		case st.Interview != nil:
+			d.Next = T(ctx, "app.text.interview_at", "when", views.DateTime(ctx, *st.Interview))
+		case len(d.Thread) == 0:
+			d.Next = T(ctx, "app.text.interview")
+		}
+	case "planned":
+		d.Next = T(ctx, "app.text.planned")
+		if d.CanStart {
+			d.Next = T(ctx, "app.text.planned_at", "when", startWords(ctx, d.StartsAt))
+		}
+	case "retry":
+		d.Next = strings.TrimSpace(why + " " + T(ctx, "app.text.retry", "when", views.Clock(ctx, *app.RetryAt)))
+	case "unfinished", "by_hand", "left_out":
+		d.Next = strings.TrimSpace(why + " " + T(ctx, "app.text."+d.Key))
+		if app.Attempted && d.Key == "unfinished" {
+			d.Next = strings.TrimSpace(why + " " + T(ctx, "app.text.attempted"))
+		}
+	case "account":
+		d.Next = T(ctx, "app.text.account")
+		if d.AccountsOn {
+			d.Next = T(ctx, "app.text.account_refused")
+		}
+	default:
+		d.Next = T(ctx, "app.text."+d.Key)
+	}
 }
 
 // appProof fills what was entered with where it came from, the screenshots and the history.
@@ -284,7 +454,7 @@ func (s *Server) appProof(ctx context.Context, u *identity.User, id uuid.UUID, d
 	if err != nil {
 		return err
 	}
-	found := map[string]answers.Method{}
+	found := map[string]answers.Resolution{}
 	if s.Found != nil && slices.ContainsFunc(ev.Fields, func(f application.EvidenceField) bool {
 		return strings.HasPrefix(f.Source, application.ResolvedSource)
 	}) {
@@ -293,7 +463,7 @@ func (s *Server) appProof(ctx context.Context, u *identity.User, id uuid.UUID, d
 			return err
 		}
 		for _, a := range list {
-			found[application.ResolvedSource+a.ID.String()] = a.Answer.Method
+			found[application.ResolvedSource+a.ID.String()] = a
 		}
 	}
 	shot := func(id int64) string {
@@ -303,14 +473,15 @@ func (s *Server) appProof(ctx context.Context, u *identity.User, id uuid.UUID, d
 		return "/applications/" + d.ID + "/screenshots/" + strconv.FormatInt(id, 10)
 	}
 	for _, f := range ev.Fields {
-		d.Fields = append(d.Fields, views.SentField{Label: f.Label, Value: f.Value, Source: f.Source, Kind: f.Kind, From: sourceKey(f.Source, found[f.Source])})
+		r := found[f.Source]
+		d.Fields = append(d.Fields, sentField(f.Label, f.Value, f.Source, f.Kind, r.Answer.Method, r.Answer.Basis, r.Question.Options))
 	}
 	d.BeforeShot, d.AfterShot, d.ConfirmationURL = shot(ev.BeforeSubmitCheckpointID), shot(ev.ConfirmationCheckpointID), webLink(ev.ConfirmationURL)
 	d.Confirmed = ev.Confirmed || d.State == string(application.Confirmed)
 	for _, t := range ev.Timeline {
 		if t.Kind != "event" {
 			if t.CheckpointID > 0 {
-				d.History = append(d.History, views.HistoryRow{At: t.At, Text: T(ctx, "apps.history.shot", "page", max(t.Page, 1)), Shot: shot(t.CheckpointID)})
+				d.History = append(d.History, views.HistoryRow{At: t.At, Text: T(ctx, "app.history.shot", "page", max(t.Page, 1)), Shot: shot(t.CheckpointID)})
 			}
 			continue
 		}
@@ -318,7 +489,7 @@ func (s *Server) appProof(ctx context.Context, u *identity.User, id uuid.UUID, d
 			d.SentAt = t.At
 		}
 		if t.ToState != "" && t.ToState != t.FromState {
-			d.History = append(d.History, views.HistoryRow{At: t.At, Text: T(ctx, "apps.history."+string(t.ToState))})
+			d.History = append(d.History, views.HistoryRow{At: t.At, Text: T(ctx, "app.history."+string(t.ToState))})
 		}
 	}
 	return nil
@@ -329,14 +500,14 @@ func sourceKey(source string, found answers.Method) string {
 	kind, _ := splitSource(source)
 	switch kind {
 	case "resolved":
-		return "apps.from." + map[answers.Method]string{answers.MethodConsent: "consent", answers.MethodBank: "answer",
+		return "app.from." + map[answers.Method]string{answers.MethodConsent: "consent", answers.MethodBank: "answer",
 			answers.MethodAI: "written", answers.MethodDerived: "derived", "": "derived"}[found]
 	case "profile", "answer", "document", "input":
-		return "apps.from." + kind
+		return "app.from." + kind
 	case "textblock":
-		return "apps.from.answer"
+		return "app.from.answer"
 	}
-	return "apps.from.input"
+	return "app.from.input"
 }
 
 // appDo runs one step of the user on an application and returns to where the form came from; done and failed are the
@@ -356,6 +527,10 @@ func (s *Server) appDo(do func(r *http.Request, u *identity.User, id uuid.UUID) 
 		case errors.Is(err, application.ErrNotFound):
 			s.notFound(w, r, u)
 			return
+		case errors.Is(err, errLetterLocked):
+			key = "flash.apps.letter_locked_failed"
+		case err != nil && mailProblem(err) != "":
+			key = mailProblem(err)
 		case err != nil:
 			s.failed(w, r, u, err)
 			return
@@ -368,10 +543,9 @@ func (s *Server) appDo(do func(r *http.Request, u *identity.User, id uuid.UUID) 
 // appSend is the user's yes to a filled in application.
 func (s *Server) appSend(r *http.Request, u *identity.User, id uuid.UUID) error {
 	st, err := s.Apps.Approve(r.Context(), u.ID, id)
-	if err != nil || st != application.NeedsInput {
-		return err
+	if err == nil && st == application.NeedsInput {
+		_, err = s.Apps.Resume(r.Context(), u.ID, id)
 	}
-	_, err = s.Apps.Resume(r.Context(), u.ID, id)
 	return err
 }
 
@@ -385,6 +559,11 @@ func (s *Server) appResume(r *http.Request, u *identity.User, id uuid.UUID) erro
 func (s *Server) appRetry(r *http.Request, u *identity.User, id uuid.UUID) error {
 	_, err := s.Apps.Retry(r.Context(), u.ID, id)
 	return err
+}
+
+// appStart lets a planned application start now instead of at its time.
+func (s *Server) appStart(r *http.Request, u *identity.User, id uuid.UUID) error {
+	return s.Apps.StartNow(r.Context(), u.ID, id)
 }
 
 // appRelease lets a planned application start that an earlier version held back.
@@ -446,30 +625,27 @@ func (s *Server) appMove(r *http.Request, u *identity.User, id uuid.UUID) error 
 	return err
 }
 
-// appSuggestion takes or drops the status a mail suggests.
-func (s *Server) appSuggestion(r *http.Request, u *identity.User, _ uuid.UUID) error {
-	sug, err := uuid.Parse(r.PathValue("suggestion"))
-	if err != nil || s.Tracking == nil {
-		return application.ErrNotFound
-	}
-	if r.PostFormValue("take") == "1" {
-		return s.Tracking.AcceptSuggestion(r.Context(), u.ID, sug)
-	}
-	return s.Tracking.DismissSuggestion(r.Context(), u.ID, sug)
-}
-
 // appNotes saves the user's private notes and dates.
 func (s *Server) appNotes(r *http.Request, u *identity.User, id uuid.UUID) error {
 	v := func(name string) string { return strings.TrimSpace(r.PostFormValue(name)) }
-	var interview, followUp *time.Time
-	// datetime-local carries no zone: the user means the instance's local time.
-	if t, err := time.ParseInLocation("2006-01-02T15:04", v("interview"), views.Zone(r.Context())); err == nil {
+	old, err := s.Apps.GetNotes(r.Context(), u.ID, id)
+	if err != nil {
+		return err
+	}
+	var interview *time.Time
+	if t, err := localTime(r.Context(), v("interview")); err == nil {
 		interview = &t
 	}
-	if t, err := time.Parse(time.DateOnly, v("follow_up")); err == nil {
-		followUp = &t
+	return s.Apps.SaveNotes(r.Context(), u.ID, id, v("notes"), v("salary"), interview, old.FollowUpAt)
+}
+
+// setInterview keeps when the interview is; the other notes stay.
+func (s *Server) setInterview(ctx context.Context, u *identity.User, id uuid.UUID, at time.Time) error {
+	n, err := s.Apps.GetNotes(ctx, u.ID, id)
+	if err != nil {
+		return err
 	}
-	return s.Apps.SaveNotes(r.Context(), u.ID, id, v("notes"), v("salary"), interview, followUp)
+	return s.Apps.SaveNotes(ctx, u.ID, id, n.Notes, n.SalaryDiscussed, &at, n.FollowUpAt)
 }
 
 // appCalendar hands out the interview as a calendar entry.
@@ -489,6 +665,10 @@ func (s *Server) appCalendar(w http.ResponseWriter, r *http.Request, u *identity
 	}
 	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="interview.ics"`)
+	if ics := s.calendar(r.Context(), u, id); ics != nil {
+		_, _ = w.Write(ics) //nolint:gosec // G705: a calendar file to download, never a page
+		return
+	}
 	_, _ = w.Write([]byte(interviewICS(d.ID, d.Title+", "+d.Company, d.InterviewAt, time.Now())))
 }
 
@@ -516,19 +696,23 @@ func (s *Server) applicationAdd(w http.ResponseWriter, r *http.Request, u *ident
 		s.failed(w, r, u, errors.New("service unavailable"))
 		return
 	}
-	key := "flash.apps.added"
 	imp, err := s.Discovery.ImportJob(r.Context(), u.ID, strings.TrimSpace(r.PostFormValue("url")))
 	if err != nil {
 		s.Logger.InfoContext(r.Context(), "application by link not added", "err", err)
-		key = "flash.apps.link_failed"
-	} else if _, err := s.Apps.ApplyExternal(r.Context(), u.ID, imp.JobID); errors.Is(err, application.ErrTransition) {
-		key = "flash.apps.moved_on_failed"
-	} else if err != nil {
-		s.failed(w, r, u, err)
+		s.renderApplications(w, r, u, http.StatusUnprocessableEntity, T(r.Context(), importErrorKey(err)))
 		return
 	}
-	s.flash(w, key)
-	http.Redirect(w, r, "/applications", http.StatusSeeOther)
+	id, err := s.Apps.ApplyExternal(r.Context(), u.ID, imp.JobID)
+	switch {
+	case errors.Is(err, application.ErrTransition):
+		s.flash(w, "flash.apps.moved_on_failed")
+		http.Redirect(w, r, "/applications", http.StatusSeeOther)
+	case err != nil:
+		s.failed(w, r, u, err)
+	default:
+		s.flash(w, "flash.apps.added")
+		http.Redirect(w, r, "/applications/"+id.String(), http.StatusSeeOther) //nolint:gosec // an ID on this site
+	}
 }
 
 // applicationScreenshot serves a decrypted checkpoint screenshot belonging to an application of the signed-in user.

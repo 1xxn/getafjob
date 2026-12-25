@@ -2,56 +2,60 @@
 
 package e2e
 
-import (
-	"testing"
-	"time"
-)
+import "testing"
 
-// The mode, the permission, the pause and the statements: what is set stays set, Today shows it, and it can be taken back.
-func TestAutopilot(t *testing.T) {
+// How the agent applies stays as it was set, one tap pauses it from any page, and taking the permission back stops it.
+func TestAgentSettings(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 1440, 900, "light")
-	t.Cleanup(func() { setAutopilot(tab, "suggest", false) }) // journeys start their own runs
-	setAutopilot(tab, "approve", true)
-	tab.Go("/autopilot")
-	tab.El(`[data-autopilot="on"]`)
-	tab.El(`[data-since="mandate"]`)
-	tab.Axe("/autopilot")
-	tab.FullShot("on")
+	t.Cleanup(func() { setAgent(tab, "off") }) // journeys start their own runs
+	setAgent(tab, "each")
+	tab.Go("/settings")
+	if got := tab.Text(`return document.querySelector('#apply input[name="mode"]:checked').value + document.querySelector('#apply input[name="daily_limit"]').value`); got != "each1" {
+		t.Errorf("stored %q, want each and 1", got)
+	}
 
-	tab.Click(`[data-autopilot="on"] button[name="on"][value="1"]`)
-	tab.WaitFor("document.querySelector('[data-autopilot=\"paused\"]')")
+	tab.Go("/me")
+	tab.Mark()
+	tab.Click(`.run-pill[data-mode="on"]`)
+	tab.WaitFor(`document.querySelector('.run-pill[data-mode="paused"]') && location.pathname === '/me'`)
+	tab.Same("the pause")
 	tab.Go("/")
-	tab.El(`[data-autopilot="paused"]`)
-	tab.Axe("paused Today")
+	tab.El(`.say h1`)
+	tab.Axe("paused agent")
 	tab.Shot("paused")
-	tab.Click(`[data-autopilot="paused"] button[name="on"][value="0"]`)
-	tab.WaitFor("location.pathname === '/' && document.querySelector('[data-autopilot=\"on\"]')")
+	tab.Click(`.run-pill[data-mode="paused"]`)
+	tab.WaitFor(`document.querySelector('.run-pill[data-mode="on"]')`)
 
-	setAutopilot(tab, "approve", false)
-	if tab.Has(`[data-since="mandate"]`) {
-		t.Error("the permission is still there after it was taken back")
+	setAgent(tab, "off")
+	tab.Go("/")
+	tab.El(`a.run-pill[data-mode="off"][href="/settings#apply"]`)
+	if tab.Eval(`return document.querySelectorAll('[data-card]').length <= 1`) != "true" {
+		t.Error("the agent asks for more than one thing at once")
 	}
-	setAutopilot(tab, "suggest", false)
-	tab.WaitWithin(10*time.Second, "document.querySelector('[data-autopilot=\"off\"]')")
+	tab.Shot("off")
+}
 
-	// A statement for all employers holds until its tick goes.
-	name := tab.Text(`return document.querySelector('#statements input[type="checkbox"]').name`)
-	tick := `#statements input[name="` + name + `"]`
-	ticked := func() bool { return tab.Eval("return document.querySelector('"+tick+"').checked") == "true" }
-	was := ticked()
-	for _, want := range []bool{!was, was} {
-		tab.Click(tick)
-		saveAutopilot(tab)
-		tab.Go("/autopilot")
-		if ticked() != want {
-			t.Fatalf("statement %s after a reload: %v, want %v", name, ticked(), want)
-		}
-		tab.Shot("statements")
+// A sentence changes what the agent looks for; it says what it understood and takes it back.
+func TestTellTheAgent(t *testing.T) {
+	tab := OpenIn(t, Demo(t), 1440, 900, "light")
+	tab.Go("/")
+	if !tab.Has(`#tell-text`) {
+		t.Skip("this stack takes no wishes in a sentence")
 	}
-
-	phone := OpenIn(t, Demo(t), 375, 812, "dark")
-	phone.Go("/autopilot")
-	phone.NoOverflow("/autopilot")
-	phone.Axe("/autopilot on a phone")
-	phone.FullShot("phone")
+	tab.Mark()
+	say := func(text string) {
+		tab.Type(`#tell-text`, text)
+		tab.Click(`.tell-form button[type="submit"]`)
+		tab.WaitFor(`!document.querySelector('.htmx-request') && document.querySelector('.tell-out')`)
+	}
+	say("At most 1 day in the office")
+	tab.El(`.tell-out form[action$="/undo"]`)
+	tab.Axe("a wish understood")
+	tab.Shot("understood")
+	tab.Click(`.tell-out form[action$="/undo"] button`)
+	tab.WaitFor(`!document.querySelector('.tell-out form')`)
+	say("Purple monkey dishwasher")
+	tab.WaitFor(`document.querySelectorAll('.tell-out li').length === 3`)
+	tab.Same("telling the agent something")
+	tab.Shot("not-understood")
 }

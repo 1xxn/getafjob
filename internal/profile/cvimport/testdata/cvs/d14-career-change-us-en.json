@@ -1,0 +1,8 @@
+{"language": "en", "kind": "career changer, US resume, company and place above title and date",
+ "first_name": "Rachel T.", "last_name": "Morales", "email": "rachel.morales@example.com", "phone": "(512) 555-0186", "street": "1204 Pecan Street Apt 5", "postal_code": "78701", "city": "Austin", "linkedin": "https://linkedin.com/in/rachel-t-morales",
+ "current_title": "Software Developer",
+ "stations": [{"title": "Software Developer", "company": "Lone Star Health Tech", "location": "Austin, TX", "start": "2022-05", "current": true, "bullets": ["Build scheduling features in Django and React for 300 clinics"]},
+  {"title": "Registered Nurse, Emergency Department", "company": "St. Example Regional Hospital", "location": "San Marcos, TX", "start": "2014-06", "end": "2021-08", "bullets": ["Cared for up to six patients per shift in a level II trauma center", "Trained new staff on the electronic health record"]}],
+ "education": [{"degree": "Certificate", "field": "Full Stack Web Development", "school": "Hill Country Code Academy", "start": "2021-09", "end": "2022-03"}, {"degree": "Bachelor of Science", "field": "Nursing", "school": "Texas Example State University", "start": "2010-08", "end": "2014-05"}],
+ "skills": ["Python", "JavaScript", "SQL", "Django", "React", "PostgreSQL", "Docker", "GitHub Actions"], "optional_skills": ["Flask"],
+ "languages": [], "certificates": ["AWS Certified Cloud Practitioner"]}

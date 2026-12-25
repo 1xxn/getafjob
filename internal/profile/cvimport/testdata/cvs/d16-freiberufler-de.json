@@ -1,0 +1,9 @@
+{"language": "de", "kind": "freelancer profile, projects as tables with labels",
+ "first_name": "Holger", "last_name": "Lindemann", "email": "kontakt@lindemann-it.example.org", "phone": "040 66969 118", "postal_code": "20099", "city": "Hamburg",
+ "current_title": "Senior Java-Entwickler",
+ "stations": [{"title": "Senior Java-Entwickler", "company": "Hanse Krankenversicherung AG", "start": "2024-02", "current": true, "bullets": ["Neubau der Leistungsabrechnung als Microservices. Anbindung der Gesundheitskarte."]},
+  {"title": "Softwareentwickler", "company": "Reederei Elbwind GmbH", "start": "2021-06", "end": "2024-01", "bullets": ["Entwicklung einer Oberfläche für die Verfolgung von Containern."]},
+  {"title": "Technischer Projektleiter", "company": "Landesbehörde Musterland", "start": "2018-01", "end": "2021-05", "bullets": ["Einführung eines Fachverfahrens an 14 Standorten."]}],
+ "education": [{"degree": "Diplom-Informatiker", "school": "Universität Alsterstadt", "start": "1998", "end": "2003"}],
+ "skills": ["Java", "Spring Boot", "Kafka", "Oracle", "Keycloak", "Angular", "Java EE", "JBoss", "Microservices"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Englisch", "level": "C1"}], "certificates": ["Oracle Certified Professional, Java SE 11 Developer", "iSAQB CPSA-F"]}

@@ -1,0 +1,9 @@
+{"held_out": true, "language": "en", "kind": "headings in a left column, text on the right, running text",
+ "first_name": "Ewa", "last_name": "Zielinska", "email": "ewa.zielinska@example.org", "phone": "+49 1512 0406 988", "city": "Berlin", "website": "https://ewazielinska.example.org", "current_title": "Senior Data Engineer",
+ "stations": [
+  {"title": "Senior Data Engineer", "company": "Spreeufer Commerce SE", "location": "Berlin", "start": "2021-08", "current": true, "bullets": ["Rebuilt the nightly batch as streaming jobs on Kafka and Flink. Wrote the guidelines for data contracts that eleven teams follow now."]},
+  {"title": "Data Engineer", "company": "Lotus Freight", "location": "Poznań", "start": "2018-03", "end": "2021-07", "bullets": ["Moved the warehouse from Oracle to BigQuery and dbt. Trained the analysts."]},
+  {"title": "BI Developer", "company": "Warta Insurance", "location": "Poznań", "start": "2015-10", "end": "2018-02", "bullets": ["Reports in Power BI and SSIS packages."]}],
+ "education": [{"degree": "MSc", "field": "Econometrics", "school": "Warta University of Economics", "start": "2010", "end": "2015"}],
+ "skills": ["Python", "SQL", "Kafka", "Flink", "BigQuery", "dbt", "Airflow", "Terraform", "Oracle", "Power BI", "SSIS"], "optional_skills": ["Streaming"],
+ "languages": [{"name": "Polish", "level": "native"}, {"name": "English", "level": "C1"}, {"name": "German", "level": "B1"}], "certificates": []}

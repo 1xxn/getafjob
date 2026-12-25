@@ -4,6 +4,8 @@ package mail
 import (
 	"context"
 
+	"github.com/1xxn/getafjob/internal/notify"
+	"github.com/1xxn/getafjob/internal/platform/i18n"
 	platformmail "github.com/1xxn/getafjob/internal/platform/mail"
 )
 
@@ -17,14 +19,11 @@ func NewSender(s *platformmail.Sender) *Sender {
 	return &Sender{sender: s}
 }
 
-// SendEmail delivers a plain-text email message.
-func (s *Sender) SendEmail(ctx context.Context, to, subject, body string) error {
+// SendEmail delivers a mail in the look of all mails.
+func (s *Sender) SendEmail(ctx context.Context, m notify.Email) error {
 	if s.sender == nil {
 		return nil
 	}
-	return s.sender.Send(ctx, platformmail.Message{
-		To:      to,
-		Subject: subject,
-		Text:    body,
-	})
+	return s.sender.Send(ctx, platformmail.Notice{Locale: m.Locale, Subject: m.Subject, Text: m.Body, Unsubscribe: m.Off,
+		Reason: i18n.T(m.Locale, "mail.notify.reason", nil)}.Message(m.To))
 }

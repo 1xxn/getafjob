@@ -1,0 +1,13 @@
+{"held_out": true, "language": "de", "kind": "Europass",
+ "first_name": "Mehmet", "last_name": "Öztürk", "email": "mehmet.oeztuerk@example.org", "phone": "(+49) 17604069033",
+ "street": "Hafenstraße 7", "postal_code": "24103", "city": "Kiel", "country": "Deutschland", "birth_date": "1991-12-02", "nationality": "Türkisch, Deutsch",
+ "current_title": "IT-Systemadministrator",
+ "stations": [
+  {"title": "IT-Systemadministrator", "company": "Fördewerft Schiffbau GmbH", "location": "Kiel, Deutschland", "start": "2021-09", "current": true,
+   "bullets": ["Verwaltung von Active Directory, Exchange und VMware", "Second-Level-Support für 600 Beschäftigte"]},
+  {"title": "IT-Support-Mitarbeiter", "company": "Klinikverbund Ostsee", "location": "Lübeck, Deutschland", "start": "2017-02", "end": "2021-08",
+   "bullets": ["Annahme und Lösung von Störungen am Service Desk", "Verteilung von Software mit PowerShell"]}],
+ "education": [{"degree": "Bachelor of Science", "field": "Informatik", "school": "Fachhochschule Ostholstein", "start": "2013-09", "end": "2017-01", "grade": "2,3"}],
+ "skills": ["Active Directory", "VMware vSphere", "PowerShell", "Microsoft Exchange", "Windows Server", "Veeam Backup"],
+ "languages": [{"name": "Türkisch", "level": "native"}, {"name": "Deutsch", "level": "C1"}, {"name": "Englisch", "level": "B1"}],
+ "certificates": []}

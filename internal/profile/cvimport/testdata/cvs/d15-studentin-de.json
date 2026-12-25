@@ -1,0 +1,9 @@
+{"language": "de", "kind": "student, education first, dates right, expected end",
+ "first_name": "Mia", "last_name": "Pfeiffer", "email": "mia.pfeiffer@example.org", "phone": "0176 04069077", "street": "Rosenweg 8", "postal_code": "35037", "city": "Marburg",
+ "current_title": "Werkstudentin Backend-Entwicklung",
+ "stations": [{"title": "Werkstudentin Backend-Entwicklung", "company": "Pillenwerk Pharma IT GmbH", "location": "Marburg", "start": "2024-11", "current": true, "bullets": ["Dienste in Rust und Go für die Auswertung von Messdaten", "Einführung von Tests mit Testcontainers"]},
+  {"title": "Studentische Hilfskraft", "company": "Universität Lahnberge", "start": "2023-04", "end": "2024-03", "bullets": ["Betreuung der Übungen zu Algorithmen und Datenstrukturen"]},
+  {"title": "Schülerpraktikum", "company": "Fuldatal Elektronik", "location": "Kassel", "start": "2019-03", "end": "2019-03"}],
+ "education": [{"degree": "M.Sc.", "field": "Informatik", "school": "Universität Lahnberge", "start": "2024-10", "end": "2027-09", "current": true, "grade": "1,4"}, {"degree": "B.Sc.", "field": "Informatik", "school": "Universität Lahnberge", "start": "2021-10", "end": "2024-09", "grade": "1,6"}, {"degree": "Abitur", "school": "Alfred-Beispiel-Schule Kassel", "start": "2013-08", "end": "2021-06", "grade": "1,9"}],
+ "skills": ["Go", "Rust", "Java", "Python", "Linux", "Docker", "LaTeX", "Git", "Testcontainers"], "optional_skills": [],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Englisch", "level": "C1"}, {"name": "Schwedisch", "level": "A2"}], "certificates": []}

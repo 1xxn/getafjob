@@ -19,6 +19,8 @@ type fakePlannerStore struct {
 	submits    map[uuid.UUID]int
 	active     map[uuid.UUID]int
 	nav        application.NavCounts
+	pace       application.PaceState
+	starts     map[int64]*time.Time
 	plans      map[uuid.UUID]application.Plan
 	candidates map[uuid.UUID][]application.PlannerCandidate
 	guard      map[int64]error
@@ -34,6 +36,7 @@ func newFakePlannerStore() *fakePlannerStore {
 		plans:      make(map[uuid.UUID]application.Plan),
 		candidates: make(map[uuid.UUID][]application.PlannerCandidate),
 		guard:      make(map[int64]error),
+		starts:     make(map[int64]*time.Time),
 		apps:       make(map[int64]application.App),
 	}
 }
@@ -80,6 +83,7 @@ func (f *fakePlannerStore) Apply(_ context.Context, _ uuid.UUID, app application
 	f.apps[app.JobID] = a
 	if c.To == application.Queued {
 		f.queued = append(f.queued, app.JobID)
+		f.starts[app.JobID] = c.StartAt
 	}
 	return nil
 }
@@ -121,6 +125,13 @@ func (f *fakePlannerStore) Settings(_ context.Context, userID uuid.UUID) (applic
 		return s, nil
 	}
 	return application.DefaultSettings, nil
+}
+
+func (f *fakePlannerStore) LookedAt(_ context.Context, userID uuid.UUID) error {
+	st := f.settings[userID]
+	st.FirstLook = max(st.FirstLook-1, 0)
+	f.settings[userID] = st
+	return nil
 }
 
 func (f *fakePlannerStore) SaveSettings(_ context.Context, userID uuid.UUID, st application.Settings, _ time.Time) error {
@@ -179,8 +190,16 @@ func (f *fakePlannerStore) Waiting(context.Context, uuid.UUID) ([]application.Wa
 	return nil, nil
 }
 
-func (f *fakePlannerStore) PlannerCandidates(_ context.Context, userID uuid.UUID, _ int) ([]application.PlannerCandidate, error) {
+func (f *fakePlannerStore) PlannerCandidates(_ context.Context, userID uuid.UUID, _ application.Choice) ([]application.PlannerCandidate, error) {
 	return f.candidates[userID], nil
+}
+
+func (f *fakePlannerStore) PutBackPlanned(context.Context, uuid.UUID, application.Choice, time.Time) error {
+	return nil
+}
+
+func (f *fakePlannerStore) PlannerPace(context.Context, uuid.UUID) (application.PaceState, error) {
+	return f.pace, nil
 }
 
 func (f *fakePlannerStore) PlannerReach(_ context.Context, userID uuid.UUID, _ int) (int, error) {
@@ -188,6 +207,10 @@ func (f *fakePlannerStore) PlannerReach(_ context.Context, userID uuid.UUID, _ i
 }
 
 func (f *fakePlannerStore) SubmitsSince(_ context.Context, userID uuid.UUID, _ time.Time) (int, error) {
+	return f.submits[userID], nil
+}
+
+func (f *fakePlannerStore) SentSince(_ context.Context, userID uuid.UUID, _, _ time.Time) (int, error) {
 	return f.submits[userID], nil
 }
 
@@ -342,6 +365,21 @@ func TestPlanner(t *testing.T) {
 			t.Errorf("JobsPlanned = %d, want 0 when quota is full", st3.JobsPlanned)
 		}
 	})
+}
+
+// Nobody gets more applications to look at than they asked for: the ones after them are to go out alone.
+func TestPlannerStartsOnlyTheFirstLooks(t *testing.T) {
+	u := uuid.New()
+	store := newFakePlannerStore()
+	store.settings[u] = application.Settings{Level: application.LevelAutonomous, MinScore: 60, DailyLimit: 10, FirstLook: 3}
+	for i := range 6 {
+		store.candidates[u] = append(store.candidates[u], application.PlannerCandidate{JobID: int64(i + 1), Score: 90, Standing: application.StandingReady})
+	}
+	store.nav = application.NavCounts{Approvals: 1}
+	svc := application.NewService(store)
+	if st, err := svc.PlanFor(t.Context(), u); err != nil || st.JobsPlanned != 2 {
+		t.Fatalf("planned %d, %v; want 2 beside the one that waits", st.JobsPlanned, err)
+	}
 }
 
 // A pile of applications that wait for the user stops new ones; answering them starts the planner again.

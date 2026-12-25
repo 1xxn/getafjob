@@ -31,7 +31,22 @@ linters:
       locale: US
       ignore-rules: # words of the forms the runner reads: British, German, Dutch
         - licence
+        - labelled
+        - colours
         - authorised
+        - analyse
+        - modernise
+        - modernised
+        - optimise
+        - organise
+        - catalogue
+        - fulfil
+        - adress
+        - produktion
+        - qualifikation
+        - tust
+        - spanisch
+        - administration
         - finnisch
         - indonesien
         - australien
@@ -39,6 +54,22 @@ linters:
         - addres
         - indicatie
         - salaris
+        # words of CVs in cvimport
+        - honours
+        - programme
+        - organisation
+        - centre
+        - nationalit
+        - spanisch
+        - kurdisch
+        - konversation
+        - empathie
+        - autor
+        - bangladesch
+        - administr
+        - administrer
+        - programmier
+        - supermarkt
     gosec:
       excludes:
         - G104 # covered by errcheck
@@ -132,6 +163,10 @@ linters:
       - linters:
           - contextcheck
         source: 'views\.[A-Z]\w*\('
+      # Handlers of the web interface carry the context in the request they pass on.
+      - path: internal/web/
+        linters:
+          - contextcheck
 
 formatters:
   enable:

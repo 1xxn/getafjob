@@ -1,7 +1,9 @@
 package matching
 
 import (
+	"cmp"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,9 +12,18 @@ import (
 	"github.com/1xxn/getafjob/internal/platform/places"
 )
 
+var leadRx = regexp.MustCompile(`\b(?:engineering|development|it|software|data|platform|infrastructure|security|delivery) (?:manager|director|managerin)\b|\b(?:head|director|vp|vice president|chief) (?:of|\w+ officer)\b|\b(?:abteilungs|bereichs|team|gruppen)leit(?:er|erin|ung)\b`)
+
+// leads reports a normalized title of a role that manages people.
+func leads(title string) bool { return leadRx.MatchString(title) }
+
 func (m *Matcher) title(title string) Reason {
 	if len(m.titles) == 0 {
 		return Reason{Code: "title.any", Points: maxTitle / 2}
+	}
+	// "Engineering Manager, Platform Engineering" is another job than Platform Engineer, unless the user looks for it.
+	if leads(title) && !slices.ContainsFunc(m.titles, func(t term) bool { return leads(string(t)) }) {
+		return Reason{Code: "title.leads", Points: maxTitle * 3 / 4}
 	}
 	if t, ok := anyIn(m.titles, title); ok {
 		return Reason{Code: "title.exact", Points: maxTitle, Params: map[string]string{"term": m.name(t)}}
@@ -113,11 +124,14 @@ func skillReason(hits, missing []string, points int, code string) Reason {
 		Code:   code,
 		Points: points,
 		Params: map[string]string{
-			"have":    strings.Join(first(hits, 6), ", "),
-			"missing": strings.Join(first(missing, 6), ", "),
+			"have":    strings.Join(first(hits, maxNamed), ", "),
+			"missing": strings.Join(first(missing, maxNamed), ", "),
 		},
 	}
 }
+
+// maxNamed is how many skills a reason names.
+const maxNamed = 6
 
 func first(s []string, n int) []string { return s[:min(len(s), n)] }
 
@@ -131,10 +145,11 @@ const (
 	levelMid
 	levelSenior
 	levelLead
+	levelHead // leads leaders: never reached by years alone
 )
 
 var levelNames = map[level]string{levelIntern: "intern", levelJunior: "junior", levelMid: "mid",
-	levelSenior: "senior", levelLead: "lead"}
+	levelSenior: "senior", levelLead: "lead", levelHead: "head"}
 
 // levelWords in the order they are tested: "Senior Lead" is lead, "Junior II" is junior.
 var levelWords = []struct {
@@ -143,8 +158,8 @@ var levelWords = []struct {
 }{
 	{levelIntern, terms([]string{"intern", "internship", "praktikum", "praktikant", "werkstudent", "working student",
 		"trainee", "ausbildung", "azubi"})},
-	{levelLead, terms([]string{"lead", "principal", "staff", "head of", "director", "leiter", "teamleiter", "vp",
-		"chief", "architect", "architekt"})},
+	{levelHead, terms([]string{"head of", "director", "vp", "vice president", "chief", "abteilungsleiter", "bereichsleiter"})},
+	{levelLead, terms([]string{"lead", "principal", "staff", "leiter", "teamleiter", "architect", "architekt"})},
 	{levelSenior, terms([]string{"senior", "sr", "expert", "experte"})},
 	{levelJunior, terms([]string{"junior", "jr", "entry level", "einsteiger", "graduate", "berufseinsteiger"})},
 	{levelMid, terms([]string{"mid level", "mid", "professional", "ii"})},
@@ -183,12 +198,16 @@ func levelForYears(s string) level {
 	}
 }
 
-// seniority compares the level a job asks for (title, else years asked) with the user's.
-func (m *Matcher) seniority(job level) Reason {
-	if job == levelUnknown || m.level == levelUnknown {
+// seniority compares the level a job asks for with the user's. The title of the job says what it is; the years a posting
+// asks for are the least it wants, so who has more fits. A level of the user's own wanted titles is right for them.
+func (m *Matcher) seniority(job level, titled bool) Reason {
+	if job == levelUnknown || m.level == levelUnknown && !m.levels[job] {
 		return Reason{Code: "level.open", Points: maxLevel / 2}
 	}
 	p := map[string]string{"job": levelNames[job], "user": levelNames[m.level]}
+	if m.levels[job] || !titled && job < m.level {
+		return Reason{Code: "level.fit", Points: maxLevel, Params: p}
+	}
 	switch d := int(job) - int(m.level); {
 	case d == 0:
 		return Reason{Code: "level.fit", Points: maxLevel, Params: p}
@@ -332,7 +351,7 @@ var lowLevels = terms([]string{"a1", "a2", "b1", "basic", "basics", "beginner", 
 func (m *Matcher) language(lang string) Reason {
 	p := map[string]string{"lang": lang}
 	switch {
-	case m.langs == nil:
+	case m.langs == nil, lang == "":
 		return Reason{Code: "language.unknown", Points: maxLanguage / 2, Params: p}
 	case m.langs[lang]:
 		return Reason{Code: "language.fit", Points: maxLanguage, Params: p}
@@ -356,7 +375,7 @@ func set(words ...string) map[string]bool {
 }
 
 // DetectLanguage tells German from English by counting common words; "en" when in doubt.
-func DetectLanguage(text string) string { return detect(normalize(text)) }
+func DetectLanguage(text string) string { return cmp.Or(detect(normalize(text)), "en") }
 
 func detect(normalized string) string {
 	if len(normalized) > 4000 {
@@ -371,11 +390,17 @@ func detect(normalized string) string {
 			en++
 		}
 	}
-	if de > en {
+	switch {
+	case de > en, de == en && germanMarkRx.MatchString(normalized):
 		return "de"
+	case en == 0:
+		return "" // a bare title: nothing tells
 	}
 	return "en"
 }
+
+// germanMarkRx is how German postings, and hardly any others, name the genders: (m/w/d).
+var germanMarkRx = regexp.MustCompile(` (m w [dx]|w m [dx]|d m w|w d m|d w m|mwd|gn|w m) `)
 
 func (m *Matcher) salary(top int) Reason {
 	switch {

@@ -22,6 +22,7 @@ type Service struct {
 	baseURL string
 	logger  *slog.Logger
 	now     func() time.Time
+	box     Box // nil: mails carry no link to switch them off
 }
 
 // NewService returns a notification service.
@@ -85,10 +86,7 @@ func (s *Service) Notify(ctx context.Context, n Notification) error {
 	}
 
 	if n.Key != "" {
-		l, err := s.store.UserLocale(ctx, n.UserID)
-		if err != nil {
-			l = i18n.Default
-		}
+		l := s.locale(ctx, n.UserID)
 		n.Title, n.Body = i18n.T(l, "notify."+n.Key+".title", n.Params), i18n.T(l, "notify."+n.Key+".body", n.Params)
 	}
 
@@ -128,7 +126,11 @@ func (s *Service) Notify(ctx context.Context, n Notification) error {
 				if link != "" {
 					emailBody += "\n\n" + link
 				}
-				if err := s.email.SendEmail(ctx, to, n.Title, emailBody); err != nil {
+				m := Email{To: to, Locale: s.locale(ctx, n.UserID), Subject: n.Title, Body: emailBody}
+				if n.Event != EventTest {
+					m.Off = s.offURL(n.UserID, kind)
+				}
+				if err := s.email.SendEmail(ctx, m); err != nil {
 					errs = append(errs, fmt.Errorf("email: %w", err))
 				}
 			} else {
@@ -204,7 +206,7 @@ func (s *Service) FlushEmailBundles(ctx context.Context) (int, error) {
 			continue
 		}
 		subj, body := s.formatBundle(ctx, b)
-		if err := s.email.SendEmail(ctx, to, subj, body); err != nil {
+		if err := s.email.SendEmail(ctx, Email{To: to, Locale: s.locale(ctx, b.UserID), Subject: subj, Body: body, Off: s.offURL(b.UserID, b.Kind)}); err != nil {
 			s.logger.WarnContext(ctx, "sending email bundle", "user_id", b.UserID, "kind", b.Kind, "err", err)
 			continue
 		}
@@ -226,10 +228,7 @@ func (s *Service) formatBundle(ctx context.Context, b PendingEmailBundle) (subj,
 		}
 		return it.Title, body
 	}
-	l, err := s.store.UserLocale(ctx, b.UserID)
-	if err != nil {
-		l = i18n.Default
-	}
+	l := s.locale(ctx, b.UserID)
 	subj = i18n.T(l, "notify.bundle."+b.Kind+".title", map[string]any{"n": len(b.Items)})
 	parts := make([]string, 0, len(b.Items))
 	for _, it := range b.Items {
@@ -253,10 +252,7 @@ func (s *Service) SendDailySummary(ctx context.Context, userID uuid.UUID) error 
 		return fmt.Errorf("aggregating daily stats: %w", err)
 	}
 
-	l, err := s.store.UserLocale(ctx, userID)
-	if err != nil {
-		l = i18n.Default
-	}
+	l := s.locale(ctx, userID)
 	title, body := stats.FormatSummary(l)
 	n := Notification{
 		UserID:    userID,

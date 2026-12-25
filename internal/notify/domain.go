@@ -24,14 +24,14 @@ var ErrNotFound = errors.New("notification preferences not found")
 type Event string
 
 const (
-	EventHandoffClosing   Event = "handoff_closing"
-	EventNeedsInput       Event = "needs_input"
-	EventStatusSuggestion Event = "status_suggestion"
-	EventApprovalQueued   Event = "approval_queued"
-	EventDailySummary     Event = "daily_summary"
-	EventSearchAlert      Event = "search_alert"
-	EventNewJobs          Event = "new_jobs" // new jobs at or above the user's minimum fit (#717)
-	EventTest             Event = "test"
+	EventHandoffClosing Event = "handoff_closing"
+	EventNeedsInput     Event = "needs_input"
+	EventMail           Event = "mail" // a company invites or offers the job
+	EventApprovalQueued Event = "approval_queued"
+	EventDailySummary   Event = "daily_summary"
+	EventSearchAlert    Event = "search_alert"
+	EventNewJobs        Event = "new_jobs" // new jobs at or above the user's minimum fit (#717)
+	EventTest           Event = "test"
 )
 
 // Priority levels for notifications.
@@ -81,6 +81,7 @@ type Preferences struct {
 	QuietHoursEnd       string // "HH:MM", defaults to "08:00"
 	NewJobs             bool   // new fitting jobs by Web Push and ntfy (on by default)
 	EmailNewJobs        bool   // new fitting jobs in the mail bundle
+	EmailWeekly         bool   // what the agent did in a week, on Mondays
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
 }
@@ -95,6 +96,7 @@ const (
 	EmailKindSearchAlerts = "search_alerts"
 	EmailKindDailySummary = "daily_summary"
 	EmailKindNewJobs      = "new_jobs"
+	EmailKindWeekly       = "weekly"
 )
 
 // waitsForUser reports events that cost the user something when they come late: the first mail goes out at once, only
@@ -110,7 +112,7 @@ func EmailBundleKind(ev Event) (kind string, immediate bool) {
 		return EmailKindSearchAlerts, false
 	case EventNewJobs:
 		return EmailKindNewJobs, false
-	case EventNeedsInput, EventStatusSuggestion:
+	case EventNeedsInput:
 		return EmailKindNeedsInput, false
 	case EventDailySummary:
 		return EmailKindDailySummary, true
@@ -152,6 +154,9 @@ func (p Preferences) EmailFor(ev Event) bool {
 	if ev == EventTest {
 		return p.AnyEmailEvent() || p.EmailEnabled
 	}
+	if ev == EventMail {
+		return false // the mail itself is in the user's mailbox already
+	}
 	kind, _ := EmailBundleKind(ev)
 	return p.EmailForKind(kind)
 }
@@ -188,6 +193,7 @@ func DefaultPreferences(userID uuid.UUID, fallbackEmail string) Preferences {
 		EmailNeedsInput:     true,
 		EmailApprovals:      true,
 		NewJobs:             true,
+		EmailWeekly:         true,
 		NtfyEnabled:         false,
 		NtfyURL:             "https://ntfy.sh",
 		NtfyTopic:           "",
@@ -231,17 +237,17 @@ func (p Preferences) IsSummaryDue(now time.Time) bool {
 
 // DailyStats represents aggregated statistics for a user's 24h summary.
 type DailyStats struct {
-	UserID             uuid.UUID
-	PeriodStart        time.Time
-	PeriodEnd          time.Time
-	NewJobs            int64 // that fit
-	SubmittedCount     int64
-	NeedsInputCount    int64
-	PendingSuggestions int64
-	PendingApprovals   int64
-	Confirmations      int64
-	Invitations        int64
-	Rejections         int64
+	UserID           uuid.UUID
+	PeriodStart      time.Time
+	PeriodEnd        time.Time
+	NewJobs          int64 // that fit
+	SubmittedCount   int64
+	NeedsInputCount  int64
+	OpenMails        int64
+	PendingApprovals int64
+	Confirmations    int64
+	Invitations      int64
+	Rejections       int64
 }
 
 // FormatSummary formats the daily summary in the given language for email or push notifications.
@@ -255,8 +261,8 @@ func (s DailyStats) FormatSummary(l i18n.Locale) (title, body string) {
 	if s.NeedsInputCount > 0 {
 		lines = append(lines, i18n.T(l, "notify.summary.needs_input", map[string]any{"n": s.NeedsInputCount}))
 	}
-	if s.PendingSuggestions > 0 {
-		lines = append(lines, i18n.T(l, "notify.summary.suggestions", map[string]any{"n": s.PendingSuggestions}))
+	if s.OpenMails > 0 {
+		lines = append(lines, i18n.T(l, "notify.summary.mails", map[string]any{"n": s.OpenMails}))
 	}
 	if s.Invitations > 0 || s.Confirmations > 0 || s.Rejections > 0 {
 		lines = append(lines, i18n.T(l, "notify.summary.responses", map[string]any{"invitations": s.Invitations,

@@ -3,261 +3,471 @@ package views
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
 
-// SetupSteps are the onboarding: the CV, a look at what was read from it, and the start of the autopilot.
-var SetupSteps = []string{"cv", "check", "start"}
+// SetupSteps are the screens of the setup in order: the CV, what was read, then one question each.
+var SetupSteps = []string{"cv", "found", "look", "pay", "start", "permit", "skills", "stories", "papers", "apply"}
 
-// SetupData fills one step of the onboarding.
+// setupQuestions is where the questions begin in SetupSteps.
+const setupQuestions = 2
+
+// SetupData fills one screen of the setup.
 type SetupData struct {
-	Name string
-	Step string
-	Form Form
-	CVs  []DocumentRow // cv: files that are uploaded already
-	Read bool // check: the fields come from a CV
-	// check: what else was read
-	Positions, Degrees, Skills int
-	// start
-	Mail  bool // the instance can send mail
-	Model bool // the server has a language model
-	Fits int  // open jobs that fit already
+	Name, Step string
+	Steps      []string // the screens this user sees
+	Problem    string
+	Form       Form
+	CVs        []DocumentRow // uploaded already
+
+	// found
+	First     string // first name
+	Fits      int
+	Comparing bool // the jobs are still being compared
+	Jobs      []JobRow
+	Read      string   // what the CV says, in a line
+	Check     []string // fields the CV left open or unclear
+
+	// look
+	Sentence   string // empty: wishes are given as lists
+	CanTell    bool
+	Understood []string
+	Unknown    []string // parts of the sentence nobody understood
+
+	// pay
+	From, To int // typical salaries, 0: unknown
+	Amounts  []int
+
+	// permit
+	Suggested string // country the suggestion rests on
+
+	// skills
+	Known []SkillRow
+	Asks  []SkillAsk // technologies the user's jobs ask for
+	Kinds []SkillAsk // kinds of work forms ask for
+	Tools []SkillAsk // AI tools
+
+	// stories
+	Stories []StoryRow
+
+	// apply
+	Work      []ExperienceRow // as the CV was read
+	Education []EducationRow
+
+	// papers
+	Example *PaperExample // nil: no job fits yet
 }
 
-// alsoRead names what else the CV held.
-func (d SetupData) alsoRead(ctx context.Context) string {
-	var out []string
-	for _, x := range []struct {
-		key string
-		n   int
-	}{{"work", d.Positions}, {"edu", d.Degrees}, {"skills", d.Skills}} {
-		if x.n > 0 {
-			out = append(out, T(ctx, "setup.check.also."+x.key, "n", x.n))
-		}
+// PaperExample is the letter and the CV for a real job, to decide by.
+type PaperExample struct {
+	JobID          int64
+	Title, Company string
+	Letter         string
+	HasCV          bool
+	Changes        []string // of the CV, in words
+}
+
+// SkillAsk is a technology the user's jobs ask for and the profile lacks.
+type SkillAsk struct{ Name, Label string } // Label: Name in the reader's language
+
+// FirstSkills is how many the screen shows at once: on a phone more is a wall.
+const FirstSkills = 12
+
+// skillGroups are the first ones to tap, the technologies most of the jobs ask for and a few of the others, and the
+// rest by its kind.
+func (d SetupData) skillGroups() (first, asks, kinds, tools []SkillAsk) {
+	k, t := min(3, len(d.Kinds)), min(2, len(d.Tools))
+	a := min(FirstSkills-k-t, len(d.Asks))
+	k = min(FirstSkills-a-t, len(d.Kinds))
+	t = min(FirstSkills-a-k, len(d.Tools))
+	first = slices.Concat(d.Asks[:a], d.Kinds[:k], d.Tools[:t])
+	return first, d.Asks[a:], d.Kinds[k:], d.Tools[t:]
+}
+
+func (d SetupData) steps() []string {
+	if len(d.Steps) > 0 {
+		return d.Steps
 	}
-	return strings.Join(out, ", ")
+	return SetupSteps
 }
 
-func (d SetupData) number() int { return slices.Index(SetupSteps, d.Step) + 1 }
+func (d SetupData) index() int { return slices.Index(d.steps(), d.Step) }
 
-// checkGroup is one thing a form asks for; its fields are open while something is missing.
-type checkGroup struct {
-	Key    string
-	Fields []string
-	Value  func(context.Context, Form) string // what was read, empty while something is missing
-}
-
-// joined shows the values of the fields in one line, or nothing when one is empty.
-func joined(sep string, fields ...string) func(context.Context, Form) string {
-	return func(_ context.Context, f Form) string {
-		vs := make([]string, len(fields))
-		for i, n := range fields {
-			if vs[i] = strings.TrimSpace(f.Values[n]); vs[i] == "" {
-				return ""
-			}
-		}
-		return strings.Join(vs, sep)
+func (d SetupData) back() string {
+	if i := d.index(); i > setupQuestions-1 {
+		return "/setup/" + d.steps()[i-1]
 	}
+	return ""
 }
 
-// lines shows a list field in one line.
-func lines(name string) func(context.Context, Form) string {
-	return func(_ context.Context, f Form) string { return strings.ReplaceAll(strings.TrimSpace(f.Values[name]), "\n", ", ") }
-}
-
-var checkGroups = []checkGroup{
-	{"titles", []string{"titles"}, lines("titles")},
-	{"places", []string{"locations"}, func(ctx context.Context, f Form) string {
-		v := lines("locations")(ctx, f)
-		if f.Checks["remote"] && v != "" {
-			v += ", " + T(ctx, "jobs.workplace.remote")
-		}
-		return v
-	}},
-	{"name", []string{"first_name", "last_name"}, joined(" ", "first_name", "last_name")},
-	{"contact", []string{"email", "phone"}, joined(", ", "email", "phone")},
-	{"home", []string{"city", "country"}, joined(", ", "city", "country")},
-	{"visa", []string{"work_countries"}, func(ctx context.Context, f Form) string {
-		v := lines("work_countries")(ctx, f)
-		if f.Checks["work_eu"] {
-			v = strings.Trim(T(ctx, "autopilot.visa.eu")+", "+v, ", ")
-		}
-		return v
-	}},
-	{"notice", []string{"notice_period"}, joined("", "notice_period")},
-	{"salary", []string{"salary_expectation"}, func(ctx context.Context, f Form) string { return Amount(ctx, strings.TrimSpace(f.Values["salary_expectation"])) }},
-}
-
-func (g checkGroup) open(ctx context.Context, f Form) bool {
-	return g.Value(ctx, f) == "" || slices.ContainsFunc(g.Fields, func(n string) bool { return f.Errors[n] != "" })
-}
-
-// split separates the groups with gaps from those that only need a look.
-func splitGroups(ctx context.Context, f Form) (gaps, known []checkGroup) {
-	for _, g := range checkGroups {
-		if g.open(ctx, f) {
-			gaps = append(gaps, g)
-		} else {
-			known = append(known, g)
-		}
+func (d SetupData) next() string {
+	if i := d.index(); i >= 0 && i+1 < len(d.steps()) {
+		return "/setup/" + d.steps()[i+1]
 	}
-	return gaps, known
-}
-
-templ checkFields(f Form, key string) {
-	switch key {
-		case "titles":
-			@ui.Textarea(tags(ctx, f, "titles", 12000))
-		case "places":
-			@ui.Textarea(tags(ctx, f, "locations", 12000))
-			@ui.Checkbox(check(ctx, f, "remote"))
-		case "name":
-			<div class="grid-2">
-				@ui.Input(input(ctx, f, "first_name", "text", "given-name", 200))
-				@ui.Input(input(ctx, f, "last_name", "text", "family-name", 200))
-			</div>
-		case "contact":
-			<div class="grid-2">
-				@ui.Input(input(ctx, f, "email", "email", "email", 254))
-				@ui.Input(input(ctx, f, "phone", "tel", "tel", 30))
-			</div>
-		case "home":
-			<div class="grid-2">
-				@ui.Input(input(ctx, f, "city", "text", "address-level2", 200))
-				@ui.Input(input(ctx, f, "country", "text", "country-name", 200))
-			</div>
-		case "visa":
-			@visaFree(f)
-		case "notice":
-			@ui.Input(input(ctx, f, "notice_period", "text", "", 200))
-		case "salary":
-			@ui.Input(input(ctx, f, "salary_expectation", "text", "", 200))
-	}
+	return "/"
 }
 
 templ SetupPage(d SetupData) {
-	@Layout(Page{Title: T(ctx, "setup."+d.Step), UserName: d.Name, Focus: true}) {
+	@Layout(Page{Title: setupTitle(ctx, d.Step), UserName: d.Name, Slim: true, Focus: T(ctx, "setup.later"), FocusHref: "/"}) {
 		<div class="setup" data-setup-step={ d.Step }>
-			<div class="setup-steps">
-				<p class="ui-note">{ T(ctx, "setup.progress", "n", d.number(), "total", len(SetupSteps)) }</p>
-				<progress max={ itoa(len(SetupSteps)) } value={ itoa(d.number()) } aria-hidden="true"></progress>
-			</div>
-			<header class="ui-head-text">
-				if d.Step == "check" && !d.Read {
-					<h1>{ T(ctx, "setup.check.typed") }</h1>
-				} else {
-					<h1>{ T(ctx, "setup."+d.Step) }</h1>
-				}
-				<p class="ui-lead">{ T(ctx, "setup."+d.Step+"_text") }</p>
-			</header>
-			@formNotice(d.Form)
+			if i := d.index(); i >= setupQuestions {
+				<div class="dots" role="img" aria-label={ T(ctx, "setup.progress", "n", i-setupQuestions+1, "total", len(d.steps())-setupQuestions) }>
+					for j := range len(d.steps()) - setupQuestions {
+						<i class={ templ.KV("on", j <= i-setupQuestions) }></i>
+					}
+				</div>
+			}
+			if d.Problem != "" {
+				@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: d.Problem})
+			}
 			switch d.Step {
 				case "cv":
 					@setupCV(d)
-				case "check":
-					@setupCheck(d)
+				case "found":
+					@setupFound(d)
+				case "look":
+					@setupLook(d)
+				case "pay":
+					@setupPay(d)
 				case "start":
-					@setupStart(d)
+					@setupQuestion(d, T(ctx, "setup.start.title"), T(ctx, "setup.start.text")) {
+						@startFields(d.Form, true)
+					}
+				case "permit":
+					@setupQuestion(d, T(ctx, "setup.permit.title"), permitText(ctx, d)) {
+						@ui.Checkbox(d.Form.check(ctx, "work_eu"))
+						@ui.Textarea(d.Form.chips(ctx, "work_countries"))
+						@ui.Picks(d.Form.picks(ctx, "relocate", "tri.", "true", "false"))
+					}
+				case "skills":
+					@setupSkills(d)
+				case "stories":
+					@setupStories(d)
+				case "papers":
+					@setupPapers(d)
+				case "apply":
+					@setupApply(d)
 			}
 		</div>
 	}
 }
 
-func knownTitle(ctx context.Context, d SetupData) string {
-	if d.Read {
-		return T(ctx, "setup.check.known")
+func permitText(ctx context.Context, d SetupData) string {
+	if d.Suggested != "" {
+		return T(ctx, "setup.permit.suggested", "country", d.Suggested)
 	}
-	return T(ctx, "setup.check.filled")
+	return T(ctx, "setup.permit.text")
 }
 
-// setupCV goes on as soon as a file is chosen; the button is there for everyone who sends the form themselves.
-templ setupCV(d SetupData) {
-	<form method="post" action="/setup/cv" enctype="multipart/form-data" class="stack" data-autosubmit { HX(ctx, "hx-boost", "false")... }>
-		<div class="setup-drop">
-			<input id="f-file" name="file" type="file" required accept=".pdf,.docx,application/pdf" aria-describedby="f-file-hint" class="ui-file-input"/>
-			@ui.Icon("upload")
-			<label for="f-file">{ T(ctx, "setup.cv.choose") }</label>
-			<p class="ui-hint" id="f-file-hint">{ T(ctx, "setup.cv.hint") }</p>
-		</div>
-		<p class="setup-reading" role="status">
-			<span class="ui-pill ui-pill-live ui-tone-accent"><span class="ui-pill-dot" aria-hidden="true"></span>{ T(ctx, "setup.cv.reading") }</span>
-		</p>
-		<noscript>
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.next"), Type: "submit", Variant: "primary"})
-		</noscript>
+// setupQuestion is one question with its answer as children; every question can be skipped.
+templ setupQuestion(d SetupData, title, text string) {
+	<h1>{ title }</h1>
+	if text != "" {
+		<p class="setup-text">{ text }</p>
+	}
+	<form method="post" action={ templ.URL("/setup/" + d.Step) } class="form" novalidate>
+		{ children... }
+		@setupButtons(d, T(ctx, "setup.next"))
 	</form>
-	<div class="actions">
-		for _, c := range d.CVs {
-			<form method="post" action={ templ.SafeURL("/setup/cv/import/" + c.ID) }>
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.cv.use", "name", c.Name), Type: "submit", Icon: "file", Attrs: templ.Attributes{"data-setup-cv": c.ID}})
-			</form>
+}
+
+templ setupButtons(d SetupData, label string) {
+	<div class="setup-go">
+		@ui.Button(ui.ButtonProps{Label: label, Type: "submit", Variant: "primary", Size: "lg", Attrs: templ.Attributes{"data-setup-next": ""}})
+		if back := d.back(); back != "" {
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.back"), Href: back, Size: "lg"})
 		}
-		@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.cv.without"), Href: "/setup/check", Variant: "ghost"})
+		<a class="setup-skip" href={ templ.URL(d.next()) } data-setup-skip>{ T(ctx, "setup.skip") }</a>
 	</div>
 }
 
-templ setupCheck(d SetupData) {
-	{{ gaps, known := splitGroups(ctx, d.Form) }}
-	<form method="post" action="/setup/check" novalidate>
-		if len(gaps) > 0 {
-			@ui.Section(ui.SectionProps{ID: "gaps", Title: T(ctx, "setup.check.gaps"), Text: T(ctx, "setup.check.gaps_text")}) {
-				<div class="stack">
-					for _, g := range gaps {
-						<div class="stack" data-gap={ g.Key }>
-							@checkFields(d.Form, g.Key)
-						</div>
-					}
-				</div>
-			}
-		}
-		if len(known) > 0 {
-			@ui.Section(ui.SectionProps{ID: "known", Title: knownTitle(ctx, d)}) {
-				<div class="ui-rows">
-					for _, g := range known {
-						<details class="setup-known" data-known={ g.Key }>
-							<summary>
-								<span class="setup-known-label">{ T(ctx, "setup.check."+g.Key) }</span>
-								<span class="setup-known-value">{ g.Value(ctx, d.Form) }</span>
-								<span class="setup-known-edit">{ T(ctx, "setup.check.change") }</span>
-							</summary>
-							<div class="stack">
-								@checkFields(d.Form, g.Key)
-							</div>
-						</details>
-					}
-				</div>
-				if d.Positions+d.Degrees+d.Skills > 0 {
-					<p class="ui-note setup-also">{ T(ctx, "setup.check.also", "what", d.alsoRead(ctx)) }</p>
+templ setupCV(d SetupData) {
+	<h1>{ T(ctx, "setup.cv.title") }</h1>
+	<p class="setup-text">{ T(ctx, "setup.cv.text") }</p>
+	<form method="post" action="/setup/cv" enctype="multipart/form-data" data-cv-form data-failed={ T(ctx, "document.error.failed") } { HX(ctx, "hx-boost", "false")... }>
+		<label class="drop" data-drop>
+			<input type="file" id="f-file" name="file" required accept=".pdf,.docx" class="ui-file-input" aria-describedby="drop-hint"/>
+			<b>{ T(ctx, "setup.cv.drop") }</b>
+			<span id="drop-hint">{ T(ctx, "setup.cv.types") }</span>
+			<em class="ui-btn ui-btn-primary">{ T(ctx, "setup.cv.choose") }</em>
+		</label>
+		<noscript>
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "document.upload"), Type: "submit", Variant: "primary"})
+		</noscript>
+	</form>
+	<div class="reading" data-reading hidden role="status">
+		<ol class="steps">
+			<li data-read="send"><span>{ T(ctx, "setup.reading.send") }</span> <span data-read-percent></span></li>
+			<li data-read="read"><span>{ T(ctx, "setup.reading.read") }</span></li>
+			<li data-read="compare"><span>{ T(ctx, "setup.reading.compare") }</span></li>
+		</ol>
+	</div>
+	<p class="ui-error" data-read-error hidden role="alert"></p>
+	for _, c := range d.CVs {
+		<form method="post" action={ templ.URL("/setup/cv/import/" + c.ID) } class="setup-again">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.cv.use", "name", c.Name), Type: "submit"})
+		</form>
+	}
+	<p class="setup-foot"><a href="/setup/look">{ T(ctx, "setup.cv.without") }</a></p>
+}
+
+// setupFound shows what the CV leads to: jobs that fit, and only what could not be read for sure.
+templ setupFound(d SetupData) {
+	@FoundPart(d)
+	if len(d.Work)+len(d.Education) > 0 {
+		<section class="card quick" aria-labelledby="read-title">
+			<h2 id="read-title">{ T(ctx, "setup.read.title") }</h2>
+			<ol class="stations">
+				for _, w := range d.Work {
+					@ExperienceItem(w)
 				}
-			}
+				for _, e := range d.Education {
+					@EducationItem(e)
+				}
+			</ol>
+		</section>
+	}
+	<form method="post" action="/setup/found" class="form" novalidate>
+		if len(d.Check) > 0 {
+			<fieldset class="card check">
+				<legend>{ T(ctx, "setup.check.title") }</legend>
+				<p class="card-note">{ T(ctx, "setup.check.text") }</p>
+				<div class="grid2">
+					for _, name := range d.Check {
+						@ui.Input(checkInput(ctx, d.Form, name))
+					}
+				</div>
+			</fieldset>
 		}
 		<div class="setup-go">
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.next"), Type: "submit", Variant: "primary", Attrs: templ.Attributes{"data-setup-next": ""}})
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.found.go"), Type: "submit", Variant: "primary", Size: "lg", Attrs: templ.Attributes{"data-setup-next": ""}})
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.found.other"), Href: "/setup/cv", Size: "lg"})
 		</div>
 	</form>
 }
 
-templ setupStart(d SetupData) {
-	{{ f := d.Form }}
-	<form method="post" action="/setup/start" class="stack setup-start" novalidate>
-		if d.Fits > 0 {
-			<p>{ T(ctx, "setup.start.fits", "n", d.Fits) }</p>
-		}
-		@ui.Choices(ui.RadioGroupProps{Name: "mode", Legend: T(ctx, "autopilot.mode.title"), HideLegend: true, Error: f.Errors["mode"],
-			Options: modeOptions(ctx, f.Values["mode"], false)})
-		@ui.Input(dailyLimit(ctx, f))
-		@consent("mandate", f.Checks["mandate"], nil)
-		if d.Model {
-			@consent("assist", f.Checks["assist"], nil)
-		}
-		if d.Mail {
-			@ui.Checkbox(ui.CheckProps{Name: "mail_needs_you", Label: T(ctx, "setup.start.mail"), Checked: f.Checks["mail_needs_you"]})
-		}
-		<div class="setup-go">
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.start.go"), Type: "submit", Variant: "primary", Attrs: templ.Attributes{"data-setup-next": ""}})
+// FoundPart are the jobs that fit; it follows the comparison.
+templ FoundPart(d SetupData) {
+	<div id="found" { HX(ctx, "hx-get", "/setup/found", "hx-trigger", foundTrigger(d.Comparing), "hx-swap", "outerHTML transition:false")... }>
+		<div class="found" role="status">
+			if d.Comparing {
+				<h1>{ T(ctx, "setup.found.comparing") }</h1>
+				<p>{ T(ctx, "setup.found.comparing_text") }</p>
+			} else if d.Fits > 0 {
+				<h1>{ foundTitle(ctx, d) }</h1>
+				<p>{ d.Read }</p>
+			} else {
+				<h1>{ T(ctx, "setup.found.none") }</h1>
+				<p>{ d.Read }</p>
+				<p>{ T(ctx, "setup.found.none_text") }</p>
+			}
 		</div>
-		<p class="ui-note">{ T(ctx, "setup.start.note") }</p>
+		if len(d.Jobs) > 0 {
+			<ul class="card examples" aria-label={ T(ctx, "setup.found.examples") }>
+				for _, j := range d.Jobs {
+					<li>
+						<b>{ j.Title }</b>
+						<span>{ joinDot(j.Company, j.Place(ctx), j.Salary) }</span>
+					</li>
+				}
+			</ul>
+		}
+	</div>
+}
+
+// setupTitle names the screen in the tab of the browser; the heading of the first result counts jobs instead.
+func setupTitle(ctx context.Context, step string) string {
+	if step == "found" {
+		return T(ctx, "setup.read.title")
+	}
+	return T(ctx, "setup."+step+".title")
+}
+
+func foundTitle(ctx context.Context, d SetupData) string {
+	key := "setup.found.title"
+	if d.First == "" {
+		key = "setup.found.title_plain"
+	}
+	return T(ctx, key, "n", Amount(ctx, itoa(d.Fits)), "count", d.Fits, "name", d.First)
+}
+
+// foundTrigger asks again while the jobs are being compared, and once more when new ratings arrive.
+func foundTrigger(comparing bool) string {
+	if comparing {
+		return "getafjob:jobs from:body delay:400ms, every 3s"
+	}
+	return "getafjob:jobs from:body delay:900ms"
+}
+
+func checkInput(ctx context.Context, f Form, name string) ui.InputProps {
+	kinds := map[string][2]string{"first_name": {"", "given-name"}, "last_name": {"", "family-name"}, "email": {"email", "email"},
+		"phone": {"tel", "tel"}, "city": {"", "address-level2"}, "country": {"", "country-name"}, "linkedin": {"url", "url"}, "years_total": {"number", "off"}}
+	return f.input(ctx, name, kinds[name][0], kinds[name][1], 200)
+}
+
+templ setupLook(d SetupData) {
+	@setupQuestion(d, T(ctx, "setup.look.title"), lookText(ctx, d)) {
+		if d.CanTell {
+			@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{Name: "text", Label: T(ctx, "setup.look.title"), HideLabel: true, Error: d.Form.Errors["text"]}, Value: d.Sentence, Rows: 3, MaxLength: 500,
+				Attrs: HX(ctx, "hx-post", "/setup/look/read", "hx-trigger", "input changed delay:500ms", "hx-target", "#understood", "hx-swap", "outerHTML transition:false", "hx-sync", "this:replace")})
+			@Understood(d.Understood, d.Unknown)
+		} else {
+			@ui.Textarea(d.Form.chips(ctx, "titles"))
+			@ui.Textarea(d.Form.chips(ctx, "locations"))
+			@ui.Checkbox(d.Form.check(ctx, "remote"))
+		}
+	}
+}
+
+func lookText(ctx context.Context, d SetupData) string {
+	if d.CanTell {
+		return T(ctx, "setup.look.text")
+	}
+	return T(ctx, "setup.look.text_lists")
+}
+
+// Understood shows what a sentence means, as chips.
+templ Understood(vs, unknown []string) {
+	<div id="understood" class="understood" role="status">
+		if len(vs) == 0 {
+			<p>{ T(ctx, "setup.look.nothing") }</p>
+		} else {
+			<p>{ T(ctx, "setup.look.understood") }</p>
+			<ul class="chips">
+				for _, v := range vs {
+					<li>{ v }</li>
+				}
+			</ul>
+		}
+		if len(unknown) > 0 {
+			<p>{ T(ctx, "setup.look.unknown", "what", strings.Join(unknown, `", "`)) }</p>
+		}
+	</div>
+}
+
+templ setupPay(d SetupData) {
+	{{ text := T(ctx, "setup.pay.text") }}
+	if d.From > 0 {
+		{{ text = T(ctx, "setup.pay.typical", "from", Amount(ctx, itoa(d.From)), "to", Amount(ctx, itoa(d.To))) }}
+	}
+	@setupQuestion(d, T(ctx, "setup.pay.title"), text) {
+		{{ p := ui.PicksProps{Name: "amount", Legend: T(ctx, "setup.pay.title"), HideLegend: true} }}
+		for _, a := range d.Amounts {
+			{{ p.Options = append(p.Options, ui.Option{Value: strconv.Itoa(a), Label: Amount(ctx, itoa(a)) + " €", Selected: d.Form.Values["amount"] == strconv.Itoa(a)}) }}
+		}
+		if len(d.Amounts) > 0 {
+			{{ p.Options = append(p.Options, ui.Option{Value: "other", Label: T(ctx, "setup.pay.other"), Selected: d.Form.Values["amount"] == "other"}) }}
+			@ui.Picks(p)
+		}
+		<div class={ templ.KV("when-other", len(d.Amounts) > 0) }>
+			@ui.Input(money(d.Form.input(ctx, "salary_expectation", "", "off", 40), false))
+		</div>
+	}
+}
+
+// setupSkills settles the profile: what the user leaves out here they have not done.
+templ setupSkills(d SetupData) {
+	@setupQuestion(d, T(ctx, "setup.skills.title"), T(ctx, "setup.skills.text")) {
+		{{ first, asks, kinds, tools := d.skillGroups() }}
+		@skillPicks("first", T(ctx, "setup.skills.asks"), first)
+		if len(asks)+len(kinds)+len(tools) > 0 {
+			<details class="fold" data-more-skills>
+				<summary>{ T(ctx, "setup.skills.more", "n", len(asks)+len(kinds)+len(tools)) }</summary>
+				@skillPicks("asks", T(ctx, "setup.skills.also"), asks)
+				@skillPicks("kinds", T(ctx, "setup.skills.kinds"), kinds)
+				@skillPicks("tools", T(ctx, "setup.skills.tools"), tools)
+			</details>
+		}
+		@ui.Textarea(d.Form.chips(ctx, "new_skills"))
+		if len(d.Known) > 0 {
+			<details class="fold">
+				<summary>{ T(ctx, "setup.skills.known", "n", len(d.Known)) }</summary>
+				@skillYears(d.Known, false)
+			</details>
+		}
+	}
+}
+
+templ skillPicks(id, legend string, asks []SkillAsk) {
+	if len(asks) > 0 {
+		{{ p := ui.PicksProps{ID: id, Name: "know", Legend: legend, Many: true} }}
+		for _, a := range asks {
+			{{ p.Options = append(p.Options, ui.Option{Value: a.Name, Label: a.Label}) }}
+			<input type="hidden" name="asked" value={ a.Name }/>
+		}
+		@ui.Picks(p)
+	}
+}
+
+templ setupStories(d SetupData) {
+	@setupQuestion(d, T(ctx, "setup.stories.title"), T(ctx, "setup.stories.text")) {
+		for i, s := range d.Stories {
+			{{ n := itoa(i) }}
+			<div class="card story-draft" data-story={ s.Topic }>
+				<input type="hidden" name={ "topic-" + n } value={ s.Topic }/>
+				@ui.Checkbox(ui.CheckProps{Name: "use-" + n, Label: T(ctx, "story."+s.Topic), Checked: true, Switch: true})
+				@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{Name: "story-" + n, Label: T(ctx, "story."+s.Topic), HideLabel: true}, Value: s.Text, Rows: 4, MaxLength: 1500})
+			</div>
+		}
+	}
+}
+
+templ setupPapers(d SetupData) {
+	@setupQuestion(d, T(ctx, "setup.papers.title"), papersText(ctx, d)) {
+		if x := d.Example; x != nil && x.Letter != "" {
+			<div class="card paper">
+				<h2>{ T(ctx, "app.has.letter") }</h2>
+				<p class="mail-text">{ x.Letter }</p>
+			</div>
+		}
+		@ui.Checkbox(switched(d.Form.check(ctx, "letters")))
+		if x := d.Example; x != nil && x.HasCV {
+			<div class="card paper">
+				<h2>{ T(ctx, "app.has.cv") }</h2>
+				if len(x.Changes) > 0 {
+					<ul class="bullets">
+						for _, c := range x.Changes {
+							<li>{ c }</li>
+						}
+					</ul>
+				} else {
+					<p class="card-note">{ T(ctx, "setup.papers.cv_same") }</p>
+				}
+				<p class="card-foot"><a href={ templ.URL("/jobs/" + i64(x.JobID) + "/cv") } target="_blank">{ T(ctx, "setup.papers.cv_look") }</a></p>
+			</div>
+		}
+		@ui.Checkbox(switched(d.Form.check(ctx, "tailor_cv")))
+		<p class="ui-hint">{ T(ctx, "setup.papers.hint") }</p>
+	}
+}
+
+func papersText(ctx context.Context, d SetupData) string {
+	if d.Example == nil {
+		return T(ctx, "setup.papers.none")
+	}
+	return T(ctx, "setup.papers.text", "title", d.Example.Title, "company", d.Example.Company)
+}
+
+templ setupApply(d SetupData) {
+	<h1>{ T(ctx, "setup.apply.title") }</h1>
+	<p class="setup-text">{ T(ctx, "setup.apply.text") }</p>
+	<form method="post" action="/setup/apply" class="form" novalidate>
+		@modePicks(d.Form)
+		@ui.Checkbox(ui.CheckProps{Name: "mandate", Label: T(ctx, "consent.text"), Checked: d.Form.Checks["mandate"], Error: d.Form.Errors["mandate"]})
+		@ui.Checkbox(d.Form.check(ctx, "accounts"))
+		<p class="ui-hint">{ T(ctx, "consent.hint") }</p>
+		@setupButtons(d, T(ctx, "setup.apply.go"))
 	</form>
+}
+
+// modePicks are the ways to apply.
+templ modePicks(f Form) {
+	{{ p := ui.PicksProps{Name: "mode", Legend: T(ctx, "setup.apply.title"), HideLegend: true, Stack: true, Error: f.Errors["mode"]} }}
+	{{ p.Options = append(p.Options, ui.Option{Value: "first", Label: T(ctx, "mode.first"), Hint: T(ctx, "mode.first_text"), Selected: f.Values["mode"] == "first"}) }}
+	{{ p.Options = append(p.Options, ui.Option{Value: "alone", Label: T(ctx, "mode.alone", "n", f.Values["daily_limit"]), Hint: T(ctx, "mode.alone_text"), Selected: f.Values["mode"] == "alone"}) }}
+	{{ p.Options = append(p.Options, ui.Option{Value: "each", Label: T(ctx, "mode.each"), Hint: T(ctx, "mode.each_text"), Selected: f.Values["mode"] == "each"}) }}
+	@ui.Picks(p)
 }

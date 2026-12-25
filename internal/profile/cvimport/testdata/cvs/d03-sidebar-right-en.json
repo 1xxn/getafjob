@@ -1,0 +1,8 @@
+{"language": "en", "kind": "two columns, side bar right, icons, tags",
+ "first_name": "Tomasz", "last_name": "Wiśniewski", "email": "t.wisniewski@example.com", "phone": "+48 22 555 01 41", "city": "Gdansk", "country": "Poland", "linkedin": "https://linkedin.com/in/tomasz-wisniewski",
+ "current_title": "Site Reliability Engineer",
+ "stations": [{"title": "Site Reliability Engineer", "company": "Baltic Cloud Sp. z o.o.", "location": "Gdansk, Poland", "start": "2021-05", "current": true, "bullets": ["Run 24/7 operations for a hosting platform with 9,000 virtual machines", "Wrote a capacity model that saved 200,000 euros in its first year", "Built alerting on Prometheus and OpenTelemetry"]},
+  {"title": "Systems Administrator", "company": "Vistula Telecom S.A.", "location": "Warsaw, Poland", "start": "2016-02", "end": "2021-04", "bullets": ["Administered Linux servers and Cisco switches", "Replaced manual patching with SaltStack"]}],
+ "education": [{"degree": "Master's degree", "field": "Telecommunications", "school": "Pomeranian University of Example Technology", "start": "2010-10", "end": "2015-07"}],
+ "skills": ["Kubernetes", "Go", "Python", "Terraform", "SaltStack", "Prometheus", "OpenTelemetry", "Linux", "PostgreSQL", "Incident response"], "optional_skills": ["Networking", "Cisco"],
+ "languages": [{"name": "Polish", "level": "native"}, {"name": "English", "level": "C1"}, {"name": "German", "level": "A1"}], "certificates": ["CKS: Certified Kubernetes Security Specialist"]}

@@ -15,6 +15,7 @@ function enhance(area: HTMLTextAreaElement): void {
     if (!items.some((y) => y.toLowerCase() === x.toLowerCase())) items.push(x);
   }
 
+  const focused = document.activeElement === area;
   const box = document.createElement('div');
   box.className = 'ui-tags';
   box.dataset.tagsBox = area.name;
@@ -124,6 +125,7 @@ function enhance(area: HTMLTextAreaElement): void {
   const source = area.dataset.tagsSuggest;
   if (source) suggest(input, source, add);
   render();
+  if (focused) input.focus();
 }
 
 // suggest fills a datalist for the input from source?q=, a JSON list of {value, label}; a picked value is added.

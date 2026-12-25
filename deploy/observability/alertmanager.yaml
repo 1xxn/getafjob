@@ -1,0 +1,18 @@
+# Who gets the alerts of alerts.yaml. As shipped they only show at http://127.0.0.1:9093. To get them by mail, copy this
+# file, fill in the global part and the mail address, and set GETAFJOB_ALERTMANAGER_CONFIG to the copy.
+#
+# global:
+#   smtp_smarthost: mail.example.org:587
+#   smtp_from: alerts@example.org
+#   smtp_auth_username: alerts@example.org
+#   smtp_auth_password_file: /etc/alertmanager/password
+route:
+  receiver: operator
+  group_by: [alertname]
+  group_wait: 1m
+  group_interval: 10m
+  repeat_interval: 12h
+receivers:
+  - name: operator
+    # email_configs:
+    #   - to: operator@example.org

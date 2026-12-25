@@ -1,0 +1,17 @@
+{"held_out": true, "language": "en", "kind": "freelancer with project list, one column",
+ "first_name": "Sofia", "last_name": "Marques da Silva", "email": "sofia@marques-cloud.example.com", "phone": "+351 21 555 0190",
+ "city": "Lisbon", "country": "Portugal",
+ "current_title": "Cloud Architect",
+ "stations": [
+  {"title": "Cloud Architect", "company": "Tejo Energia S.A.", "start": "2024-09", "current": true,
+   "bullets": ["Set up forty AWS accounts with Terraform and Control Tower. Wrote the network and access concept together with the security team."]},
+  {"title": "DevOps Consultant", "company": "Metro Exemplo", "start": "2022-01", "end": "2024-08",
+   "bullets": ["Moved the ticket shop from virtual machines to EKS and introduced autoscaling before the summer season."]},
+  {"title": "Cloud Engineer", "company": "Mercado Azul Lda", "start": "2019-04", "end": "2021-12",
+   "bullets": ["Built a data lake on S3 with Glue and Athena, with cost reports for each department."]},
+  {"title": "Systems Engineer", "company": "Atlantico Hosting", "location": "Porto", "start": "2012-10", "end": "2016-12",
+   "bullets": ["Ran the virtualisation platform on VMware and automated customer setups with Puppet."]}],
+ "education": [{"degree": "Licenciatura", "field": "Informatics Engineering", "school": "Instituto Superior do Douro", "start": "2009", "end": "2012"}],
+ "skills": ["AWS", "Terraform", "Python", "GitHub Actions", "EKS", "Helm", "Argo CD", "Datadog", "S3", "Glue", "Athena", "Lambda", "VMware", "Puppet"], "optional_skills": ["Kubernetes", "Control Tower"],
+ "languages": [{"name": "Portuguese", "level": "native"}, {"name": "English", "level": "C2"}, {"name": "Spanish", "level": "B2"}],
+ "certificates": ["AWS Certified Solutions Architect - Professional", "HashiCorp Certified: Terraform Associate"]}

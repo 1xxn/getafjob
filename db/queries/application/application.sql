@@ -38,7 +38,7 @@ RETURNING id;
 -- name: SetState :execrows
 UPDATE applications SET state = sqlc.arg(to_state), version = version + 1, updated_at = sqlc.arg(at),
   handoff_until = sqlc.narg(handoff_until), handoff_warned = false, urgent = sqlc.arg(urgent),
-  retries = sqlc.arg(retries), retry_at = sqlc.narg(retry_at),
+  retries = sqlc.arg(retries), retry_at = sqlc.narg(retry_at), start_at = sqlc.narg(start_at),
   wanted_at = coalesce(sqlc.narg(wanted_at)::timestamptz, wanted_at)
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND state = sqlc.arg(from_state) AND version = sqlc.arg(version);
 
@@ -115,7 +115,7 @@ UPDATE applications SET handoff_warned = true WHERE id = $1 AND user_id = $2 AND
 -- A run that waits for its user holds nobody up: neither the user's other applications on the host nor their turn.
 -- Automatic runs keep a pace: per user one run on a host at a time with a gap in between, over all users at most
 -- host_parallel working runs on one host, and the user's daily limit. An autopilot that is off or paused starts only
--- what the user chose or approved. A portal run (LinkedIn, Indeed: the user's session cookies) always waits while the same user has an active
+-- what the user chose or approved. A planned application waits for its time. A portal run (LinkedIn, Indeed: the user's session cookies) always waits while the same user has an active
 -- run on that portal or leased one within the portal gap.
 SELECT a.id, a.user_id, a.job_id, h.host::text AS host, p.portal::text AS portal
 FROM applications a
@@ -131,8 +131,9 @@ CROSS JOIN LATERAL (SELECT max(r.leased_at) AS last_at,
 LEFT JOIN autonomy_settings s ON s.user_id = a.user_id
 WHERE a.state = 'queued'
   AND NOT a.queue_paused
+  AND (a.urgent OR a.start_at IS NULL OR a.start_at <= sqlc.arg(now)::timestamptz)
   AND (a.urgent OR a.wanted_at IS NOT NULL OR a.approved_at IS NOT NULL
-    OR (s.paused_at IS NULL AND coalesce(s.level, 'suggest') <> 'suggest'))
+    OR ((s.paused_at IS NULL OR s.paused_until <= sqlc.arg(now)::timestamptz) AND coalesce(s.level, 'suggest') <> 'suggest'))
   AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.application_id = a.id AND r.finished_at IS NULL AND r.expires_at > sqlc.arg(now)::timestamptz)
   AND (p.portal = '' OR NOT EXISTS (SELECT 1 FROM runs r WHERE r.user_id = a.user_id AND r.portal = p.portal
       AND ((r.finished_at IS NULL AND r.expires_at > sqlc.arg(now)::timestamptz) OR r.leased_at > sqlc.arg(portal_gap_start)::timestamptz)))
@@ -247,7 +248,7 @@ RETURNING id;
 -- name: UserApplicationsWithPipeline :many
 SELECT a.id, a.job_id, a.state, a.version, a.created_at, a.updated_at,
        a.approval_asked_at, a.approval_reasons, a.approved_at, a.cv_document_id, a.handoff_until,
-       a.wanted_at, a.retry_at,
+       a.wanted_at, a.retry_at, a.start_at,
        j.company, j.title, j.location, j.workplace, j.url, j.apply_url,
        COALESCE(m.score, 0)::integer AS score,
        COALESCE(n.notes, '')::text AS notes,
@@ -308,7 +309,7 @@ WHERE a.user_id = $1 AND a.id = ANY (sqlc.arg(ids)::uuid[]);
 
 -- name: QueuedApplications :many
 -- The user's queue in the order the runs start.
-SELECT a.id, a.job_id, j.title, j.company, a.queue_paused
+SELECT a.id, a.job_id, j.title, j.company, a.queue_paused, a.start_at
 FROM applications a JOIN jobs j ON j.id = a.job_id
 WHERE a.user_id = $1 AND a.state = 'queued'
 ORDER BY a.queue_pos NULLS LAST, a.id;
@@ -317,19 +318,20 @@ ORDER BY a.queue_pos NULLS LAST, a.id;
 UPDATE applications SET queue_paused = $3 WHERE user_id = $1 AND id = $2 AND state = 'queued';
 
 -- name: MoveQueued :execrows
--- Swaps the queue position of a queued application with its neighbor before (up) or after it.
+-- Swaps the queue position and the planned start of a queued application with its neighbor before (up) or after it.
 WITH me AS (
-  SELECT m.id, m.queue_pos FROM applications m
+  SELECT m.id, m.queue_pos, m.start_at FROM applications m
   WHERE m.user_id = $1 AND m.id = $2 AND m.state = 'queued' AND m.queue_pos IS NOT NULL
   FOR UPDATE OF m
 ), nb AS (
-  SELECT a.id, a.queue_pos FROM applications a, me
+  SELECT a.id, a.queue_pos, a.start_at FROM applications a, me
   WHERE a.user_id = $1 AND a.state = 'queued' AND a.queue_pos IS NOT NULL AND a.id <> me.id
     AND CASE WHEN sqlc.arg(up)::bool THEN a.queue_pos <= me.queue_pos ELSE a.queue_pos >= me.queue_pos END
   ORDER BY CASE WHEN sqlc.arg(up)::bool THEN -a.queue_pos ELSE a.queue_pos END, a.id
   LIMIT 1
   FOR UPDATE OF a
 )
-UPDATE applications a SET queue_pos = CASE WHEN a.id = me.id THEN nb.queue_pos ELSE me.queue_pos END
+UPDATE applications a SET queue_pos = CASE WHEN a.id = me.id THEN nb.queue_pos ELSE me.queue_pos END,
+  start_at = CASE WHEN a.id = me.id THEN nb.start_at ELSE me.start_at END
 FROM me, nb
 WHERE a.user_id = $1 AND a.id IN (me.id, nb.id);

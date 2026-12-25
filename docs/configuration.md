@@ -13,7 +13,6 @@ an error. Unknown `GETAFJOB_*` variables are reported as a warning (typos), with
 | `GETAFJOB_RUNNER_KIND` | `server` | runner | `server` for the runners of this instance (they authenticate with `GETAFJOB_RUNNER_SECRET`), `home` for a home runner: `GETAFJOB_RUNNER_SECRET` then holds the user's home runner token (Settings > Integrations) and the runner leases only that user's runs |
 | `GETAFJOB_GATEWAY_URL` | none | runner | where the runner reaches the gateway, e.g. `http://serve:8090`; empty: the runner only self-tests |
 | `GETAFJOB_DEV_FIXTURE_HOST` | none | serve | development only: `host:port` of the fixture site whose plain http origin may take form values (`deploy/compose.dev.yaml`); ignored unless `GETAFJOB_PUBLIC_URL` is local |
-| `GETAFJOB_DEV_STYLEGUIDE` | `false` | serve | development only: serve the design system style guide at `/dev/styleguide` (signed in users) |
 | `GETAFJOB_RUNNER_PARALLEL` | `3` | runner | runs one runner works on at the same time (1 to 16); a run waiting for the user frees its slot, open browsers stay below twice this number. Size memory at about 500 MB per browser |
 | `GETAFJOB_QUESTION_HOLD` | `2m` | runner | how long a run keeps its browser when it only asks form questions (30s to 15m); then the browser closes, the application waits for the answers and the answer starts a new run. Captchas, codes and sign-ins keep the 15 minute hold |
 | `GETAFJOB_PUBLIC_URL` | `https://localhost:8443` | serve, worker | public address behind Caddy (links, cookies, WebAuthn) |
@@ -36,10 +35,18 @@ an error. Unknown `GETAFJOB_*` variables are reported as a warning (typos), with
 | `GETAFJOB_VAPID_KEY` | made on first start | serve, worker | P-256 private key for Web Push notifications, 32 bytes base64url (`admin gen-vapid-key`); without one the instance makes its own on the first start and keeps it in the database, wrapped with the master key; use `_FILE` |
 | `GETAFJOB_VAPID_SUBJECT` | `mailto:<MAIL_FROM>` | worker | contact URI (`mailto:` or `https://`) in VAPID tokens |
 | `GETAFJOB_TIMEZONE` | `Europe/Berlin` | serve, worker | IANA time zone of daily summaries and quiet hours; the notification settings name it |
+| `GETAFJOB_PACE` | `true` | worker | automatic applications are planned over the day (8 to 21 o'clock in the instance's time zone), a user's first three with an hour of notice; `false`: they start at once, for tests and demos |
 | `GETAFJOB_APPLICATIONS_PER_MONTH` | `0` | serve, worker | applications a user may send in 30 days; `0`: no limit. `admin user-plan` gives a user another number, also for a time |
 | `GETAFJOB_SIGNUP` | `closed` | serve | who may create an account: `closed` (invitations only), `waitlist` (visitors leave an address, `admin waitlist invite <n>` lets them in) or `open` (visitors get a link by mail). Both show the product page to visitors and need the operator variables and an SMTP server |
 | `GETAFJOB_OPERATOR_NAME`, `GETAFJOB_OPERATOR_ADDRESS`, `GETAFJOB_OPERATOR_EMAIL` | none | serve | who runs the instance, for imprint, privacy policy and terms; address lines separated by `;`. The texts are a starting point: have them checked for your case |
 | `GETAFJOB_OPERATOR_PHONE`, `GETAFJOB_OPERATOR_DETAILS` | none | serve | more lines of the imprint, such as register and VAT ID; separated by `;` |
+| `GETAFJOB_OPERATOR_PROCESSORS` | none | serve | the companies that process data for you, such as hosting, mail and backup, for the privacy policy; separated by `;`, one line each, e.g. `Muster Hosting GmbH, Berlin (server)` |
+| `GETAFJOB_STRIPE_KEY` | none | serve, worker | secret key of the Stripe account; use `_FILE`. With it the plans of `internal/billing/plans.go` are sold, and users without one have the free plan's limit; without it there are no plans, prices or limits. Needs the webhook secret, an SMTP server and the operator variables ([deployment.md](deployment.md#sell-plans)) |
+| `GETAFJOB_STRIPE_WEBHOOK_SECRET` | none | serve, worker | signing secret of the webhook at `/billing/webhook`; use `_FILE` |
+| `GETAFJOB_STRIPE_TAX_RATE` | none | serve, worker | ID of an inclusive tax rate in Stripe (`txr_...`) that the invoices show; empty: the pages do not say that the prices include VAT |
+| `GETAFJOB_STRIPE_URL` | `https://api.stripe.com` | serve, worker | development only: another address is a stand-in; plain `http` only while `GETAFJOB_PUBLIC_URL` is local |
+| `GETAFJOB_GOOGLE_CLIENT_ID`, `GETAFJOB_GOOGLE_CLIENT_SECRET` | none | serve | switch on the sign-in with Google ([deployment.md](deployment.md#sign-in-with-google)); the secret by `_FILE` |
+| `GETAFJOB_GOOGLE_ISSUER` | `https://accounts.google.com` | serve | development only: a stand-in for Google |
 | `GETAFJOB_CRAWL_INTERVAL` | `6h` | worker | time between two scheduled crawls (30m to 168h); the first one starts as soon as a user has a job title to look for; `0` schedules none (the development stack's default, `GETAFJOB_DEV_CRAWL_INTERVAL` overrides it) |
 | `GETAFJOB_EMBED_MODEL` | `/usr/share/getafjob/embed` | serve, worker, admin | directory of the static embedding model for matching and for finding a saved answer to a similar question (shipped in the app image, about 55 MB in memory); empty or missing: matching uses rules alone, and a saved answer is reused only for nearly the same words |
 | `GETAFJOB_ANTHROPIC_API_KEY` | none | serve | API key of the Claude API; use `_FILE`. With it, Claude gets the form questions nothing else answers, for users who allow it in their settings: one call per page through the egress proxy (`api.anthropic.com`), with the questions, the posting and the skills, positions, degrees, languages and work preferences of the profile, never with name, contact data, birth date or links. Questions about salary, work permits, health, legal statements, consents and personal data are not sent, and an answer counts only when its quotes are in the profile. Empty: off, nothing is sent. The key's organization pays for the calls |
@@ -55,8 +62,26 @@ an error. Unknown `GETAFJOB_*` variables are reported as a warning (typos), with
 | `GETAFJOB_EXTENSION_ENABLED` | `false` | serve | the browser extension: pairing under Settings > Integrations and the API under `/api/v1/assist` (otherwise 404; tokens of an earlier pairing stop working). The dev stack and staging turn it on |
 | `GETAFJOB_HOME_RUNNER_ENABLED` | `false` | serve | the home runner: users may send from their own computer (connection key under Settings > Integrations, choice under Automation); otherwise the gateway refuses home runner keys and applications of users who chose it wait until they pick the server. The dev stack and staging turn it on |
 | `GETAFJOB_NTFY_ENABLED` | `false` | serve, worker | ntfy push messages: the ntfy fields under Settings > Notifications and their delivery; stored ntfy settings stay. The dev stack and staging turn it on |
-| `GETAFJOB_MAILBOX_ENABLED` | `false` | serve, worker | mailbox tracking: the IMAP settings under Settings > Integrations, the inbox check every 15 minutes and its status suggestions; stored mailboxes stay. The dev stack and staging turn it on |
+| `GETAFJOB_MAILBOX_ENABLED` | `false` | serve, worker | the users' own mailboxes: the IMAP settings under Settings > Integrations; new mails are read every 15 minutes, every 30 seconds while a form waits for a code. Only mails about an application are kept; stored mailboxes stay when it is off. The dev stack and staging turn it on |
 | `GETAFJOB_EASY_APPLY_ENABLED` | `false` | serve | allows LinkedIn/Indeed Easy Apply with the user's own session cookies (each user still opts in); portal runs go one at a time per user and portal ([architecture.md](architecture.md#security-model)) |
+| `GETAFJOB_MAIL_DOMAIN` | (empty) | serve, worker, mail | domain of the application addresses, e.g. `jobs.example.org`: every user gets an address of their own that forms are filled in with, and every mail to it goes on to the user. Needs the `mail` role and `GETAFJOB_SMTP_URL`; empty: no such addresses. See [Application mailbox](#application-mailbox) |
+| `GETAFJOB_MAIL_HOST` | the domain | mail | name of the receiving server, as in the MX record |
+| `GETAFJOB_MAIL_ADDR` | `:2525` | mail | where the SMTP receiver listens; the container maps port 25 to it |
+| `GETAFJOB_MAIL_TLS_CERT`, `GETAFJOB_MAIL_TLS_KEY` | (empty) | mail | paths of the PEM files for STARTTLS, read again when they change; without them mails come in unencrypted |
+
+## Application mailbox
+
+`docker compose --profile mail up -d` starts the receiver on port 25. DNS records for the domain `jobs.example.org`, received by the server `mx.example.org`:
+
+| Record | Name | Value |
+|---|---|---|
+| A, AAAA | `mx.example.org` | address of the server (set `GETAFJOB_MAIL_HOST=mx.example.org`) |
+| MX | `jobs.example.org` | `10 mx.example.org.` |
+| TXT (SPF) | `jobs.example.org` | `v=spf1 include:<your mail provider> -all`: the servers behind `GETAFJOB_SMTP_URL` |
+| TXT or CNAME (DKIM) | `<selector>._domainkey.jobs.example.org` | as the mail provider says; it has to sign mails from this domain |
+| TXT (DMARC) | `_dmarc.jobs.example.org` | `v=DMARC1; p=quarantine; rua=mailto:postmaster@example.org` |
+
+The mail provider must allow any sender address of the domain, also in the envelope. The receiver takes mails for known addresses only, passes nothing on to other servers and refuses more than 25 MB. It checks SPF, DKIM and DMARC: mails that fail badly stay in the spam folder, mails that prove nothing change no application without the user. SPF needs the address of the sending server, so the port must not be behind a proxy that hides it. Originals are kept sealed for 30 days, then only the text.
 
 `getafjob admin env` lists all variables; `getafjob admin check-config` validates the current environment without
 printing values. Secret values never appear in logs or error messages.

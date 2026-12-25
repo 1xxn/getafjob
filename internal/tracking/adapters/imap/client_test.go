@@ -262,10 +262,10 @@ func TestImapDecodesMIMEAndBoundedPeek(t *testing.T) {
 	if len(msgs) != 2 {
 		t.Fatalf("len(msgs) = %d, want 2", len(msgs))
 	}
-	if !strings.Contains(msgs[0].Body, "Hallo Max") || strings.Contains(msgs[0].Body, "=0D") {
-		t.Errorf("decoded QP nested body = %q", msgs[0].Body)
+	if !strings.Contains(msgs[0].Text, "Hallo Max") || strings.Contains(msgs[0].Text, "=0D") {
+		t.Errorf("decoded QP nested body = %q", msgs[0].Text)
 	}
-	if !strings.Contains(msgs[1].Body, "Absage") || strings.Contains(msgs[1].Body, "<p>") {
-		t.Errorf("decoded base64 HTML fallback = %q", msgs[1].Body)
+	if !strings.Contains(msgs[1].Text, "Absage") || strings.Contains(msgs[1].Text, "<p>") {
+		t.Errorf("decoded base64 HTML fallback = %q", msgs[1].Text)
 	}
 }

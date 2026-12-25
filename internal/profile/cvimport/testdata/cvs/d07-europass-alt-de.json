@@ -1,0 +1,8 @@
+{"language": "de", "kind": "old Europass, labels right-aligned in a left column",
+ "first_name": "Ivana", "last_name": "Horvat-Babić", "email": "ivana.horvat@example.org", "phone": "+43 1 5550177", "street": "Ringstraße 30", "postal_code": "1010", "city": "Wien", "country": "Österreich", "birth_date": "1990-01-09", "nationality": "Kroatisch",
+ "current_title": "QA-Ingenieurin",
+ "stations": [{"title": "QA-Ingenieurin", "company": "Donau Spiele GmbH", "location": "Wien (Österreich)", "start": "2019-05", "current": true, "bullets": ["Testautomatisierung für Mobilspiele mit Appium", "Leitung der Abnahme vor jeder Veröffentlichung"]},
+  {"title": "Softwaretesterin", "company": "Adria Soft d.o.o.", "location": "Zagreb (Kroatien)", "start": "2014-09", "end": "2019-04", "bullets": ["Manuelle Tests und Fehlerberichte in Jira"]}],
+ "education": [{"degree": "Magistra", "field": "Informatik", "school": "Universität Beispielgrad", "start": "2009-10", "end": "2014-07"}],
+ "skills": ["Appium", "Selenium", "Java", "TestNG", "Jira", "Jenkins"], "optional_skills": ["Testautomatisierung", "Test automation"],
+ "languages": [{"name": "Kroatisch", "level": "native"}, {"name": "Deutsch", "level": "C1"}, {"name": "Englisch", "level": "C1"}], "certificates": []}

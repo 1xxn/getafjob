@@ -27,3 +27,15 @@ func TestStamp(t *testing.T) {
 		}
 	}
 }
+
+func TestDateAndEuro(t *testing.T) {
+	day := time.Date(2026, 12, 9, 22, 0, 0, 0, time.UTC)
+	for got, want := range map[string]string{
+		Date(EN, day): "December 9, 2026", Date(DE, day): "9. Dezember 2026",
+		Euro(EN, 1900): "€19", Euro(DE, 1900): "19\u00a0€", Euro(EN, 843): "€8.43", Euro(DE, 5): "0,05\u00a0€",
+	} {
+		if got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}

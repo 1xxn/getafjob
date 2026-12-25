@@ -1,0 +1,240 @@
+package views
+
+import (
+	"context"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// MailRow is one mail between the company and the user.
+type MailRow struct {
+	ID                  string
+	Out                 bool
+	From, Subject, Text string
+	At                  time.Time
+	Slots               []MailSlot
+	State               string // what it made of the application, until that is taken back
+	Unsure              bool   // the kind is only a guess and nothing was changed
+	Deadline            time.Time
+	Files               []string // names of the attachments
+	Waits               bool     // of the user's own: on its way out
+}
+
+// MailSlot is an appointment the company offers.
+type MailSlot struct{ Value, Label string }
+
+// MailAsk is a mail that changes nothing before the user says a word: what it means (Unsure), or which application it
+// belongs to.
+type MailAsk struct {
+	ID, From, Subject, Text string
+	Kind                    string
+	Unsure                  bool
+	App                     AppRef   // of an unsure one
+	Likely                  []AppRef // the applications it may belong to
+	Others                  []AppRef // all the others that are out
+}
+
+// MailQuestion asks for that word; one tap answers. back is where it returns to.
+templ MailQuestion(m MailAsk, back string) {
+	<p class="ask-quote">
+		<b>{ m.From }</b>
+		<br/>
+		{ m.Subject }
+		if m.Text != "" {
+			<br/>
+			<small>{ m.Text }</small>
+		}
+	</p>
+	if m.Unsure {
+		<form method="post" action={ templ.URL("/mails/" + m.ID + "/kind") } class="actions">
+			<input type="hidden" name="back" value={ back }/>
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "mail.yes."+m.Kind), Type: "submit", Variant: "primary", Size: "sm", Attrs: templ.Attributes{"name": "kind", "value": m.Kind}})
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "mail.no"), Type: "submit", Size: "sm", Attrs: templ.Attributes{"name": "kind", "value": "other"}})
+		</form>
+	} else {
+		<form method="post" action={ templ.URL("/mails/" + m.ID + "/assign") } class="actions">
+			<input type="hidden" name="back" value={ back }/>
+			for _, a := range m.Likely {
+				@ui.Button(ui.ButtonProps{Label: joinComma(a.Company, a.Title), Type: "submit", Size: "sm", Attrs: templ.Attributes{"name": "app", "value": a.ID}})
+			}
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "mail.none"), Type: "submit", Variant: "link", Attrs: templ.Attributes{"name": "app", "value": ""}})
+		</form>
+		if len(m.Others) > 0 {
+			<details class="fold">
+				<summary>{ T(ctx, "mail.other") }</summary>
+				<form method="post" action={ templ.URL("/mails/" + m.ID + "/assign") } class="inline-form">
+					<input type="hidden" name="back" value={ back }/>
+					{{ p := ui.SelectProps{FieldProps: ui.FieldProps{ID: "app-of-" + m.ID, Name: "app", Label: T(ctx, "mail.which"), HideLabel: true}} }}
+					for _, a := range m.Others {
+						{{ p.Options = append(p.Options, ui.Option{Value: a.ID, Label: joinComma(a.Company, a.Title)}) }}
+					}
+					@ui.Select(p)
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "mail.belongs"), Type: "submit", Size: "sm"})
+				</form>
+			</details>
+		}
+	}
+}
+
+// mailTitle is the question a mail asks.
+func mailTitle(ctx context.Context, m MailAsk) string {
+	if m.Unsure {
+		return T(ctx, "mail.is."+m.Kind, "company", or(m.App.Company, T(ctx, "app.the_company")))
+	}
+	return T(ctx, "mail.which")
+}
+
+// OpenMails are the mails that wait for a word, above the applications.
+templ OpenMails(ms []MailAsk) {
+	<section class="group" aria-labelledby="open-mails" data-open-mails>
+		<h2 id="open-mails">{ T(ctx, "mail.open") } <span>{ itoa(len(ms)) }</span></h2>
+		<ul class="mail-asks">
+			for _, m := range ms {
+				<li class="card ask">
+					<h3>{ mailTitle(ctx, m) }</h3>
+					@MailQuestion(m, "/applications")
+				</li>
+			}
+		</ul>
+	</section>
+}
+
+// mailThread is the exchange with the company, the newest mail open.
+templ mailThread(d AppDetail) {
+	<section class="card" aria-labelledby="mails" id="thread">
+		<h2 id="mails">{ T(ctx, "app.mails") }</h2>
+		<ol class="mails">
+			for i, m := range d.Thread {
+				<li class={ "mail", templ.KV("mail-out", m.Out) }>
+					<details open?={ i == len(d.Thread)-1 }>
+						<summary>
+							<b>
+								if m.Out {
+									{ T(ctx, "app.mail_you") }
+								} else {
+									{ m.From }
+								}
+							</b>
+							<time datetime={ m.At.UTC().Format(time.RFC3339) }>{ DateTime(ctx, m.At) }</time>
+							<span>{ m.Subject }</span>
+						</summary>
+						@mailWords(m.Text)
+						if len(m.Files) > 0 {
+							<p class="mail-note">{ T(ctx, "mail.files", "files", strings.Join(m.Files, ", ")) }</p>
+						}
+						if !m.Deadline.IsZero() {
+							<p class="mail-note"><b>{ T(ctx, "mail.deadline", "when", Date(ctx, m.Deadline)) }</b></p>
+						}
+						if m.Waits {
+							<p class="mail-note">{ T(ctx, "mail.waits") }</p>
+						}
+						if !m.Out {
+							<div class="mail-steps">
+								if m.State != "" {
+									@mailUndo(m.ID, d.self(), T(ctx, "mail.did."+m.State), T(ctx, "mail.undo"))
+								}
+								<form method="post" action={ templ.URL("/mails/" + m.ID + "/assign") }>
+									<input type="hidden" name="back" value={ d.self() }/>
+									@ui.Button(ui.ButtonProps{Label: T(ctx, "mail.not_here"), Type: "submit", Variant: "link"})
+								</form>
+							</div>
+						}
+					</details>
+				</li>
+			}
+		</ol>
+		if d.CanReply && d.FollowUp == "" {
+			<form method="post" action={ templ.URL(d.self() + "/reply") } class="form">
+				@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "reply", Name: "text", Label: T(ctx, "app.reply"), Hint: T(ctx, "app.reply_hint"), Required: true}, Value: d.Reply, Rows: replyRows(d.Reply), MaxLength: 5000})
+				<div class="actions">
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "app.reply_send"), Type: "submit", Variant: "primary"})
+				</div>
+			</form>
+		} else if !d.CanReply {
+			<p class="card-note">{ T(ctx, "mail.no_answer") }</p>
+		}
+	</section>
+}
+
+func replyRows(text string) int { return min(max(4, strings.Count(text, "\n")+2), 14) }
+
+// mailUndo says what a mail changed and takes it back.
+templ mailUndo(id, back, what, label string) {
+	<form method="post" action={ templ.URL("/mails/" + id + "/undo") } data-mail-undo>
+		<input type="hidden" name="back" value={ back }/>
+		<span>{ what }</span>
+		@ui.Button(ui.ButtonProps{Label: label, Type: "submit", Variant: "link"})
+	</form>
+}
+
+// linkRx finds the links a mail may offer; only https ones can be opened.
+var linkRx = regexp.MustCompile(`https://[^\s<>"']+[^\s<>"'.,;:!?)\]]`)
+
+type mailPart struct{ Text, Link string }
+
+// mailParts splits a mail into words and links.
+func mailParts(text string) []mailPart {
+	var out []mailPart
+	at := 0
+	for _, m := range linkRx.FindAllStringIndex(text, 30) {
+		out = append(out, mailPart{Text: text[at:m[0]]}, mailPart{Link: text[m[0]:m[1]]})
+		at = m[1]
+	}
+	return append(out, mailPart{Text: text[at:]})
+}
+
+// MailLinks are the links of a mail that can be opened.
+func MailLinks(text string) []string { return linkRx.FindAllString(text, 30) }
+
+templ mailWords(text string) {
+	<p class="mail-text">
+		for _, p := range mailParts(text) {
+			if p.Link != "" {
+				<a href={ templ.URL(p.Link) } rel="noopener noreferrer nofollow external" target="_blank">{ p.Link }</a>
+			} else {
+				{ p.Text }
+			}
+		}
+	</p>
+}
+
+// otherTimes proposes other appointments; the answer is shown before it goes out.
+templ otherTimes(d AppDetail) {
+	<details class="fold" open?={ d.CounterOpen }>
+		<summary>{ T(ctx, "mail.counter") }</summary>
+		<form method="post" action={ templ.URL(d.self() + "/counter") } class="form" novalidate>
+			if d.CounterOpen {
+				@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: T(ctx, "mail.counter_none")})
+			}
+			for i := range 3 {
+				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "time-" + itoa(i), Name: "time", Label: T(ctx, "mail.counter_time", "n", i+1)}, Type: "datetime-local"})
+			}
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "mail.counter_go"), Type: "submit", Size: "sm"})
+		</form>
+	</details>
+}
+
+// followUp offers to ask a company that has been silent.
+templ followUp(d AppDetail) {
+	<form method="post" action={ templ.URL(d.self() + "/follow-up") } class="form" data-follow-up>
+		<p>{ T(ctx, "mail.silent") }</p>
+		@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "follow-up", Name: "text", Label: T(ctx, "mail.silent_text"), HideLabel: true, Required: true}, Value: d.FollowUp, Rows: replyRows(d.FollowUp), MaxLength: 5000})
+		<div class="actions">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "mail.silent_go"), Type: "submit", Variant: "primary"})
+		</div>
+	</form>
+}
+
+// withdraw takes the application back and tells the company.
+templ withdraw(d AppDetail) {
+	<details class="fold">
+		<summary>{ T(ctx, "mail.withdraw") }</summary>
+		<form method="post" action={ templ.URL(d.self() + "/withdraw") } class="form" data-confirm={ T(ctx, "mail.withdraw_confirm", "company", d.Company) }>
+			@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "withdraw-text", Name: "text", Label: T(ctx, "mail.withdraw"), HideLabel: true, Required: true}, Value: d.WithdrawText, Rows: replyRows(d.WithdrawText), MaxLength: 5000})
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "mail.withdraw_go"), Type: "submit", Size: "sm"})
+		</form>
+	</details>
+}

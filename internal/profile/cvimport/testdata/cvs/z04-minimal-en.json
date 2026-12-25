@@ -1,0 +1,9 @@
+{"held_out": true, "language": "en", "kind": "plain typewriter style, everything in lower case",
+ "first_name": "Mateo", "last_name": "Fernandez Ruiz", "email": "mateo@fernandez-ruiz.example.net", "phone": "+34 600 406 918", "city": "Valencia", "country": "Spain", "current_title": "staff engineer",
+ "stations": [
+  {"title": "staff engineer", "company": "Turia Pay", "start": "2022", "current": true, "bullets": ["ledger in elixir and postgres. on-call lead."]},
+  {"title": "backend engineer", "company": "Albufera Tech", "start": "2019", "end": "2022", "bullets": ["apis in go, queues in rabbitmq."]},
+  {"title": "developer", "company": "freelance", "start": "2016", "end": "2019"}],
+ "education": [{"degree": "computer engineering", "school": "Universidad del Turia", "start": "2012", "end": "2016"}],
+ "skills": ["elixir", "go", "postgres", "rabbitmq", "nix"],
+ "languages": [{"name": "Spanish", "level": "native"}, {"name": "English", "level": "C1"}, {"name": "Catalan", "level": "native"}], "certificates": []}

@@ -1,0 +1,18 @@
+{"held_out": true, "language": "de", "kind": "two columns, side bar right, company first, several roles at one company",
+ "first_name": "Annika", "last_name": "Vogelsang", "email": "annika.vogelsang@example.org", "phone": "0221 4710 512",
+ "street": "Severinswall 88", "postal_code": "50678", "city": "Köln", "linkedin": "https://linkedin.com/in/annika-vogelsang",
+ "current_title": "Lead Data Scientist",
+ "stations": [
+  {"title": "Lead Data Scientist", "company": "Rheinblick Versicherung AG", "location": "Köln", "start": "2023-03", "current": true,
+   "bullets": ["Fachliche Leitung eines Teams von sechs Personen", "Modelle zur Betrugserkennung mit PyTorch und Spark, geprüft gegen drei Jahre Schadensdaten"]},
+  {"title": "Data Scientist", "company": "Rheinblick Versicherung AG", "location": "Köln", "start": "2020-10", "end": "2023-02",
+   "bullets": ["Vorhersage von Stornierungen mit scikit-learn", "Bereitstellung der Modelle über MLflow und Docker"]},
+  {"title": "Wissenschaftliche Mitarbeiterin", "company": "Institut für Angewandte Statistik", "location": "Bonn", "start": "2016-04", "end": "2020-09",
+   "bullets": ["Auswertung von Langzeitstudien in R und Python", "Lehre: Übungen zur Statistik I und II"]}],
+ "education": [
+  {"degree": "Promotion", "field": "Statistik", "school": "Universität Rheinstadt", "start": "2016-04", "end": "2020-07", "grade": "magna cum laude"},
+  {"degree": "M.Sc.", "field": "Mathematik", "school": "Universität Rheinstadt", "start": "2013-10", "end": "2016-03", "grade": "1,2"},
+  {"degree": "B.Sc.", "field": "Wirtschaftsmathematik", "school": "Hochschule Moseltal", "start": "2010-10", "end": "2013-09", "grade": "1,5"}],
+ "skills": ["Python", "R", "SQL", "PyTorch", "scikit-learn", "Apache Spark", "MLflow", "Airflow", "Docker"], "optional_skills": ["Teamführung", "Machine Learning", "Statistik"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Englisch", "level": "C1"}, {"name": "Spanisch", "level": "A2"}],
+ "certificates": []}

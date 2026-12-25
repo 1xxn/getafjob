@@ -18,11 +18,11 @@ func TestLaTeXCVs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		text, err := Text(profile.MimePDF, b)
+		layout, err := Read(profile.MimePDF, b)
 		if err != nil {
 			t.Fatalf("%s: %v", f, err)
 		}
-		return ParseAll(text)
+		return ParseLayout(layout)
 	}
 
 	jake := read("testdata/latex-jake.pdf")

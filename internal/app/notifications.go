@@ -26,7 +26,6 @@ import (
 	"github.com/1xxn/getafjob/internal/platform/netguard"
 	"github.com/1xxn/getafjob/internal/platform/queue"
 	"github.com/1xxn/getafjob/internal/web"
-	"github.com/1xxn/getafjob/internal/web/views"
 )
 
 func newNotifyService(ctx context.Context, pool *pgxpool.Pool, env *crypto.Envelope, cfg config.Config, logger *slog.Logger) (*notify.Service, pushNotifier, string) {
@@ -52,6 +51,12 @@ func newNotifyService(ctx context.Context, pool *pgxpool.Pool, env *crypto.Envel
 	baseURL := cfg.PublicURL.String()
 	notifySvc := notify.NewService(nstore, ntfyClient, emailClient, webpushClient, baseURL, logger)
 	notifySvc.SetLocation(cfg.TimeZone)
+	// Without the secret mails go out without the link; the settings still switch them off.
+	if secret, err := env.SystemSecret(ctx, "mail-links", randomKey); err != nil {
+		logger.WarnContext(ctx, "mails without a link to switch them off", "err", err)
+	} else if box, err := crypto.NewBox(secret, "mail-links"); err == nil {
+		notifySvc.WithOffLinks(box)
+	}
 
 	return notifySvc, notifier, vapidPub
 }
@@ -98,7 +103,10 @@ func (w *dailySummaryWorker) Work(ctx context.Context, _ *river.Job[DailySummary
 	if n > 0 {
 		w.logger.InfoContext(ctx, "daily summaries delivered", "count", n)
 	}
-	return nil
+	if n, err = w.svc.SendWeeklyReports(ctx); n > 0 {
+		w.logger.InfoContext(ctx, "weekly reports sent", "count", n)
+	}
+	return err
 }
 
 // notifyAppNotifier adapts notify.Service to application.Notifier.
@@ -106,6 +114,8 @@ type notifyAppNotifier struct {
 	svc  *notify.Service
 	apps *application.Service
 	loc  *time.Location // instance time zone for times in texts
+	// mayAsk limits how often a question of an application the autopilot chose reaches the user; nil: always.
+	mayAsk func(ctx context.Context, userID uuid.UUID) (bool, error)
 }
 
 func newNotifyAppNotifier(svc *notify.Service, apps *application.Service, loc *time.Location) *notifyAppNotifier {
@@ -148,6 +158,18 @@ func clock(t time.Time, loc *time.Location) string { return t.In(loc).Format("15
 var needKeys = map[string]string{"captcha": "need.captcha", "security_code": "need.code", "session_expired": "need.signin",
 	application.QuestionField: "need.answers"}
 
+// mayPush reports whether a form question may reach the user now. Who chose the job themselves waits for it.
+func (n *notifyAppNotifier) mayPush(ctx context.Context, userID, appID uuid.UUID) bool {
+	if n.mayAsk == nil {
+		return true
+	}
+	if app, err := n.apps.Get(ctx, userID, appID); err != nil || app.Wanted != nil {
+		return true
+	}
+	ok, err := n.mayAsk(ctx, userID)
+	return ok || err != nil
+}
+
 // YourTurn tells the user what an application needs from them and until when its browser waits.
 func (n *notifyAppNotifier) YourTurn(ctx context.Context, userID, appID uuid.UUID) {
 	params, state := n.params(ctx, userID, appID)
@@ -157,6 +179,9 @@ func (n *notifyAppNotifier) YourTurn(ctx context.Context, userID, appID uuid.UUI
 	} else if qs, err := n.apps.Questions(ctx, userID, appID); err == nil && len(qs) > 0 {
 		if k, ok := needKeys[qs[0].Kind]; ok {
 			key = k
+		}
+		if qs[0].Kind == application.QuestionField && !n.mayPush(ctx, userID, appID) {
+			return // it waits quietly, another job is taken
 		}
 		params["n"], params["question"] = len(qs), short(qs[0].Label, 120)
 		params["time"] = clock(time.Now().Add(application.HandoffWindow), n.loc)
@@ -169,6 +194,22 @@ func (n *notifyAppNotifier) YourTurn(ctx context.Context, userID, appID uuid.UUI
 		URL:       "/applications/" + appID.String(),
 		Priority:  notify.PriorityUrgent,
 		Tags:      []string{"question", "robot"},
+		CreatedAt: time.Now(),
+	})
+}
+
+// CheckWaits tells the user that an application stopped at a check for humans while they were away. Its browser is
+// closed; all such checks wait for one round.
+func (n *notifyAppNotifier) CheckWaits(ctx context.Context, userID, appID uuid.UUID) {
+	params, _ := n.params(ctx, userID, appID)
+	_ = n.svc.Notify(ctx, notify.Notification{
+		UserID:    userID,
+		Event:     notify.EventNeedsInput,
+		Key:       "need.check",
+		Params:    params,
+		URL:       "/applications",
+		Priority:  notify.PriorityNormal,
+		Tags:      []string{"robot"},
 		CreatedAt: time.Now(),
 	})
 }
@@ -186,20 +227,6 @@ func (n *notifyAppNotifier) ApprovalAsked(ctx context.Context, userID, appID uui
 		Tags:      []string{"white_check_mark", "robot"},
 		CreatedAt: time.Now(),
 	})
-}
-
-// publicOperator is the operator as the legal pages show them.
-func publicOperator(o config.Operator) views.Operator {
-	lines := func(s string) []string {
-		var out []string
-		for l := range strings.SplitSeq(s, ";") {
-			if l = strings.TrimSpace(l); l != "" {
-				out = append(out, l)
-			}
-		}
-		return out
-	}
-	return views.Operator{Name: o.Name, Email: o.Email, Phone: o.Phone, Address: lines(o.Address), Details: lines(o.Details)}
 }
 
 // short cuts a text of a form page to at most n characters.

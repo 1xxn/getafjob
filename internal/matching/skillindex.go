@@ -15,11 +15,12 @@ func skillCounts(normalized string) []uint16 {
 type jobSkills struct {
 	named     []bool
 	preferred []bool // every mention is a nice-to-have one
+	counts    []uint16
 }
 
 func findSkills(text, preferred string) jobSkills {
 	all, pref := skillCounts(text), skillCounts(preferred)
-	js := jobSkills{named: make([]bool, len(skills)), preferred: make([]bool, len(skills))}
+	js := jobSkills{counts: all, named: make([]bool, len(skills)), preferred: make([]bool, len(skills))}
 	for i := range all {
 		js.named[i] = all[i] > 0
 		js.preferred[i] = all[i] > 0 && pref[i] >= all[i]

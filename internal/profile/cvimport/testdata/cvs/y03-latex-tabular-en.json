@@ -1,0 +1,8 @@
+{"held_out": true, "language": "en", "kind": "LaTeX tabular with years on the left and running text",
+ "first_name": "Henrik", "last_name": "Lindqvist", "email": "henrik.lindqvist@example.org", "phone": "+46 70 555 04 06", "street": "Storgatan 8", "postal_code": "411 24", "city": "Göteborg", "country": "Sweden", "current_title": "Embedded Software Engineer",
+ "stations": [
+  {"title": "Embedded Software Engineer", "company": "Västkust Instruments AB", "location": "Göteborg", "start": "2020", "current": true, "bullets": ["Firmware for flow meters in C on FreeRTOS. Responsible for the bootloader and for secure updates in the field."]},
+  {"title": "Software Developer", "company": "Trollhättan Turbin AB", "location": "Trollhättan", "start": "2016", "end": "2020", "bullets": ["Test benches in LabVIEW and Python."]}],
+ "education": [{"degree": "MSc", "field": "Embedded Electronics", "school": "Kattegat University of Technology", "start": "2014", "end": "2016"}, {"degree": "BSc", "field": "Electrical Engineering", "school": "Kattegat University of Technology", "start": "2011", "end": "2014"}],
+ "skills": ["C", "C++", "Python", "FreeRTOS", "Zephyr", "CAN", "SPI", "LabVIEW", "Git"], "optional_skills": ["Firmware"],
+ "languages": [{"name": "Swedish", "level": "native"}, {"name": "English", "level": "C1"}, {"name": "German", "level": "A2"}], "certificates": []}

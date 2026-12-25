@@ -42,12 +42,13 @@ func TestProfileValidate(t *testing.T) {
 }
 
 func TestPreferencesValidate(t *testing.T) {
-	p := Preferences{Titles: []string{"Platform Engineer"}, MinSalary: 70000, CoverLetterLang: "de", Diversity: "decline"}
+	p := Preferences{Titles: []string{"Platform Engineer"}, MinSalary: 70000, CoverLetterLang: "de", Diversity: "decline", NotKinds: []string{"temp_work"}, Language: "de"}
 	if errs := p.Validate(); len(errs) != 0 {
 		t.Fatal(errs)
 	}
 	p.MinSalary, p.CoverLetterLang, p.Diversity = -1, "fr", "maybe"
-	if got := fields(p.Validate()); len(got) != 3 {
+	p.NotKinds, p.Language = []string{"nice"}, "fr"
+	if got := fields(p.Validate()); len(got) != 5 {
 		t.Errorf("errors = %v", got)
 	}
 }

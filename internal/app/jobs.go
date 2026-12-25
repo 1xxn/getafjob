@@ -769,6 +769,9 @@ func (w *cleanupWorker) Work(ctx context.Context, _ *river.Job[CleanupArgs]) err
 // crawlDueEvery is how often the worker checks whether the scheduled crawl is due.
 const crawlDueEvery = 5 * time.Minute
 
+// formsEvery is how often forms that are due again are read; new jobs bring their own reading.
+const formsEvery = 15 * time.Minute
+
 // periodicJobs schedules the crawl and the watch pass (unless their interval is 0), the cleanup, the recovery of stuck submits and the handoff watch; all also run
 // once at start.
 func periodicJobs(cfg config.Config) []*river.PeriodicJob {
@@ -782,14 +785,25 @@ func periodicJobs(cfg config.Config) []*river.PeriodicJob {
 			func() (river.JobArgs, *river.InsertOpts) { return HandoffArgs{}, nil }, start),
 		river.NewPeriodicJob(river.PeriodicInterval(5*time.Minute),
 			func() (river.JobArgs, *river.InsertOpts) { return PlanArgs{}, nil }, start),
-		river.NewPeriodicJob(river.PeriodicInterval(15*time.Minute),
-			func() (river.JobArgs, *river.InsertOpts) { return InboxArgs{}, nil }, start),
+		river.NewPeriodicJob(river.PeriodicInterval(formsEvery),
+			func() (river.JobArgs, *river.InsertOpts) { return FormsArgs{}, nil }, start),
+		river.NewPeriodicJob(river.PeriodicInterval(5*time.Minute),
+			func() (river.JobArgs, *river.InsertOpts) { return MailSweepArgs{}, nil }, start),
 		river.NewPeriodicJob(river.PeriodicInterval(time.Hour),
 			func() (river.JobArgs, *river.InsertOpts) { return DailySummaryArgs{}, nil }, start),
+		river.NewPeriodicJob(river.PeriodicInterval(15*time.Minute),
+			func() (river.JobArgs, *river.InsertOpts) { return BillingSweepArgs{}, nil }, start),
 		river.NewPeriodicJob(river.PeriodicInterval(time.Hour),
 			func() (river.JobArgs, *river.InsertOpts) { return SearchAlertArgs{}, nil }, start),
 		river.NewPeriodicJob(river.PeriodicInterval(time.Minute),
 			func() (river.JobArgs, *river.InsertOpts) { return EmailBundleArgs{}, nil }, start),
+	}
+	if cfg.MailboxEnabled {
+		jobs = append(jobs, river.NewPeriodicJob(river.PeriodicInterval(15*time.Minute),
+			func() (river.JobArgs, *river.InsertOpts) { return InboxArgs{}, nil }, start),
+			// A form waits for a code for minutes only.
+			river.NewPeriodicJob(river.PeriodicInterval(30*time.Second),
+				func() (river.JobArgs, *river.InsertOpts) { return InboxArgs{Waiting: true}, nil }, start))
 	}
 	if cfg.CrawlInterval > 0 {
 		// The crawl is due CrawlInterval after the last one started, checked every few minutes and on start; the

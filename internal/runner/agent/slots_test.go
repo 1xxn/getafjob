@@ -56,7 +56,7 @@ func TestNoFormReason(t *testing.T) {
 	if r := noFormReason("https://acme.example/careers/1", engine.ErrEmailApply); r != "external: apply by email on acme.example" {
 		t.Errorf("email: %q", r)
 	}
-	if r := noFormReason("https://acme.example/careers/1", engine.ErrSignIn); r != "sign-in: an account is needed on acme.example" {
+	if r := noFormReason("https://acme.example/careers/1", engine.ErrSignIn); r != "account: an account is needed on acme.example" {
 		t.Errorf("sign-in: %q", r)
 	}
 	if r := noFormReason("https://acme.example/careers/1", engine.ErrNoForm); r != "no application form found on acme.example" {

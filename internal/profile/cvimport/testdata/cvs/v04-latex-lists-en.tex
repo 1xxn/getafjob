@@ -1,0 +1,20 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[margin=0.8in]{geometry}\usepackage[T1]{fontenc}\usepackage{hyperref}
+\hypersetup{hidelinks}\pagestyle{empty}\setlength{\parindent}{0pt}
+\newcommand{\job}[4]{\textbf{#1} \hfill #2\\ \textit{#3} \hfill \textit{#4}}
+\newcommand{\head}[1]{\vspace{8pt}{\large\scshape #1}\\[-8pt]\rule{\linewidth}{0.4pt}\vspace{2pt}}
+\begin{document}
+{\Huge\bfseries Sofia Marquez}\hfill \begin{tabular}[b]{r}\href{mailto:sofia.marquez@example.com}{sofia.marquez@example.com}\\ (206) 555-0162\\ \href{https://github.com/sofiamarquez}{GitHub} $|$ \href{https://www.linkedin.com/in/sofia-marquez-ml}{LinkedIn}\end{tabular}
+
+\head{Experience}
+\job{Emerald Vision Labs}{Seattle, WA}{Machine Learning Engineer}{Aug. 2021 -- Present}
+\begin{itemize}\setlength{\itemsep}{0pt}\item Train detection models in PyTorch for medical scanners and ship them with ONNX to devices in more than forty hospitals\item Built the labelling workflow with Label Studio\end{itemize}
+\job{Rainier Search, Inc.}{Bellevue, WA}{Software Engineer}{July 2019 -- July 2021}
+\begin{itemize}\setlength{\itemsep}{0pt}\item Wrote ranking features in Java and Scala\item Reduced index size by 30\%\end{itemize}
+\head{Education}
+\job{Cascade State University}{Pullman, WA}{Master of Science in Computer Science, GPA 3.9/4.0}{2017 -- 2019}\\
+\job{Yakima College}{Yakima, WA}{Bachelor of Science in Mathematics}{2013 -- 2017}
+
+\head{Skills}
+\textbf{Languages:} Python, C++, Java, Scala \\ \textbf{Libraries:} PyTorch, NumPy, OpenCV \\ \textbf{Infrastructure:} Docker, AWS, Kubernetes
+\end{document}

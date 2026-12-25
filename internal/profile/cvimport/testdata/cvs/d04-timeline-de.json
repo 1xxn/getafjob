@@ -1,0 +1,9 @@
+{"language": "de", "kind": "two columns, side bar left with photo, time line, two-digit years, texts instead of bullets",
+ "first_name": "Nadine", "last_name": "Schäfer", "email": "nadine.schaefer@example.org", "phone": "0351 555 0166", "street": "Goethestraße 9", "postal_code": "01099", "city": "Dresden", "birth_date": "1993-09-04",
+ "current_title": "Senior iOS-Entwicklerin",
+ "stations": [{"title": "Senior iOS-Entwicklerin", "company": "Elbflorenz Apps GmbH", "location": "Dresden", "start": "2022-04", "current": true, "bullets": ["Verantwortlich für die App eines Verkehrsverbunds mit 700.000 Installationen. Umbau der Oberfläche auf SwiftUI."]},
+  {"title": "iOS-Entwicklerin", "company": "Fahrradfunk GmbH", "location": "Leipzig", "start": "2018-10", "end": "2022-03", "bullets": ["Entwicklung einer App für Leihräder in Swift, Anbindung über GraphQL."]},
+  {"title": "Softwareentwicklerin", "company": "Sächsische Medienwerkstatt", "location": "Dresden", "start": "2016-10", "end": "2018-09", "bullets": ["Kleinere Apps für Verlage in Objective-C."]}],
+ "education": [{"degree": "Bachelor of Science", "field": "Medieninformatik", "school": "Hochschule Elbtal", "start": "2012-10", "end": "2016-09", "grade": "1,8"}, {"degree": "Abitur", "school": "Gymnasium Pirna-Copitz", "start": "2004-08", "end": "2012-07", "grade": "2,2"}],
+ "skills": ["Swift", "SwiftUI", "Objective-C", "Kotlin", "Xcode", "Fastlane", "Git", "REST", "GraphQL"], "optional_skills": ["iOS"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Englisch", "level": "B2"}, {"name": "Tschechisch", "level": "A2"}], "certificates": []}

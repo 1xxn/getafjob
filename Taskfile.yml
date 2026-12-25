@@ -139,7 +139,7 @@ tasks:
     cmds:
       - task: test:e2e
         vars: { DOCS: "1", CLI_ARGS: "-test.run TestDocsScreenshots" }
-      - for n in today autopilot application; do cp "bin/e2e/out/TestDocsScreenshots_$n.png" "docs/images/$n.png"; done
+      - for n in agent application me; do cp "bin/e2e/out/TestDocsScreenshots_$n.png" "docs/images/$n.png"; done
 
   vuln:
     desc: Known vulnerabilities in reachable code

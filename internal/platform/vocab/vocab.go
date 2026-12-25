@@ -15,7 +15,8 @@ import (
 const maxText = 100_000
 
 var symbols = strings.NewReplacer("c++", " cpp ", "c#", " csharp ", "f#", " fsharp ", ".net", " dotnet ",
-	"node.js", " nodejs ", "vue.js", " vue ", "next.js", " nextjs ", "react.js", " react ", "ci/cd", " cicd ")
+	"node.js", " nodejs ", "vue.js", " vue ", "next.js", " nextjs ", "react.js", " react ", "ci/cd", " cicd ",
+	"front-end", "frontend", "front end", "frontend", "back-end", "backend", "back end", "backend")
 
 var umlauts = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "ß", "ss")
 

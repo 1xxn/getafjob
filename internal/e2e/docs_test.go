@@ -42,27 +42,21 @@ func TestDocsScreenshots(t *testing.T) {
 	tab.Go("/")
 	before := tab.Text("return document.documentElement.lang")
 	t.Cleanup(func() {
-		setAutopilot(tab, "suggest", false)
+		setAgent(tab, "off")
 		setLanguage(tab, before)
 	})
 	setLanguage(tab, "en")
 
-	// A form asks for the privacy consent the demo user gave no permission for; with it the next one goes out.
-	setAutopilot(tab, "autonomous", false)
-	startListed(t, tab)
-	tab.Go("/")
-	tab.WaitWithin(90*time.Second, "document.querySelector('[data-need=\"questions\"]')")
-	onlyDemo(t, tab, "[data-need]")
-	tab.Shot("today")
-	setAutopilot(tab, "autonomous", true)
-	tab.Go("/autopilot")
-	tab.El(".ap-form")
-	tab.Eval(`document.querySelector('input[name="daily_limit"]').value = '10'; return true`) // the journeys allow one a day
-	tab.Shot("autopilot")
+	setAgent(tab, "alone")
 	app := startListed(t, tab)
 	waitSent(t, tab, app, 120*time.Second)
-	onlyDemo(t, tab, ".ui-head")
+	onlyDemo(t, tab, ".say h1")
 	tab.Shot("application")
+	tab.Go("/")
+	onlyDemo(t, tab, ".plan li")
+	tab.Shot("agent")
+	tab.Go("/me")
+	tab.Shot("me")
 }
 
 // demoList leaves out the fixture jobs of the journeys, which are no engineers.
@@ -73,10 +67,10 @@ func startListed(t *testing.T, tab *Tab) string {
 	t.Helper()
 	tab.Go(demoList)
 	var ids []string
-	must(t, json.Unmarshal([]byte(tab.Eval(`return [...document.querySelectorAll('.job-row[data-mode="form"][data-phase=""]')].map(r => r.dataset.job)`)), &ids))
+	must(t, json.Unmarshal([]byte(tab.Eval(`return [...document.querySelectorAll('.job-list li:has(button[name="now"])')].map(r => r.dataset.job)`)), &ids))
 	for _, id := range ids {
 		tab.Go("/jobs/" + id)
-		tab.Click(`.actions [data-action="apply"]`)
+		tab.Click(`[data-action="apply"]`)
 		tab.WaitWithin(15*time.Second, "document.querySelector('.ui-toast')")
 		if tab.Has(applicationLink) {
 			app := linkedApplication(tab)

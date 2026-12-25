@@ -35,7 +35,7 @@ func freshJob(t *testing.T, page string) string {
 }
 
 // applicationLink is the application a job page leads to once the job has one.
-const applicationLink = `[data-job-id] .actions a[href^="/applications/"]`
+const applicationLink = `[data-job-now] a[href^="/applications/"]`
 
 // linkedApplication is the application the open job page leads to.
 func linkedApplication(tab *Tab) string {
@@ -44,14 +44,14 @@ func linkedApplication(tab *Tab) string {
 }
 
 // startRun presses "Apply now" on a fixture job and returns the application. What is still open at the end of the
-// journey is given up, so it holds no browser and no place on Today.
+// journey is given up, so it holds no browser and no place among the things that wait.
 func startRun(t *testing.T, tab *Tab, page string) string {
 	t.Helper()
 	tab.Go("/jobs/" + freshJob(t, page))
-	for tab.Has(applicationLink) { // an earlier journey's autopilot was faster
+	for tab.Has(applicationLink) { // the agent of an earlier journey was faster
 		tab.Go("/jobs/" + freshJob(t, page))
 	}
-	tab.Click(`.actions [data-action="apply"]`)
+	tab.Click(`[data-action="apply"]`)
 	tab.WaitWithin(15*time.Second, "document.querySelector(`"+applicationLink+"`)")
 	app := linkedApplication(tab)
 	t.Cleanup(func() { giveUp(tab, app) })
@@ -67,6 +67,13 @@ func giveUp(tab *Tab, app string) {
 	}`, app).ByPromise())
 }
 
+// onApp waits, without a reload, until a condition holds on the page of an application.
+func onApp(tab *Tab, app string, within time.Duration, cond string) {
+	tab.t.Helper()
+	tab.Go("/applications/" + app)
+	tab.WaitWithin(within, cond)
+}
+
 // waitSent opens an application and follows it, without a reload, until the company's page confirmed it.
 func waitSent(t *testing.T, tab *Tab, app string, within time.Duration) {
 	t.Helper()
@@ -79,29 +86,47 @@ func waitSent(t *testing.T, tab *Tab, app string, within time.Duration) {
 			return
 		case state == "parked" || state == "failed" || state == "submit_unknown" || time.Now().After(deadline):
 			tab.FullShot("not-sent")
-			t.Fatalf("application %s is %s, not confirmed: %s", app, state, tab.Text("return document.querySelector('.app-now')?.innerText"))
+			t.Fatalf("application %s is %s, not confirmed: %s", app, state, tab.Text("return document.querySelector('[data-next]')?.innerText"))
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
 }
 
-// setAutopilot stores mode, mandate and a limit of one application a day on the autopilot page; "suggest" is off.
-func setAutopilot(tab *Tab, mode string, mandate bool) {
+// sentValues opens "answers" on the page of an application and returns every value with its source.
+func sentValues(tab *Tab) string {
 	tab.t.Helper()
-	tab.Go("/autopilot")
-	tab.Click(`.ui-choice:has(input[name="mode"][value="` + mode + `"])`) // anywhere on the card
-	tab.Type(`input[name="daily_limit"]`, "1")
-	if (tab.Eval(`return document.querySelector('input[name="mandate"]').checked`) == "true") != mandate {
-		tab.Click(`input[name="mandate"]`)
-	}
-	saveAutopilot(tab)
-	tab.WaitFor("document.querySelector('input[name=\"mode\"]:checked')?.value === '" + mode + "'")
+	tab.Eval("document.querySelectorAll('#sent, #sent [data-own-answers]').forEach(d => { d.open = true }); return true")
+	return tab.Text("return document.querySelector('#sent .sent').innerText")
 }
 
-// saveAutopilot presses Save and waits for the server's answer.
-func saveAutopilot(tab *Tab) {
+// setAgent chooses how the agent applies: alone, first or each. "off" takes the permission back.
+func setAgent(tab *Tab, mode string) {
 	tab.t.Helper()
-	tab.Eval("document.querySelector('.ap-form').dataset.e2e = 'old'; return true")
-	tab.Click(`.ap-form [data-save]`)
-	tab.WaitWithin(15*time.Second, "!document.querySelector('.ap-form[data-e2e]') && document.querySelector('.ui-toast')")
+	tab.Go("/settings")
+	ticked := tab.Eval(`return document.querySelector('#apply input[name="mandate"]').checked`) == "true"
+	switch {
+	case mode == "off" && !ticked:
+		return
+	case mode != "off":
+		tab.Click(`#apply .ui-pick:has(input[name="mode"][value="` + mode + `"])`) // anywhere on the card
+		tab.Type(`#apply input[name="daily_limit"]`, "1")
+	}
+	if ticked != (mode != "off") {
+		tab.Click(`#apply input[name="mandate"]`)
+	}
+	save(tab, "/settings/apply")
+	want := "on"
+	if mode == "off" {
+		want = "off"
+	}
+	tab.WaitFor(`document.querySelector('.run-pill')?.dataset.mode === '` + want + `'`)
+}
+
+// save presses the button of a form and waits for the page the server answers with.
+func save(tab *Tab, action string) {
+	tab.t.Helper()
+	form := `form[action="` + action + `"]`
+	tab.Eval("document.querySelector('" + form + "').dataset.e2e = 'old'; return true")
+	tab.Click(form + ` button[type="submit"]:not([formaction])`)
+	tab.WaitWithin(15*time.Second, "!document.querySelector('form[data-e2e]') && document.querySelector('.ui-toast')")
 }

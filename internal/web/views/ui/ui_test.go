@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/1xxn/getafjob/internal/web/views"
 )
 
 var tokenRx = regexp.MustCompile(`--([a-z0-9-]+):\s*(#[0-9a-f]{6})\s*;`)
@@ -108,40 +106,36 @@ func TestTokenContrast(t *testing.T) {
 	}
 }
 
-// Every icon used in a template and listed in the style guide exists in the sprite, and the other way round.
+// The sprite holds the icons the pages name and no others.
 func TestIconSprite(t *testing.T) {
 	b, err := os.ReadFile("../../static/icons.svg")
 	if err != nil {
 		t.Fatal(err)
 	}
+	var src strings.Builder
+	for _, pattern := range []string{"*.templ", "../*.templ", "../*.go", "../../*.go", "../../ts/*.ts"} {
+		files, _ := filepath.Glob(pattern)
+		for _, f := range files {
+			if strings.HasSuffix(f, "_templ.go") || strings.HasSuffix(f, "_test.go") {
+				continue
+			}
+			text, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src.Write(text)
+		}
+	}
 	sprite := map[string]bool{}
 	for _, m := range regexp.MustCompile(`<symbol id="([a-z0-9-]+)"`).FindAllStringSubmatch(string(b), -1) {
 		sprite[m[1]] = true
-	}
-	listed := map[string]bool{}
-	for _, n := range views.SGIcons() {
-		listed[n] = true
-		if !sprite[n] {
-			t.Errorf("style guide icon %q not in sprite", n)
+		if !strings.Contains(src.String(), `"`+m[1]+`"`) {
+			t.Errorf("no page uses the icon %q", m[1])
 		}
 	}
-	for n := range sprite {
-		if !listed[n] {
-			t.Errorf("sprite icon %q missing from the style guide", n)
-		}
-	}
-	files, _ := filepath.Glob("../*.templ")
-	more, _ := filepath.Glob("*.templ")
-	use := regexp.MustCompile(`(?:Icon\(|Icon: )"([a-z0-9-]+)"`)
-	for _, f := range append(files, more...) {
-		src, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, m := range use.FindAllStringSubmatch(string(src), -1) {
-			if !sprite[m[1]] {
-				t.Errorf("%s: icon %q not in sprite", f, m[1])
-			}
+	for _, m := range regexp.MustCompile(`(?:Icon\(|Icon: )"([a-z0-9-]+)"`).FindAllStringSubmatch(src.String(), -1) {
+		if !sprite[m[1]] {
+			t.Errorf("icon %q is not in the sprite", m[1])
 		}
 	}
 }

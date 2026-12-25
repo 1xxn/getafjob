@@ -46,7 +46,6 @@ services:
   serve:
     environment:
       GETAFJOB_DEV_FIXTURE_HOST: fixtures:8080
-      GETAFJOB_DEV_STYLEGUIDE: "true"
       GETAFJOB_EXTENSION_ENABLED: "true"
       GETAFJOB_HOME_RUNNER_ENABLED: "true"
       GETAFJOB_NTFY_ENABLED: "true"
@@ -64,6 +63,7 @@ services:
   # is matched or queued onto a real posting. GETAFJOB_DEV_CRAWL_INTERVAL=6h turns it on; "Crawl now" always works.
   worker:
     environment:
+      GETAFJOB_PACE: "false" # applications start at once, no hour of notice
       GETAFJOB_CRAWL_INTERVAL: ${GETAFJOB_DEV_CRAWL_INTERVAL:-0}
       GETAFJOB_WATCH_INTERVAL: ${GETAFJOB_DEV_WATCH_INTERVAL:-0}
       GETAFJOB_NTFY_ENABLED: "true"

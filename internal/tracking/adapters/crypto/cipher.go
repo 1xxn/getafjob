@@ -12,12 +12,12 @@ import (
 
 const purposeMailPassword = "mail_password"
 
-// Cipher implements tracking.PasswordCipher using envelope encryption.
+// Cipher implements tracking.Cipher with envelope encryption.
 type Cipher struct {
 	envelope *crypto.Envelope
 }
 
-var _ tracking.PasswordCipher = (*Cipher)(nil)
+var _ tracking.Cipher = (*Cipher)(nil)
 
 // NewCipher returns a new envelope-backed password cipher.
 func NewCipher(envelope *crypto.Envelope) *Cipher {
@@ -38,21 +38,21 @@ func (c *Cipher) OpenPassword(ctx context.Context, userID uuid.UUID, ciphertext 
 	return string(b), nil
 }
 
-func mailPurpose(suggestionID uuid.UUID) string { return "tracking_mail:" + suggestionID.String() }
+func mailPurpose(id uuid.UUID) string { return "tracking_mail:" + id.String() }
 
-// SealMail seals the mail data of a suggestion bound to the user and the suggestion.
-func (c *Cipher) SealMail(ctx context.Context, userID, suggestionID uuid.UUID, m tracking.MailMeta) ([]byte, error) {
+// SealMail seals what a mail says, bound to the user and the mail.
+func (c *Cipher) SealMail(ctx context.Context, userID, id uuid.UUID, m tracking.Content) ([]byte, error) {
 	b, err := json.Marshal(m)
 	if err != nil {
 		return nil, err
 	}
-	return c.envelope.Seal(ctx, userID, mailPurpose(suggestionID), b)
+	return c.envelope.Seal(ctx, userID, mailPurpose(id), b)
 }
 
-// OpenMail opens the sealed mail data of a suggestion.
-func (c *Cipher) OpenMail(ctx context.Context, userID, suggestionID uuid.UUID, sealed []byte) (tracking.MailMeta, error) {
-	var m tracking.MailMeta
-	b, err := c.envelope.Open(ctx, userID, mailPurpose(suggestionID), sealed)
+// OpenMail opens a sealed mail.
+func (c *Cipher) OpenMail(ctx context.Context, userID, id uuid.UUID, sealed []byte) (tracking.Content, error) {
+	var m tracking.Content
+	b, err := c.envelope.Open(ctx, userID, mailPurpose(id), sealed)
 	if err != nil {
 		return m, err
 	}

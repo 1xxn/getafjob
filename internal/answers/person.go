@@ -53,9 +53,23 @@ func newPerson(k Knowledge, now time.Time) *person {
 	p.jobAreas = areasIn(k.Job.Location)
 	for _, part := range strings.FieldsFunc(k.Job.Location, func(r rune) bool { return strings.ContainsRune(",;/|()", r) }) {
 		part = strings.TrimSpace(part)
+		if m := match(`^(?i:(?:fully )?remote) (DE|AT|CH|NL|UK|ES|FR|PL|PT|BE)$`).FindStringSubmatch(part); m != nil {
+			part = m[1] // "Remote DE"
+		}
 		if len(part) == 2 && part == strings.ToUpper(part) { // "Berlin, DE"
 			if c := countryByCode(part); c != nil && !slices.Contains(p.jobAreas, area{code: c.code}) {
 				p.jobAreas = append(p.jobAreas, area{code: c.code})
+			}
+		}
+	}
+	// A state of the US makes its towns American, whatever small place elsewhere has the same name.
+	for part := range strings.FieldsFuncSeq(k.Job.Location, func(r rune) bool { return strings.ContainsRune(";/|", r) }) {
+		if w := strings.ReplaceAll(words(part), "georgia", ""); usStatesRx.MatchString(w) && len(areasIn(part)) == 0 {
+			for _, s := range spotsIn(part, false) {
+				p.jobSpots = slices.DeleteFunc(p.jobSpots, func(o spot) bool { return o.name == s.name && o.code != "US" })
+			}
+			if us := (area{code: "US"}); !slices.Contains(p.jobAreas, us) {
+				p.jobAreas = append(p.jobAreas, us)
 			}
 		}
 	}

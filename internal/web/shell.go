@@ -1,11 +1,12 @@
 package web
 
 import (
-	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 
+	"github.com/1xxn/getafjob/internal/application"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
 	"github.com/1xxn/getafjob/internal/web/views"
@@ -42,16 +43,31 @@ func (s *Server) shell(w http.ResponseWriter, r *http.Request, u *identity.User)
 		}
 	}
 	ctx, id := r.Context(), u.ID
-	sh.Counts = sync.OnceValue(func() *views.NavCounts {
+	sh.Nav = sync.OnceValue(func() *views.NavState {
 		if s.Apps == nil {
 			return nil
 		}
 		c, err := s.Apps.NavCounts(ctx, id)
+		var n views.NavState
+		if err == nil {
+			n.NeedsYou = c.NeedsYou()
+			if s.Mail != nil {
+				var mails int
+				mails, err = s.Mail.CountOpen(ctx, id)
+				n.NeedsYou += mails
+			}
+		}
+		if err == nil {
+			var st application.Settings
+			if st, err = s.settings(ctx, u); err == nil {
+				n.Run, err = s.runState(ctx, u, st)
+			}
+		}
 		if err != nil {
-			s.Logger.WarnContext(ctx, "navigation counters", "err", err)
+			s.Logger.WarnContext(ctx, "state of the agent", "err", err)
 			return nil
 		}
-		return &views.NavCounts{NeedsYou: c.NeedsYou(), Running: c.Running}
+		return &n
 	})
 	return sh
 }
@@ -101,18 +117,19 @@ func (s *Server) setLanguage(w http.ResponseWriter, r *http.Request, u *identity
 	http.Redirect(w, r, localBack(r.PostFormValue("back")), http.StatusSeeOther) //nolint:gosec // localBack keeps only paths on this site
 }
 
-// shellCounts returns the navigation counters as JSON; the shell script refreshes them on live events.
-func (s *Server) shellCounts(w http.ResponseWriter, r *http.Request, u *identity.User) {
+// shellState refreshes the numbers of the frame: what waits for the user and what the agent does.
+func (s *Server) shellState(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	out := map[string]int{"needs_you": 0, "running": 0}
-	if c := views.ShellFrom(r.Context()).Counts; c != nil {
-		if n := c(); n != nil {
-			out["needs_you"], out["running"] = n.NeedsYou, n.Running
-		}
+	var n *views.NavState
+	if nav := views.ShellFrom(r.Context()).Nav; nav != nil {
+		n = nav()
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(out)
+	back := "/"
+	if cur, err := url.Parse(r.Header.Get("HX-Current-URL")); err == nil {
+		back = localBack(cur.RequestURI())
+	}
+	s.render(w, r, http.StatusOK, views.ShellState(n, back))
 }

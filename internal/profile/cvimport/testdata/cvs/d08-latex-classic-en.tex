@@ -1,0 +1,23 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage[margin=20mm]{geometry}\usepackage{fontawesome5,xcolor}\usepackage[hidelinks]{hyperref}
+\pagestyle{empty}\setlength{\parindent}{0pt}\renewcommand{\familydefault}{\sfdefault}\definecolor{c}{HTML}{3873B3}
+\newcommand{\sect}[1]{\vspace{8pt}{\color{c}\rule{25mm}{1.5mm}\hspace{3mm}\Large #1}\par\vspace{4pt}}
+\newcommand{\cventry}[6]{\begin{tabular}{@{}p{25mm}@{\hspace{3mm}}p{140mm}@{}}\raggedleft\small #1 & \textbf{#2}, \textit{#3}, #4.\newline\small #6\end{tabular}\par\vspace{4pt}}
+\newcommand{\cvitem}[2]{\begin{tabular}{@{}p{25mm}@{\hspace{3mm}}p{140mm}@{}}\raggedleft\small #1 & #2\end{tabular}\par}
+\begin{document}
+{\fontsize{30}{34}\selectfont Oliver Grant}\hfill\begin{tabular}[b]{r}\small 5 Canal Row\\\small M1 5AN Manchester\\\small \faIcon{phone}\ +44 161 555 0111\\\small \faIcon{envelope}\ oliver.grant@example.com\\\small \faIcon{github}\ \href{https://github.com/olivergrant-dev}{olivergrant-dev}\end{tabular}
+
+\sect{Experience}
+\cventry{2020--Present}{Embedded Software Engineer}{Pennine Instruments Ltd}{Manchester}{}{Firmware for gas sensors in C and Rust on ARM Cortex-M. Owner of the bootloader and the update process in the field.}
+\cventry{2017--2020}{Firmware Developer}{Contoso Medical Devices}{Leeds}{}{Drivers and tests for an infusion pump under IEC 62304, with FreeRTOS and CMake.}
+\cventry{2016--2017}{Placement Student}{Fabrikam Motors}{Coventry}{}{Test benches for control units in Python.}
+\sect{Education}
+\cventry{2013--2017}{MEng Electronic Engineering}{Ribblesdale University}{Preston}{}{Upper second class honours (2:1)}
+\sect{Computer skills}
+\cvitem{Languages}{C, C++, Rust, Python}
+\cvitem{Tools}{CMake, GDB, Git, Jenkins}
+\cvitem{Protocols}{CAN, SPI, I2C, MQTT}
+\sect{Languages}
+\cvitem{English}{Mother tongue}
+\cvitem{Welsh}{Conversational}
+\end{document}

@@ -16,11 +16,11 @@ var (
 	officeRx    = regexp.MustCompile(`\b(offices?|on ?site|on site|in person|vor ort|buero\w*|hybrid\w*|in office|headquarters|hq|praesenz\w*|studio|hubs?|com(e|ing) in(to)?)\b`)
 	daysRx      = regexp.MustCompile(`\b(\d(?: \d)?|one|two|three|four|five|once|twice|ein(?:en|e|mal)?|zwei|drei|vier|fuenf|zweimal|dreimal) (?:\d )?(?:full |x )?(days?|tage?n?|times?|x|mal)?\s?(?:in the office |in person |onsite |on site |in office |vor ort |im office |im buero )?(a|per|each|every|pro|die|x)? ?(week|woche|w)\b`)
 	homeDaysRx  = regexp.MustCompile(`\b(home ?office|from home|remote(ly)?|homeoffice)\b`)
-	dailyRx     = regexp.MustCompile(`\b(every (week)?day|daily|taeglich|full time on ?site|vollzeit vor ort|five days|5 days|(fully|entirely|completely|always) (on ?site|in ?person)|full time in ?person|(regular|all) working days|(vollstaendig|komplett|ausschliesslich|taeglich|immer) vor ort|on ?site position|jeden tag)\b`)
+	dailyRx     = regexp.MustCompile(`\b(every (week)?day|daily|taeglich|full time on ?site|vollzeit vor ort|five days|5 days|(fully|entirely|completely|always) (on ?site|in ?person)|full time in ?person|based in .{0,40}in person|on ?site setting|office based (role|position|job)|(regular|all) working days|(vollstaendig|komplett|ausschliesslich|taeglich|immer) vor ort|on ?site position|jeden tag)\b`)
 	officeDayRx = regexp.MustCompile(`\b(?:(\d|one|two|three|four|five|ein|zwei|drei|vier|fuenf) (?:days?|tage?n?) (?:a week |per week |pro woche )?(?:in|from|at|im|on) (?:the |our |dem |unserem )?(?:\w+ )?(?:offices?|buero|site)|(\d)x)\b`)
 	mostlyRx    = regexp.MustCompile(`\b(majority|most of (the|your) (time|week)|grossteil|ueberwiegend\w*|mehrheit)\b`)
 	weekdayRx   = regexp.MustCompile(`\b(mon|tue|tues|wed|thu|thur|thurs|fri|monday|tuesday|wednesday|thursday|friday|montag|dienstag|mittwoch|donnerstag|freitag)s?\b`)
-	fewRx       = regexp.MustCompile(`\b(a )?couple of times a week\b`)
+	fewRx       = regexp.MustCompile(`\b(a )?couple of times a week\b|\bregular(ly)?( \w+)? (in person|in office|on ?site)\b|\bregelmaessig\w* (vor ort|im buero)\b`)
 	noOfficeRx  = regexp.MustCompile(`\b(no|without( an?)?|(do not|don t) have (an|any)) (physical )?offices?\b`)
 	radiusRx    = regexp.MustCompile(`\b(?:within|in|binnen|innerhalb|umkreis|straal|radius|inom|indenfor|innenfor)\b.{0,30}?(\d{1,3}) ?(km|kilometers?|kilometres?|kilometern?|miles|meilen)\b`)
 	// patternsRx lists ways to work without saying which one it is.
@@ -118,7 +118,7 @@ func placeOptionOf(o string) placeOption {
 	o = noConcernRx.ReplaceAllString(o, "")
 	negated := has(o, `\b(not|no|neither|nicht|nein|kein\w*|unable|don t)\b`)
 	moves := relocateRx.MatchString(o) || has(o, `\b(will move|move to|open to moving)\b`)
-	unwilling := has(o, `\b(not (willing|open|able|planning|looking|considering)|no plans?|won t|will not|not relocat\w*|prefer not|nicht bereit|plane aktuell (kein\w*|nicht)|cannot|can not|neither|not comfortable|require a remote|only interested in remote|looking for (a )?(fully )?remote)\b`)
+	unwilling := has(o, `\b(not (willing|open|able|planning|looking|considering)|(don t|do not) (want|wish|plan)|no plans?|won t|will not|not relocat\w*|prefer not|nicht bereit|plane aktuell (kein\w*|nicht)|cannot|can not|neither|not comfortable|require a remote|only interested in remote|looking for (a )?(fully )?remote)\b`)
 	switch {
 	case unwilling:
 		return optNeither
@@ -170,7 +170,7 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 		whole.ask, whole.raw = r.label, r.q.Label
 		r = &whole
 	}
-	moves, commutes := relocateRx.MatchString(r.ask), commuteRx.MatchString(r.ask)
+	moves, commutes := relocateRx.MatchString(r.ask) || has(r.ask, `\b(able|willing|prepared|open|happy) to\b.{0,40}\b(reside|live|be based)\b`), commuteRx.MatchString(r.ask)
 	lives := liveRx.MatchString(r.ask)
 	office := officeRx.MatchString(r.ask) && (r.officeDays() > 0 || consentRx.MatchString(r.ask) || has(r.ask, `\b(able|willing|available|comfortable|open|accommodate|can you|okay|ok with|join us|bereit|kannst|koennen|moeglich|feasible|adhere|agree|happy|work|arbeiten|commut\w*|acknowledge)\b`))
 	if !office && !moves && !lives && officeRx.MatchString(r.label) && r.officeDays() > 0 && r.polar() {
@@ -194,7 +194,7 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 		v, ok := r.pickSpan(most, parseSpan)
 		return derived(v, ok, "fact:work.office_days")
 	}
-	if r.q.Choice() && !r.polar() && !describesPlace(r) {
+	if r.q.Choice() && !r.polar() && !describesPlace(r) && (!office || len(r.opts) != 1) {
 		return nil, false // a list of places
 	}
 	if !r.q.Choice() && has(r.label, `\b(looking for|prefer\w*|specify which|which)\b`) && has(r.ask, `\bor\b`) && !moves {
@@ -276,7 +276,7 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 		}
 	}
 	// Options that describe the situation.
-	if !r.simplePolar() && r.q.Choice() {
+	if !r.simplePolar() && r.q.Choice() && len(r.opts) > 1 {
 		want := optUnclear
 		switch {
 		case p.atHome(spots, areas, true) == yes:
@@ -334,6 +334,11 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 
 	var out tri
 	switch {
+	case commutes && moves && r.officeDays() < 0 && !has(r.label, `\b(on ?site|in person|hybrid|vor ort)\b`):
+		out = either(here, move) // whether they could get there, not how often
+		if here != yes {
+			basis = append(basis, "fact:work.willing_to_relocate")
+		}
 	case office && lives && !moves && has(r.ask, `^(are|do|bist|wohnst|sind|lebst) (you |du |sie )?(currently |aktuell |already )?(based|residing|living|located|live|reside|in|wohnhaft)\b`):
 		out = here // where they live now, whatever they would do
 	case office:
@@ -368,6 +373,10 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 	}
 	if out == unknown {
 		return nil, true
+	}
+	if len(r.opts) == 1 { // "Yes, I acknowledge"
+		v, ok := r.tick()
+		return derived(v, ok && out == yes, basis...)
 	}
 	v, ok := r.yesNo(out == yes, false)
 	return derived(v, ok, basis...)
@@ -485,22 +494,35 @@ func (p *person) officeFits(r *reading) tri {
 
 var (
 	whereRx = regexp.MustCompile(`\b(where .{0,40}(based|located|live|living|reside|residing|residence|be working|will you work|you work from)|(current|your|home|present|actual) (\w+ )?(location|city|country|address|residence|based)|^(location|city|country|town|ort|wohnort|stadt|land|wohnsitz|standort|residence)$|^location (city|country)|country .{0,20}(residence|reside|live|based|located|located in)|city .{0,20}(residence|reside|live|based|located)|place of residence|` +
-		`wo (wohnst|wohnen|lebst|leben|bist|sind|befind\w*)|in welche[rmn] (stadt|land|ort) .{0,20}(lebst|leben|wohnst|wohnen|bist|sind)|aktueller (wohnort|standort)|(which|what) (country|city) .{0,40}(are|do|will) you|city and country|^(current )?city (state|country)( region)?$|(based|located|resid\w*|live) in (any|one) of|(from|what) (which )?country will you|your (location|region)|provide your location|locate you|^based in$|^(current |home )?base$|region of residence|(which|what) region|what is the (region|country|city|town|location|place) .{0,20}\byou\b.{0,20}\b(live|based|located|reside|in|from)|where in \w+ are you|(from )?(which|what) (country|city) (would|will|do|are) you .{0,30}\b(live|living|based|located|reside|residing|work|working|join|joining|be in|in)$)\b`)
+		`wo (wohnst|wohnen|lebst|leben|bist|sind|befind\w*)|in welche[rmn] (stadt|land|ort) .{0,20}(lebst|leben|wohnst|wohnen|bist|sind)|aktueller (wohnort|standort)|(which|what) (of (the following|these) )?(country|countries|city|cities) .{0,40}(are|do|will) you|city and country|^(current )?city (state|country)( region)?$|(based|located|resid\w*|live) in (any|one) of|(from|what) (which )?country will you|your (location|region)|provide your location|locate you|^based in$|^(current |home )?base$|region of residence|(which|what) region|what is the (region|country|city|town|location|place) .{0,20}\byou\b.{0,20}\b(live|based|located|reside|in|from)|where in \w+ are you|(from )?(which|what) (country|city) (would|will|do|are) you .{0,30}\b(live|living|based|located|reside|residing|work|working|join|joining|be in|in)$)\b`)
 	notHomeRx  = regexp.MustCompile(`\b(favou?rite|dream|visit|holiday|grew up|hometown|best|next|birth|born|geboren|citizen\w*|citizenship|nationalit\w*|time zone$|office location|applying for|preferred|prefer|relocat\w*|company|employer|intend\w*|like to work|see yourself|hear|visa|tax|taxes|steuer\w*|second line|line 2|states?$|us state|ip address|e ?mail)\b`)
 	futureRx   = regexp.MustCompile(`\b(will you|planning to|going to|would you)\b`)
 	streetRx   = regexp.MustCompile(`\b(street|address|adresse|anschrift|zip|postal|postleitzahl|first line)\b`)
 	zoneRx     = regexp.MustCompile(`\btime ?zone|zeitzone\b`)
 	cityWordRx = regexp.MustCompile(`\b(city|town|stadt|ort|wohnort)\b`)
 	landWordRx = regexp.MustCompile(`\b(country|land)\b`)
-	restRx     = regexp.MustCompile(`^(rest of (the )?world|not listed|other|other country|none of the above|andere\w*|sonstige\w*|outside of these)$`)
+	restRx     = regexp.MustCompile(`^(rest of (the )?world|location not listed|not listed|other|other country|none of the above|andere\w*|sonstige\w*|outside of these)$`)
 )
 
 // livingPlace answers where the user lives.
+// livedThereRx asks about years up to today.
+var livedThereRx = regexp.MustCompile(`^have you .{0,30}\b(lived|resided|been (living|resident|based))\b.{0,60}\b(for|over|during|in) (at least )?the (last|past) (\d+|\w+) years\b|^have you (continuously|been continuously) `)
+
 func livingPlace(p *person, r *reading) (*Answer, bool) {
+	if has(r.ask, `\b(will|do|are|can) you\b.{0,20}\b(work|working|live|living|be based|reside|residing)\b.{0,12}\b(in|within)\b`) && !has(r.ask, `\brelocat\w*|\bwilling\b`) && r.simplePolar() && p.livesOutside(r) {
+		if may, why := p.rightsIn(areasIn(r.q.Label)); may == no { // neither there nor allowed to be
+			v, ok := r.yesNo(false, false)
+			return derived(v, ok, "fact:personal.country", why)
+		}
+	}
 	if zoneRx.MatchString(r.label) && !landWordRx.MatchString(r.label) {
 		return p.timeZone(r)
 	}
-	if !whereRx.MatchString(r.ask) || notHomeRx.MatchString(r.ask) {
+	if livedThereRx.MatchString(r.ask) && r.polar() && p.livesOutside(r) {
+		v, ok := r.yesNo(false, false) // "Have you lived in the UK for the last five years?"
+		return derived(v, ok, "fact:personal.country")
+	}
+	if !whereRx.MatchString(r.ask) && !(has(r.ask, `\bstate of residence\b`) && r.q.Choice()) || notHomeRx.MatchString(r.ask) {
 		return nil, false
 	}
 	if m := match(`\bwhere in (\w+)\b`).FindStringSubmatch(r.ask); m != nil && r.free() {
@@ -595,7 +617,13 @@ func (p *person) homeOption(r *reading) (*Answer, bool) {
 			return nil, true
 		}
 	}
-	if lands >= 2 && towns == 0 {
+	states := 0
+	for _, o := range r.q.Options {
+		if stateOptRx.MatchString(strings.TrimSpace(o)) {
+			states++
+		}
+	}
+	if lands >= 2 && towns == 0 || states >= 5 && p.home.code != "US" {
 		v, ok := r.only(func(_ int, o string) bool { return restRx.MatchString(o) })
 		return derived(v, ok, "fact:personal.country")
 	}
@@ -709,6 +737,9 @@ func offeredLocation(p *person, r *reading) (*Answer, bool) {
 			places++
 		}
 		os = append(os, x)
+	}
+	if n := len(slices.DeleteFunc(slices.Clone(r.opts), func(o string) bool { return !has(o, `^(on ?site|on site|hybrid|remote|vor ort)\b`) })); n > 2 {
+		return nil, true // how they want to work, not where
 	}
 	own := p.jobOwn(r.opts) // the list of a job in several places
 	if places*2 < len(os) && !own || len(os) < 2 {

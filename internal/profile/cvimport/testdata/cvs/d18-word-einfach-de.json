@@ -1,0 +1,8 @@
+{"language": "de", "kind": "simple Word file, labels, years with bis",
+ "first_name": "Olaf", "last_name": "Petersen", "email": "olaf.petersen@example.org", "phone": "0171 39200 88", "street": "Deichweg 17", "postal_code": "25813", "city": "Husum",
+ "current_title": "IT-Leiter",
+ "stations": [{"title": "IT-Leiter", "company": "Nordsee Windpark Service GmbH", "location": "Husum", "start": "2017", "current": true, "bullets": ["Aufbau der IT-Abteilung, Steuerung externer Dienstleister, Einführung von Microsoft 365"]},
+  {"title": "Systemadministrator", "company": "Autohaus Friesland", "location": "Leer", "start": "2010", "end": "2017", "bullets": ["Betreuung von Servern und Arbeitsplätzen an sechs Standorten"]}],
+ "education": [{"degree": "Ausbildung", "field": "IT-Systemelektroniker", "school": "Stadtwerke Husum", "start": "2007", "end": "2010"}, {"degree": "Realschulabschluss", "school": "Theodor-Muster-Schule Husum", "start": "", "end": "2007"}],
+ "skills": ["Windows Server", "Microsoft 365", "Azure AD", "Hyper-V", "Veeam", "Sophos Firewall"],
+ "languages": [{"name": "Deutsch", "level": ""}, {"name": "Englisch", "level": "B1"}, {"name": "Dänisch", "level": "C1"}], "certificates": []}

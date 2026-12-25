@@ -1,0 +1,185 @@
+package views
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// AppRef names an application in a list of what needs the user.
+type AppRef struct {
+	ID, Title, Company string
+	Since              time.Time
+	Live               bool // its browser waits right now
+	LeftMin            int  // minutes until that browser gives up; -1: no time limit
+}
+
+// OpenQuestion is one question of a form, asked once for every application and job that wants to know.
+type OpenQuestion struct {
+	Label, Hint string
+	Input       string // field kind on the employer's form
+	Options     []string
+	MaxLength   int
+	Draft       string // a suggestion, never sent before the user agrees
+	DraftFrom   string // what the suggestion rests on, in words
+	Consent     bool   // consent to one employer
+	Everywhere  bool   // the answer fits other employers too
+	Apps        []AppRef
+	Jobs        int    // jobs an answer unlocks
+	Key         string // names the question in a "not now"
+}
+
+// Waits is how many applications and jobs wait for the answer.
+func (q OpenQuestion) Waits() int { return max(len(q.Apps), q.Jobs) }
+
+// Check is a page only a person can pass: a CAPTCHA, a code or a sign-in.
+type Check struct {
+	AppRef
+	Kind string // captcha, code or sign_in
+}
+
+// Needs is everything that waits for the user.
+type Needs struct {
+	Checks    []Check
+	Questions []OpenQuestion
+	Reviews   []AppRef
+	Unclear   []AppRef
+	Accounts  []AppRef // the site wants an account
+}
+
+func choiceOptions(q OpenQuestion) []ui.Option {
+	out := make([]ui.Option, 0, len(q.Options))
+	for _, o := range q.Options {
+		out = append(out, ui.Option{Value: o, Label: o, Selected: q.Draft == o})
+	}
+	return out
+}
+
+// questionControl renders a control that matches the employer's field (#158); values travel as answer-<i>.
+templ questionControl(i int, q OpenQuestion, hideLabel bool) {
+	{{ n := strconv.Itoa(i) }}
+	{{ name := "answer-" + n }}
+	{{ field := ui.FieldProps{ID: "q-" + n, Name: name, Label: questionText(q.Label), Hint: q.Hint, HideLabel: hideLabel} }}
+	@questionHidden(i, q)
+	switch  {
+		case (q.Input == "checkbox" || q.Input == "aria_checkbox") && q.Consent:
+			<input type="hidden" name={ name } value="No"/>
+			@ui.Checkbox(ui.CheckProps{ID: field.ID, Name: name, Value: "Yes", Label: field.Label, Hint: field.Hint, Checked: q.Draft == "Yes"})
+		case q.Input == "checkbox" || q.Input == "aria_checkbox":
+			@ui.Picks(ui.PicksProps{ID: field.ID, Name: name, Legend: field.Label, HideLegend: hideLabel, Hint: field.Hint, Options: []ui.Option{
+				{Value: "Yes", Label: T(ctx, "word.yes"), Selected: q.Draft == "Yes"}, {Value: "No", Label: T(ctx, "word.no"), Selected: q.Draft == "No"}}})
+		case len(q.Options) > 0 && (len(q.Options) <= 8 || q.Input == "checkbox_group"):
+			@ui.Picks(ui.PicksProps{ID: field.ID, Name: name, Legend: field.Label, HideLegend: hideLabel, Hint: field.Hint, Many: q.Input == "checkbox_group", Options: choiceOptions(q)})
+		case len(q.Options) > 0:
+			@ui.Select(ui.SelectProps{FieldProps: field, Options: append([]ui.Option{{Value: "", Label: T(ctx, "ask.choose")}}, choiceOptions(q)...)})
+		case q.Input == "date" || q.Input == "number":
+			@ui.Input(ui.InputProps{FieldProps: field, Type: q.Input, Value: q.Draft})
+		case q.Input == "file":
+			<p>{ T(ctx, "ask.file") } <a href="/me#documents">{ T(ctx, "me.documents") }</a></p>
+		case q.Input == "textarea" || q.Input == "richtext":
+			@ui.Textarea(ui.TextareaProps{FieldProps: field, Value: q.Draft, Rows: 4, MaxLength: q.MaxLength})
+		default:
+			@ui.Input(ui.InputProps{FieldProps: field, Value: q.Draft, MaxLength: q.MaxLength})
+	}
+}
+
+// questionHidden names the question and who asks it.
+templ questionHidden(i int, q OpenQuestion) {
+	{{ n := strconv.Itoa(i) }}
+	<input type="hidden" name={ "question-" + n } value={ q.Label }/>
+	<input type="hidden" name={ "input-" + n } value={ q.Input }/>
+	for _, a := range q.Apps {
+		<input type="hidden" name={ "app-" + n } value={ a.ID }/>
+	}
+	if q.Everywhere {
+		<input type="hidden" name={ "everywhere-" + n } value="1"/>
+	}
+}
+
+// AnswerForm asks the questions of one application on its page.
+templ AnswerForm(qs []OpenQuestion, back string) {
+	<form method="post" action="/answers" class="form" data-answer-form>
+		<input type="hidden" name="back" value={ back }/>
+		for i, q := range qs {
+			<div class="question" data-question={ q.Label } data-input={ q.Input }>
+				@questionControl(i, q, false)
+				if q.Draft != "" {
+					<p class="ui-hint">{ suggestedBy(ctx, q) }</p>
+				}
+				if !q.Everywhere && q.Input != "file" {
+					@ui.Checkbox(ui.CheckProps{ID: "everywhere-" + strconv.Itoa(i), Name: "everywhere-" + strconv.Itoa(i), Value: "1", Label: T(ctx, "ask.everywhere")})
+				}
+			</div>
+		}
+		<div class="actions">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.save"), Type: "submit", Variant: "primary"})
+		</div>
+	</form>
+}
+
+func suggestedBy(ctx context.Context, q OpenQuestion) string {
+	if q.DraftFrom == "" {
+		return T(ctx, "ask.suggestion")
+	}
+	return T(ctx, "ask.suggested", "from", q.DraftFrom)
+}
+
+// codeForm takes a code the company sent.
+templ codeForm(id, back string) {
+	<form method="post" action={ templ.URL("/applications/" + id + "/code") } class="inline-form">
+		<input type="hidden" name="back" value={ back }/>
+		@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "code-" + id, Name: "code", Label: T(ctx, "ask.code"), Required: true}, Autocomplete: "one-time-code", MaxLength: 40})
+		@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.code_send"), Type: "submit", Variant: "primary"})
+	</form>
+}
+
+// appPost is a one-button form of an application; back is where it returns to.
+templ appPost(id, step, back string, b ui.ButtonProps) {
+	{{ b.Type = "submit" }}
+	<form method="post" action={ templ.URL("/applications/" + id + "/" + step) }>
+		<input type="hidden" name="back" value={ back }/>
+		@ui.Button(b)
+	</form>
+}
+
+templ unclearButtons(id, back string) {
+	<div class="actions">
+		@appPost(id, "reconcile", back, ui.ButtonProps{Label: T(ctx, "apps.do.was_sent"), Variant: "primary", Size: "sm", Attrs: templ.Attributes{"name": "sent", "value": "yes"}})
+		@appPost(id, "reconcile", back, ui.ButtonProps{Label: T(ctx, "apps.do.not_sent"), Size: "sm", Attrs: templ.Attributes{"name": "sent", "value": "no"}})
+	</div>
+}
+
+// LiveScreen shows the browser of an application while it works; while it waits for the user, they control it.
+templ LiveScreen(id string) {
+	<div
+		class="screen"
+		data-live-view
+		data-app={ id }
+		data-t-connecting={ T(ctx, "live.connecting") }
+		data-t-waiting={ T(ctx, "live.waiting") }
+		data-t-view-only={ T(ctx, "live.view") }
+		data-t-your-turn={ T(ctx, "live.your_turn") }
+		data-t-answers={ T(ctx, "live.answers") }
+		data-t-ended={ T(ctx, "live.ended") }
+		data-t-reconnecting={ T(ctx, "live.reconnecting") }
+		data-t-unavailable={ T(ctx, "live.unavailable") }
+	>
+		<div class="screen-view" data-screen-view>
+			<canvas data-screen width="1280" height="800" tabindex="0" role="img" aria-label={ T(ctx, "live.label") }></canvas>
+		</div>
+		<div class="screen-bar">
+			<p data-screen-status role="status"></p>
+			<div class="actions">
+				<button type="button" class="ui-btn ui-btn-secondary ui-btn-sm" data-zoom="out" hidden>{ T(ctx, "live.smaller") }</button>
+				<button type="button" class="ui-btn ui-btn-secondary ui-btn-sm" data-zoom="in">{ T(ctx, "live.larger") }</button>
+				<label class="ui-btn ui-btn-secondary ui-btn-sm screen-keys">
+					<span>{ T(ctx, "live.keyboard") }</span>
+					<input type="text" data-screen-keys autocomplete="off" autocapitalize="off" spellcheck="false" aria-label={ T(ctx, "live.keyboard") }/>
+				</label>
+				<button type="button" class="ui-btn ui-btn-primary ui-btn-sm" data-resume hidden>{ T(ctx, "live.done") }</button>
+			</div>
+		</div>
+	</div>
+}

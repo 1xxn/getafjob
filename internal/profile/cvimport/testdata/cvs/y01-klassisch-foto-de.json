@@ -1,0 +1,11 @@
+{"held_out": true, "language": "de", "kind": "table with company first and position below, a gap, a photo",
+ "first_name": "Stefan", "last_name": "Gärtner", "email": "s.gaertner86@example.org", "phone": "+49 (0) 375 / 040690", "street": "Rosenweg 5b", "postal_code": "08056", "city": "Zwickau", "birth_date": "1986-02-17",
+ "current_title": "IT-Koordinator Produktion", "optional_stations": ["Arbeitssuchend"],
+ "stations": [
+  {"title": "IT-Koordinator Produktion", "company": "Muldental Automotive GmbH", "location": "Zwickau", "start": "2022-07", "current": true, "bullets": ["Ansprechpartner der Fertigung für alle IT-Themen", "Ablösung der Altsysteme durch ein MES auf Basis von .NET und Oracle"]},
+  {"title": "Netzwerkadministrator", "company": "Stadtwerke Pleißental", "location": "Werdau", "start": "2014-03", "end": "2021-12", "bullets": ["Planung und Betrieb des Netzes mit Cisco und pfSense", "Vertretung der IT-Leitung"]},
+  {"title": "Servicetechniker", "company": "PC-Dienst Vogtland e.K.", "location": "Plauen", "start": "2008-08", "end": "2014-02", "bullets": ["Installation und Wartung bei Geschäftskunden"]}],
+ "education": [{"degree": "Ausbildung", "field": "Informationselektroniker", "school": "Funkhaus Berger", "start": "2005-09", "end": "2008-07", "grade": "1,8"}, {"degree": "Mittlere Reife", "school": "Humboldtschule Werdau", "end": "2005"}],
+ "skills": ["Cisco IOS", "VLAN", "pfSense", "WireGuard", "Windows Server", "Ubuntu", ".NET", "Oracle"], "optional_skills": ["Cisco"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Englisch", "level": "B1"}, {"name": "Tschechisch", "level": "A2"}],
+ "certificates": ["Cisco Certified Network Associate (CCNA)", "ITIL Foundation"]}

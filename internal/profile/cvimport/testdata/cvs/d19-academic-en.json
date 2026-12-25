@@ -1,0 +1,8 @@
+{"language": "en", "kind": "academic CV with publications and other dated lists",
+ "first_name": "Anne-Marie", "last_name": "Dubois Keller", "email": "am.dubois@example.org", "phone": "+41 22 555 01 09", "street": "14 Rue de l'Exemple", "postal_code": "1204", "city": "Geneva", "country": "Switzerland",
+ "current_title": "Senior Researcher",
+ "stations": [{"title": "Senior Researcher", "company": "Institute for Digital Humanities", "location": "Geneva", "start": "2019-09", "current": true, "bullets": ["Lead of a group of four; tools for old French in Python and spaCy."]},
+  {"title": "Postdoctoral Fellow", "company": "University of Nordhaven", "location": "Copenhagen", "start": "2017-01", "end": "2019-08", "bullets": ["Annotated corpora and taught Natural Language Processing."]}],
+ "education": [{"degree": "PhD", "field": "Computational Linguistics", "school": "Université du Léman", "start": "2012", "end": "2016"}, {"degree": "MA", "field": "Linguistics", "school": "Université du Léman", "start": "2010", "end": "2012"}],
+ "skills": ["Python", "spaCy", "PyTorch", "R", "LaTeX", "Git", "Natural Language Processing"],
+ "languages": [{"name": "French", "level": "native"}, {"name": "German", "level": "C2"}, {"name": "English", "level": "C2"}, {"name": "Danish", "level": "B1"}], "certificates": []}

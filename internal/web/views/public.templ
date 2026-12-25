@@ -1,192 +1,438 @@
 package views
 
-import "github.com/1xxn/getafjob/internal/web/views/ui"
+import (
+	"github.com/1xxn/getafjob/internal/billing"
+	"github.com/1xxn/getafjob/internal/legal"
+	"strings"
+)
 
-// publicPage is the document of the pages for visitors: no app shell, no scripts, its own small style sheet.
-templ publicPage(d PublicData, title, description string) {
+// publicPage is the document of the pages for visitors: no app shell and its own small style sheet.
+templ publicPage(d PublicData, m PageMeta) {
 	<!DOCTYPE html>
-	<html lang={ string(Locale(ctx)) }>
+	<html
+		lang={ string(Locale(ctx)) }
+		if t := ShellFrom(ctx).Theme; t != "" {
+			data-theme={ t }
+		}
+	>
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<meta name="color-scheme" content="light dark"/>
-			<title>{ title }</title>
-			<meta name="description" content={ description }/>
-			<link rel="stylesheet" href={ Asset("ui.css") }/>
+			<title>{ m.Title }</title>
+			if m.Index {
+				<meta name="description" content={ m.Description }/>
+				<link rel="canonical" href={ d.link(d.Lang) }/>
+				<link rel="alternate" hreflang="en" href={ d.link("en") }/>
+				<link rel="alternate" hreflang="de" href={ d.link("de") }/>
+				<link rel="alternate" hreflang="x-default" href={ d.link("") }/>
+				<meta property="og:type" content="website"/>
+				<meta property="og:site_name" content="getafjob"/>
+				<meta property="og:title" content={ m.Title }/>
+				<meta property="og:description" content={ m.Description }/>
+				<meta property="og:url" content={ d.link(d.Lang) }/>
+				<meta property="og:locale" content={ ogLocale(ctx) }/>
+				<meta property="og:image" content={ d.asset(SocialPicture(Locale(ctx))) }/>
+				<meta property="og:image:width" content="1200"/>
+				<meta property="og:image:height" content="630"/>
+				<meta property="og:image:alt" content={ T(ctx, "public.headline") }/>
+				<meta name="twitter:card" content="summary_large_image"/>
+			} else {
+				<meta name="robots" content="noindex"/>
+			}
+			if m.Forward != "" {
+				<meta http-equiv="refresh" content={ "0; url=" + m.Forward }/>
+			}
 			<link rel="stylesheet" href={ Asset("public.css") }/>
 			<link rel="icon" href={ Asset("icon.svg") } type="image/svg+xml"/>
+			if m.Script {
+				<script type="module" src={ Asset("js/public.js") } nonce={ templ.GetNonce(ctx) }></script>
+			}
 		</head>
-		<body class="site">
+		<body>
 			<a class="skip" href="#main">{ T(ctx, "nav.skip") }</a>
-			<header class="site-top">
-				<a class="site-brand" href="/">
-					<img src={ Asset("icon.svg") } alt="" width="28" height="28"/>
+			<header class="top">
+				<a class="brand" href="/">
+					<img src={ Asset("icon.svg") } alt="" width="24" height="24"/>
 					<span>getafjob</span>
 				</a>
 				<nav aria-label={ T(ctx, "public.nav") }>
-					<a href={ templ.SafeURL("?lang=" + otherLanguage(ctx)) } lang={ otherLanguage(ctx) }>{ T(ctx, "public.other_language") }</a>
-					<a href="/login">{ T(ctx, "login.title") }</a>
+					if d.Legal.Billing {
+						<a href="/plans">{ T(ctx, "public.prices.link") }</a>
+					}
+					if d.User {
+						<a href="/">{ T(ctx, "public.app") }</a>
+					} else {
+						<a href="/login">{ T(ctx, "login.title") }</a>
+					}
 				</nav>
 			</header>
 			<main id="main" tabindex="-1">
 				{ children... }
 			</main>
-			<footer class="site-foot">
-				<p>{ T(ctx, "public.foot", "name", d.Operator.Name) }</p>
+			<footer class="foot">
+				<p>
+					if d.Legal.Operator.Known() {
+						{ T(ctx, "public.foot", "name", d.Legal.Operator.Name) }
+					}
+				</p>
 				<nav aria-label={ T(ctx, "public.legal") }>
-					<a href="/imprint">{ T(ctx, "legal.imprint.title") }</a>
+					if d.Legal.Operator.Known() {
+						<a href="/imprint">{ T(ctx, "legal.imprint.title") }</a>
+						<a href="/terms">{ T(ctx, "legal.terms.title") }</a>
+					}
 					<a href="/privacy">{ T(ctx, "legal.privacy.title") }</a>
-					<a href="/terms">{ T(ctx, "legal.terms.title") }</a>
+					if d.Legal.Billing {
+						<a href="/cancel">{ T(ctx, "billing.cancel.link") }</a>
+						<a href="/withdraw">{ T(ctx, "billing.withdraw.link") }</a>
+					}
+					if !d.User {
+						<a href={ templ.SafeURL("?lang=" + otherLanguage(ctx)) } lang={ otherLanguage(ctx) }>{ T(ctx, "public.other_language") }</a>
+					}
 				</nav>
 			</footer>
 		</body>
 	</html>
 }
 
-templ signUpFields(d PublicData, id, email, problem string) {
-	<form method="post" action={ templ.SafeURL("/signup?lang=" + string(Locale(ctx))) } class="site-form">
-		<label class="site-label" for={ id }>{ T(ctx, "login.email_label") }</label>
-		<div class="site-field">
-			<input
-				id={ id }
-				class="ui-input"
-				type="email"
-				name="email"
-				value={ email }
-				required
-				maxlength="254"
-				autocomplete="email"
-				placeholder={ T(ctx, "signup.placeholder") }
-				if problem != "" {
-					aria-invalid="true"
-					aria-describedby={ id + "-error" }
-				}
-			/>
-			<button type="submit" class="ui-btn ui-btn-primary">{ T(ctx, d.signUpKey("submit")) }</button>
-		</div>
-		if problem != "" {
-			<p class="site-error" id={ id + "-error" } role="alert">{ problem }</p>
-		}
-		<p class="site-small">{ T(ctx, d.signUpKey("hint")) }</p>
+// dropBox takes a CV. The field covers the box, so it works by click, by key and by dropping a file, also without the
+// script; the script only sends the form as soon as there is a file.
+templ dropBox(problem string) {
+	<form class="drop" method="post" action="/preview" enctype="multipart/form-data" data-drop>
+		<label for="cv">
+			<strong>{ T(ctx, "public.drop.title") }</strong>
+			<span class="soft">{ T(ctx, "public.drop.text") }</span>
+		</label>
+		<input
+			id="cv"
+			type="file"
+			name="file"
+			required
+			accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+			if problem != "" {
+				aria-invalid="true"
+				aria-describedby="cv-problem"
+			}
+		/>
+		<span class="btn" aria-hidden="true">{ T(ctx, "public.drop.button") }</span>
+		<button class="btn" type="submit">{ T(ctx, "public.drop.submit") }</button>
+		<p class="small">{ T(ctx, "public.drop.small") }</p>
+		<div class="busy" role="status"><i></i><span data-busy={ T(ctx, "public.drop.busy") }></span></div>
 	</form>
+	if problem != "" {
+		<p class="say bad" id="cv-problem" role="alert">{ problem }</p>
+	}
 }
 
-// Landing says what getafjob does and lets a visitor start.
-templ Landing(d PublicData, email, problem string) {
-	@publicPage(d, T(ctx, "public.title"), T(ctx, "public.lead")) {
-		<section class="site-hero">
+// Landing says what getafjob does and lets a visitor try it.
+templ Landing(d PublicData, problem string) {
+	@publicPage(d, PageMeta{Title: T(ctx, "public.title"), Description: T(ctx, "public.description"), Index: true, Script: true}) {
+		<section class="hero">
 			<div>
 				<h1>{ T(ctx, "public.headline") }</h1>
-				<p class="site-lead">{ T(ctx, "public.lead") }</p>
-				@signUpFields(d, "hero-email", email, problem)
-			</div>
-			@landingPreview()
-		</section>
-		<section class="site-section" aria-labelledby="how">
-			<h2 id="how">{ T(ctx, "public.how.title") }</h2>
-			<ol class="site-steps">
-				for _, k := range []string{"cv", "check", "start"} {
-					<li>
-						<h3>{ T(ctx, "public.how."+k+".title") }</h3>
-						<p>{ T(ctx, "public.how."+k+".text") }</p>
-					</li>
+				<p class="soft">{ T(ctx, "public.lead") }</p>
+				if d.Jobs > 0 {
+					<p class="small">{ T(ctx, "public.jobs_open", "n", Number(ctx, d.Jobs)) }</p>
 				}
+			</div>
+			<div>
+				if d.Try {
+					@dropBox(problem)
+				} else {
+					<div class="card">
+						@signUpFields(SignUpData{PublicData: d})
+					</div>
+				}
+			</div>
+		</section>
+		<section class="part" aria-labelledby="how">
+			<h2 id="how">{ T(ctx, "public.how.title") }</h2>
+			<p class="small">{ T(ctx, "public.example") }</p>
+			<ol class="steps">
+				<li>
+					<div class="shot" aria-hidden="true">
+						<div class="found"><b>{ T(ctx, "public.shot.found") }</b>{ T(ctx, "public.shot.found_text") }</div>
+						<div><b>Senior Platform Engineer</b><br/>Musterwerk Software, { T(ctx, "public.shot.place") }</div>
+					</div>
+					<h3>{ T(ctx, "public.how.cv.title") }</h3>
+					<p class="soft">{ T(ctx, "public.how.cv.text") }</p>
+				</li>
+				<li>
+					<div class="shot" aria-hidden="true">
+						<span class="who">{ T(ctx, "public.shot.who") }</span>
+						<b>{ T(ctx, "public.shot.ask") }</b>
+						<div class="hint"><small>{ T(ctx, "public.shot.from") }</small>{ T(ctx, "public.shot.answer") }</div>
+						<div class="keys"><span>{ T(ctx, "public.shot.yes") }</span><span>{ T(ctx, "public.shot.change") }</span></div>
+					</div>
+					<h3>{ T(ctx, "public.how.ask.title") }</h3>
+					<p class="soft">{ T(ctx, "public.how.ask.text") }</p>
+				</li>
+				<li>
+					<div class="shot" aria-hidden="true">
+						<b>Senior Platform Engineer</b>
+						<ul class="ticks">
+							for _, k := range []string{"checked", "letter", "filled", "sent"} {
+								<li>{ T(ctx, "public.shot.step."+k) }</li>
+							}
+						</ul>
+						<div class="news">{ T(ctx, "public.shot.invited") }</div>
+					</div>
+					<h3>{ T(ctx, "public.how.go.title") }</h3>
+					<p class="soft">{ T(ctx, "public.how.go.text") }</p>
+				</li>
 			</ol>
 		</section>
-		<section class="site-section site-split" aria-labelledby="you">
-			<div>
-				<h2 id="you">{ T(ctx, "public.you.title") }</h2>
-				<p>{ T(ctx, "public.you.text") }</p>
-				<ul class="site-list">
-					for _, k := range []string{"question", "check", "look"} {
-						<li>
-							@ui.Icon("check")
-							<span>{ T(ctx, "public.you."+k) }</span>
-						</li>
-					}
-				</ul>
-			</div>
-			<div>
-				<h2>{ T(ctx, "public.never.title") }</h2>
-				<p>{ T(ctx, "public.never.text") }</p>
-				<ul class="site-list">
-					for _, k := range []string{"invent", "twice", "marketing", "sell"} {
-						<li>
-							@ui.Icon("ban")
-							<span>{ T(ctx, "public.never."+k) }</span>
-						</li>
-					}
-				</ul>
-			</div>
+		<section class="part" aria-labelledby="never">
+			<h2 id="never">{ T(ctx, "public.never.title") }</h2>
+			<ul class="never">
+				for _, k := range []string{"invent", "captcha", "boards", "twice"} {
+					<li>
+						<h3>{ T(ctx, "public.never."+k+".title") }</h3>
+						<p>{ T(ctx, "public.never."+k+".text") }</p>
+					</li>
+				}
+			</ul>
 		</section>
-		<section class="site-section" aria-labelledby="faq">
+		if d.Legal.Billing {
+			<section class="part" aria-labelledby="prices">
+				<h2 id="prices">{ T(ctx, "public.prices.title") }</h2>
+				<p class="soft">{ T(ctx, "public.prices.text") }</p>
+				@planCards(d, "", "h3")
+			</section>
+		}
+		<section class="part" aria-labelledby="faq">
 			<h2 id="faq">{ T(ctx, "public.faq.title") }</h2>
-			<div class="site-faq">
-				for _, k := range []string{"where", "review", "captcha", "data", "stop"} {
+			<div class="faq">
+				for _, k := range d.questions() {
 					<details>
 						<summary>{ T(ctx, "public.faq."+k+".q") }</summary>
-						<p>{ T(ctx, "public.faq."+k+".a") }</p>
+						<p>{ d.answer(ctx, k) }</p>
 					</details>
 				}
 			</div>
 		</section>
-		<section class="site-section site-end">
+		<section class="part" aria-labelledby="data">
+			<h2 id="data">{ T(ctx, "public.privacy.title") }</h2>
+			<ul class="ticks lines">
+				for _, k := range []string{"hour", "sealed", "only", "ads", "leave"} {
+					<li>{ T(ctx, "public.privacy."+k) }</li>
+				}
+			</ul>
+			<p><a href="/privacy">{ T(ctx, "public.privacy.link") }</a></p>
+		</section>
+		<section class="part end">
 			<h2>{ T(ctx, "public.end.title") }</h2>
-			@signUpFields(d, "end-email", "", "")
+			<a class="btn" href={ d.start() }>{ T(ctx, "public.end.button") }</a>
 		</section>
+		@templ.Raw(`<script type="application/ld+json" nonce="` + templ.GetNonce(ctx) + `">` + d.structured(ctx) + `</script>`)
 	}
 }
 
-// landingPreview shows an evening with the autopilot, drawn with invented jobs.
-templ landingPreview() {
-	<div class="site-shot" role="img" aria-label={ T(ctx, "public.shot.alt") }>
-		<p class="site-shot-line">
-			<span class="site-dot"></span>
-			<strong>{ T(ctx, "public.shot.on") }</strong>
-			<span>{ T(ctx, "public.shot.sent") }</span>
-		</p>
-		<ul>
-			for _, r := range []struct{ job, company, state, tone string }{
-				{"Platform Engineer", "Muster Cloud", "confirmed", "ok"},
-				{"Site Reliability Engineer", "Beispiel Systems", "sent_state", "ok"},
-				{"DevOps Engineer", "Probe Software", "filling", "busy"},
-				{"Cloud Engineer", "Nordlicht IT", "captcha", "you"},
-			} {
-				<li>
-					<span>
-						<strong>{ r.job }</strong>
-						<small>{ r.company }</small>
-					</span>
-					<span class={ "site-pill", "site-pill-" + r.tone }>{ T(ctx, "public.shot."+r.state) }</span>
-				</li>
-			}
-		</ul>
+// planCards shows the plans. have is the user's plan; empty: a visitor.
+templ planCards(d PublicData, have string, level string) {
+	<div class="plans">
+		for _, o := range d.offers() {
+			<div class="card plan">
+				if level == "h3" {
+					<h3>{ o.Name }</h3>
+				} else {
+					<h2>{ o.Name }</h2>
+				}
+				<p class="price">
+					if o.PriceCents == 0 {
+						{ T(ctx, "billing.free") }
+					} else {
+						{ T(ctx, "billing.month", "price", price(ctx, o.PriceCents)) }
+					}
+				</p>
+				<p>{ T(ctx, "billing.limit", "n", o.PerMonth) }</p>
+				@planAction(d, o, have)
+			</div>
+		}
 	</div>
+	<p class="small">{ T(ctx, taxKey(d)) } { T(ctx, "billing.term") }</p>
 }
 
-templ SignUpPage(d PublicData, email, problem string) {
-	@publicPage(d, T(ctx, d.signUpKey("title"))+" · getafjob", T(ctx, "public.lead")) {
-		<section class="site-section site-narrow">
+templ planAction(d PublicData, o billing.Offer, have string) {
+	if o.Key == have {
+		<p class="say">{ T(ctx, "billing.yours") }</p>
+	} else if o.PriceCents == 0 {
+		if have == "" && d.open() {
+			<a class="btn quiet" href="/">{ T(ctx, "billing.start_free") }</a>
+		}
+	} else {
+		<a class="btn" href={ templ.SafeURL("/plans/" + o.Key) }>{ T(ctx, "billing.choose", "plan", o.Name) }</a>
+	}
+}
+
+// PreviewPage shows a visitor what fits their CV and offers the account.
+templ PreviewPage(d PreviewData) {
+	@publicPage(d.PublicData, PageMeta{Title: T(ctx, "preview.title") + " · getafjob"}) {
+		<div class="slim">
+			if d.Titles == "" {
+				<h1>{ T(ctx, "preview.what") }</h1>
+				<p class="soft">{ T(ctx, "preview.what_text") }</p>
+			} else if d.Fits == 0 {
+				<h1>{ T(ctx, "preview.none") }</h1>
+				<p class="soft">{ T(ctx, "preview.none_text") }</p>
+			} else {
+				<div class="found-big">
+					<h1>
+						if d.Name != "" {
+							{ T(ctx, "preview.found", "n", d.Fits, "name", d.Name) }
+						} else {
+							{ T(ctx, "preview.found_plain", "n", d.Fits) }
+						}
+					</h1>
+					<p>{ d.about(ctx) }</p>
+				</div>
+				<section class="card" aria-labelledby="examples">
+					<h2 id="examples">
+						if len(d.Examples) < d.Fits {
+							{ T(ctx, "preview.examples") }
+						} else {
+							{ T(ctx, "preview.examples_few") }
+						}
+					</h2>
+					<ul class="jobs">
+						for _, j := range d.Examples {
+							<li>
+								<b>{ j.Title }</b>
+								<span>{ j.Company }{ j.where() }</span>
+								if len(j.Skills) > 0 {
+									<span>{ T(ctx, "preview.why", "list", strings.Join(j.Skills, ", ")) }</span>
+								}
+							</li>
+						}
+					</ul>
+				</section>
+			}
+			if d.Fits > 0 {
+				<section class="card" aria-labelledby="next">
+					<h2 id="next">{ T(ctx, "preview.next") }</h2>
+					if d.waitlist() {
+						<p class="soft">{ T(ctx, "signup.waitlist.text") }</p>
+					} else {
+						<p class="soft">{ T(ctx, "preview.next_text") }</p>
+					}
+					@signUpFields(SignUpData{PublicData: d.PublicData, Email: d.Email, Problem: d.Problem, Google: d.Google, CV: true})
+				</section>
+			}
+			<details class="more" open?={ d.Fits == 0 }>
+				<summary>{ T(ctx, "preview.adjust") }</summary>
+				<form class="form" method="post" action="/preview/search">
+					<div class="field">
+						<label for="titles">{ T(ctx, "preview.titles") }</label>
+						<input id="titles" name="titles" value={ d.Titles } required maxlength="400"/>
+					</div>
+					<div class="field">
+						<label for="place">{ T(ctx, "preview.place") }</label>
+						<input id="place" name="place" value={ d.Place } maxlength="80" autocomplete="address-level2"/>
+					</div>
+					<label class="check"><input type="checkbox" name="remote" value="on" checked?={ d.Remote }/> <span>{ T(ctx, "preview.remote_too") }</span></label>
+					<button class="btn quiet" type="submit">{ T(ctx, "preview.search") }</button>
+				</form>
+			</details>
+			<form class="small" method="post" action="/preview/forget">
+				{ T(ctx, "preview.keep", "time", d.Until) }
+				<button class="link" type="submit">{ T(ctx, "preview.forget") }</button>
+			</form>
+		</div>
+	}
+}
+
+templ signUpFields(d SignUpData) {
+	if d.Google && !d.waitlist() {
+		<p class="actions"><a class="btn quiet" href="/login/google">{ T(ctx, "signup.google") }</a></p>
+		<p class="or">{ T(ctx, "login.or") }</p>
+	}
+	<form class="form" method="post" action="/signup">
+		<div class="field">
+			<label for="email">{ T(ctx, "login.email_label") }</label>
+			<input
+				id="email"
+				type="email"
+				name="email"
+				value={ d.Email }
+				required
+				maxlength="254"
+				autocomplete="email"
+				placeholder={ T(ctx, "signup.placeholder") }
+				if d.Problem != "" {
+					aria-invalid="true"
+					aria-describedby="email-problem"
+				}
+			/>
+		</div>
+		if d.Problem != "" {
+			<p class="say bad" id="email-problem" role="alert">{ d.Problem }</p>
+		}
+		<button type="submit" class="btn">{ T(ctx, d.signUpKey("submit")) }</button>
+	</form>
+	if d.waitlist() {
+		<p class="small">{ T(ctx, "signup.waitlist.hint") }</p>
+	} else {
+		<p class="small">
+			{ T(ctx, "signup.terms") }
+			<a href="/terms">{ T(ctx, "legal.terms.title") }</a>, <a href="/privacy">{ T(ctx, "legal.privacy.title") }</a>
+		</p>
+	}
+}
+
+templ SignUpPage(d SignUpData) {
+	@publicPage(d.PublicData, PageMeta{Title: T(ctx, d.signUpKey("title")) + " · getafjob", Description: T(ctx, "public.description"), Index: true}) {
+		<div class="slim">
 			<h1>{ T(ctx, d.signUpKey("title")) }</h1>
-			<p class="site-lead">{ T(ctx, d.signUpKey("text")) }</p>
-			@signUpFields(d, "email", email, problem)
-			<p class="site-small">{ T(ctx, "signup.have") } <a href="/login">{ T(ctx, "login.title") }</a></p>
-		</section>
+			<p class="soft">{ T(ctx, d.signUpKey("text")) }</p>
+			<div class="card">
+				@signUpFields(d)
+			</div>
+			<p class="small">{ T(ctx, "signup.have") } <a href="/login">{ T(ctx, "login.title") }</a></p>
+		</div>
 	}
 }
 
-templ SignUpSent(d PublicData) {
-	@publicPage(d, T(ctx, d.signUpKey("sent.title"))+" · getafjob", T(ctx, "public.lead")) {
-		<section class="site-section site-narrow">
+templ SignUpSent(d SignUpData) {
+	@publicPage(d.PublicData, PageMeta{Title: T(ctx, d.signUpKey("sent.title")) + " · getafjob"}) {
+		<div class="slim">
 			<h1>{ T(ctx, d.signUpKey("sent.title")) }</h1>
-			<p class="site-lead">{ T(ctx, d.signUpKey("sent.text")) }</p>
-			<p class="site-small"><a href="/signup">{ T(ctx, "login.sent.again") }</a></p>
-		</section>
+			<p class="soft">{ T(ctx, d.signUpKey("sent.text")) }</p>
+			if d.CV && !d.waitlist() {
+				<p class="say">{ T(ctx, "signup.with_cv") }</p>
+			}
+			<p class="small"><a href="/signup">{ T(ctx, "login.sent.again") }</a></p>
+		</div>
 	}
 }
 
-templ operatorBlock(o Operator) {
-	<address class="site-address">
+// PublicNote is a page with a short message, such as after switching off a mail.
+templ PublicNote(d PublicData, title, text string) {
+	@publicPage(d, PageMeta{Title: title + " · getafjob"}) {
+		<div class="slim">
+			<h1>{ title }</h1>
+			if text != "" {
+				<p class="soft">{ text }</p>
+			}
+			<p><a href="/">{ T(ctx, "problem.home") }</a></p>
+		</div>
+	}
+}
+
+// MailOff asks before mails of a kind are switched off; links in mails are opened by scanners too.
+templ MailOff(d PublicData, action, kind string) {
+	@publicPage(d, PageMeta{Title: T(ctx, "mailoff.title") + " · getafjob"}) {
+		<div class="slim">
+			<h1>{ T(ctx, "mailoff.title") }</h1>
+			<p class="soft">{ T(ctx, "mailoff.text", "kind", T(ctx, "mailoff.kind."+kind)) }</p>
+			<form method="post" action={ templ.SafeURL(action) }>
+				<button class="btn" type="submit">{ T(ctx, "mailoff.submit") }</button>
+			</form>
+		</div>
+	}
+}
+
+templ operatorBlock(o legal.Operator) {
+	<address class="address">
 		<strong>{ o.Name }</strong>
 		for _, l := range o.Address {
 			<span>{ l }</span>
@@ -202,43 +448,36 @@ templ operatorBlock(o Operator) {
 }
 
 templ Imprint(d PublicData) {
-	@publicPage(d, T(ctx, "legal.imprint.title")+" · getafjob", T(ctx, "legal.imprint.title")) {
-		<article class="site-section site-text">
+	@publicPage(d, PageMeta{Title: T(ctx, "legal.imprint.title") + " · getafjob", Description: T(ctx, "legal.imprint.title"), Index: true}) {
+		<article class="text">
 			<h1>{ T(ctx, "legal.imprint.title") }</h1>
 			<p>{ T(ctx, "legal.imprint.text") }</p>
-			@operatorBlock(d.Operator)
+			@operatorBlock(d.Legal.Operator)
 		</article>
 	}
 }
 
-templ legalText(sections []string, params ...any) {
-	for _, k := range sections {
-		<h2>{ T(ctx, k+".title") }</h2>
-		for _, p := range paragraphs(T(ctx, k+".text", params...)) {
+templ sections(list []legal.Section) {
+	for _, s := range list {
+		<h2>{ s.Title }</h2>
+		for _, p := range paragraphs(s.Text) {
 			<p>{ p }</p>
 		}
 	}
 }
 
-templ Terms(d PublicData) {
-	@publicPage(d, T(ctx, "legal.terms.title")+" · getafjob", T(ctx, "legal.terms.title")) {
-		<article class="site-section site-text">
-			<h1>{ T(ctx, "legal.terms.title") }</h1>
-			<p>{ T(ctx, "legal.terms.intro", "name", d.Operator.Name) }</p>
-			@legalText(termsSections(), "name", d.Operator.Name)
-			@operatorBlock(d.Operator)
-		</article>
-	}
-}
-
-templ PrivacyPolicy(d PublicData) {
-	@publicPage(d, T(ctx, "legal.privacy.title")+" · getafjob", T(ctx, "legal.privacy.title")) {
-		<article class="site-section site-text">
-			<h1>{ T(ctx, "legal.privacy.title") }</h1>
-			<p>{ T(ctx, "legal.privacy.intro") }</p>
-			<h2>{ T(ctx, "legal.privacy.controller.title") }</h2>
-			@operatorBlock(d.Operator)
-			@legalText(privacySections(d.Model), "email", d.Operator.Email)
+// LegalText is a page of the terms, the privacy policy or the withdrawal notice.
+templ LegalText(d PublicData, doc string, list []legal.Section) {
+	@publicPage(d, PageMeta{Title: T(ctx, "legal."+doc+".title") + " · getafjob", Description: T(ctx, "legal."+doc+".title"), Index: true}) {
+		<article class="text">
+			<h1>{ T(ctx, "legal."+doc+".title") }</h1>
+			<p>{ T(ctx, "legal."+doc+".intro", "name", d.Legal.Operator.Name) }</p>
+			if doc == "privacy" {
+				<h2>{ T(ctx, "legal.privacy.controller.title") }</h2>
+			}
+			@operatorBlock(d.Legal.Operator)
+			@sections(list)
+			<p>{ T(ctx, "legal.terms.version", "date", legalDate(ctx)) }</p>
 		</article>
 	}
 }

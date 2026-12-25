@@ -1,8 +1,8 @@
-// App shell island (ADR 0025): navigation progress, focus and announcement after boosted page swaps, live
-// navigation counters, file pickers, confirm dialogs for forms with data-confirm and closable toasts. Texts come from
-// the page (message catalog), never from this file.
-
-type Counts = Record<string, number>;
+// App shell island (ADR 0025): navigation progress, focus and announcement after boosted page swaps, file pickers,
+// copy buttons, confirm dialogs for forms with data-confirm and closable toasts. Texts come from the page (message
+// catalog), never from this file.
+import './push';
+import './setup';
 
 const html = document.documentElement;
 let lastMain: Element | null = null;
@@ -86,44 +86,29 @@ function afterPage(): void {
 
 document.addEventListener('htmx:after:settle', afterPage);
 
-// --- dialogs ---
+// --- parts that open for editing ---
+// A form that just came in place of a statement takes the focus with its first control; after saving, the focus goes
+// back to the statement, so the keyboard stays where the user was.
 
-// A dialog opens on its first field, not on the close button that comes first in the markup: typing goes where the
-// user expects, and Enter no longer closes the dialog. Dialogs without fields (menus, drawers) keep the browser's focus.
-document.addEventListener(
-  'toggle',
-  (e) => {
-    const dialog = e.target;
-    if (!(dialog instanceof HTMLDialogElement) || !dialog.open || dialog.querySelector('[autofocus]')) return;
-    const field = dialog.querySelector<HTMLElement>(
-      '.ui-dialog-body :is(input:not([type="hidden"]), textarea, select):not(:disabled)',
-    );
-    field?.focus();
-  },
-  true,
-);
+let editing = '';
 
-// --- counters ---
-
-let countTimer = 0;
-
-async function refreshCounts(): Promise<void> {
-  const res = await fetch('/shell/counts', { headers: { Accept: 'application/json' } });
-  if (!res.ok) return;
-  const counts = (await res.json()) as Counts;
-  for (const el of document.querySelectorAll<HTMLElement>('[data-count]')) {
-    const n = counts[el.dataset.count ?? ''] ?? 0;
-    el.textContent = String(n);
-    el.hidden = n === 0;
-  }
-}
-
-document.body.addEventListener('getafjob:app', () => {
-  window.clearTimeout(countTimer);
-  // A refresh cut off by leaving the page is fine: the next event brings the counts again.
-  countTimer = window.setTimeout(() => refreshCounts().catch(() => undefined), 400);
+document.addEventListener('htmx:before:swap', () => {
+  editing = document.activeElement?.closest<HTMLElement>('li[id], section[id]')?.id ?? '';
 });
 
+document.addEventListener('htmx:after:settle', () => {
+  if (!editing) return;
+  const part = document.getElementById(editing);
+  editing = '';
+  if (!part || part.contains(document.activeElement)) return;
+  const form = part.querySelector<HTMLElement>('form');
+  const to =
+    form?.querySelector<HTMLElement>('input:not([type="hidden"]):not([hidden]), select, textarea:not([hidden])') ??
+    part.querySelector<HTMLElement>('a, button');
+  to?.focus({ preventScroll: !form });
+});
+
+// --- file pickers ---
 // File pickers (ui.FileInput) show the chosen file's name next to their button; the empty text comes back on reset.
 // A form with nothing to decide after the choice (data-autosubmit) goes on by itself.
 document.addEventListener('change', (e) => {
@@ -148,7 +133,7 @@ document.addEventListener('change', (e) => {
 document.addEventListener('click', (e) => {
   const btn = (e.target as Element).closest?.<HTMLElement>('[data-copy]');
   const field = btn && document.getElementById(btn.dataset.copy || '');
-  if (!(field instanceof HTMLInputElement)) return;
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
   const done = () => {
     const announcer = document.getElementById('route-announcer');
     const label = btn.querySelector('span');
@@ -284,7 +269,9 @@ document.addEventListener(
 document.addEventListener('htmx:before:request', (e) => {
   const el = (e as CustomEvent<{ ctx?: { sourceElement?: Element } }>).detail?.ctx?.sourceElement;
   if (!el?.matches('[data-live]')) return;
-  const busy = el.contains(document.activeElement) && document.activeElement?.matches('input, textarea, select, canvas');
+  const at = document.activeElement;
+  const steering = at instanceof HTMLCanvasElement && at.closest<HTMLElement>('[data-live-view]')?.dataset.mode === 'interactive';
+  const busy = el.contains(at) && (steering || at?.matches('input, textarea, select'));
   if (busy || el.querySelector('form[data-dirty], details[open]')) e.preventDefault();
 });
 
@@ -292,21 +279,6 @@ document.addEventListener('input', (e) => {
   const form = (e.target as Element).closest?.<HTMLFormElement>('[data-live] form');
   if (form) form.dataset.dirty = '1';
 });
-
-// The open row of the job list follows the panel: a click marks it at once, before the panel arrives. Without room
-// for the panel the link simply opens the page of the job; htmx, bound to the link, does not see the click then.
-const roomForPanel = matchMedia('(min-width: 68.76rem)');
-
-document.addEventListener('click', (e) => {
-  const link = (e.target as Element).closest?.('[data-panel-link]');
-  if (!link) return;
-  if (!roomForPanel.matches) {
-    e.stopImmediatePropagation();
-    return;
-  }
-  for (const a of document.querySelectorAll('[data-panel-link][aria-current]')) a.removeAttribute('aria-current');
-  link.setAttribute('aria-current', 'true');
-}, true);
 
 // --- toasts ---
 

@@ -30,8 +30,11 @@ x-app-env: &app-env
   # ntfy push messages and mailbox tracking (off by default; see docs/configuration.md).
   GETAFJOB_NTFY_ENABLED: ${GETAFJOB_NTFY_ENABLED:-false}
   GETAFJOB_MAILBOX_ENABLED: ${GETAFJOB_MAILBOX_ENABLED:-false}
+  # Domain of the application addresses; empty: off.
+  GETAFJOB_MAIL_DOMAIN: ${GETAFJOB_MAIL_DOMAIN:-}
   # Applications a user may send in 30 days; 0: no limit.
   GETAFJOB_APPLICATIONS_PER_MONTH: ${GETAFJOB_APPLICATIONS_PER_MONTH:-0}
+  GETAFJOB_PACE: ${GETAFJOB_PACE:-true}
 
 services:
   postgres:
@@ -94,6 +97,7 @@ services:
       GETAFJOB_OPERATOR_EMAIL: ${GETAFJOB_OPERATOR_EMAIL:-}
       GETAFJOB_OPERATOR_PHONE: ${GETAFJOB_OPERATOR_PHONE:-}
       GETAFJOB_OPERATOR_DETAILS: ${GETAFJOB_OPERATOR_DETAILS:-}
+      GETAFJOB_OPERATOR_PROCESSORS: ${GETAFJOB_OPERATOR_PROCESSORS:-}
       # LinkedIn/Indeed Easy Apply with the user's session cookies (off by default; see docs/configuration.md).
       GETAFJOB_EASY_APPLY_ENABLED: ${GETAFJOB_EASY_APPLY_ENABLED:-false}
       # Browser extension and its API (off by default; see docs/configuration.md).
@@ -148,6 +152,39 @@ services:
       start_period: 10s
       start_interval: 1s
     networks: [backend, proxy, observability, readers]
+
+  # Receives mails for the application addresses (docs/configuration.md, Application mailbox). Started with
+  # --profile mail and GETAFJOB_MAIL_DOMAIN set.
+  mail:
+    <<: *hardening
+    profiles: [mail]
+    image: getafjob:dev
+    pull_policy: never
+    command: [mail]
+    environment:
+      <<: *app-env
+      GETAFJOB_HEALTH_ADDR: ":8081"
+      GETAFJOB_MAIL_HOST: ${GETAFJOB_MAIL_HOST:-}
+      GETAFJOB_MAIL_TLS_CERT: ${GETAFJOB_MAIL_TLS_CERT:-}
+      GETAFJOB_MAIL_TLS_KEY: ${GETAFJOB_MAIL_TLS_KEY:-}
+      GETAFJOB_MASTER_KEY_FILE: /run/secrets/master_key
+      GETAFJOB_BLOB_URL: file:///var/lib/getafjob/blobs
+    secrets: [db_app_password, master_key]
+    volumes:
+      - blobs:/var/lib/getafjob/blobs
+      - ${GETAFJOB_MAIL_CERTS:-./secrets/mail}:/etc/getafjob/mail:ro
+    ports:
+      - "${GETAFJOB_MAIL_PORT:-25}:2525"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/getafjob", "healthcheck", "http://127.0.0.1:8081/readyz"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      start_interval: 1s
+    # mailin has a way out: the checks of the sender ask the DNS.
+    networks: [backend, observability, mailin]
 
   runner:
     <<: *hardening
@@ -290,10 +327,28 @@ services:
       - --web.enable-lifecycle
     volumes:
       - ./observability/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - ./observability/alerts.yaml:/etc/prometheus/alerts.yaml:ro
       - prometheus_data:/prometheus
     ports:
       - "127.0.0.1:9090:9090"
     networks: [observability]
+    restart: unless-stopped
+
+  # Mails the alerts of alerts.yaml. It reaches the mail server directly, so an alert does not depend on the egress proxy.
+  alertmanager:
+    image: prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba
+    profiles: [observability]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command: ["--config.file=/etc/alertmanager/alertmanager.yaml", "--storage.path=/alertmanager"]
+    volumes:
+      - ${GETAFJOB_ALERTMANAGER_CONFIG:-./observability/alertmanager.yaml}:/etc/alertmanager/alertmanager.yaml:ro
+      - ${GETAFJOB_ALERTMANAGER_PASSWORD:-/dev/null}:/etc/alertmanager/password:ro
+      - alertmanager_data:/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    networks: [observability, internet]
     restart: unless-stopped
 
   tempo:
@@ -355,6 +410,7 @@ networks:
   gateway: { internal: true }
   proxy: { internal: true }
   devtools: {}
+  mailin: {}
   observability: { internal: true }
   readers: { internal: true }
   readerproxy: { internal: true } # the reader and the egress proxy alone: the reader sees no other service
@@ -379,6 +435,7 @@ volumes:
   caddy_config: {}
   blobs: {}
   prometheus_data: {}
+  alertmanager_data: {}
   tempo_data: {}
   loki_data: {}
   grafana_data: {}

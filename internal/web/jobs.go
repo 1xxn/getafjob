@@ -20,41 +20,35 @@ import (
 	"github.com/1xxn/getafjob/internal/platform/applymode"
 	"github.com/1xxn/getafjob/internal/profile"
 	"github.com/1xxn/getafjob/internal/web/views"
-	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
 
 // newDays is how long a job counts as new.
 const newDays = 3
 
-// listQuery is the job list's state in the URL: search, four filters, sort, page and the job open beside the list.
+// listQuery is the job list's state in the URL: search, filters, sort and page.
 type listQuery struct {
-	Query                      string
-	Strong, Remote, New, Saved bool
-	Sort                       string
-	Page                       int
-	Job                        int64
+	Query               string
+	Strong, Remote, New bool
+	Sort                string
+	Page                int
 }
 
 func parseListQuery(v url.Values) listQuery {
-	q := listQuery{Query: v.Get("q"), Sort: v.Get("sort"), Strong: v.Get("fit") == "strong", New: v.Get("new") != "" || v.Get("freshness") != "" && v.Get("freshness") != "all",
-		Remote: v.Get("remote") != "" || v.Get("workplace") == "remote", Saved: v.Get("saved") != "" || v.Get("decision") == "saved"}
+	q := listQuery{Query: v.Get("q"), Sort: v.Get("sort"), Strong: v.Get("fit") == "strong", New: v.Get("new") != "", Remote: v.Get("remote") != ""}
 	if !slices.Contains([]string{"match", "newest", "salary"}, q.Sort) {
-		q.Sort = "newest" // the first applicants get read (ADR 0039)
+		q.Sort = "match"
 	}
 	if n, err := strconv.Atoi(v.Get("page")); err == nil && n > 1 && n <= 1000 {
 		q.Page = n
-	}
-	if n, err := strconv.ParseInt(v.Get("job"), 10, 64); err == nil && n > 0 {
-		q.Job = n
 	}
 	return q
 }
 
 // filter turns the URL state into the matching filter (cleaned there).
 func (q listQuery) filter() matching.Filter {
-	f := matching.Filter{Query: q.Query, Decisions: []matching.Decision{matching.Match, matching.Maybe}, SavedOnly: q.Saved, Sort: q.Sort, Page: max(q.Page, 1)}
-	if q.Saved {
-		f.Decisions = nil // what the user saved is shown whatever its fit
+	f := matching.Filter{Query: q.Query, Decisions: []matching.Decision{matching.Match}, Sort: q.Sort, Page: max(q.Page, 1)}
+	if q.Query != "" {
+		f.Decisions = append(f.Decisions, matching.Maybe) // who searches wants to see more
 	}
 	if q.Strong {
 		f.MinScore = strongFit
@@ -71,7 +65,7 @@ func (q listQuery) filter() matching.Filter {
 // url writes the state back; defaults are left out so URLs stay short and shareable.
 func (q listQuery) url() string {
 	v := url.Values{}
-	for name, on := range map[string]bool{"remote": q.Remote, "new": q.New, "saved": q.Saved} {
+	for name, on := range map[string]bool{"remote": q.Remote, "new": q.New} {
 		if on {
 			v.Set(name, "1")
 		}
@@ -82,14 +76,11 @@ func (q listQuery) url() string {
 	if q.Strong {
 		v.Set("fit", "strong")
 	}
-	if q.Sort != "newest" {
+	if q.Sort != "match" {
 		v.Set("sort", q.Sort)
 	}
 	if q.Page > 1 {
 		v.Set("page", strconv.Itoa(q.Page))
-	}
-	if q.Job > 0 {
-		v.Set("job", strconv.FormatInt(q.Job, 10))
 	}
 	if len(v) == 0 {
 		return "/jobs"
@@ -128,53 +119,33 @@ func SearchFilter(query string) matching.Filter {
 	return f.Clean()
 }
 
-// sinceURL asks how many jobs of the list's filters came after job latest; empty without results.
-func sinceURL(q listQuery, latest int64) string {
-	if latest <= 0 {
-		return ""
-	}
-	q.Page, q.Job = 0, 0
-	v, _ := url.ParseQuery(strings.TrimPrefix(strings.TrimPrefix(q.url(), "/jobs"), "?"))
-	v.Set("latest", strconv.FormatInt(latest, 10))
-	return "/jobs/since?" + v.Encode()
-}
-
-// jobsSince is the job list's live notice: the jobs of its filters that came after the job it was shown with
-// (?latest=), asked again whenever ratings change, so new jobs show without moving the list.
-func (s *Server) jobsSince(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	lq := parseListQuery(r.URL.Query())
-	latest, _ := strconv.ParseInt(r.URL.Query().Get("latest"), 10, 64)
-	n, err := s.Jobs.NewSince(r.Context(), u.ID, lq.filter(), latest)
-	if err != nil {
-		s.failed(w, r, u, err)
-		return
-	}
-	lq.Page, lq.Job = 0, 0
-	s.render(w, r, http.StatusOK, views.JobsSince(sinceURL(lq, latest), lq.url(), n))
-}
-
-// jobsPage is the ranked list with one job open beside it.
+// jobsPage is the list of all jobs that fit.
 func (s *Server) jobsPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	s.renderJobs(w, r, u, http.StatusOK, "", "")
+}
+
+// renderJobs shows the list; problem is what went wrong with the link the user wanted to add.
+func (s *Server) renderJobs(w http.ResponseWriter, r *http.Request, u *identity.User, status int, link, problem string) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
 	ctx := r.Context()
 	lq := parseListQuery(r.URL.Query())
-	f := lq.filter()
-	l, err := s.Jobs.List(ctx, u.ID, f)
+	l, err := s.Jobs.List(ctx, u.ID, lq.filter())
 	if err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
-	d := views.JobsData{Name: u.DisplayName, Query: lq.Query, Sort: lq.Sort, Total: l.Total, SinceURL: sinceURL(lq, l.Latest), Filters: filters(ctx, lq),
-		Clear: listQuery{Sort: lq.Sort}.url(), Filtered: lq.Query != "" || lq.Strong || lq.Remote || lq.New || lq.Saved,
-		Ranked: len(l.Counts) > 0 || l.BlockedCount > 0}
-	plan, err := s.planner(ctx, u)
+	d := views.JobsData{Name: u.DisplayName, Query: lq.Query, Sort: lq.Sort, Filters: filters(ctx, lq), CanImport: s.Discovery != nil, URL: link, Problem: problem,
+		Filtered: lq.Query != "" || lq.Strong || lq.Remote || lq.New}
+	all := l.Counts[matching.Match]
+	d.Headline = T(ctx, "jobs.head", "n", views.Amount(ctx, strconv.Itoa(all)), "count", all)
+	if all == 0 {
+		d.Headline = T(ctx, "jobs.head_none")
+	}
+	d.Lead = T(ctx, "jobs.lead")
+	plan, err := s.jobPlan(ctx, u)
 	if err != nil {
 		s.failed(w, r, u, err)
 		return
@@ -183,88 +154,36 @@ func (s *Server) jobsPage(w http.ResponseWriter, r *http.Request, u *identity.Us
 	for _, it := range l.Items {
 		row := jobRow(ctx, it, now)
 		plan.fill(ctx, &row)
-		row.ListURL = lq.with(func(q *listQuery) { q.Job = it.JobID })
 		d.Rows = append(d.Rows, row)
 	}
-	d.PageLinks, d.PrevURL, d.NextURL = pageLinks(lq, (l.Total+matching.PageSize-1)/matching.PageSize)
-	if s.Discovery != nil {
-		if st, err := s.Discovery.CrawlStatus(ctx); err == nil {
-			d.Searching = st.Running || st.Queued
-			if st.LastRunAt != nil && !st.LastRunAt.IsZero() {
-				d.LastRun = views.Since(ctx, *st.LastRunAt)
-			}
-		}
+	if page := max(lq.Page, 1); page > 1 {
+		d.Prev = lq.with(func(c *listQuery) { c.Page = page - 1 })
 	}
-	if open := cmp.Or(lq.Job, firstID(d.Rows)); open > 0 {
-		if p, err := s.jobDetail(ctx, u, open, plan); err == nil {
-			p.Back = lq.with(func(q *listQuery) { q.Job = open })
-			d.Open = &p
-		}
+	if page := max(lq.Page, 1); page*matching.PageSize < l.Total {
+		d.Next = lq.with(func(c *listQuery) { c.Page = page + 1 })
 	}
 	if partial(r) {
-		s.render(w, r, http.StatusOK, views.JobResults(d))
+		s.render(w, r, status, views.JobList(d))
 		return
 	}
-	s.render(w, r, http.StatusOK, views.JobsPage(d))
+	s.render(w, r, status, views.JobsPage(d))
 }
 
-func firstID(rows []views.JobRow) int64 {
-	if len(rows) == 0 {
-		return 0
-	}
-	return rows[0].ID
-}
-
-// filters are the four one-click filters; each link turns its filter on or off and keeps the others.
+// filters are the one-click filters.
 func filters(ctx context.Context, q listQuery) []views.JobFilter {
-	link := func(name, value, key string, on bool, set func(*listQuery)) views.JobFilter {
-		return views.JobFilter{Name: name, Value: value, Label: T(ctx, "jobs.filter."+key), On: on, URL: q.with(func(c *listQuery) { set(c); c.Page, c.Job = 0, 0 })}
-	}
-	return []views.JobFilter{
-		link("fit", "strong", "strong", q.Strong, func(c *listQuery) { c.Strong = !c.Strong }),
-		link("remote", "1", "remote", q.Remote, func(c *listQuery) { c.Remote = !c.Remote }),
-		link("new", "1", "new", q.New, func(c *listQuery) { c.New = !c.New }),
-		link("saved", "1", "saved", q.Saved, func(c *listQuery) { c.Saved = !c.Saved }),
-	}
+	return []views.JobFilter{{Name: "fit", Value: "strong", Label: T(ctx, "jobs.filter.strong"), On: q.Strong},
+		{Name: "remote", Value: "1", Label: T(ctx, "jobs.filter.remote"), On: q.Remote}, {Name: "new", Value: "1", Label: T(ctx, "jobs.filter.new"), On: q.New}}
 }
 
-// pageLinks builds a pager with the first, the last and two pages around the current one.
-func pageLinks(q listQuery, pages int) (links []ui.PageLink, prev, next string) {
-	if pages <= 1 {
-		return nil, "", ""
-	}
-	cur := max(q.Page, 1)
-	at := func(p int) string { return q.with(func(c *listQuery) { c.Page = p; c.Job = 0 }) }
-	last := 0
-	for p := 1; p <= pages; p++ {
-		if p != 1 && p != pages && (p < cur-2 || p > cur+2) {
-			continue
-		}
-		if last > 0 && p > last+1 {
-			links = append(links, ui.PageLink{Label: "…"})
-		}
-		links = append(links, ui.PageLink{Label: strconv.Itoa(p), Href: at(p), Current: p == cur})
-		last = p
-	}
-	if cur > 1 {
-		prev = at(cur - 1)
-	}
-	if cur < pages {
-		next = at(cur + 1)
-	}
-	return links, prev, next
-}
-
-// jobPlan says what happens with each job: its application, or whether the autopilot takes it.
+// jobPlan says what happens with each job: its application, or whether the agent takes it.
 type jobPlan struct {
-	apps  map[int64]views.AppRow
-	saved map[int64]bool
-	auto  bool
-	min   int
+	apps map[int64]listedApp
+	auto bool
+	min  int
 }
 
-func (s *Server) planner(ctx context.Context, u *identity.User) (jobPlan, error) {
-	p := jobPlan{apps: map[int64]views.AppRow{}, saved: map[int64]bool{}}
+func (s *Server) jobPlan(ctx context.Context, u *identity.User) (jobPlan, error) {
+	p := jobPlan{apps: map[int64]listedApp{}}
 	st, err := s.settings(ctx, u)
 	if err != nil {
 		return p, err
@@ -273,53 +192,50 @@ func (s *Server) planner(ctx context.Context, u *identity.User) (jobPlan, error)
 	if s.Apps == nil {
 		return p, nil
 	}
-	rows, saved, err := s.appRows(ctx, u)
-	if err != nil {
-		return p, err
-	}
+	rows, err := s.appRows(ctx, u)
 	for _, a := range rows {
 		p.apps[a.JobID] = a
 	}
-	for _, id := range saved {
-		p.saved[id] = true
-	}
-	return p, nil
+	return p, err
 }
 
-// fill sets the plan of a row in words, and its application if there is one.
+// fill sets what happens with the job in words, and its application if there is one.
 func (p jobPlan) fill(ctx context.Context, row *views.JobRow) {
-	row.Saved = p.saved[row.ID]
 	switch a, ok := p.apps[row.ID]; {
+	case ok && a.State == application.Skipped:
+		row.Left, row.Status = true, T(ctx, "jobs.now.left")
 	case ok:
-		row.AppID, row.Phase, row.Plan, row.Tone = a.ID, a.Phase, a.Status, a.Tone
-	case row.ApplyMode != string(applymode.Form):
-		row.Plan = T(ctx, "jobs.plan.by_hand")
-	case p.auto && row.Fits && row.Score >= p.min && !row.Blocked:
-		row.Plan = T(ctx, "jobs.plan.auto")
+		row.AppID, row.Status = a.ID, a.Text
+	case row.ByHand:
+		row.Status = T(ctx, "jobs.now.hand")
 	}
 }
 
-// jobDetail is everything the page of a job and the panel beside the list show.
+// jobDetail is everything the page of a job shows.
 func (s *Server) jobDetail(ctx context.Context, u *identity.User, id int64, plan jobPlan) (views.JobDetail, error) {
 	j, err := s.Jobs.Detail(ctx, u.ID, id)
 	if err != nil {
 		return views.JobDetail{}, err
 	}
-	d := views.JobDetail{Row: jobRow(ctx, j.Item, time.Now()), Description: j.Description, URL: webLink(j.URL),
-		ApplyURL: webLink(cmp.Or(j.ApplyURL, j.URL)), Open: j.Open, Back: "/jobs/" + strconv.FormatInt(id, 10)}
-	plan.fill(ctx, &d.Row)
-	for _, rs := range j.Reasons {
-		d.Reasons = append(d.Reasons, viewReason(ctx, rs))
-		// The same rule as the queue guard (HardSkipped): a skip with a hard reason is never applied to.
-		d.Excluded = d.Excluded || (rs.Hard && j.Decision == matching.Skip)
-	}
-	// The hard ones first (they decide on their own), then the weightiest.
-	slices.SortStableFunc(d.Reasons, func(a, b views.Reason) int {
+	d := views.JobDetail{JobRow: jobRow(ctx, j.Item, time.Now()), Description: j.Description, URL: webLink(j.URL), Closed: !j.Open}
+	plan.fill(ctx, &d.JobRow)
+	excluded := ""
+	reasons := slices.Clone(j.Reasons)
+	slices.SortStableFunc(reasons, func(a, b matching.Reason) int {
 		if a.Hard != b.Hard {
 			return map[bool]int{true: -1, false: 1}[a.Hard]
 		}
 		return cmp.Compare(max(b.Points, -b.Points), max(a.Points, -a.Points))
 	})
+	for _, rs := range reasons {
+		text := reasonText(ctx, rs)
+		if rs.Hard && j.Decision == matching.Skip && excluded == "" {
+			excluded = text // the same rule as the guard of the queue
+		}
+		if part, _, _ := strings.Cut(rs.Code, "."); part != "skills" && part != "weights" { // shown on their own, or no help
+			d.Reasons = append(d.Reasons, views.Reason{Text: text, Good: rs.Points > 0 && !rs.Hard})
+		}
+	}
 	if s.Profile != nil {
 		snap, err := s.Profile.Get(ctx, u.ID)
 		if err != nil {
@@ -329,6 +245,23 @@ func (s *Server) jobDetail(ctx context.Context, u *identity.User, id int64, plan
 		d.Skills = views.JobSkills{JobID: id, Have: fit.Have, Missing: fit.Missing}
 	}
 	d.CV = s.cvChoice(ctx, u.ID, j)
+	switch {
+	case d.AppID != "", d.Left:
+		d.Next = T(ctx, "jobs.next.app")
+		if d.Left {
+			d.Next = T(ctx, "jobs.next.left")
+		}
+	case d.Closed:
+		d.Next = T(ctx, "jobs.next.closed")
+	case d.ByHand:
+		d.Next = T(ctx, "jobs.next.hand")
+	case excluded != "":
+		d.Next = T(ctx, "jobs.next.excluded", "why", excluded)
+	case plan.auto && j.Decision == matching.Match && j.Score >= plan.min && !j.Blocked:
+		d.Next = T(ctx, "jobs.next.auto")
+	default:
+		d.Next = T(ctx, "jobs.next.manual")
+	}
 	return d, nil
 }
 
@@ -346,33 +279,28 @@ func (s *Server) jobID(w http.ResponseWriter, r *http.Request, u *identity.User)
 	return id, true
 }
 
-// showJob renders one job; panel leaves out the frame of the page.
-func (s *Server) showJob(panel bool) func(http.ResponseWriter, *http.Request, *identity.User) {
-	return func(w http.ResponseWriter, r *http.Request, u *identity.User) {
-		id, ok := s.jobID(w, r, u)
-		if !ok {
-			return
-		}
-		plan, err := s.planner(r.Context(), u)
-		if err != nil {
-			s.failed(w, r, u, err)
-			return
-		}
-		d, err := s.jobDetail(r.Context(), u, id, plan)
-		switch {
-		case errors.Is(err, matching.ErrNotFound):
-			s.notFound(w, r, u)
-		case err != nil:
-			s.failed(w, r, u, err)
-		case panel:
-			lq := parseListQuery(r.URL.Query())
-			d.Back = lq.with(func(q *listQuery) { q.Job = id })
-			s.render(w, r, http.StatusOK, views.JobPanel(d))
-		default:
-			s.render(w, r, http.StatusOK, views.JobPage(u.DisplayName, d))
-		}
+func (s *Server) jobPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	id, ok := s.jobID(w, r, u)
+	if !ok {
+		return
+	}
+	plan, err := s.jobPlan(r.Context(), u)
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	switch d, err := s.jobDetail(r.Context(), u, id, plan); {
+	case errors.Is(err, matching.ErrNotFound):
+		s.notFound(w, r, u)
+	case err != nil:
+		s.failed(w, r, u, err)
+	default:
+		s.render(w, r, http.StatusOK, views.JobPage(u.DisplayName, d))
 	}
 }
+
+// planUsedKey says that the applications of the plan are used up.
+const planUsedKey = "flash.jobs.not_started.plan"
 
 // jobDo runs one step of the user on a job and returns to the list or page it came from; do returns the message.
 func (s *Server) jobDo(do func(ctx context.Context, u *identity.User, j matching.Detail) (string, error)) func(http.ResponseWriter, *http.Request, *identity.User) {
@@ -398,20 +326,17 @@ func (s *Server) jobDo(do func(ctx context.Context, u *identity.User, j matching
 			return
 		}
 		s.flash(w, key)
+		if key == planUsedKey && s.Features.Billing {
+			http.Redirect(w, r, "/plans", http.StatusSeeOther) // where they can go on
+			return
+		}
 		http.Redirect(w, r, localBack(cmp.Or(r.PostFormValue("back"), "/jobs/"+strconv.FormatInt(id, 10))), http.StatusSeeOther) //nolint:gosec // localBack keeps only paths on this site
-	}
-}
-
-// jobApplyMoved leads the address of the earlier preview to the job: applying takes one click there.
-func (s *Server) jobApplyMoved(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if id, ok := s.jobID(w, r, u); ok {
-		http.Redirect(w, r, "/jobs/"+strconv.FormatInt(id, 10), http.StatusMovedPermanently)
 	}
 }
 
 // jobApply starts the application the user chose: it runs at once and needs no fit and no free place of the day.
 func (s *Server) jobApply(ctx context.Context, u *identity.User, j matching.Detail) (string, error) {
-	if applymode.Of(j.URL, j.ApplyURL) == applymode.Email {
+	if byMail(j) {
 		return "flash.jobs.not_started.mail", nil
 	}
 	if err := s.Apps.CheckGuard(ctx, u.ID, j.JobID); err != nil {
@@ -421,13 +346,95 @@ func (s *Server) jobApply(ctx context.Context, u *identity.User, j matching.Deta
 	return "flash.jobs.started", err
 }
 
-func (s *Server) jobSave(ctx context.Context, u *identity.User, j matching.Detail) (string, error) {
-	_, err := s.Apps.Bookmark(ctx, u.ID, j.JobID)
-	return "flash.jobs.saved", err
+// jobLeave drops a job, or takes that back. A planned application goes with it; the row of the list swaps in place.
+func (s *Server) jobLeave(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	id, ok := s.jobID(w, r, u)
+	if !ok {
+		return
+	}
+	ctx, undo := r.Context(), r.PostFormValue("undo") != ""
+	j, err := s.Jobs.Detail(ctx, u.ID, id)
+	if errors.Is(err, matching.ErrNotFound) {
+		s.notFound(w, r, u)
+		return
+	}
+	key := "flash.jobs.left"
+	switch {
+	case err != nil:
+	case r.PostFormValue("now") != "":
+		key, err = s.jobApply(ctx, u, j)
+	case undo:
+		key, err = "flash.jobs.back", s.unskip(ctx, u, j)
+	default:
+		err = s.Apps.SkipJob(ctx, u.ID, id)
+	}
+	moved := errors.Is(err, application.ErrTransition) || errors.Is(err, application.ErrConflict)
+	if err != nil && !moved {
+		s.failed(w, r, u, err)
+		return
+	}
+	if partial(r) && r.PostFormValue("row") == "list" {
+		plan, err := s.jobPlan(ctx, u)
+		if err != nil {
+			s.failed(w, r, u, err)
+			return
+		}
+		row := jobRow(ctx, j.Item, time.Now())
+		if plan.fill(ctx, &row); row.AppID == "" && !row.Left && r.PostFormValue("now") != "" {
+			row.Status = T(ctx, key) // it did not start: say why
+		}
+		s.render(w, r, http.StatusOK, views.JobItem(row))
+		return
+	}
+	if partial(r) && !moved {
+		snap, err := s.Profile.Get(ctx, u.ID)
+		if err != nil {
+			s.failed(w, r, u, err)
+			return
+		}
+		s.render(w, r, http.StatusOK, views.PlanItem(views.PlanRow{JobID: id, Title: j.Title, Left: !undo,
+			Company: strings.Join(nonEmpty(j.Company, jobRow(ctx, j.Item, time.Now()).Place(ctx)), ", "), Why: whyLine(ctx, snap, j)}))
+		return
+	}
+	if moved {
+		key = "flash.apps.moved_on_failed"
+	}
+	s.flash(w, key)
+	seeOther(w, r, localBack(cmp.Or(r.PostFormValue("back"), "/jobs/"+strconv.FormatInt(id, 10))))
 }
 
-func (s *Server) jobHide(ctx context.Context, u *identity.User, j matching.Detail) (string, error) {
-	return "flash.jobs.hidden", s.Apps.SkipJob(ctx, u.ID, j.JobID)
+// unskip lets the agent take a job again that the user had dropped.
+func (s *Server) unskip(ctx context.Context, u *identity.User, j matching.Detail) error {
+	if err := s.Apps.CheckGuard(ctx, u.ID, j.JobID); err != nil {
+		return application.ErrTransition
+	}
+	err := s.Apps.Unskip(ctx, u.ID, j.JobID)
+	if errors.Is(err, application.ErrNotFound) {
+		return application.ErrTransition // it was never left out
+	}
+	return err
+}
+
+// jobHand makes the folder for a site that only lets people in: an application the user sends by hand.
+func (s *Server) jobHand(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	id, ok := s.jobID(w, r, u)
+	if !ok {
+		return
+	}
+	appID, _, err := s.Apps.Queue(r.Context(), u.ID, id)
+	if err == nil {
+		_, err = s.Apps.Fire(r.Context(), u.ID, appID, application.EvPark, application.ActorUser, map[string]any{"reason": "external: the site only lets people in"})
+	}
+	if err != nil && !errors.Is(err, application.ErrTransition) && !errors.Is(err, application.ErrConflict) {
+		s.failed(w, r, u, err)
+		return
+	}
+	if appID == uuid.Nil {
+		s.flash(w, "flash.apps.moved_on_failed")
+		http.Redirect(w, r, "/jobs/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/applications/"+appID.String(), http.StatusSeeOther) //nolint:gosec // an ID on this site
 }
 
 func (s *Server) jobHideCompany(ctx context.Context, u *identity.User, j matching.Detail) (string, error) {
@@ -452,7 +459,7 @@ func guardFlash(err error) string {
 	case errors.Is(err, application.ErrClosed):
 		return "flash.jobs.not_started.closed"
 	case errors.Is(err, application.ErrPlan):
-		return "flash.jobs.not_started.plan"
+		return planUsedKey
 	case errors.Is(err, application.ErrAlreadySubmitted):
 		return "flash.apps.attempted_failed"
 	default:
@@ -466,27 +473,14 @@ func (s *Server) addJobSkill(w http.ResponseWriter, r *http.Request, u *identity
 	if !ok {
 		return
 	}
-	skill := strings.TrimSpace(r.PostFormValue("skill"))
+	skill := posted(r)("skill")
 	if skill == "" || len(skill) > 100 {
 		http.Error(w, "invalid skill", http.StatusBadRequest)
 		return
 	}
-	for range 3 { // the profile may be saved elsewhere at the same time
-		snap, err := s.Profile.Get(r.Context(), u.ID)
-		if err != nil {
-			s.failed(w, r, u, err)
-			return
-		}
-		if slices.ContainsFunc(snap.Profile.Skills, func(x string) bool { return strings.EqualFold(x, skill) }) {
-			break
-		}
-		snap.Profile.Skills = append(snap.Profile.Skills, skill)
-		if err = s.Profile.SaveProfile(r.Context(), u.ID, snap.Profile, snap.Version); err == nil {
-			break
-		} else if !errors.Is(err, profile.ErrConflict) {
-			s.failed(w, r, u, err)
-			return
-		}
+	if err := s.addSkills(r.Context(), u, []string{skill}); err != nil {
+		s.failed(w, r, u, err)
+		return
 	}
 	if !partial(r) {
 		http.Redirect(w, r, "/jobs/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
@@ -530,9 +524,7 @@ func (s *Server) setJobCV(w http.ResponseWriter, r *http.Request, u *identity.Us
 		s.failed(w, r, u, err)
 		return
 	}
-	d := s.cvChoice(r.Context(), u.ID, j)
-	d.Saved = true
-	s.render(w, r, http.StatusOK, views.CVPicker(d))
+	s.render(w, r, http.StatusOK, views.CVPicker(s.cvChoice(r.Context(), u.ID, j)))
 }
 
 // cvChoice lists the CVs with the one an application to the job sends: the user's choice, else the fitting one.
@@ -559,6 +551,9 @@ func (s *Server) cvChoice(ctx context.Context, userID uuid.UUID, j matching.Deta
 	}
 	return d
 }
+
+// byMail reports a job that takes applications by mail.
+func byMail(j matching.Detail) bool { return applymode.Of(j.URL, j.ApplyURL) == applymode.Email }
 
 func criteriaFromSnapshot(snap profile.Snapshot) matching.Criteria {
 	pr, pf := snap.Preferences, snap.Profile
@@ -607,47 +602,33 @@ func jobRow(ctx context.Context, it matching.Item, now time.Time) views.JobRow {
 		Location:  it.Location,
 		Workplace: it.Workplace,
 		Salary:    formatSalary(ctx, it.SalaryMin, it.SalaryMax, it.SalaryCurrency),
-		ApplyMode: string(applymode.Of(it.URL, it.ApplyURL)),
-		Blocked:   it.Blocked,
+		ByHand:    applymode.Of(it.URL, it.ApplyURL) != applymode.Form,
 		Age:       age,
-		Appeared:  at,
 		Score:     it.Score,
-		Fits:      it.Decision == matching.Match,
 	}
 }
 
-func formatSalary(ctx context.Context, min, max int, currency string) string {
-	if min <= 0 && max <= 0 {
+// formatSalary is a yearly salary in words, "" when the posting names none.
+func formatSalary(ctx context.Context, from, to int, currency string) string {
+	sign := map[string]string{"USD": "$", "GBP": "£", "CHF": "CHF"}[currency]
+	if sign == "" {
+		sign = "€"
+	}
+	money := func(n int) string { return views.Amount(ctx, strconv.Itoa(n)) }
+	switch {
+	case from <= 0 && to <= 0:
 		return ""
+	case from > 0 && to > 0 && from != to:
+		return T(ctx, "salary.range", "from", money(from), "to", money(to), "sign", sign)
+	case from > 0 && to <= 0:
+		return T(ctx, "salary.from", "from", money(from), "sign", sign)
+	case from <= 0:
+		return T(ctx, "salary.to", "to", money(to), "sign", sign)
 	}
-	sym := "€"
-	switch currency {
-	case "USD":
-		sym = "$"
-	case "GBP":
-		sym = "£"
-	}
-	minStr := sym + views.Amount(ctx, strconv.Itoa(min))
-	maxStr := sym + views.Amount(ctx, strconv.Itoa(max))
-	if min > 0 && max > 0 && min != max {
-		return T(ctx, "jobs.salary_range", "from", minStr, "to", maxStr)
-	}
-	if min > 0 && max > 0 && min == max {
-		return minStr
-	}
-	if min > 0 {
-		return views.T(ctx, "jobs.min_salary.val", "val", views.Amount(ctx, strconv.Itoa(min)))
-	}
-	return "≤ " + maxStr
+	return T(ctx, "salary.one", "n", money(from), "sign", sign)
 }
 
 // reasonText translates a reason; levels and languages in its parameters are translated too.
-// viewReason is a reason as the job page and panel show it: text, points and, for a core part, its maximum.
-func viewReason(ctx context.Context, rs matching.Reason) views.Reason {
-	part, _, _ := strings.Cut(rs.Code, ".")
-	return views.Reason{Text: reasonText(ctx, rs), Points: rs.Points, Max: rs.Max, Part: part, Hard: rs.Hard}
-}
-
 func reasonText(ctx context.Context, rs matching.Reason) string {
 	params := make([]any, 0, 2*len(rs.Params))
 	for k, v := range rs.Params {
@@ -679,6 +660,7 @@ func partial(r *http.Request) bool {
 		r.Header.Get("HX-History-Restore-Request") != "true"
 }
 
+// importJob adds a job by the link of its posting and opens it.
 func (s *Server) importJob(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -688,28 +670,16 @@ func (s *Server) importJob(w http.ResponseWriter, r *http.Request, u *identity.U
 		s.failed(w, r, u, errors.New("discovery service unavailable"))
 		return
 	}
-	rawURL := strings.TrimSpace(r.FormValue("url"))
+	rawURL := posted(r)("url")
 	imp, err := s.Discovery.ImportJob(r.Context(), u.ID, rawURL)
 	if err != nil {
 		s.Logger.WarnContext(r.Context(), "job import failed", "url", rawURL, "err", err)
-		if partial(r) {
-			w.Header().Set("HX-Reswap", "innerHTML")
-			w.Header().Set("HX-Retarget", "#import-result")
-			s.render(w, r, http.StatusOK, ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: views.T(r.Context(), importErrorKey(err))}))
-			return
-		}
-		http.Redirect(w, r, "/jobs", http.StatusSeeOther)
+		s.renderJobs(w, r, u, http.StatusUnprocessableEntity, rawURL, T(r.Context(), importErrorKey(err)))
 		return
 	}
-	// The job page says whether getafjob knew the job: a job found elsewhere measures the sources (#674).
+	// The job page says whether the job was known: a job found elsewhere measures the sources (#674).
 	s.flash(w, "flash.import."+string(imp.Outcome))
-	detailURL := "/jobs/" + strconv.FormatInt(imp.JobID, 10)
-	if partial(r) {
-		w.Header().Set("HX-Location", detailURL)
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	http.Redirect(w, r, detailURL, http.StatusSeeOther)
+	http.Redirect(w, r, "/jobs/"+strconv.FormatInt(imp.JobID, 10), http.StatusSeeOther)
 }
 
 // importErrorKey names what went wrong with a URL import, so the user knows whether to fix the link or try another.

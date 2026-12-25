@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -93,45 +94,44 @@ func (d *answerDesk) knowledge(ctx context.Context, userID, appID uuid.UUID, app
 	if err != nil {
 		return answers.Knowledge{}, err
 	}
-	snap, err := d.data.profiles.Get(ctx, userID)
+	a, err := d.data.applicant(ctx, userID)
 	if err != nil {
 		return answers.Knowledge{}, err
 	}
-	saved, err := d.data.items.Answers(ctx, userID)
-	if err != nil {
-		return answers.Knowledge{}, err
-	}
-	work, err := d.data.stations.WorkExperiences(ctx, userID)
-	if err != nil {
-		return answers.Knowledge{}, err
-	}
-	edu, err := d.data.stations.Educations(ctx, userID)
-	if err != nil {
-		return answers.Knowledge{}, err
-	}
-	k := knowledgeOf(snap.Profile, snap.Preferences, work, edu, job)
+	return a.knowledge(job, st, appID.String(), applied), nil
+}
+
+// knowledge is what an answer to a form of a job may rest on; appKey names the application, empty before there is one.
+func (a applicant) knowledge(job application.Job, st application.Settings, appKey string, applied map[uuid.UUID]string) answers.Knowledge {
+	k := knowledgeOf(a.Profile, a.Preferences, a.work, a.edu, job)
 	k.Mandate, k.Assist = st.Mandate != nil, st.Assist != nil
-	for _, a := range profile.AnswersFor(saved, appID.String()) {
-		k.Saved = append(k.Saved, answers.Saved{ID: a.ID.String(), Question: a.Question, Answer: a.Answer})
+	for _, x := range profile.AnswersFor(a.answers, appKey) {
+		k.Saved = append(k.Saved, answers.Saved{ID: x.ID.String(), Question: x.Question, Answer: x.Answer})
 	}
 	for id, company := range applied {
-		if id != appID {
+		if id.String() != appKey {
 			k.Applied = append(k.Applied, company)
 		}
 	}
-	return k, nil
+	return k
 }
 
 // knowledgeOf is what the profile and the job say.
 func knowledgeOf(p profile.Profile, prefs profile.Preferences, work []profile.WorkExperience, edu []profile.EducationStation, job application.Job) answers.Knowledge {
-	k := answers.Knowledge{Facts: facts(p, prefs), Skills: p.Skills,
+	k := answers.Knowledge{Facts: facts(p, prefs), Skills: p.Skills, SkillYears: p.SkillYears, Settled: p.Settled, Certificates: p.Certifications,
 		Job: answers.Job{Company: job.Company, Title: job.Title, Location: job.Location, Source: job.Source,
 			Language: formLanguage(prefs.CoverLetterLang, job), Description: job.Description}}
 	if prefs.Remote { // false may mean that nobody asked
 		k.Facts["preferences.remote"] = "true"
 	}
+	if prefs.MinSalary > 0 {
+		k.Facts["preferences.min_salary"] = strconv.Itoa(prefs.MinSalary)
+	}
 	if s := strings.TrimSpace(p.Summary); s != "" {
 		k.Facts["profile.summary"] = s
+	}
+	for _, s := range p.Stories {
+		k.Stories = append(k.Stories, answers.Story{Topic: s.Topic, Language: s.Language, Text: s.Text})
 	}
 	for _, l := range p.Languages {
 		k.Languages = append(k.Languages, answers.Language{Name: l.Name, Level: l.Level})

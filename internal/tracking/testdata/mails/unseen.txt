@@ -1,0 +1,222 @@
+=== w01 rejection
+From: Nordlicht Software GmbH <karriere@nordlicht-software.example>
+Subject: Ihre Bewerbung als Backend Entwickler Go
+App: nordlicht
+
+Sehr geehrter Herr Mustermann,
+
+vielen Dank für Ihre Bewerbung und Ihre Geduld. Wir haben uns die Entscheidung nicht leicht gemacht. Leider passt Ihr Schwerpunkt nicht ganz zu unserem aktuellen Bedarf, sodass wir Ihnen heute absagen müssen.
+
+Für Ihre berufliche Zukunft wünschen wir Ihnen alles Gute.
+
+=== w02 received
+From: Quill & Harbor <quillharbor@myworkday.com>
+Subject: We've received your application
+App: quill
+
+Dear Max,
+
+Thanks for your application to Quill & Harbor. If you are successful at this stage, we will be in touch to schedule a call. Unfortunately, we cannot give feedback to candidates who are not shortlisted.
+
+=== w03 invitation
+From: Lena Test <lena.test@nordlicht-software.example>
+Subject: Einladung zum Vorstellungsgespräch
+App: nordlicht
+Slots: 2027-01-13T11:00
+
+Sehr geehrter Herr Mustermann,
+
+vielen Dank für Ihre Bewerbung. Gerne laden wir Sie zu einem persönlichen Gespräch am Mittwoch, den 13. Januar 2027 um 11:00 Uhr in unser Büro ein. Leider haben wir keine Besucherparkplätze.
+
+Mit freundlichen Grüßen
+Lena Test
+
+=== w04 question
+From: Kieselstein Systems AG <jobs@kieselstein.example>
+Subject: Noch eine Frage
+App: kiesel
+
+Hallo Max,
+
+du hast geschrieben, dass du nicht umziehen möchtest. Die Stelle ist an zwei Tagen pro Woche in Köln. Ist das für dich machbar? Wenn nicht, müssten wir dir leider absagen.
+
+=== w05 other
+From: Blue Barn Labs <news@bluebarnlabs.example>
+Subject: Blue Barn Labs raises Series B
+App: -
+
+Big news from the barn! We raised 40 million dollars and will hire 50 people this year. Read the story on our blog. You receive this newsletter because you signed up on our careers page. Unsubscribe any time.
+
+=== w06 rejection
+From: Mono <no-reply@mono.recruitee.com>
+Subject: Your application at Mono
+App: mono
+
+Hi Max,
+
+Unfortunately, we've decided not to move forward with your application for Frontend Engineer (React). We had many strong candidates. We wish you the best of luck in your search!
+
+=== w07 offer
+From: Anna Beispiel <anna@fernweh.example>
+Subject: Data Engineer: unser Angebot
+App: fernweh-data
+Deadline: 2027-01-18
+
+Hallo Max,
+
+wir freuen uns riesig, dir die Stelle als Data Engineer anbieten zu können! Alle Details stehen im Vertragsentwurf im Anhang. Gib uns bitte bis zum 18.01. Bescheid.
+
+=== w08 code
+From: Personio <no-reply@kieselstein.jobs.personio.de>
+Subject: Dein Bestätigungscode lautet 517846
+App: kiesel
+Code: 517846
+
+Hallo Max,
+
+gib diesen Code ein, um deine Bewerbung abzuschicken: 517846
+
+Der Code ist 30 Minuten gültig.
+
+=== w09 received
+From: Fernweh Travel Tech <talent@fernweh.example>
+Subject: Fullstack Developer TypeScript: Bewerbung angekommen
+App: fernweh-full
+
+Hi Max,
+
+deine Bewerbung ist bei uns angekommen. Bis du von uns hörst, können ein paar Tage vergehen. Bei Absagen melden wir uns übrigens immer, versprochen.
+
+=== w10 other
+From: Priya N. <priya@tidalmetrics.example>
+Subject: Re: Interview
+App: tidal
+
+Thanks Max! No need to prepare anything special. Talk soon.
+
+=== w11 invitation
+From: Dana Sample <dana@bluebarnlabs.example>
+Subject: Let's talk
+App: bluebarn
+
+Hi Max,
+
+I read your application and would love to set up a quick call to tell you more about the SRE team. When are you free next week?
+
+Dana
+
+=== w12 rejection
+From: Hansekontor Digital GmbH <karriere@hansekontor.example>
+Subject: Softwarearchitekt Java (m/w/d)
+App: hanse
+
+Sehr geehrter Herr Mustermann,
+
+die Position wurde inzwischen besetzt. Wir danken Ihnen für Ihr Interesse und bedauern, Ihnen keine günstigere Auskunft geben zu können.
+
+=== w13 question
+From: Quill & Harbor Careers <careers@quillharbor.example>
+Subject: Action needed: right to work documents
+App: quill
+Deadline: 2027-01-15
+
+Dear Max,
+
+Please upload a copy of your right to work document by 15 January. We can't progress your application until we have it.
+
+=== w14 received
+From: Sonnenblume Energie SE <bewerbung@sonnenblume-energie.example>
+Subject: Eingangsbestätigung
+App: sonnen
+
+Sehr geehrter Herr Mustermann,
+
+hiermit bestätigen wir den Eingang Ihrer Bewerbung als IT-Systemadministrator (m/w/d). Die Vorstellungsgespräche finden voraussichtlich ab dem 8. Februar statt.
+
+=== w15 rejection
+From: Tidal Metrics Hiring Team <no-reply@ashbyhq.com>
+Subject: Your application for Machine Learning Engineer
+App: tidal
+
+Hi Max,
+
+Thanks for applying. After reviewing your application, we've decided to move forward with other candidates. This role was unusually competitive, so please don't be discouraged.
+
+=== w16 invitation
+From: Quill & Harbor Careers <careers@quillharbor.example>
+Subject: Second interview
+App: quill
+Slots: 2027-01-19T10:00; 2027-01-19T15:00
+
+Hi Max,
+
+The team would like to meet you again. We have two slots on Tuesday 19 January: 10:00 or 15:00 CET. Which one suits you better?
+
+=== w17 other
+From: Fernweh Travel Tech <talent@fernweh.example>
+Subject: Kurzer Zwischenstand
+App: ?
+
+Hallo Max,
+
+wir haben dich nicht vergessen! Die Entscheidung verzögert sich noch bis Ende Januar, weil zwei Kolleginnen im Urlaub sind.
+
+=== w18 rejection
+From: Kieselstein Systems AG <no-reply@kieselstein.jobs.personio.de>
+Subject: Absage: Senior DevOps Engineer (m/w/d)
+App: kiesel
+
+Hallo Max,
+
+leider müssen wir dir mitteilen, dass wir deine Bewerbung nicht weiter berücksichtigen können. Wir hoffen, du findest bald etwas Passendes.
+
+=== w19 question
+From: Sven Muster <s.muster@hansekontor.example>
+Subject: Ihre Bewerbung bei Hansekontor
+App: hanse
+
+Guten Tag Herr Mustermann,
+
+wir haben uns bei dieser Stelle für eine interne Lösung entschieden. In unserem Schwesterunternehmen wird aber jemand mit genau Ihrem Profil gesucht. Darf ich Sie dort empfehlen?
+
+=== w20 received
+From: Greenhouse <no-reply@us.greenhouse-mail.io>
+Subject: Thank you for applying to Blue Barn Labs
+App: bluebarn
+
+Hi Max, thank you for applying to Blue Barn Labs! We've received your application and will review it shortly. Not hearing from us within three weeks means we went with somebody else.
+
+=== w21 invitation
+From: Robin Sample <robin@mono.example>
+Subject: Mono: next step
+App: mono
+
+Hi Max,
+
+great call today! Next up is a chat with Kim, our head of product. You can pick a slot here: https://calendly.com/kim-mono/30min
+
+=== w22 other
+From: Robin Sample <robin@mono.example>
+Subject: Re: Mono: next step
+App: mono
+
+Hi Max, just so you know, we interviewed two other candidates this week and will decide on Friday. Fingers crossed!
+
+=== w23 code
+From: Hansekontor Karriere <noreply@softgarden.de>
+Subject: Bitte bestätigen Sie Ihre Registrierung
+App: hanse
+Link: https://hansekontor.softgarden.io/verify/aa11bb22
+
+Guten Tag,
+
+vielen Dank für Ihre Registrierung bei der Hansekontor Digital GmbH. Bitte klicken Sie zur Bestätigung Ihrer E-Mail-Adresse auf diesen Link: https://hansekontor.softgarden.io/verify/aa11bb22
+
+=== w24 rejection
+From: Sven Muster <s.muster@hansekontor.example>
+Subject: Re: Gespräch
+App: hanse
+
+Guten Tag Herr Mustermann,
+
+vielen Dank für das offene Gespräch. Wir sind zu dem Schluss gekommen, dass die Rolle und Ihre Vorstellungen zu weit auseinanderliegen. Ich wünsche Ihnen viel Erfolg bei der weiteren Suche.

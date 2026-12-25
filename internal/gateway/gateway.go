@@ -83,6 +83,8 @@ type Server struct {
 	HomeRunners bool
 	Logger      *slog.Logger
 	Notify      func(ctx context.Context, userID, appID uuid.UUID)
+	// NotifyCheck tells the user who is away that checks wait for them, once until a round (nil: no notice).
+	NotifyCheck func(ctx context.Context, userID, appID uuid.UUID)
 	// NotifyApproval tells the user that a filled application waits for the approval (nil: no notice).
 	NotifyApproval func(ctx context.Context, userID, appID uuid.UUID)
 	// Ended is called when a run no longer works on an application, so the user's next ones can be planned.
@@ -90,6 +92,15 @@ type Server struct {
 	ATSMetrics   *ats.Tracker
 	Portals      PortalSessionSaver
 	StepDuration metric.Float64Histogram
+	// Forms keeps what runs see of application forms, per job (nil: nothing is kept).
+	Forms FormSink
+	// Accounts keeps the users' accounts with employers' sites (nil: no run gets one).
+	Accounts SiteAccounts
+	// Presence tells whether the user is there to take a check (nil: always).
+	Presence Presence
+	// ReadsMail reports whether codes and links from the user's mail reach a waiting run by themselves (DeliverCode,
+	// DeliverLink); such a run keeps its browser without the user. Nil: they do not.
+	ReadsMail func(ctx context.Context, userID uuid.UUID) bool
 	// Paused, when set and true, hands out no run (maintenance mode, #518); runs already going are parked elsewhere.
 	Paused    func(ctx context.Context) bool
 	handoffs  sync.Map // map[uuid.UUID]*HandoffSession
@@ -159,6 +170,7 @@ type frameGrant struct {
 
 type runStepState struct {
 	at      time.Time
+	job     int64
 	adapter string
 	portal  string
 	docs    []string
@@ -186,6 +198,26 @@ type HandoffSession struct {
 	last   []byte
 	subs   map[chan []byte]struct{}
 	waited time.Time // last time the runner waited for input, i.e. the user has control
+	asked  Turn      // what the run waits for; Kind is empty while it works
+}
+
+// turn is what the run waits for right now; an empty Kind: nothing.
+func (h *HandoffSession) turn() Turn {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.asked
+}
+
+func (h *HandoffSession) ask(t Turn) {
+	h.mu.Lock()
+	h.asked = t
+	h.mu.Unlock()
+}
+
+func (h *HandoffSession) viewers() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.subs)
 }
 
 // interactiveFor is how long after its last wait call the runner still counts as waiting for input; the runner
@@ -265,19 +297,6 @@ func (s *Server) SessionFor(appID uuid.UUID) (*HandoffSession, bool) {
 		return nil, false
 	}
 	return v.(*HandoffSession), true
-}
-
-// ActiveRuns returns the application IDs of the user's runs that currently stream a live view.
-func (s *Server) ActiveRuns(userID uuid.UUID) []uuid.UUID {
-	var ids []uuid.UUID
-	s.handoffs.Range(func(key, value any) bool {
-		if id, ok := key.(uuid.UUID); ok && value.(*HandoffSession).UserID == userID {
-			ids = append(ids, id)
-		}
-		return true
-	})
-	slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
-	return ids
 }
 
 var _ runnerv1connect.RunnerServiceHandler = (*Server)(nil)
@@ -469,7 +488,7 @@ func (s *Server) Lease(ctx context.Context, req *runnerv1.LeaseRequest) (*runner
 	for _, d := range run.GetDocuments() {
 		docIDs = append(docIDs, d.GetId())
 	}
-	s.runSteps.Store(ref.RunID, runStepState{at: time.Now(), adapter: adapter, portal: run.GetPortal(), docs: docIDs})
+	s.runSteps.Store(ref.RunID, runStepState{at: time.Now(), job: l.JobID, adapter: adapter, portal: run.GetPortal(), docs: docIDs})
 	s.Logger.InfoContext(ctx, "run leased", "run", l.RunID, "runner", runnerID, "host", l.Host)
 	return &runnerv1.LeaseResponse{Run: run}, nil
 }
@@ -567,7 +586,6 @@ func (s *Server) Ask(ctx context.Context, req *runnerv1.AskRequest) (*runnerv1.A
 	if err != nil {
 		return nil, err
 	}
-	defer s.runSteps.Delete(ref.RunID)
 	qs := req.GetQuestions()
 	if len(qs) == 0 || len(qs) > maxQuestions {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "between 1 and 50 questions")
@@ -576,11 +594,28 @@ func (s *Server) Ask(ctx context.Context, req *runnerv1.AskRequest) (*runnerv1.A
 		return nil, code(err)
 	}
 	s.recordATSOutcome(ctx, ref, ats.OutcomeAsked)
-	if s.Notify != nil {
+	kind, viewers := clip(qs[0].GetKind(), 20), 0
+	if v, ok := s.handoffs.Load(ref.AppID); ok {
+		sess := v.(*HandoffSession)
+		viewers = sess.viewers()
+		sess.ask(Turn{Kind: kind, Page: clip(req.GetPage(), 2000), Since: time.Now()})
+	}
+	away := kind != application.QuestionField && s.away(ctx, ref.UserID, kind, viewers)
+	switch {
+	case !away && s.Notify != nil:
 		s.Notify(ctx, ref.UserID, ref.AppID)
+	case away && s.NotifyCheck != nil && s.firstCheck(ctx, ref):
+		s.NotifyCheck(ctx, ref.UserID, ref.AppID)
 	}
 	s.ended(ctx, ref)
-	return &runnerv1.AskResponse{}, nil
+	return &runnerv1.AskResponse{Away: away}, nil
+}
+
+// firstCheck reports whether no other application waits for a check yet: checks are collected for one round, so the user
+// hears of the first one only.
+func (s *Server) firstCheck(ctx context.Context, ref application.RunRef) bool {
+	n, err := s.Apps.Checks(ctx, ref.UserID)
+	return err != nil || n == 0
 }
 
 const (
@@ -821,7 +856,10 @@ func (s *Server) Handoff(ctx context.Context, req *runnerv1.HandoffRequest) (*ru
 			drain()
 		}
 	}
-	return &runnerv1.HandoffResponse{Events: out}, nil
+	if len(out) > 0 && slices.ContainsFunc(out, func(ev *runnerv1.HandoffEvent) bool { return ev.GetResume() || ev.GetPark() || ev.GetOpenLink() != "" }) {
+		sess.ask(Turn{})
+	}
+	return &runnerv1.HandoffResponse{Events: out, Away: req.GetWait() && len(out) == 0 && s.away(ctx, ref.UserID, sess.turn().Kind, sess.viewers())}, nil
 }
 
 func (s *Server) histogram() metric.Float64Histogram {
@@ -846,7 +884,7 @@ func (s *Server) recordStepDuration(ctx context.Context, ref application.RunRef,
 	}
 	st := val.(runStepState)
 	took := time.Since(st.at)
-	s.runSteps.Store(ref.RunID, runStepState{at: time.Now(), adapter: st.adapter, portal: st.portal, docs: st.docs})
+	s.runSteps.Store(ref.RunID, runStepState{at: time.Now(), job: st.job, adapter: st.adapter, portal: st.portal, docs: st.docs})
 	if h := s.histogram(); h != nil {
 		h.Record(ctx, took.Seconds(), metric.WithAttributes(
 			attribute.String("step", step),

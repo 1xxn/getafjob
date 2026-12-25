@@ -1,0 +1,756 @@
+package views
+
+import (
+	"context"
+	"strings"
+
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// FactPart is a piece of a statement; a value can be changed.
+type FactPart struct {
+	Text  string
+	Value bool
+}
+
+// Fact is a statement about the user; Key names what is edited with it.
+type Fact struct {
+	Key   string
+	Parts []FactPart
+	Open  bool // nothing known yet
+	Edit  bool // shows its form
+	Form  Form
+	// Values are what a general statement can say (profile.StatementValues); nil: the statement has a form of its own
+	// or is free text.
+	Values []string
+	Saved  bool // just changed
+}
+
+// SkillRow is a skill with the years of work, "" when unknown.
+type SkillRow struct{ Name, Years string }
+
+// StoryRow is a text about one topic, used where a form asks for free text.
+type StoryRow struct {
+	Topic, Text string
+	Edit        bool
+	Error       string
+}
+
+// ExperienceRow is a position in the CV.
+type ExperienceRow struct {
+	ID, Company, Title, Location, WorkplaceType string
+	StartDate, EndDate                          string
+	IsCurrent                                   bool
+	Bullets                                     []string
+	Edit                                        bool
+	Error                                       string
+	Unsure                                      bool // the reader of the CV was not sure
+}
+
+// EducationRow is a degree in the CV.
+type EducationRow struct {
+	ID, Institution, Degree, FieldOfStudy string
+	StartDate, EndDate                    string
+	IsCurrent                             bool
+	Grade                                 string
+	Edit                                  bool
+	Error                                 string
+	Unsure                                bool // the reader of the CV was not sure
+}
+
+// DocumentRow is an uploaded file.
+type DocumentRow struct {
+	ID, Name, Kind, Size, Created string
+	Label, Language, Focus        string
+}
+
+// AnswerRow is a saved answer to a form question.
+type AnswerRow struct {
+	ID, Question, Answer string
+	Uses                 int
+	One                  bool // for one application only
+	Letter               bool // a text for cover letters of an earlier version
+}
+
+func (a AnswerRow) url() string {
+	if a.Letter {
+		return "/texts/" + a.ID
+	}
+	return "/answers/" + a.ID
+}
+
+// MeData is everything about the user.
+type MeData struct {
+	Name      string
+	Query     string
+	Person    string // name in the CV
+	Role      string // title and place
+	Facts     []Fact
+	Rare      []Fact // what a form asked for or the user filled in
+	Skills    []SkillRow
+	SkillEdit bool
+	Stories   []StoryRow
+	Work      []ExperienceRow
+	Education []EducationRow
+	Documents []DocumentRow
+	Answers   []AnswerRow
+	Error     string
+}
+
+func (d MeData) nothing() bool {
+	return len(d.Facts)+len(d.Rare)+len(d.Skills)+len(d.Stories)+len(d.Work)+len(d.Education)+len(d.Documents)+len(d.Answers) == 0
+}
+
+templ MePage(d MeData) {
+	@Layout(Page{Title: T(ctx, "nav.me"), UserName: d.Name}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "me.title"), Lead: T(ctx, "me.lead")})
+		<form method="get" action="/me" role="search" class="search" { HX(ctx, "hx-get", "/me", "hx-trigger", "submit, input changed delay:300ms target:input", "hx-target", "#me", "hx-swap", "outerHTML transition:false", "hx-push-url", "true")... }>
+			@ui.Icon("search")
+			<label class="ui-sr" for="me-q">{ T(ctx, "me.search") }</label>
+			<input id="me-q" type="search" name="q" value={ d.Query } maxlength="100" autocomplete="off" placeholder={ T(ctx, "me.search_hint") }/>
+		</form>
+		@MeBody(d)
+	}
+}
+
+templ MeBody(d MeData) {
+	<div id="me">
+		if d.Error != "" {
+			@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: d.Error})
+		}
+		if d.Query != "" && d.nothing() {
+			@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "me.not_found"), Text: T(ctx, "me.not_found_text")})
+		}
+		if d.Query == "" && cvCount(d.Documents) == 0 {
+			@documentsCard(d)
+		}
+		<div class="cols cols-even">
+			<div>
+				if len(d.Facts) > 0 {
+					<section class="card" aria-labelledby="facts-title">
+						<h2 id="facts-title">{ T(ctx, "me.facts") }</h2>
+						<ul class="facts">
+							for _, f := range d.Facts {
+								@FactItem(f)
+							}
+						</ul>
+					</section>
+				}
+				if len(d.Skills) > 0 || d.Query == "" {
+					@Skills(d.Skills, d.SkillEdit, "")
+				}
+				if len(d.Stories) > 0 {
+					<section class="card" id="stories" aria-labelledby="stories-title">
+						<h2 id="stories-title">{ T(ctx, "me.stories") }</h2>
+						<p class="card-note">{ T(ctx, "me.stories_text") }</p>
+						<ul class="stories">
+							for _, s := range d.Stories {
+								@StoryItem(s)
+							}
+						</ul>
+					</section>
+				}
+				if len(d.Rare) > 0 {
+					<section class="card" id="more" aria-labelledby="more-title">
+						<h2 id="more-title">{ T(ctx, "me.rare") }</h2>
+						if d.Query == "" {
+							<p class="card-note">{ T(ctx, "me.rare_text") }</p>
+						}
+						<ul class="facts">
+							for _, f := range d.Rare {
+								@FactItem(f)
+							}
+						</ul>
+					</section>
+				}
+			</div>
+			<div>
+				if d.Query == "" || len(d.Work)+len(d.Education) > 0 {
+					@cvSheet(d)
+				}
+				if d.Query == "" && cvCount(d.Documents) > 0 || d.Query != "" && len(d.Documents) > 0 {
+					@documentsCard(d)
+				}
+				if len(d.Answers) > 0 {
+					<section class="card" id="answers" aria-labelledby="answers-title">
+						<h2 id="answers-title">{ T(ctx, "me.answers") }</h2>
+						<p class="card-note">{ T(ctx, "me.answers_text") }</p>
+						<ul class="docs">
+							for i, a := range d.Answers {
+								if i == answersShown {
+									@answersRest(d.Answers[answersShown:])
+								}
+								if i < answersShown {
+									@answerItem(a)
+								}
+							}
+						</ul>
+					</section>
+				}
+			</div>
+		</div>
+	</div>
+}
+
+const answersShown = 6
+
+templ answersRest(rest []AnswerRow) {
+	<li>
+		<details class="fold">
+			<summary>{ T(ctx, "me.answers_all", "n", len(rest)) }</summary>
+			<ul class="docs">
+				for _, a := range rest {
+					@answerItem(a)
+				}
+			</ul>
+		</details>
+	</li>
+}
+
+templ answerItem(a AnswerRow) {
+	<li>
+		<details class="doc">
+			<summary>
+				<b>{ questionText(a.Question) }</b>
+				<small>{ a.Answer }</small>
+			</summary>
+			<form method="post" action={ templ.URL(a.url()) } class="form">
+				<input type="hidden" name="question" value={ a.Question }/>
+				@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "answer-" + a.ID, Name: "answer", Label: questionText(a.Question), HideLabel: true, Required: true}, Value: a.Answer, Rows: 2, MaxLength: 5000})
+				if a.One {
+					<p class="ui-hint">{ T(ctx, "me.answer_one") }</p>
+				} else if a.Uses > 0 {
+					<p class="ui-hint">{ T(ctx, "me.answer_uses", "n", a.Uses) }</p>
+				}
+				<div class="actions">
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "word.save"), Type: "submit", Size: "sm"})
+					<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-link" formaction={ templ.URL(a.url() + "/delete") } formnovalidate data-confirm={ T(ctx, "me.answer_delete") }>{ T(ctx, "word.delete") }</button>
+				</div>
+			</form>
+		</details>
+	</li>
+}
+
+// linkLabel names the link of a value; an open one says what is to be added.
+func (f Fact) linkLabel(ctx context.Context, p FactPart) string {
+	if f.Open && !f.Parts[0].Value {
+		return p.Text + ": " + strings.TrimSpace(f.Parts[0].Text)
+	}
+	return T(ctx, "me.change_value", "value", p.Text)
+}
+
+// FactItem is a statement with the values to tap, or its form.
+templ FactItem(f Fact) {
+	<li id={ "fact-" + f.Key } class={ "fact", templ.KV("fact-open", f.Open) } data-fact={ f.Key }>
+		if f.Edit {
+			<form method="post" action={ templ.URL("/me/fact/" + f.Key) } class="form" { HX(ctx, "hx-post", "/me/fact/"+f.Key, "hx-target", "closest li", "hx-swap", "outerHTML transition:false")... }>
+				@factFields(f)
+				<div class="actions">
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "word.save"), Type: "submit", Variant: "primary", Size: "sm"})
+					<a class="ui-btn ui-btn-link" href="/me" { HX(ctx, "hx-get", "/me/fact/"+f.Key, "hx-target", "closest li", "hx-swap", "outerHTML transition:false")... }>{ T(ctx, "word.cancel") }</a>
+				</div>
+			</form>
+		} else {
+			<p>
+				for _, p := range f.Parts {
+					if p.Value {
+						<a
+							href={ templ.URL("/me?edit=" + f.Key + "#fact-" + f.Key) }
+							class="value"
+							aria-label={ f.linkLabel(ctx, p) }
+							{ HX(ctx, "hx-get", "/me/fact/"+f.Key+"?edit=1", "hx-target", "closest li", "hx-swap", "outerHTML transition:false")... }
+						>{ p.Text }</a>
+					} else {
+						{ p.Text }
+					}
+				}
+			</p>
+			if f.Saved {
+				<span class="fact-saved" role="status">{ T(ctx, "word.saved") }</span>
+			}
+		}
+	</li>
+}
+
+// factFields are the controls behind a statement.
+templ factFields(f Fact) {
+	switch f.Key {
+		case "look":
+			@ui.Textarea(first(f.Form.chips(ctx, "titles")))
+			@ui.Textarea(f.Form.chips(ctx, "exclude_titles"))
+		case "place":
+			@ui.Textarea(first(f.Form.chips(ctx, "locations")))
+			@ui.Checkbox(f.Form.check(ctx, "remote"))
+			@ui.Textarea(f.Form.chips(ctx, "remote_regions"))
+			@ui.Picks(f.Form.picks(ctx, "office_days", "days.", "0", "1", "2", "3", "4", "5"))
+			@ui.Picks(f.Form.picks(ctx, "relocate", "tri.", "true", "false"))
+		case "pay":
+			@ui.Input(money(f.Form.input(ctx, "min_salary", "", "off", 12), true))
+			@ui.Input(money(f.Form.input(ctx, "salary_expectation", "", "off", 40), false))
+		case "start":
+			@startFields(f.Form, false)
+		case "permit":
+			@permitFields(f.Form)
+		case "speak":
+			@languageFields(f.Form)
+		case "settled":
+			@ui.Picks(ui.PicksProps{Name: "settled", Legend: T(ctx, "field.settled"), Stack: true, Options: []ui.Option{
+				{Value: "1", Label: T(ctx, "me.settled_yes"), Selected: f.Form.Checks["settled"]}, {Value: "0", Label: T(ctx, "me.settled_no"), Selected: !f.Form.Checks["settled"]}}})
+		case "travel":
+			@ui.Picks(f.Form.travel(ctx))
+		case "out":
+			@ui.Textarea(first(f.Form.chips(ctx, "exclude_companies")))
+			@ui.Textarea(f.Form.chips(ctx, "exclude_words"))
+		case "contact":
+			<div class="grid2">
+				@ui.Input(f.Form.input(ctx, "first_name", "", "given-name", 200))
+				@ui.Input(f.Form.input(ctx, "last_name", "", "family-name", 200))
+				@ui.Input(f.Form.input(ctx, "email", "email", "email", 254))
+				@ui.Input(f.Form.input(ctx, "phone", "tel", "tel", 30))
+				@ui.Input(f.Form.input(ctx, "street", "", "street-address", 200))
+				@ui.Input(f.Form.input(ctx, "postal_code", "", "postal-code", 12))
+				@ui.Input(f.Form.input(ctx, "city", "", "address-level2", 200))
+				@ui.Input(f.Form.input(ctx, "country", "", "country-name", 200))
+			</div>
+		case "links":
+			@ui.Input(f.Form.input(ctx, "linkedin", "url", "url", 200))
+			@ui.Input(f.Form.input(ctx, "github", "url", "url", 200))
+			@ui.Input(f.Form.input(ctx, "website", "url", "url", 200))
+		case "years":
+			<div class="grid2">
+				@ui.Input(f.Form.input(ctx, "years_total", "number", "off", 4))
+				@ui.Input(f.Form.input(ctx, "years_relevant", "number", "off", 4))
+			</div>
+			@ui.Input(f.Form.input(ctx, "current_title", "", "organization-title", 200))
+			@ui.Input(f.Form.input(ctx, "current_employer", "", "organization", 200))
+		case "kind":
+			@ui.Picks(f.Form.picks(ctx, "working_time", "statement.working_time.", "full_time", "part_time", "either"))
+			@ui.Picks(f.Form.picks(ctx, "contract", "statement.contract.", "permanent", "freelance", "either"))
+		case "birth_date":
+			@ui.Input(f.Form.input(ctx, "birth_date", "date", "bday", 0))
+		case "salutation":
+			@ui.Picks(f.Form.picks(ctx, "salutation", "salutation.", "mr", "ms"))
+		case "diversity":
+			@ui.Picks(f.Form.picks(ctx, "diversity", "diversity.", "decline", "answer"))
+		case "talent_pool", "sponsorship":
+			@ui.Picks(f.Form.picks(ctx, f.Key, "tri.", "true", "false"))
+		default:
+			if len(f.Values) > 0 {
+				@ui.Picks(statementPicks(ctx, f))
+			} else {
+				@ui.Input(f.Form.input(ctx, f.Key, "", "off", 200))
+			}
+	}
+}
+
+// first puts the caret into the first control of a form that just opened.
+func first(p ui.TextareaProps) ui.TextareaProps {
+	p.Attrs["data-focus"] = ""
+	return p
+}
+
+// money is a yearly amount; number allows digits only.
+func money(p ui.InputProps, number bool) ui.InputProps {
+	p.Unit = "€"
+	p.Attrs = templ.Attributes{"inputmode": "numeric"}
+	if number {
+		p.Attrs["pattern"] = `[0-9 .,]*`
+	}
+	return p
+}
+
+templ startFields(f Form, hideLegend bool) {
+	{{ p := f.picks(ctx, "start", "start.", "now", "1", "3", "6", "other") }}
+	{{ p.HideLegend = hideLegend }}
+	@ui.Picks(p)
+	<div class="when-other">
+		@ui.Input(f.input(ctx, "notice_period", "", "off", 100))
+		@ui.Input(f.input(ctx, "earliest_start", "date", "off", 0))
+	</div>
+}
+
+templ permitFields(f Form) {
+	@ui.Checkbox(f.check(ctx, "work_eu"))
+	@ui.Textarea(f.chips(ctx, "work_countries"))
+	@ui.Picks(f.picks(ctx, "sponsorship", "tri.", "true", "false"))
+}
+
+// languageLevels are the levels a language can have, from the mother tongue down.
+var languageLevels = []string{"native", "C2", "C1", "B2", "B1", "A2", "A1"}
+
+// languageFields are up to six languages with a level each; an empty name leaves the row out.
+templ languageFields(f Form) {
+	for i := range 6 {
+		{{ n := itoa(i) }}
+		<div class={ "grid2", "language", templ.KV("language-empty", i > 1 && f.Values["language-"+n] == "" && f.Values["language-"+itoa(i-1)] == "") }>
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "language-" + n, Label: T(ctx, "field.language")}, Value: f.Values["language-"+n], MaxLength: 60})
+			@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "level-" + n, Label: T(ctx, "field.level")}, Options: levelOptions(ctx, f.Values["level-"+n])})
+		</div>
+	}
+}
+
+func levelOptions(ctx context.Context, v string) []ui.Option {
+	out := []ui.Option{{Value: "", Label: T(ctx, "level.unknown"), Selected: v == ""}}
+	known := v == ""
+	for _, l := range languageLevels {
+		on := strings.EqualFold(l, v)
+		known = known || on
+		out = append(out, ui.Option{Value: l, Label: T(ctx, "level."+strings.ToLower(l)), Selected: on})
+	}
+	if !known {
+		out = append(out, ui.Option{Value: v, Label: v, Selected: true}) // as the CV says it
+	}
+	return out
+}
+
+// Skills lists what the user can do, with the years where they are known.
+templ Skills(rows []SkillRow, edit bool, problem string) {
+	<section class="card" id="skills" aria-labelledby="skills-title">
+		<h2 id="skills-title">{ T(ctx, "me.skills") }</h2>
+		if edit {
+			<form method="post" action="/me/skills" class="form" { HX(ctx, "hx-post", "/me/skills", "hx-target", "#skills", "hx-swap", "outerHTML transition:false")... }>
+				if problem != "" {
+					@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: problem})
+				}
+				@skillYears(rows, true)
+				@ui.Textarea(Form{}.chips(ctx, "new_skills"))
+				<div class="actions">
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "word.save"), Type: "submit", Variant: "primary", Size: "sm"})
+					<a class="ui-btn ui-btn-link" href="/me#skills" { HX(ctx, "hx-get", "/me/skills", "hx-target", "#skills", "hx-swap", "outerHTML transition:false")... }>{ T(ctx, "word.cancel") }</a>
+				</div>
+			</form>
+		} else {
+			if len(rows) == 0 {
+				<p class="card-note">{ T(ctx, "me.skills_none") }</p>
+			} else {
+				<ul class="chips">
+					for _, s := range rows {
+						<li>
+							{ s.Name }
+							if s.Years != "" {
+								<small>{ T(ctx, "me.skill_years", "n", s.Years) }</small>
+							}
+						</li>
+					}
+				</ul>
+			}
+			<p class="card-foot"><a href="/me?edit=skills#skills" { HX(ctx, "hx-get", "/me/skills?edit=1", "hx-target", "#skills", "hx-swap", "outerHTML transition:false")... }>{ skillsLink(ctx, rows) }</a></p>
+		}
+	</section>
+}
+
+// skillYears are the skills with the years of work, to change.
+templ skillYears(rows []SkillRow, remove bool) {
+	<ul class="skill-years">
+		for i, s := range rows {
+			{{ n := itoa(i) }}
+			<li>
+				<label for={ "years-" + n }>{ s.Name }</label>
+				<input type="hidden" name={ "skill-" + n } value={ s.Name }/>
+				<span class="ui-box ui-box-unit">
+					<input id={ "years-" + n } class="ui-input" name={ "years-" + n } type="number" min="0" max="60" inputmode="numeric" value={ s.Years }/>
+					<span class="ui-unit" aria-hidden="true">{ T(ctx, "word.years") }</span>
+				</span>
+				if remove {
+					<label class="skill-out"><input type="checkbox" name={ "out-" + n } value="1"/> <span>{ T(ctx, "word.remove") }</span></label>
+				}
+			</li>
+		}
+	</ul>
+}
+
+func skillsLink(ctx context.Context, rows []SkillRow) string {
+	if len(rows) == 0 {
+		return T(ctx, "me.skills_add")
+	}
+	return T(ctx, "me.skills_change")
+}
+
+// StoryItem is a text about one topic with its form.
+templ StoryItem(s StoryRow) {
+	<li id={ "story-" + s.Topic } data-story={ s.Topic }>
+		<h3>{ T(ctx, "story."+s.Topic) }</h3>
+		if s.Edit {
+			<form method="post" action={ templ.URL("/me/story/" + s.Topic) } class="form" { HX(ctx, "hx-post", "/me/story/"+s.Topic, "hx-target", "closest li", "hx-swap", "outerHTML transition:false")... }>
+				@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "story-text-" + s.Topic, Name: "text", Label: T(ctx, "story."+s.Topic), HideLabel: true, Error: s.Error}, Value: s.Text, Rows: 5, MaxLength: 1500, Attrs: templ.Attributes{"data-focus": ""}})
+				<div class="actions">
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "word.save"), Type: "submit", Variant: "primary", Size: "sm"})
+					<a class="ui-btn ui-btn-link" href="/me#stories" { HX(ctx, "hx-get", "/me/story/"+s.Topic, "hx-target", "closest li", "hx-swap", "outerHTML transition:false")... }>{ T(ctx, "word.cancel") }</a>
+				</div>
+			</form>
+		} else {
+			if s.Text != "" {
+				<p>{ s.Text }</p>
+			}
+			<a href={ templ.URL("/me?edit=story-" + s.Topic + "#story-" + s.Topic) } { HX(ctx, "hx-get", "/me/story/"+s.Topic+"?edit=1", "hx-target", "closest li", "hx-swap", "outerHTML transition:false")... }>
+				if s.Text == "" {
+					{ T(ctx, "me.story_write") }
+				} else {
+					{ T(ctx, "word.change") }
+				}
+				<span class="ui-sr">: { T(ctx, "story."+s.Topic) }</span>
+			</a>
+		}
+	</li>
+}
+
+// cvSheet shows the CV as a page; every station can be changed where it stands.
+templ cvSheet(d MeData) {
+	<section class="card cv" id="cv" aria-labelledby="cv-title">
+		<h2 id="cv-title" class="ui-sr">{ T(ctx, "me.cv") }</h2>
+		<p class="cv-name">{ d.Person }</p>
+		if d.Role != "" {
+			<p class="cv-role">{ d.Role }</p>
+		}
+		<h3>{ T(ctx, "me.work") }</h3>
+		<ol class="stations">
+			for _, w := range d.Work {
+				@ExperienceItem(w)
+			}
+			if d.Query == "" {
+				@ExperienceItem(ExperienceRow{})
+			}
+		</ol>
+		<h3>{ T(ctx, "me.education") }</h3>
+		<ol class="stations">
+			for _, e := range d.Education {
+				@EducationItem(e)
+			}
+			if d.Query == "" {
+				@EducationItem(EducationRow{})
+			}
+		</ol>
+	</section>
+}
+
+func stationURL(kind, id string) string { return "/me/station/" + kind + "/" + or(id, "new") }
+
+func (w ExperienceRow) when(ctx context.Context) string {
+	return span(ctx, w.StartDate, w.EndDate, w.IsCurrent)
+}
+
+func span(ctx context.Context, from, to string, now bool) string {
+	switch {
+	case from == "" && to == "" && !now:
+		return ""
+	case now && from != "":
+		return T(ctx, "me.since", "from", month(from))
+	case now:
+		return T(ctx, "me.today")
+	case from == "" || to == "" || from == to:
+		return month(or(from, to))
+	}
+	return T(ctx, "me.from_to", "from", month(from), "to", month(to))
+}
+
+// ExperienceItem is a position, its form, or the way to add one (no ID).
+templ ExperienceItem(w ExperienceRow) {
+	{{ url := stationURL("work", w.ID) }}
+	<li data-station={ or(w.ID, "new") }>
+		if w.Edit {
+			<form method="post" action={ templ.URL(url) } class="form" { HX(ctx, "hx-post", url, "hx-target", "closest li", "hx-swap", "outerHTML transition:false")... }>
+				if w.Error != "" {
+					@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: w.Error})
+				}
+				<div class="grid2">
+					@ui.Input(stationInput(ctx, "title", w.ID, w.Title, 200))
+					@ui.Input(stationInput(ctx, "company", w.ID, w.Company, 200))
+					@ui.Input(stationInput(ctx, "start_date", w.ID, month(w.StartDate), 20))
+					@ui.Input(stationInput(ctx, "end_date", w.ID, month(w.EndDate), 20))
+				</div>
+				@ui.Checkbox(ui.CheckProps{ID: "is_current-" + or(w.ID, "new-work"), Name: "is_current", Label: T(ctx, "station.here"), Checked: w.IsCurrent})
+				@ui.Input(stationInput(ctx, "location", w.ID, w.Location, 200))
+				<input type="hidden" name="workplace_type" value={ w.WorkplaceType }/>
+				@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "bullets-" + or(w.ID, "new"), Name: "bullets", Label: T(ctx, "station.bullets"), Hint: T(ctx, "station.bullets_hint")}, Value: strings.Join(w.Bullets, "\n"), Rows: 5, MaxLength: 5000})
+				@stationActions(url, w.ID)
+			</form>
+			@stationSteps(url, w.ID)
+		} else if w.ID == "" {
+			@stationAdd(url, T(ctx, "me.work_add"))
+		} else {
+			@stationCheck(w.Unsure)
+			<p><b>{ joinComma(w.Company, w.when(ctx)) }</b></p>
+			<p>{ joinDot(w.Title, w.Location) }</p>
+			if len(w.Bullets) > 0 {
+				<ul class="bullets">
+					for _, b := range w.Bullets {
+						<li>{ b }</li>
+					}
+				</ul>
+			}
+			@stationChange(url, joinComma(w.Company, w.Title))
+		}
+	</li>
+}
+
+// EducationItem is a degree, its form, or the way to add one (no ID).
+templ EducationItem(e EducationRow) {
+	{{ url := stationURL("education", e.ID) }}
+	<li data-station={ or(e.ID, "new") }>
+		if e.Edit {
+			<form method="post" action={ templ.URL(url) } class="form" { HX(ctx, "hx-post", url, "hx-target", "closest li", "hx-swap", "outerHTML transition:false")... }>
+				if e.Error != "" {
+					@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: e.Error})
+				}
+				<div class="grid2">
+					@ui.Input(stationInput(ctx, "degree", e.ID, e.Degree, 200))
+					@ui.Input(stationInput(ctx, "field_of_study", e.ID, e.FieldOfStudy, 200))
+					@ui.Input(stationInput(ctx, "institution", e.ID, e.Institution, 200))
+					@ui.Input(stationInput(ctx, "grade", e.ID, e.Grade, 50))
+					@ui.Input(stationInput(ctx, "start_date", e.ID, month(e.StartDate), 20))
+					@ui.Input(stationInput(ctx, "end_date", e.ID, month(e.EndDate), 20))
+				</div>
+				@ui.Checkbox(ui.CheckProps{ID: "is_current-" + or(e.ID, "new-education"), Name: "is_current", Label: T(ctx, "station.here"), Checked: e.IsCurrent})
+				@stationActions(url, e.ID)
+			</form>
+			@stationSteps(url, e.ID)
+		} else if e.ID == "" {
+			@stationAdd(url, T(ctx, "me.education_add"))
+		} else {
+			@stationCheck(e.Unsure)
+			<p><b>{ joinComma(or(e.Degree, e.FieldOfStudy), span(ctx, e.StartDate, e.EndDate, e.IsCurrent)) }</b></p>
+			<p>{ joinDot(studied(e), e.Institution, e.Grade) }</p>
+			@stationChange(url, joinComma(e.Degree, e.Institution))
+		}
+	</li>
+}
+
+func studied(e EducationRow) string {
+	if e.Degree == "" {
+		return ""
+	}
+	return e.FieldOfStudy
+}
+
+templ stationChange(url, name string) {
+	<a class="station-change" href={ templ.URL("/me?edit=" + strings.ReplaceAll(strings.TrimPrefix(url, "/me/"), "/", "-") + "#cv") } { HX(ctx, "hx-get", url+"?edit=1", "hx-target", "closest li", "hx-swap", "outerHTML transition:false")... }>
+		{ T(ctx, "word.change") }
+		<span class="ui-sr">: { name }</span>
+	</a>
+}
+
+templ stationAdd(url, label string) {
+	<a class="station-add" href={ templ.URL("/me?edit=" + strings.ReplaceAll(strings.TrimPrefix(url, "/me/"), "/", "-") + "#cv") } { HX(ctx, "hx-get", url+"?edit=1", "hx-target", "closest li", "hx-swap", "outerHTML transition:false")... }>{ label }</a>
+}
+
+// stationActions end the form of a station. Moving and deleting belong to a form of their own (stationSteps): a form
+// with hx-post sends itself there, whatever the button says.
+templ stationActions(url, id string) {
+	<div class="actions">
+		@ui.Button(ui.ButtonProps{Label: T(ctx, "word.save"), Type: "submit", Variant: "primary", Size: "sm"})
+		<a class="ui-btn ui-btn-link" href="/me#cv" { HX(ctx, "hx-get", url, "hx-target", "closest li", "hx-swap", "outerHTML transition:false")... }>{ T(ctx, "word.cancel") }</a>
+		if id != "" {
+			for _, step := range []string{"up", "down"} {
+				<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-link" form={ "steps-" + id } formaction={ templ.URL(url + "/" + step) }>{ T(ctx, "station."+step) }</button>
+			}
+			<button type="submit" class="ui-btn ui-btn-link" form={ "steps-" + id } data-confirm={ T(ctx, "station.delete") }>{ T(ctx, "word.delete") }</button>
+		}
+	</div>
+}
+
+templ stationCheck(unsure bool) {
+	if unsure {
+		<p class="station-check">{ T(ctx, "station.check") }</p>
+	}
+}
+
+templ stationSteps(url, id string) {
+	if id != "" {
+		<form id={ "steps-" + id } method="post" action={ templ.URL(url + "/delete") }></form>
+	}
+}
+
+func stationInput(ctx context.Context, name, id, value string, maxLen int) ui.InputProps {
+	p := ui.InputProps{FieldProps: ui.FieldProps{ID: name + "-" + or(id, "new"), Name: name, Label: T(ctx, "station."+name)}, Value: value, MaxLength: maxLen}
+	if strings.HasSuffix(name, "_date") {
+		p.Placeholder = T(ctx, "station.date_example")
+	}
+	return p
+}
+
+func joinComma(vs ...string) string { return strings.Join(nonEmpty(vs...), ", ") }
+
+// documentsCard lists the files; choosing one uploads it.
+templ documentsCard(d MeData) {
+	<section class="card" id="documents" aria-labelledby="documents-title">
+		<h2 id="documents-title">{ T(ctx, "me.documents") }</h2>
+		if len(d.Documents) == 0 {
+			<p class="card-note">{ T(ctx, "me.documents_none") }</p>
+		}
+		<ul class="docs">
+			for _, f := range d.Documents {
+				<li>
+					<details class="doc" data-doc={ f.ID }>
+						<summary>
+							<b>{ or(f.Label, f.Name) }</b>
+							<small>{ joinDot(T(ctx, "document.kind."+f.Kind), f.Size) }</small>
+						</summary>
+						if f.Kind == "cv" && cvCount(d.Documents) > 1 {
+							<form method="post" action={ templ.URL("/documents/" + f.ID + "/variant") } class="form">
+								<p class="ui-hint">{ T(ctx, "document.variant_text") }</p>
+								@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "label-" + f.ID, Name: "label", Label: T(ctx, "document.label")}, Value: f.Label, MaxLength: 100})
+								@ui.Picks(ui.PicksProps{ID: "language-" + f.ID, Name: "language", Legend: T(ctx, "field.language"), Options: []ui.Option{
+									{Value: "", Label: T(ctx, "document.any"), Selected: f.Language == ""}, {Value: "en", Label: T(ctx, "locale.en"), Selected: f.Language == "en"}, {Value: "de", Label: T(ctx, "locale.de"), Selected: f.Language == "de"}}})
+								@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "focus-" + f.ID, Name: "focus", Label: T(ctx, "document.focus")}, Value: f.Focus, MaxLength: 500})
+								@ui.Button(ui.ButtonProps{Label: T(ctx, "word.save"), Type: "submit", Size: "sm"})
+							</form>
+						}
+						<div class="actions">
+							@ui.Button(ui.ButtonProps{Label: T(ctx, "document.download"), Href: "/documents/" + f.ID, Size: "sm", Attrs: HX(ctx, "hx-boost", "false")})
+							if f.Kind == "cv" {
+								<form method="post" action={ templ.URL("/documents/" + f.ID + "/read") }>
+									@ui.Button(ui.ButtonProps{Label: T(ctx, "document.read"), Type: "submit", Size: "sm"})
+								</form>
+							}
+							<form method="post" action={ templ.URL("/documents/" + f.ID + "/delete") } data-confirm={ T(ctx, "document.delete", "name", f.Name) }>
+								@ui.Button(ui.ButtonProps{Label: T(ctx, "word.delete"), Type: "submit", Variant: "link"})
+							</form>
+						</div>
+					</details>
+				</li>
+			}
+		</ul>
+		if d.Query == "" {
+			<div class="uploads">
+				if cvCount(d.Documents) == 0 {
+					@upload("cv", "document.upload_first", "primary")
+				} else {
+					@upload("cv", "document.upload_cv", "secondary")
+				}
+				@upload("certificate", "document.upload_certificate", "secondary")
+			</div>
+		}
+	</section>
+}
+
+func cvCount(ds []DocumentRow) (n int) {
+	for _, d := range ds {
+		if d.Kind == "cv" {
+			n++
+		}
+	}
+	return n
+}
+
+// upload takes a file; label is the catalog key of its button.
+templ upload(kind, label, variant string) {
+	<form method="post" action="/documents" enctype="multipart/form-data" class="upload" data-autosubmit { HX(ctx, "hx-boost", "false")... }>
+		<input type="hidden" name="kind" value={ kind }/>
+		<label class={ "ui-btn ui-btn-sm upload-pick", "ui-btn-" + variant }>
+			<input type="file" name="file" required accept=".pdf,.docx,.png,.jpg,.jpeg" class="ui-file-input"/>
+			<span>{ T(ctx, label) }</span>
+			<span class="upload-busy">{ T(ctx, "document.uploading") }</span>
+		</label>
+		<noscript>
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "document.upload"), Type: "submit", Size: "sm"})
+		</noscript>
+	</form>
+}
+
+// statementPicks are the values of a general statement; one that has a single value can only be given or left open.
+func statementPicks(ctx context.Context, f Fact) ui.PicksProps {
+	p := f.Form.picks(ctx, f.Key, "statement."+f.Key+".", f.Values...)
+	p.Stack = true
+	p.Options = append(p.Options, ui.Option{Value: "", Label: T(ctx, "statement.ask"), Selected: f.Form.Values[f.Key] == ""})
+	return p
+}

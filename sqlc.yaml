@@ -31,6 +31,7 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         emit_empty_slices: true
+        omit_unused_structs: true
   - engine: postgresql
     schema: db/migrations
     queries: db/queries/answers
@@ -41,6 +42,7 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         emit_empty_slices: true
+        omit_unused_structs: true
   - engine: postgresql
     schema: db/migrations
     queries: db/queries/discovery
@@ -51,6 +53,7 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         emit_empty_slices: true
+        omit_unused_structs: true
   - engine: postgresql
     schema: db/migrations
     queries: db/queries/crypto
@@ -61,6 +64,7 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         emit_empty_slices: true
+        omit_unused_structs: true
   - engine: postgresql
     schema: db/migrations
     queries: db/queries/profile
@@ -71,6 +75,7 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         emit_empty_slices: true
+        omit_unused_structs: true
   - engine: postgresql
     schema: db/migrations
     queries: db/queries/matching
@@ -81,6 +86,7 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         emit_empty_slices: true
+        omit_unused_structs: true
   - engine: postgresql
     schema: db/migrations
     queries: db/queries/application
@@ -91,6 +97,7 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         emit_empty_slices: true
+        omit_unused_structs: true
   - engine: postgresql
     schema: db/migrations
     queries: db/queries/webpush
@@ -101,6 +108,7 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         emit_empty_slices: true
+        omit_unused_structs: true
   - engine: postgresql
     schema: db/migrations
     queries: db/queries/tracking
@@ -111,6 +119,7 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         emit_empty_slices: true
+        omit_unused_structs: true
   - engine: postgresql
     schema: db/migrations
     queries: db/queries/notify
@@ -121,6 +130,7 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         emit_empty_slices: true
+        omit_unused_structs: true
   - engine: postgresql
     schema: db/migrations
     queries: db/queries/assist
@@ -131,6 +141,7 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         emit_empty_slices: true
+        omit_unused_structs: true
   - engine: postgresql
     schema: db/migrations
     queries: db/queries/portals
@@ -141,3 +152,59 @@ sql:
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
         emit_empty_slices: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/wishes
+    gen:
+      go:
+        package: q
+        out: internal/wishes/adapters/pgstore/q
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/foresight
+    gen:
+      go:
+        package: q
+        out: internal/foresight/adapters/pgstore/q
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/billing
+    gen:
+      go:
+        package: q
+        out: internal/billing/adapters/pgstore/q
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/preview
+    gen:
+      go:
+        package: q
+        out: internal/preview/pgstore/q
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/documents
+    gen:
+      go:
+        package: q
+        out: internal/documents/adapters/pgstore/q
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        omit_unused_structs: true

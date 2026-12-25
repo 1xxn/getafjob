@@ -13,26 +13,22 @@ templ Layout(p Page) {
 	>
 		<head>
 			<meta charset="utf-8"/>
-			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 			<meta name="color-scheme" content="light dark"/>
 			<title>{ p.Title } · getafjob</title>
 			<link rel="stylesheet" href={ Asset("ui.css") }/>
 			<link rel="preload" href={ Asset("icons.svg") } as="image" type="image/svg+xml"/>
-			if p.StyleGuide {
-				<link rel="stylesheet" href={ Asset("styleguide.css") }/>
-			}
 			<link rel="icon" href={ Asset("icon.svg") } type="image/svg+xml"/>
 			<link rel="manifest" href={ Asset("manifest.webmanifest") }/>
 			<meta name="htmx-config" content={ htmxConfig }/>
 			<script src={ Asset("vendor/htmx/htmx.min.js") } nonce={ templ.GetNonce(ctx) } defer></script>
 			<script src={ Asset("vendor/htmx/hx-csp.min.js") } nonce={ templ.GetNonce(ctx) } defer></script>
-			<script src={ Asset("vendor/htmx/hx-sse.min.js") } nonce={ templ.GetNonce(ctx) } defer></script>
 			<script src={ Asset("js/page.js") } nonce={ templ.GetNonce(ctx) } blocking="render"></script>
 			<script type="module" src={ Asset("js/passkey.js") } nonce={ templ.GetNonce(ctx) }></script>
 			if p.UserName != "" {
 				<script type="module" src={ Asset("js/shell.js") } nonce={ templ.GetNonce(ctx) }></script>
 				<script type="module" src={ Asset("js/events.js") } nonce={ templ.GetNonce(ctx) }></script>
-				<script type="module" src={ Asset("js/handoff.js") } nonce={ templ.GetNonce(ctx) }></script>
+				<script type="module" src={ Asset("js/live.js") } nonce={ templ.GetNonce(ctx) }></script>
 				<script type="module" src={ Asset("js/tags.js") } nonce={ templ.GetNonce(ctx) }></script>
 			}
 		</head>
@@ -45,12 +41,9 @@ templ Layout(p Page) {
 		} else {
 			<body>
 				<a class="skip" href="#main">{ T(ctx, "nav.skip") }</a>
-				<main id="main" tabindex="-1" class="pub-main">
-					<a class="pub-brand" href="/">
-						<img src={ Asset("icon.svg") } alt="" width="32" height="32"/>
-						<span>getafjob</span>
-					</a>
-					<div class={ "ui-card", "pub-card", templ.KV("pub-card-wide", p.Width != "") }>
+				<main id="main" tabindex="-1" class="pub">
+					@brand()
+					<div class={ "card", templ.KV("pub-wide", p.Slim) }>
 						{ children... }
 					</div>
 					<footer class="pub-foot">
