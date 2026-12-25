@@ -55,7 +55,7 @@ marketing. Talent pools, recordings and background checks each need a tick of yo
 
 ## Try it
 
-Prerequisites: **Go 1.27+** (`1.27.4` in [go.mod](go.mod)) and **Docker** with Compose v2.
+Prerequisites: **Go 1.27+** (see [go.mod](go.mod)) and **Docker** with Compose v2.
 
 ```bash
 git clone https://github.com/1xxn/getafjob.git
