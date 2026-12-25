@@ -67,7 +67,7 @@ tasks:
   test:budget:
     desc: "Performance budgets without the race detector: page p95 under 150 ms on 2000 postings, JS and CSS under 100 KB gzip, 550 forms checked and hostile CVs read in seconds"
     cmds:
-      - go test -count=1 -run 'TestJobListLatency|TestAssetBudget|TestFitOfKnownForms|TestParseIsBounded' ./internal/web/ ./internal/app/ ./internal/profile/cvimport/
+      - go test -count=1 -p 1 -run 'TestJobListLatency|TestAssetBudget|TestFitOfKnownForms|TestParseIsBounded' ./internal/web/ ./internal/app/ ./internal/profile/cvimport/
 
   test:load:
     desc: "Run the concurrent load test (SLO: p95 < 200 ms on 2000 postings)"
