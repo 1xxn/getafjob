@@ -127,7 +127,7 @@ func fullYear(s string) string {
 // findDates lists the dates and ranges of a text from left to right.
 func findDates(s string) []dateExpr {
 	var out []dateExpr
-	for at := 0; at < len(s) && len(out) < 20; {
+	for at := 0; len(out) < 20 && strings.ContainsAny(s[at:], "0123456789"); { // no date without a digit
 		m := dateExprRx.FindStringSubmatchIndex(s[at:])
 		if m == nil {
 			break
