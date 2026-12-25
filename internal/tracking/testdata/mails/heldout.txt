@@ -1,0 +1,878 @@
+=== h01 received
+From: Nordlicht Software GmbH <karriere@nordlicht-software.example>
+Subject: Ihre Bewerbung bei Nordlicht Software
+App: nordlicht
+
+Guten Tag Max Mustermann,
+
+wir freuen uns über Ihr Interesse an der Position Backend Entwickler Go (m/w/d) und bestätigen Ihnen gerne, dass Ihre Unterlagen bei uns angekommen sind.
+
+Wir schauen uns alles in Ruhe an. Bitte haben Sie etwas Geduld, das dauert in der Regel ein bis zwei Wochen. Sollten Sie in der engeren Auswahl sein, laden wir Sie zu einem Gespräch ein.
+
+Beste Grüße
+Ihr Recruiting-Team der Nordlicht Software GmbH
+
+=== h02 received
+From: "Kieselstein Systems AG" <no-reply@kieselstein.jobs.personio.de>
+Subject: Bewerbung eingegangen: Senior DevOps Engineer (m/w/d)
+App: kiesel
+
+Hallo Max,
+
+danke, dass du dich bei uns beworben hast! Deine Bewerbung als Senior DevOps Engineer (m/w/d) ist gerade bei uns gelandet.
+
+Wie geht es weiter?
+1. Wir prüfen deine Unterlagen.
+2. Wenn es passt, lernst du uns in einem ersten Telefoninterview kennen.
+3. Danach folgt ein Gespräch mit dem Team vor Ort.
+
+Du hörst spätestens in 10 Tagen von uns.
+
+Liebe Grüße
+Kieselstein People & Culture
+
+=== h03 received
+From: Blue Barn Labs <no-reply@us.greenhouse-mail.io>
+Subject: Thank you for applying to Blue Barn Labs
+App: bluebarn
+
+Hi Max,
+
+Thanks for applying to Blue Barn Labs. Your application for the Site Reliability Engineer role has been received and will be reviewed by our recruiting team.
+
+If your background looks like a match we will reach out to schedule a first conversation. If not, we'll keep your resume on file for future openings.
+
+The Blue Barn Labs Recruiting Team
+
+** Please note: Do not reply to this email. This email is sent from an unattended mailbox. **
+
+=== h04 received
+From: Quill & Harbor <quillharbor@myworkday.com>
+Subject: We've got your application
+App: quill
+
+Dear Max Mustermann,
+
+We've received your job application for Platform Engineer (R-10442). You can check the status any time by signing in to your Candidate Home account.
+
+Regards,
+Quill & Harbor Talent Acquisition
+
+This mailbox is not monitored. Please do not reply.
+
+=== h05 received
+From: Tidal Metrics Hiring Team <no-reply@ashbyhq.com>
+Subject: Tidal Metrics – Application Confirmation
+App: tidal
+
+Max,
+
+Just a quick note to let you know that we received your application for Machine Learning Engineer. We read every single one, so it can take us up to three weeks.
+
+In the meantime you may want to read our engineering blog.
+
+– The team at Tidal Metrics
+
+=== h06 received
+From: Fernweh Travel Tech <no-reply@hire.lever.co>
+Subject: Thank you for your application to Fernweh Travel Tech
+App: ?
+
+Hi Max,
+
+Thank you for your interest in Fernweh Travel Tech! We wanted to let you know we received your application, and we are delighted that you would consider joining our team.
+
+Our team will review your application and will be in touch if your qualifications match our needs for the role. If you are not selected for this position, keep an eye on our jobs page.
+
+Best,
+The Fernweh Team
+
+=== h07 received
+From: Sonnenblume Energie SE Personalabteilung <bewerbung@sonnenblume-energie.example>
+Subject: Eingangsbestätigung Ihrer Bewerbung, Kennziffer 2026-77
+App: sonnen
+
+Sehr geehrter Herr Mustermann,
+
+vielen Dank für die Zusendung Ihrer Bewerbungsunterlagen für die Stelle als IT-Systemadministrator (m/w/d).
+
+Die Prüfung aller eingehenden Unterlagen nimmt einige Zeit in Anspruch. Wir bitten Sie daher um etwas Geduld und kommen unaufgefordert wieder auf Sie zu.
+
+Informationen zum Datenschutz finden Sie auf unserer Karriereseite. Sie können der Speicherung Ihrer Daten jederzeit widersprechen; in diesem Fall können wir Ihre Bewerbung leider nicht weiter berücksichtigen.
+
+Mit freundlichen Grüßen
+Sonnenblume Energie SE
+i. A. Petra Beispiel
+
+=== h08 received
+From: Hansekontor Digital GmbH <noreply@softgarden.de>
+Subject: Vielen Dank für Ihre Bewerbung
+App: hanse
+
+Lieber Herr Mustermann,
+
+Ihre Bewerbung auf die Stelle Softwarearchitekt Java (m/w/d) haben wir erhalten. Dafür herzlichen Dank!
+
+Den aktuellen Stand sehen Sie jederzeit in Ihrem Bewerberkonto.
+
+Freundliche Grüße aus Hamburg
+Hansekontor Digital GmbH
+
+=== h09 received
+From: Lena von Mono <lena@mono.example>
+Subject: hey, deine bewerbung ist da :)
+App: mono
+
+hey max,
+
+cool, dass du bei uns mitmachen willst! wir haben deine bewerbung bekommen und tobi aus dem frontend-team schaut sie sich diese woche an. ich meld mich dann bei dir.
+
+bis dahin,
+lena
+
+=== h10 received
+From: Quill & Harbor Careers <careers@quillharbor.example>
+Subject: Application received: Platform Engineer
+Date: Fri, 8 Jan 2027 17:42:00 +0000
+App: quill
+
+Dear Max,
+
+This is an automated message to confirm that your application was submitted successfully. A member of our talent team will review it within the next ten working days. Unfortunately, due to the high volume of applications, we are not able to give individual feedback to every candidate.
+
+Kind regards
+Quill & Harbor
+
+=== h11 rejection
+From: Nordlicht Software GmbH <karriere@nordlicht-software.example>
+Subject: Ihre Bewerbung als Backend Entwickler Go (m/w/d)
+App: nordlicht
+
+Guten Tag Herr Mustermann,
+
+vielen Dank für Ihre Bewerbung und die Zeit, die Sie sich dafür genommen haben.
+
+Wir haben Ihre Unterlagen sorgfältig geprüft und uns die Entscheidung nicht leicht gemacht. Letztlich haben wir uns für Bewerberinnen und Bewerber entschieden, deren Profil noch genauer zu unseren Anforderungen passt.
+
+Wir wünschen Ihnen für Ihren weiteren beruflichen Weg alles Gute.
+
+Freundliche Grüße
+Nordlicht Software GmbH
+
+=== h12 rejection
+From: Kieselstein Systems AG <jobs@kieselstein.example>
+Subject: Update zu deiner Bewerbung
+App: kiesel
+
+Hi Max,
+
+danke nochmal für deine Bewerbung und das nette Telefonat letzte Woche. Leider habe ich heute keine guten Nachrichten: Wir gehen den Prozess mit einer anderen Person weiter, die schon mehr Erfahrung mit Kubernetes im Großbetrieb mitbringt.
+
+Nimm es bitte nicht persönlich, wir fanden das Gespräch mit dir wirklich gut. Wenn du magst, melden wir uns, sobald wieder etwas Passendes frei ist.
+
+Alles Liebe
+Jana
+
+=== h13 rejection
+From: Blue Barn Labs <no-reply@us.greenhouse-mail.io>
+Subject: Your application to Blue Barn Labs
+App: bluebarn
+
+Hi Max,
+
+Thank you for your interest in the Site Reliability Engineer position at Blue Barn Labs and for the time you put into your application.
+
+After careful consideration, we've decided to proceed with candidates whose experience more closely aligns with what we need right now. We truly appreciate your interest and hope you'll apply again in the future.
+
+All the best,
+Blue Barn Labs Recruiting
+
+=== h14 rejection
+From: Workday <quillharbor@myworkday.com>
+Subject: Update on your application for Platform Engineer
+App: quill
+
+Dear Max Mustermann,
+
+Thank you for taking the time to apply for the position of Platform Engineer, R-10442.
+
+We have now completed the initial screening and on this occasion your application has not been successful.
+
+We encourage you to visit our careers site from time to time as new roles are added regularly.
+
+Quill & Harbor
+
+=== h15 rejection
+From: Tidal Metrics Hiring Team <no-reply@ashbyhq.com>
+Subject: Tidal Metrics Application Update
+App: tidal
+
+Hey Max,
+
+Thanks for sharing your background with us. We had a lot of strong applicants for the Machine Learning Engineer opening, and at this time we won't be moving ahead with your candidacy.
+
+I know that's never fun to read. We wish you the best of luck with your search!
+
+Priya
+
+=== h16 rejection
+From: Fernweh Travel Tech <no-reply@hire.lever.co>
+Subject: Data Engineer (m/f/x) at Fernweh Travel Tech
+App: fernweh-data
+
+Hi Max,
+
+Thanks for your interest in the Data Engineer role. Unfortunately we have closed this search and will not be filling the position after all, so we can't take your application any further.
+
+We're sorry about that and hope our paths cross again.
+
+Fernweh Travel Tech
+
+=== h17 rejection
+From: Sonnenblume Energie SE Personalabteilung <bewerbung@sonnenblume-energie.example>
+Subject: Ihre Bewerbung vom 14.12.2026
+App: sonnen
+
+Sehr geehrter Herr Mustermann,
+
+wir danken Ihnen für Ihr Interesse an unserem Unternehmen. Nach eingehender Prüfung müssen wir Ihnen bedauerlicherweise mitteilen, dass wir Sie im weiteren Auswahlverfahren nicht berücksichtigen können.
+
+Bitte verstehen Sie diese Entscheidung nicht als Bewertung Ihrer Person oder Qualifikation. Ihre Unterlagen löschen wir nach Ablauf von sechs Monaten.
+
+Mit freundlichen Grüßen
+Petra Beispiel
+
+=== h18 rejection
+From: Hansekontor Digital GmbH <noreply@softgarden.de>
+Subject: Rückmeldung zu Ihrer Bewerbung Softwarearchitekt Java (m/w/d)
+App: hanse
+
+Lieber Herr Mustermann,
+
+es hat etwas gedauert, dafür bitten wir um Entschuldigung. Die Position wurde inzwischen intern besetzt. Wir möchten Ihnen daher heute absagen und bedanken uns für Ihr Vertrauen.
+
+Gerne nehmen wir Sie in unseren Talentpool auf. Klicken Sie dazu einfach hier: https://hansekontor.softgarden.io/talentpool
+
+Hansekontor Digital GmbH
+
+=== h19 rejection
+From: Lena von Mono <lena@mono.example>
+Subject: deine bewerbung bei mono
+App: mono
+
+hey max,
+
+wir haben uns deine sachen angeschaut und intern lange diskutiert. am ende passt es für uns gerade nicht, wir suchen jemanden mit mehr react-native-erfahrung. sorry, dass ich keine bessere nachricht habe!
+
+viel erfolg bei der suche und liebe grüße
+lena
+
+=== h20 rejection
+From: Marek Vzor <marek.vzor@quillharbor.example>
+Subject: Re: Interview feedback
+App: quill
+
+Hi Max,
+
+Thanks again for meeting the team on Thursday. Everyone enjoyed the conversation, especially the part about your migration project.
+
+That said, we ended up extending an offer to another candidate who has run a platform of this size before, and they accepted this morning. I really wanted you to hear it from me rather than from the system.
+
+If you're open to it, I'd love to stay in touch.
+
+Marek
+
+=== h21 rejection
+From: Fernweh Travel Tech <talent@fernweh.example>
+Subject: Your application with Fernweh
+App: ?
+
+Dear Max,
+
+we regret to let you know that we will not pursue your application further at this stage. Due to the number of applications we cannot provide detailed feedback.
+
+Kind regards,
+Talent Team
+
+=== h22 rejection
+From: rexx Recruitment <no-reply@rexx-recruitment.com>
+Subject: Ihre Bewerbung bei der Sonnenblume Energie SE
+HTML: yes
+App: sonnen
+
+<html><head><style>p{font-family:Arial}</style></head><body><p>Sehr geehrter Herr Mustermann,</p><p>leider k&ouml;nnen wir Ihnen f&uuml;r die ausgeschriebene Stelle <b>IT-Systemadministrator (m/w/d)</b> kein Angebot machen.</p><p>Wir w&uuml;nschen Ihnen bei Ihrer weiteren Suche viel Erfolg.</p><p>Mit freundlichen Gr&uuml;&szlig;en<br>Ihre Personalabteilung</p></body></html>
+
+=== h23 invitation
+From: Julia Schmidt <j.schmidt@nordlicht-software.example>
+Subject: Einladung zum Kennenlernen
+App: nordlicht
+Slots: 2027-01-12T10:00; 2027-01-13T14:30; 2027-01-14T09:00
+
+Sehr geehrter Herr Mustermann,
+
+Ihre Bewerbung hat uns neugierig gemacht. Gerne möchten wir Sie in einem Videogespräch (ca. 45 Minuten, Microsoft Teams) näher kennenlernen.
+
+Folgende Termine könnten wir Ihnen anbieten:
+
+- Dienstag, 12.01.2027, 10:00 Uhr
+- Mittwoch, 13.01.2027, 14:30 Uhr
+- Donnerstag, 14.01.2027, 9:00 Uhr
+
+Bitte geben Sie mir kurz Bescheid, welcher Termin Ihnen am besten passt.
+
+Mit freundlichen Grüßen
+Julia Schmidt
+HR Managerin
+
+=== h24 invitation
+From: Jana Muster <jana.muster@kieselstein.example>
+Subject: Lust auf ein erstes Telefonat?
+App: kiesel
+Slots: 2027-01-07T16:00; 2027-01-08T11:00
+
+Hallo Max,
+
+deine Unterlagen gefallen uns gut und wir würden dich gern am Telefon kennenlernen. Hättest du am Donnerstag um 16 Uhr oder am Freitag um 11 Uhr eine halbe Stunde Zeit?
+
+Schick mir gern deine Nummer mit.
+
+Viele Grüße
+Jana
+Kieselstein Systems AG
+
+=== h25 invitation
+From: Blue Barn Labs <no-reply@us.greenhouse-mail.io>
+Subject: Next step: phone screen with Blue Barn Labs
+App: bluebarn
+
+Hi Max,
+
+Great news! The hiring manager would like to move forward with your application for Site Reliability Engineer.
+
+The next step is a 30-minute phone screen with our recruiter Dana. Please use the link below to pick a time that works for you:
+
+https://calendly.com/blue-barn-labs/phone-screen
+
+Talk soon,
+Blue Barn Labs Recruiting
+
+=== h26 invitation
+From: Marek Vzor <marek.vzor@quillharbor.example>
+Subject: Platform Engineer - chat this week?
+App: quill
+Slots: 2027-01-07T16:00; 2027-01-08T11:30
+
+Hi Max,
+
+I lead the platform group at Quill & Harbor and came across your application. I'd like to hear more about your work with Terraform and tell you what we're up to.
+
+Would Thursday 7 January at 3pm GMT or Friday 8 January at 10:30am GMT work for a video call?
+
+Cheers,
+Marek
+
+=== h27 invitation
+From: Priya N. <priya@tidalmetrics.example>
+Subject: Tidal Metrics: technical interview
+App: tidal
+Slots: 2027-01-13T17:00
+
+Hi Max,
+
+Thanks for the good call yesterday. We'd love to have you back for the technical round with two of our engineers.
+
+I've pencilled in Wednesday, January 13, 2027 at 5:00 PM CET. The session takes 90 minutes: a short system design discussion and some pair programming on a small Python repo. No preparation needed.
+
+Does that time suit you?
+
+Priya
+
+=== h28 invitation
+From: Fernweh Travel Tech <no-reply@hire.lever.co>
+Subject: Interview availability - Fullstack Developer TypeScript (m/f/x)
+App: fernweh-full
+
+Hi Max,
+
+We would like to invite you to an interview for the Fullstack Developer TypeScript (m/f/x) position. Please let us know your availability for next week by submitting a few time slots here:
+
+https://jobs.lever.co/fernweh/availability/8dk3
+
+Looking forward to speaking with you!
+Fernweh Travel Tech
+
+=== h29 invitation
+From: Petra Beispiel <p.beispiel@sonnenblume-energie.example>
+Subject: Ihr Vorstellungsgespräch am 21. Januar
+App: sonnen
+Slots: 2027-01-21T13:00
+
+Sehr geehrter Herr Mustermann,
+
+wir freuen uns, Sie persönlich kennenzulernen, und laden Sie hiermit herzlich zu einem Vorstellungsgespräch in unser Haus ein:
+
+Donnerstag, 21. Januar 2027
+13:00 Uhr bis ca. 14:30 Uhr
+Musterallee 5, 12345 Musterstadt, Raum 2.14
+
+Teilnehmen werden Herr Muster (Leiter IT) und ich. Fahrtkosten erstatten wir für Bahnfahrten 2. Klasse. Bitte bestätigen Sie uns den Termin bis zum 14. Januar.
+
+Mit freundlichen Grüßen
+Petra Beispiel
+
+=== h30 invitation
+From: Tobi <tobi@mono.example>
+Subject: kennenlernen?
+App: mono
+Slots: 2027-01-11T15:00; 2027-01-11T17:00; 2027-01-12T10:00
+
+hey max, tobi hier, ich leite das frontend-team bei mono.
+
+deine sachen sehen super aus, hast du lust auf einen kurzen call? bei mir ginge montag 15 oder 17 uhr oder dienstag um 10.
+
+lg
+tobi
+
+=== h31 invitation
+From: Hansekontor Digital GmbH <noreply@softgarden.de>
+Subject: Terminvorschlag für Ihr Interview
+App: hanse
+Slots: 2027-01-19T11:00
+
+Lieber Herr Mustermann,
+
+für das Interview zur Stelle Softwarearchitekt Java (m/w/d) schlagen wir Ihnen folgenden Termin vor:
+
+Datum: 19.01.2027
+Uhrzeit: 11:00 - 12:00 Uhr
+Ort: Online (Link folgt)
+
+Sie können den Termin in Ihrem Bewerberkonto annehmen oder einen anderen vorschlagen.
+
+Freundliche Grüße
+Hansekontor Digital GmbH
+
+=== h32 invitation
+From: Claire Exemple <claire@quillharbor.example>
+Subject: Re: Your application
+App: quill
+Slots: 2027-01-14T10:00; 2027-01-14T14:00; 2027-01-15T09:00
+
+Hello Max,
+
+the panel was impressed and wants to see you for the final round on site. We could do 14 January at 10:00 or 14:00, or 15 January at 09:00 (all Berlin time).
+
+We'll cover travel and hotel. Let me know what you prefer and I'll book everything.
+
+Best
+Claire
+
+=== h33 question
+From: Julia Schmidt <j.schmidt@nordlicht-software.example>
+Subject: Rückfrage zu Ihrer Bewerbung
+App: nordlicht
+Deadline: 2027-01-08
+
+Sehr geehrter Herr Mustermann,
+
+vielen Dank für Ihre Bewerbung. Um diese weiter bearbeiten zu können, benötigen wir noch Ihre Gehaltsvorstellung sowie Ihren frühestmöglichen Eintrittstermin.
+
+Bitte senden Sie uns die Angaben bis zum 08.01.2027 zu.
+
+Mit freundlichen Grüßen
+Julia Schmidt
+
+=== h34 question
+From: Jana Muster <jana.muster@kieselstein.example>
+Subject: Kurze Frage
+App: kiesel
+
+Hi Max,
+
+beim Durchsehen deiner Unterlagen ist mir aufgefallen, dass im Lebenslauf nichts zu 2023 steht. Was hast du in der Zeit gemacht? Und wäre für dich auch eine 4-Tage-Woche okay?
+
+Danke dir und viele Grüße
+Jana
+
+=== h35 question
+From: Priya N. <priya@tidalmetrics.example>
+Subject: Take-home assignment
+App: tidal
+Deadline: 2027-01-12
+
+Hi Max,
+
+As a next step we'd like you to complete a short take-home exercise. You'll find the repository and instructions attached. It should not take longer than three hours.
+
+Please send us your solution by January 12, 2027. If you need more time, just tell me.
+
+Good luck!
+Priya
+
+=== h36 question
+From: Blue Barn Labs <no-reply@us.greenhouse-mail.io>
+Subject: Action required: complete your assessment for Blue Barn Labs
+App: bluebarn
+Deadline: 2027-01-12
+
+Hi Max,
+
+To continue with your application for Site Reliability Engineer, please complete the online coding assessment:
+
+https://assessments.bluebarnlabs.example/t/77aa
+
+The test expires in 7 days and takes about 60 minutes. You can only start it once.
+
+Blue Barn Labs Recruiting
+
+=== h37 question
+From: Quill & Harbor Careers <careers@quillharbor.example>
+Subject: Right to work information needed
+App: quill
+
+Dear Max,
+
+Before we can progress your application we need to know whether you currently have the right to work in the UK or would require visa sponsorship. Could you also confirm your notice period?
+
+Kind regards
+Quill & Harbor Careers
+
+=== h38 question
+From: Petra Beispiel <p.beispiel@sonnenblume-energie.example>
+Subject: Fehlende Unterlagen
+App: sonnen
+Deadline: 2027-01-15
+
+Sehr geehrter Herr Mustermann,
+
+bei der Durchsicht Ihrer Bewerbung haben wir festgestellt, dass Ihre Arbeitszeugnisse fehlen. Wir bitten Sie, diese bis Freitag, den 15. Januar nachzureichen, damit wir Ihre Bewerbung im weiteren Verfahren berücksichtigen können.
+
+Vielen Dank und freundliche Grüße
+Petra Beispiel
+
+=== h39 question
+From: lena@mono.example
+Subject: github?
+App: mono
+
+hey max, hast du vielleicht noch ein paar links zu projekten, die wir uns anschauen können? github, portfolio, egal was. dann könnten wir uns ein besseres bild machen.
+
+danke!
+lena
+
+=== h40 code
+From: Blue Barn Labs <no-reply@us.greenhouse-mail.io>
+Subject: Security code for your application to Blue Barn Labs
+App: bluebarn
+Code: h7Kq2MpX
+
+Hi Max,
+
+Copy and paste this code into the security code field on your application:
+
+h7Kq2MpX
+
+After you enter the code, resubmit your application.
+
+Learn more about why you received this code.
+
+=== h41 code
+From: Workday <quillharbor@myworkday.com>
+Subject: Verify your candidate account
+App: quill
+Link: https://quillharbor.wd3.myworkdayjobs.com/careers/activate/9fj2k1l0
+
+Dear Candidate,
+
+Thank you for creating an account with Quill & Harbor. Before you can sign in, please verify your email address by clicking the link below:
+
+https://quillharbor.wd3.myworkdayjobs.com/careers/activate/9fj2k1l0
+
+This link expires in 24 hours. If you did not request this, please ignore this message.
+
+=== h42 code
+From: Hansekontor Digital GmbH <noreply@softgarden.de>
+Subject: Bitte bestätigen Sie Ihre E-Mail-Adresse
+HTML: yes
+App: hanse
+Link: https://hansekontor.softgarden.io/confirm?token=c81f0e2d
+
+<div><p>Guten Tag,</p><p>nur noch ein Schritt, dann ist Ihre Bewerbung bei uns. Bitte best&auml;tigen Sie Ihre E-Mail-Adresse:</p><p><a href="https://hansekontor.softgarden.io/confirm?token=c81f0e2d">E-Mail-Adresse best&auml;tigen</a></p><p>Falls Sie sich nicht beworben haben, k&ouml;nnen Sie diese Nachricht ignorieren.</p><p><a href="https://softgarden.com/datenschutz">Datenschutz</a> | <a href="https://softgarden.com/impressum">Impressum</a></p></div>
+
+=== h43 code
+From: SAP SuccessFactors <system@successfactors.eu>
+Subject: Ihr Einmalkennwort
+App: ?
+Code: 482913
+
+Sehr geehrte Bewerberin, sehr geehrter Bewerber,
+
+Ihr Einmalkennwort lautet 482913. Es ist 10 Minuten gültig.
+
+Geben Sie es niemals an Dritte weiter.
+
+=== h44 code
+From: Sonnenblume Energie Karriere <no-reply@sonnenblume-energie.example>
+Subject: 77 41 09 ist Ihr Bestätigungscode
+App: sonnen
+Code: 774109
+
+Hallo,
+
+bitte geben Sie den folgenden Code im Bewerbungsformular ein, um Ihre E-Mail-Adresse zu bestätigen:
+
+77 41 09
+
+Der Code läuft in 15 Minuten ab.
+
+Sonnenblume Energie SE, Musterallee 5, 12345 Musterstadt
+
+=== h45 code
+From: Tidal Metrics <no-reply@ashbyhq.com>
+Subject: Your sign-in code
+App: tidal
+Code: 309-772
+
+Enter this code to continue your application at Tidal Metrics:
+
+309-772
+
+This code will expire on January 5, 2027 at 09:20 UTC. Didn't request it? You can safely ignore this email.
+
+=== h46 offer
+From: Julia Schmidt <j.schmidt@nordlicht-software.example>
+Subject: Ihr Vertragsangebot
+App: nordlicht
+Deadline: 2027-01-20
+
+Sehr geehrter Herr Mustermann,
+
+wir freuen uns sehr, Ihnen die Stelle als Backend Entwickler Go (m/w/d) anbieten zu können. Den Entwurf des Arbeitsvertrags finden Sie im Anhang.
+
+Bitte lassen Sie uns bis zum 20.01.2027 wissen, ob Sie das Angebot annehmen. Für Fragen rufen Sie mich gerne an.
+
+Mit freundlichen Grüßen
+Julia Schmidt
+
+=== h47 offer
+From: Priya N. <priya@tidalmetrics.example>
+Subject: Welcome aboard?
+App: tidal
+
+Hi Max,
+
+I have the best kind of email to write today: we'd like to offer you the Machine Learning Engineer position!
+
+The base salary is 92,000 EUR per year plus equity, start date March 1. The full offer letter is attached. Take your time to read it and call me with any questions.
+
+We'd be thrilled to have you.
+
+Priya
+
+=== h48 offer
+From: Tobi <tobi@mono.example>
+Subject: wir wollen dich!
+App: mono
+
+hey max,
+
+kurz und knapp: das team ist sich einig, wir würden dich gern einstellen. angebot liegt im anhang, start wäre zum 1. märz möglich. schau es dir an und sag uns bis ende der woche bescheid.
+
+wir freuen uns auf dich!
+tobi
+
+=== h49 offer
+From: Marek Vzor <marek.vzor@quillharbor.example>
+Subject: Offer - Platform Engineer
+App: quill
+
+Dear Max,
+
+Following your interviews I am delighted to confirm that we would like to extend you an offer of employment as Platform Engineer. HR will send the formal contract through DocuSign later today.
+
+Congratulations, and please shout if anything is unclear.
+
+Marek
+
+=== h50 other
+From: Kieselstein Systems AG <newsletter@kieselstein.example>
+Subject: Kieselstein News im Januar
+App: -
+
+Neues Jahr, neue Projekte: Lies, wie unser Team das Rechenzentrum in Musterstadt umgebaut hat. Außerdem: drei neue Stellen im Bereich Cloud und unser Tag der offenen Tür.
+
+Vom Newsletter abmelden: https://kieselstein.example/abmelden
+
+=== h51 other
+From: Blue Barn Labs <no-reply@us.greenhouse-mail.io>
+Subject: New jobs at Blue Barn Labs
+App: -
+
+Hi Max,
+
+You asked us to let you know about new openings. These roles were posted this week:
+
+- Product Manager
+- Senior Backend Engineer
+- Office Coordinator
+
+View all jobs. Unsubscribe from job alerts.
+
+=== h52 other
+From: SmartRecruiters <notifications@smartrecruiters.com>
+Subject: How was your experience applying?
+App: -
+
+Hi Max,
+
+You recently applied for a job using SmartRecruiters. Would you take two minutes to tell us how it went? Your answers are anonymous and do not affect your application.
+
+Start the survey
+
+=== h53 other
+From: Jana Muster <jana.muster@kieselstein.example>
+Subject: Automatische Antwort: Rückfrage zum Stand
+App: kiesel
+
+Vielen Dank für Ihre Nachricht. Ich bin bis einschließlich 10. Januar im Urlaub und lese keine E-Mails. In dringenden Fällen wenden Sie sich bitte an recruiting@kieselstein.example.
+
+Jana Muster
+
+=== h54 other
+From: Sonnenblume Energie SE Personalabteilung <bewerbung@sonnenblume-energie.example>
+Subject: Zwischenstand zu Ihrer Bewerbung
+App: sonnen
+
+Sehr geehrter Herr Mustermann,
+
+wegen der Feiertage und vieler Bewerbungen dauert die Auswahl länger als geplant. Sie sind weiterhin im Verfahren. Wir melden uns voraussichtlich in der zweiten Januarhälfte und danken für Ihre Geduld.
+
+Mit freundlichen Grüßen
+Petra Beispiel
+
+=== h55 other
+From: Paketdienst Muster <info@paket-muster.example>
+Subject: Ihr Paket kommt morgen
+App: -
+
+Guten Tag, Ihre Sendung 00340434 wird morgen zwischen 10:00 und 12:00 Uhr zugestellt. Sie sind nicht zu Hause? Wählen Sie einen Ablageort.
+
+=== h56 rejection
+From: Hansekontor Digital GmbH <karriere@hansekontor.example>
+Subject: AW: Ihr Interview am 19.01.
+App: hanse
+
+Hallo Herr Mustermann,
+
+danke für das offene Gespräch am Dienstag. Wir haben uns im Team beraten und sehen Sie in der Rolle leider nicht. Uns fehlte vor allem die Erfahrung mit sehr großen Bestandssystemen.
+
+Falls Sie ein ausführlicheres Feedback möchten, rufen Sie mich gern an.
+
+Beste Grüße
+Sven Muster
+
+> Am 13.01.2027 um 10:12 schrieb Max Mustermann:
+> vielen Dank für die Einladung zum Interview, der Termin passt mir gut.
+
+=== h57 invitation
+From: Hansekontor Digital GmbH <karriere@hansekontor.example>
+Subject: Terminänderung
+App: hanse
+Slots: 2027-01-20T15:00
+
+Hallo Herr Mustermann,
+
+leider müssen wir unser Gespräch am 19.01. verschieben, da ein Kollege erkrankt ist. Passt Ihnen stattdessen Mittwoch, der 20.01. um 15:00 Uhr?
+
+Bitte entschuldigen Sie die Umstände.
+
+Sven Muster
+Hansekontor Digital GmbH
+
+=== h58 received
+From: Hansekontor Digital GmbH <karriere@hansekontor.example>
+Subject: Bestätigung: Ihre Initiativbewerbung und Ihre Bewerbung Softwarearchitekt Java
+App: hanse
+
+Hallo,
+
+diese Nachricht wurde automatisch erzeugt. Ihre Bewerbung wurde erfolgreich übermittelt und unter der Nummer 5531 gespeichert.
+
+Sollten wir Ihnen keine Stelle anbieten können, löschen wir Ihre Daten nach sechs Monaten.
+
+=== h59 question
+From: Fernweh Travel Tech <talent@fernweh.example>
+Subject: Data Engineer: a few questions before we continue
+App: fernweh-data
+Deadline: 2027-01-11
+
+Hi Max,
+
+your profile looks interesting! Before we set up a call, could you answer these three questions by Monday, 11 January?
+
+1. How many years have you worked with dbt?
+2. What are your salary expectations?
+3. Are you able to come to our Leipzig office twice a month?
+
+Thanks
+Anna
+
+=== h60 invitation
+From: Recruiting <recruiting@fernweh.example>
+Subject: Fernweh: Einladung zum Interview als Data Engineer
+App: fernweh-data
+Slots: 2027-01-18T09:30; 2027-01-18T13:00; 2027-01-20T16:15
+
+Hallo Max,
+
+schön, dass du zu uns willst! Wir laden dich zum ersten Interview ein (Google Meet, 60 Min.). Such dir was aus:
+
+Mo., 18.01.: 9.30 Uhr oder 13 Uhr
+Mi., 20.01.: 16.15 Uhr
+
+Sag uns einfach kurz, was dir passt.
+
+Anna vom Fernweh Talent Team
+
+=== h61 rejection
+From: Mono <jobs@mono.recruitee.com>
+Subject: Frontend Engineer (React) bei Mono
+App: mono
+
+Hallo Max,
+
+die Stelle Frontend Engineer (React) ist mittlerweile vergeben. Deshalb können wir deine Bewerbung nicht mehr berücksichtigen. Danke für die Mühe, die du dir gemacht hast!
+
+Dein Mono-Team
+
+=== h62 other
+From: Hansekontor Digital GmbH <noreply@softgarden.de>
+Subject: Ihre Bewerbung wurde zurückgezogen
+App: hanse
+
+Lieber Herr Mustermann,
+
+wir bestätigen Ihnen, dass Sie Ihre Bewerbung auf die Stelle Softwarearchitekt Java (m/w/d) zurückgezogen haben. Ihre Daten werden gelöscht.
+
+Hansekontor Digital GmbH
+
+=== h63 code
+From: Mono <no-reply@mono.recruitee.com>
+Subject: Confirm your application
+HTML: yes
+App: mono
+Link: https://mono.recruitee.com/v/confirm/ab12cd34ef
+
+<table><tr><td><h1>Almost done, Max!</h1><p>Click the button to confirm your email and send your application for Frontend Engineer (React).</p><a href="https://mono.recruitee.com/v/confirm/ab12cd34ef" style="background:#000;color:#fff">Confirm application</a><p>Mono, 12345 Musterstadt. <a href="https://recruitee.com/privacy">Privacy policy</a></p></td></tr></table>
+
+=== h64 received
+From: Sven Muster <s.muster@hansekontor.example>
+Subject: Re: Bewerbung
+App: hanse
+
+Hallo Herr Mustermann,
+
+kurze Info von mir: Ihre Unterlagen liegen mir vor, ich gebe sie heute an den Fachbereich weiter. Sie hören von uns.
+
+Viele Grüße
+Sven Muster

@@ -58,7 +58,7 @@ var synonyms = [][]string{
 	{"german", "deutsch"},
 	{"english", "englisch"},
 	{"french", "franzoesisch"},
-	{"spanish", "spanisch"}, //nolint:misspell // German word
+	{"spanish", "spanisch"},
 	{"italian", "italienisch"},
 	{"dutch", "niederlaendisch"},
 	{"polish", "polnisch"},
@@ -130,8 +130,8 @@ func Match(want string, options []string) (int, bool) {
 	if i, ok := unique(norms, func(o string) bool { return o == w }); ok {
 		return i, true
 	}
-	if i, ok := unique(options, func(o string) bool { return strings.EqualFold(strings.TrimSpace(o), strings.TrimSpace(want)) }); ok {
-		return i, true // options that differ only in signs: "C" and "C++"
+	if i := slices.IndexFunc(options, func(o string) bool { return strings.EqualFold(strings.TrimSpace(o), strings.TrimSpace(want)) }); i >= 0 {
+		return i, true // options that differ only in signs, such as "C" and "C++", or one that is listed twice
 	}
 	g := synonymGroup(w)
 	if g >= 0 {

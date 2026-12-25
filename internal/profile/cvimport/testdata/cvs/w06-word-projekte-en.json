@@ -1,0 +1,8 @@
+{"held_out": true, "language": "en", "kind": "Word, station heads as a sentence with at, running text below",
+ "first_name": "Imran", "last_name": "Qureshi", "email": "imran.qureshi@example.com", "phone": "+971 50 040 6914", "city": "Dubai", "country": "United Arab Emirates", "current_title": "iOS Engineer",
+ "stations": [
+  {"title": "iOS Engineer", "company": "Marina Mobility", "location": "Dubai", "start": "2021-10", "current": true, "bullets": ["Building the rider app in SwiftUI. Part of a team of six."]},
+  {"title": "iOS Developer", "company": "Creekside Apps", "location": "Sharjah", "start": "2018-06", "end": "2021-09", "bullets": ["Shipped nine apps for retail clients in Swift and Objective-C."]}],
+ "education": [{"degree": "Bachelor of Computer Applications", "school": "Gulf Coast College", "start": "2014", "end": "2018"}],
+ "skills": ["Swift", "SwiftUI", "UIKit", "Objective-C", "Core Data", "Combine", "Fastlane", "Firebase"], "optional_skills": ["iOS"],
+ "languages": [{"name": "Urdu", "level": "native"}, {"name": "English", "level": "C1"}, {"name": "Arabic", "level": "A2"}], "certificates": []}

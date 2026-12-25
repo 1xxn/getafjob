@@ -1,0 +1,10 @@
+{"held_out": true, "language": "en", "kind": "Word, company, title and date in one bold line with dashes",
+ "first_name": "Rhys", "last_name": "Llewellyn", "email": "rhys.llewellyn@example.com", "phone": "+44 7700 900 318", "city": "Cardiff", "country": "United Kingdom", "current_title": "Platform Engineer",
+ "stations": [
+  {"title": "Platform Engineer", "company": "Severn Cloud Ltd", "start": "2022-05", "current": true, "bullets": ["Run three Kubernetes clusters on Azure", "Write Terraform modules used by nine teams"]},
+  {"title": "Release Manager", "company": "Taff Media", "start": "2018-01", "end": "2022-04", "bullets": ["Planned and shipped fortnightly releases of a news app", "Replaced shell scripts with GitHub Actions"]},
+  {"title": "QA Tester", "company": "Gower Games", "start": "2015", "end": "2017", "bullets": ["Tested console titles before certification"]}],
+ "education": [{"degree": "BSc", "field": "Computing", "school": "University of West Glamorgan", "start": "2012", "end": "2015", "grade": "2:1"}],
+ "skills": ["Azure", "Terraform", "Helm", "Docker", "Kubernetes", "Prometheus", "Grafana", "Loki", "Python", "Bash", "GitHub Actions"], "optional_skills": ["Linux"],
+ "languages": [{"name": "Welsh", "level": "native"}, {"name": "English", "level": "native"}, {"name": "French", "level": "A2"}],
+ "certificates": ["Certified Kubernetes Administrator (CKA)", "Microsoft Certified: Azure Administrator Associate"]}

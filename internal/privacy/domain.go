@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/1xxn/getafjob/internal/documents"
 )
 
 // ExportData is the complete portable data dump of a user.
@@ -27,11 +29,17 @@ type ExportData struct {
 	Applications    []ApplicationSummary `json:"applications,omitempty"`
 	Settings        SettingsSummary      `json:"settings,omitempty"`
 	SavedSearches   []SearchSummary      `json:"saved_searches,omitempty"`
-	Blocklist       []BlocklistSummary   `json:"blocklist,omitempty"`
-	Notifications   any                  `json:"notifications,omitempty"`
-	Mailbox         *MailboxSummary      `json:"mailbox,omitempty"`
-	MailSuggestions []SuggestionSummary  `json:"mail_suggestions,omitempty"`
-	AuditEvents     []AuditSummary       `json:"audit_events,omitempty"`
+	// Letters are the user's own versions of letters, by job.
+	Letters       map[int64]documents.Letter `json:"letters,omitempty"`
+	Blocklist     []BlocklistSummary         `json:"blocklist,omitempty"`
+	Notifications any                        `json:"notifications,omitempty"`
+	Mailbox       *MailboxSummary            `json:"mailbox,omitempty"`
+	MailAddress   string                     `json:"mail_address,omitempty"`
+	Mails         []MailSummary              `json:"mails,omitempty"`
+	SiteAccounts  []SiteAccountSummary       `json:"site_accounts,omitempty"`
+	Wishes        []WishSummary              `json:"wishes,omitempty"`
+	Contracts     any                        `json:"contracts,omitempty"`
+	AuditEvents   []AuditSummary             `json:"audit_events,omitempty"`
 }
 
 // UserSummary holds user account basics.
@@ -107,6 +115,8 @@ type ApplicationSummary struct {
 	UpdatedAt time.Time      `json:"updated_at"`
 	Events    []EventSummary `json:"events,omitempty"`
 	Notes     *NoteSummary   `json:"notes,omitempty"`
+	// Sent are the letter and the CV made for the application.
+	Sent *documents.Sent `json:"sent,omitempty"`
 	// Filled is what was entered into the employer's form.
 	Filled []FieldSummary `json:"filled,omitempty"`
 }
@@ -150,14 +160,34 @@ type MailboxSummary struct {
 	LastCheckedAt *time.Time `json:"last_checked_at,omitempty"`
 }
 
-// SuggestionSummary is a status suggestion from a mail.
-type SuggestionSummary struct {
-	ApplicationID  uuid.UUID `json:"application_id"`
-	From           string    `json:"from"`
-	Subject        string    `json:"subject"`
-	MessageDate    time.Time `json:"message_date"`
-	SuggestedState string    `json:"suggested_state"`
-	Status         string    `json:"status"`
+// WishSummary is a sentence the user told the agent.
+type WishSummary struct {
+	Said   string    `json:"said"`
+	At     time.Time `json:"at"`
+	Undone bool      `json:"undone"`
+}
+
+// SiteAccountSummary is an account getafjob created with an employer's site. The password is part of the export: without
+// it the user could not use the account themselves.
+type SiteAccountSummary struct {
+	Site      string    `json:"site"`
+	Login     string    `json:"login"`
+	Password  string    `json:"password"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// MailSummary is a mail from or to a company.
+type MailSummary struct {
+	ApplicationID *uuid.UUID `json:"application_id,omitempty"`
+	Sent          bool       `json:"sent"` // by the user
+	From          string     `json:"from"`
+	To            string     `json:"to,omitempty"`
+	Subject       string     `json:"subject"`
+	Text          string     `json:"text"`
+	Files         []string   `json:"files,omitempty"`
+	At            time.Time  `json:"at"`
+	Kind          string     `json:"kind"`
+	Folder        string     `json:"folder"`
 }
 
 // EventSummary is one timeline event of an application.
@@ -219,6 +249,7 @@ func WriteArchive(w io.Writer, data ExportData, files map[string][]byte) error {
 		"educations":       data.Educations,
 		"answers":          data.Answers,
 		"texts":            data.Texts,
+		"letters":          data.Letters,
 		"documents":        data.Documents,
 	}); err != nil {
 		return err
@@ -233,12 +264,16 @@ func WriteArchive(w io.Writer, data ExportData, files map[string][]byte) error {
 	}
 
 	if err := writeJSON("settings.json", map[string]any{
-		"settings":         data.Settings,
-		"notifications":    data.Notifications,
-		"mailbox":          data.Mailbox,
-		"mail_suggestions": data.MailSuggestions,
-		"passkeys":         data.Passkeys,
-		"sessions":         data.Sessions,
+		"settings":      data.Settings,
+		"notifications": data.Notifications,
+		"mailbox":       data.Mailbox,
+		"mail_address":  data.MailAddress,
+		"mails":         data.Mails,
+		"site_accounts": data.SiteAccounts,
+		"wishes":        data.Wishes,
+		"passkeys":      data.Passkeys,
+		"sessions":      data.Sessions,
+		"contracts":     data.Contracts,
 	}); err != nil {
 		return err
 	}

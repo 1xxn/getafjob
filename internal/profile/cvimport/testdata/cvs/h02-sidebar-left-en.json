@@ -1,0 +1,15 @@
+{"held_out": true, "language": "en", "kind": "two columns, side bar left",
+ "first_name": "Emily", "last_name": "Hartwell", "email": "emily.hartwell@example.com", "phone": "+44 7700 900123",
+ "city": "London", "country": "United Kingdom", "linkedin": "https://www.linkedin.com/in/emily-hartwell", "github": "https://github.com/ehartwell",
+ "current_title": "Senior Frontend Engineer",
+ "stations": [
+  {"title": "Senior Frontend Engineer", "company": "Kestrel & Finch Ltd", "location": "London", "start": "2022-01", "current": true,
+   "bullets": ["Lead a design system used by eleven product teams", "Cut the size of the checkout bundle by 45 percent with route-based code splitting", "Introduced visual regression tests with Playwright and Storybook"]},
+  {"title": "Frontend Developer", "company": "Harbourlight Media", "location": "Bristol", "start": "2018-06", "end": "2021-12",
+   "bullets": ["Rebuilt the video player in React and TypeScript", "Moved the public site from jQuery to Next.js"]},
+  {"title": "Junior Web Developer", "company": "Pixelmoor Studio", "location": "Bristol", "start": "2016-09", "end": "2018-05",
+   "bullets": ["Built landing pages and WordPress themes for local businesses"]}],
+ "education": [{"degree": "BSc", "field": "Computer Science", "school": "University of Eastmoor", "start": "2013", "end": "2016", "grade": "First Class Honours"}],
+ "skills": ["TypeScript", "JavaScript", "HTML", "CSS", "React", "Next.js", "Svelte", "Storybook", "Vite", "Playwright", "Jest", "Figma", "jQuery", "WordPress"],
+ "languages": [{"name": "English", "level": "native"}, {"name": "French", "level": "B2"}, {"name": "Polish", "level": "A2"}],
+ "certificates": ["Certified Professional in Web Accessibility (CPWA)"]}

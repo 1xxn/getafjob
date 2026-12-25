@@ -1,0 +1,15 @@
+# Optional overlay: sign-in with Google (docs/deployment.md, Sign-in with Google).
+#
+#   COMPOSE_FILES="-f deploy/compose.yaml -f deploy/compose.prod.yaml -f deploy/compose.google.yaml" ./deploy/deploy.sh ...
+#
+# It needs google_client_secret next to the other secrets.
+services:
+  serve:
+    environment:
+      GETAFJOB_GOOGLE_CLIENT_ID: ${GETAFJOB_GOOGLE_CLIENT_ID:?set GETAFJOB_GOOGLE_CLIENT_ID}
+      GETAFJOB_GOOGLE_CLIENT_SECRET_FILE: /run/secrets/google_client_secret
+    secrets: [google_client_secret]
+
+secrets:
+  google_client_secret:
+    file: ${GETAFJOB_SECRETS_DIR:-./secrets}/google_client_secret

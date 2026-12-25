@@ -141,7 +141,8 @@ func (q *Queries) AskApproval(ctx context.Context, arg AskApprovalParams) error 
 }
 
 const getSettings = `-- name: GetSettings :one
-SELECT level, min_score, daily_limit, runner_choice, easy_apply_enabled, easy_apply_terms_accepted_at, mandate_at, paused_at, assist_at
+SELECT level, min_score, daily_limit, runner_choice, easy_apply_enabled, easy_apply_terms_accepted_at, mandate_at, assist_at, accounts, first_look,
+  paused_at, paused_until, coalesce(paused_until <= now(), false)::boolean AS pause_over
 FROM autonomy_settings WHERE user_id = $1
 `
 
@@ -153,10 +154,15 @@ type GetSettingsRow struct {
 	EasyApplyEnabled         bool
 	EasyApplyTermsAcceptedAt *time.Time
 	MandateAt                *time.Time
-	PausedAt                 *time.Time
 	AssistAt                 *time.Time
+	Accounts                 bool
+	FirstLook                int16
+	PausedAt                 *time.Time
+	PausedUntil              *time.Time
+	PauseOver                bool
 }
 
+// A pause whose end is reached is over.
 func (q *Queries) GetSettings(ctx context.Context, userID uuid.UUID) (GetSettingsRow, error) {
 	row := q.db.QueryRow(ctx, getSettings, userID)
 	var i GetSettingsRow
@@ -168,10 +174,24 @@ func (q *Queries) GetSettings(ctx context.Context, userID uuid.UUID) (GetSetting
 		&i.EasyApplyEnabled,
 		&i.EasyApplyTermsAcceptedAt,
 		&i.MandateAt,
-		&i.PausedAt,
 		&i.AssistAt,
+		&i.Accounts,
+		&i.FirstLook,
+		&i.PausedAt,
+		&i.PausedUntil,
+		&i.PauseOver,
 	)
 	return i, err
+}
+
+const lookedAt = `-- name: LookedAt :exec
+UPDATE autonomy_settings SET first_look = first_look - 1 WHERE user_id = $1 AND first_look > 0
+`
+
+// The user has looked at one of the first applications.
+func (q *Queries) LookedAt(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lookedAt, userID)
+	return err
 }
 
 const matchScore = `-- name: MatchScore :one
@@ -196,7 +216,8 @@ SELECT a.state, (a.approval_asked_at IS NOT NULL AND a.approved_at IS NULL)::boo
   COALESCE(CASE WHEN a.state IN ('parked', 'failed') THEN (SELECT coalesce(e.detail->>'reason', e.detail->>'guard')
     FROM application_events e WHERE e.application_id = a.id AND e.to_state = a.state ORDER BY e.id DESC LIMIT 1) END, '')::text AS reason
 FROM applications a
-WHERE a.user_id = $1 AND a.state IN ('needs_input', 'parked', 'failed', 'submit_unknown', 'running', 'submitting')
+WHERE a.user_id = $1 AND (a.state IN ('needs_input', 'parked', 'failed', 'submit_unknown', 'running', 'submitting', 'offer')
+  OR a.state = 'interview' AND NOT EXISTS (SELECT FROM application_notes n WHERE n.application_id = a.id AND n.interview_at IS NOT NULL))
 `
 
 type NavRowsRow struct {
@@ -337,8 +358,8 @@ func (q *Queries) SaveHomeRunnerToken(ctx context.Context, arg SaveHomeRunnerTok
 
 const saveSettings = `-- name: SaveSettings :exec
 INSERT INTO autonomy_settings (user_id, level, min_score, daily_limit, runner_choice, easy_apply_enabled,
-  easy_apply_terms_accepted_at, mandate_at, paused_at, assist_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+  easy_apply_terms_accepted_at, mandate_at, paused_at, paused_until, assist_at, accounts, updated_at, first_look)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (user_id) DO UPDATE SET
   level = EXCLUDED.level,
   min_score = EXCLUDED.min_score,
@@ -348,7 +369,10 @@ ON CONFLICT (user_id) DO UPDATE SET
   easy_apply_terms_accepted_at = EXCLUDED.easy_apply_terms_accepted_at,
   mandate_at = EXCLUDED.mandate_at,
   paused_at = EXCLUDED.paused_at,
+  paused_until = EXCLUDED.paused_until,
   assist_at = EXCLUDED.assist_at,
+  accounts = EXCLUDED.accounts,
+  first_look = EXCLUDED.first_look,
   updated_at = EXCLUDED.updated_at
 `
 
@@ -362,8 +386,11 @@ type SaveSettingsParams struct {
 	EasyApplyTermsAcceptedAt *time.Time
 	MandateAt                *time.Time
 	PausedAt                 *time.Time
+	PausedUntil              *time.Time
 	AssistAt                 *time.Time
+	Accounts                 bool
 	UpdatedAt                time.Time
+	FirstLook                int16
 }
 
 func (q *Queries) SaveSettings(ctx context.Context, arg SaveSettingsParams) error {
@@ -377,10 +404,33 @@ func (q *Queries) SaveSettings(ctx context.Context, arg SaveSettingsParams) erro
 		arg.EasyApplyTermsAcceptedAt,
 		arg.MandateAt,
 		arg.PausedAt,
+		arg.PausedUntil,
 		arg.AssistAt,
+		arg.Accounts,
 		arg.UpdatedAt,
+		arg.FirstLook,
 	)
 	return err
+}
+
+const sentSince = `-- name: SentSince :one
+SELECT count(*) FROM submit_attempts WHERE user_id = $1 AND started_at >= $2
+  AND (outcome = 'submitted' OR (outcome IS NULL AND started_at > $3))
+`
+
+type SentSinceParams struct {
+	UserID   uuid.UUID
+	Since    time.Time
+	UnderWay time.Time
+}
+
+// Applications that count against a plan: the form took them. One on its way counts for the hour it may take, so that
+// a plan cannot be overdrawn; one that failed, is unclear or was undone never counts.
+func (q *Queries) SentSince(ctx context.Context, arg SentSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, sentSince, arg.UserID, arg.Since, arg.UnderWay)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const setRunAdapter = `-- name: SetRunAdapter :exec

@@ -1,0 +1,10 @@
+{"language": "de", "kind": "several roles below one company with a date of its own",
+ "first_name": "Sebastian", "last_name": "Kühn", "email": "s.kuehn@example.org", "phone": "+49 (0)521 5550199", "street": "Bahnhofstr. 3b", "postal_code": "33602", "city": "Bielefeld", "github": "https://github.com/skuehn-dev",
+ "current_title": "Teamleiter Softwareentwicklung",
+ "stations": [{"title": "Teamleiter Softwareentwicklung", "company": "Teutoburg Maschinenbau SE", "location": "Bielefeld", "start": "2020-01", "current": true, "bullets": ["Disziplinarische Führung von neun Personen", "Planung der Plattform für vernetzte Maschinen"]},
+  {"title": "Senior Softwareentwickler", "company": "Teutoburg Maschinenbau SE", "location": "Bielefeld", "start": "2017-04", "end": "2019-12", "bullets": ["Entwicklung von Diensten in Go und MQTT"]},
+  {"title": "Softwareentwickler", "company": "Teutoburg Maschinenbau SE", "location": "Bielefeld", "start": "2013-08", "end": "2017-03", "bullets": ["Bedienoberflächen in C# und WPF"]},
+  {"title": "Junior Softwareentwickler", "company": "Leineweber Software GmbH", "location": "Gütersloh", "start": "2010-09", "end": "2013-07", "bullets": ["Pflege einer Zeiterfassung in VB.NET"]}],
+ "education": [{"degree": "B.Sc.", "field": "Angewandte Informatik", "school": "Fachhochschule Ravensberg", "start": "2007-10", "end": "2010-08"}, {"degree": "Abitur", "school": "Ratsgymnasium Herford", "start": "", "end": "2006"}],
+ "skills": ["Go", "C#", "WPF", "MQTT", "Docker", "Azure DevOps", "VB.NET"], "optional_skills": ["Azure"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Englisch", "level": "C1"}], "certificates": []}

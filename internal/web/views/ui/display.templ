@@ -1,5 +1,29 @@
 package ui
 
+// HeadProps are what a page says first: one sentence, one line about it and, on a detail page, the way back.
+type HeadProps struct {
+	Title     string
+	Lead      string
+	Back      string // address of the list the page belongs to
+	BackLabel string
+}
+
+templ PageHead(p HeadProps) {
+	<header class="say">
+		if p.Back != "" {
+			<a href={ templ.URL(p.Back) } class="say-back">
+				@Icon("chevron-left")
+				<span>{ p.BackLabel }</span>
+			</a>
+		}
+		<h1>{ p.Title }</h1>
+		if p.Lead != "" {
+			<p>{ p.Lead }</p>
+		}
+		{ children... }
+	</header>
+}
+
 // Badge is a short label, e.g. a source or a count.
 templ Badge(text string, tone Tone) {
 	<span class={ "ui-badge", "ui-tone-" + string(tone.or(Neutral)) }>{ text }</span>
@@ -14,7 +38,7 @@ type StatusProps struct {
 
 templ StatusPill(p StatusProps) {
 	<span class={ "ui-pill", "ui-tone-" + string(p.Tone.or(Neutral)), templ.KV("ui-pill-live", p.Live) }>
-		<span class="ui-pill-dot" aria-hidden="true"></span>
+		<span class="ui-dot" aria-hidden="true"></span>
 		{ p.Label }
 	</span>
 }
@@ -26,17 +50,6 @@ type AlertProps struct {
 	Text  string
 }
 
-func alertIcon(t Tone) string {
-	switch t {
-	case Success:
-		return "check-circle"
-	case Warning, Danger:
-		return "alert"
-	default:
-		return "info"
-	}
-}
-
 func alertRole(t Tone) string {
 	if t == Danger {
 		return "alert"
@@ -46,25 +59,21 @@ func alertRole(t Tone) string {
 
 templ Alert(p AlertProps) {
 	<div class={ "ui-alert", "ui-tone-" + string(p.Tone.or(Info)) } role={ alertRole(p.Tone) }>
-		@Icon(alertIcon(p.Tone.or(Info)))
-		<div>
-			if p.Title != "" {
-				<p class="ui-alert-title">{ p.Title }</p>
-			}
-			if p.Text != "" {
-				<p>{ p.Text }</p>
-			}
-			{ children... }
-		</div>
+		if p.Title != "" {
+			<p class="ui-alert-title">{ p.Title }</p>
+		}
+		if p.Text != "" {
+			<p>{ p.Text }</p>
+		}
+		{ children... }
 	</div>
 }
 
-// Tab is one entry of a tab bar; tabs are links to server rendered views (?tab=).
+// Tab is one entry of a tab bar; tabs are links to server rendered views.
 type Tab struct {
 	Label  string
 	Href   string
 	Active bool
-	Count  int // shown when above zero
 }
 
 templ Tabs(label string, tabs []Tab) {
@@ -76,97 +85,47 @@ templ Tabs(label string, tabs []Tab) {
 				if t.Active {
 					aria-current="page"
 				}
-			>
-				{ t.Label }
-				if t.Count > 0 {
-					<span class="ui-count">{ itoa(t.Count) }</span>
-				}
-			</a>
+			>{ t.Label }</a>
 		}
 	</nav>
 }
 
-// EmptyProps describe what a list shows when it has nothing; the action comes as children.
+// EmptyProps describe what a list shows when it has nothing; the way on comes as children.
 type EmptyProps struct {
-	Icon  string
 	Title string
 	Text  string
 }
 
 templ EmptyState(p EmptyProps) {
 	<div class="ui-empty">
-		if p.Icon != "" {
-			<span class="ui-empty-icon">
-				@Icon(p.Icon)
-			</span>
-		}
 		<p class="ui-empty-title">{ p.Title }</p>
 		if p.Text != "" {
-			<p class="ui-empty-text">{ p.Text }</p>
+			<p>{ p.Text }</p>
 		}
 		{ children... }
 	</div>
 }
 
-// Skeleton stands in for content that is loading; Label is announced instead of the grey bars.
-templ Skeleton(label string, lines int) {
-	<div class="ui-skeleton" role="status">
-		<span class="ui-sr">{ label }</span>
-		for i := 0; i < max(lines, 1); i++ {
-			<span class="ui-skeleton-line" aria-hidden="true"></span>
-		}
-	</div>
+// PagerProps describe the way through a long list; empty links are left out.
+type PagerProps struct {
+	Label, Prev, Next, PrevHref, NextHref string
+	Attrs                                 templ.Attributes
 }
 
-// PageLink is one page of a pagination.
-type PageLink struct {
-	Label   string
-	Href    string
-	Current bool
-}
-
-// PaginationProps describe a pager; empty Prev or Next hides that link.
-type PaginationProps struct {
-	Label     string
-	PrevLabel string
-	NextLabel string
-	PrevHref  string
-	NextHref  string
-	Pages     []PageLink
-	Attrs     templ.Attributes // e.g. hx-boost target for the list region
-}
-
-templ Pagination(p PaginationProps) {
-	<nav class="ui-pager" aria-label={ p.Label } { p.Attrs... }>
-		if p.PrevHref != "" {
-			<a href={ templ.URL(p.PrevHref) } class="ui-btn ui-btn-ghost ui-btn-sm" rel="prev">
-				@Icon("chevron-left")
-				<span>{ p.PrevLabel }</span>
-			</a>
-		}
-		<ul>
-			for _, pg := range p.Pages {
-				<li>
-					if pg.Current {
-						<a href={ templ.URL(pg.Href) } class="ui-page" aria-current="page">{ pg.Label }</a>
-					} else if pg.Href == "" {
-						<span class="ui-page-gap">{ pg.Label }</span>
-					} else {
-						<a href={ templ.URL(pg.Href) } class="ui-page">{ pg.Label }</a>
-					}
-				</li>
+templ Pager(p PagerProps) {
+	if p.PrevHref != "" || p.NextHref != "" {
+		<nav class="ui-pager" aria-label={ p.Label } { p.Attrs... }>
+			if p.PrevHref != "" {
+				@Button(ButtonProps{Label: p.Prev, Href: p.PrevHref, Size: "sm", Attrs: templ.Attributes{"rel": "prev"}})
 			}
-		</ul>
-		if p.NextHref != "" {
-			<a href={ templ.URL(p.NextHref) } class="ui-btn ui-btn-ghost ui-btn-sm" rel="next">
-				<span>{ p.NextLabel }</span>
-				@Icon("chevron-right")
-			</a>
-		}
-	</nav>
+			if p.NextHref != "" {
+				@Button(ButtonProps{Label: p.Next, Href: p.NextHref, Size: "sm", Attrs: templ.Attributes{"rel": "next"}})
+			}
+		</nav>
+	}
 }
 
-// Avatar shows the initials of a name; the name itself is next to it or in the label of the control around it.
+// Avatar shows the initials of a name; the name itself is next to it.
 templ Avatar(name string) {
 	<span class={ "ui-avatar", avatarHue(name) } aria-hidden="true">{ Initials(name) }</span>
 }
@@ -178,11 +137,10 @@ type ProgressProps struct {
 	Value     int
 	Max       int
 	ValueText string
-	Tone      Tone
 }
 
 templ ProgressBar(p ProgressProps) {
-	<div class={ "ui-progress", "ui-tone-" + string(p.Tone.or(Accent)) }>
+	<div class="ui-progress">
 		<div class="ui-progress-head">
 			<label for={ p.ID }>{ p.Label }</label>
 			if p.ValueText != "" {
@@ -200,7 +158,7 @@ templ ProgressBar(p ProgressProps) {
 	</div>
 }
 
-// BrandMark is the getafjob mark (ADR 0035): an arrow leaving a rounded square, in the action colour.
+// BrandMark is the getafjob mark: an arrow that goes forward, in the action colour.
 templ BrandMark() {
-	<svg class="brand-mark" viewBox="0 0 22 22" aria-hidden="true" focusable="false"><rect x="1" y="1" width="20" height="20" rx="5" fill="currentColor"></rect><path class="brand-arrow" d="M7.5 14.5 14.5 7.5M9 7.5h5.5V13" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+	<svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="12" fill="currentColor"></circle><path class="brand-arrow" d="M9 6.8v10.4L17.4 12z" stroke-width="1.4" stroke-linejoin="round"></path></svg>
 }

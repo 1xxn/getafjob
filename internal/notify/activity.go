@@ -11,19 +11,19 @@ import (
 var ActivityStates = []string{"needs_input", "submitted", "confirmed", "interview", "offer", "rejected", "parked",
 	"failed", "submit_unknown"}
 
-// ActivityKind tells a state change from a status suggestion read from the mailbox.
+// ActivityKind tells a state change from a mail of a company.
 type ActivityKind string
 
 const (
-	KindState      ActivityKind = "state"
-	KindSuggestion ActivityKind = "suggestion"
+	KindState ActivityKind = "state"
+	KindMail  ActivityKind = "mail"
 )
 
 // ActivityItem is one entry of the feed.
 type ActivityItem struct {
 	ID            string // unique within its kind
 	Kind          ActivityKind
-	State         string // the new state, or the suggested one
+	State         string // the new state, or what the mail is
 	ApplicationID uuid.UUID
 	Title         string
 	Company       string

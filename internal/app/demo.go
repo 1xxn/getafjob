@@ -60,7 +60,7 @@ func adminDemo(ctx context.Context, args []string, env Env) int {
 		_, _ = fmt.Fprintf(env.Stderr, "configuration error:\n%v\n", err)
 		return ExitUsage
 	}
-	if !*force && !localURL(cfg.PublicURL) {
+	if !*force && !cfg.Local() {
 		_, _ = fmt.Fprintln(env.Stderr, "refusing demo data: GETAFJOB_PUBLIC_URL is not local (use -force for a test system)")
 		return ExitUsage
 	}
@@ -110,16 +110,6 @@ func validLevel(l string) bool {
 		return true
 	}
 	return false
-}
-
-// localURL reports a development address: localhost, loopback, *.localhost or *.test.
-func localURL(u *url.URL) bool {
-	if u == nil {
-		return false
-	}
-	h := u.Hostname()
-	return h == "localhost" || h == "127.0.0.1" || h == "::1" || strings.HasSuffix(h, ".localhost") ||
-		strings.HasSuffix(h, ".test")
 }
 
 // seedDemo creates the demo users (or reuses them), saves their profiles, upserts the postings and matches them.

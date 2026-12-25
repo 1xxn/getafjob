@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -320,9 +319,9 @@ func (r *Runs) Submitted(ctx context.Context, ref RunRef, confirmed bool, effect
 	return r.store.FinishRun(ctx, ref, "submitted", r.apps.now())
 }
 
-// IsWaitingForUserPark reports whether a park reason merely frees the browser while waiting for user approval or answers.
+// IsWaitingForUserPark reports whether a park reason merely frees the browser while the user has something to do.
 func IsWaitingForUserPark(reason string) bool {
-	return reason == "waiting for your approval" || strings.HasPrefix(reason, "waiting for your answers")
+	return StopOf(reason).NeedsYou()
 }
 
 // Park stops the run for a human look.

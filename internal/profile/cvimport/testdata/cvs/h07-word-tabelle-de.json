@@ -1,0 +1,16 @@
+{"held_out": true, "language": "de", "kind": "Word with tables",
+ "first_name": "Katharina", "last_name": "von der Heide", "email": "k.vonderheide@example.org", "phone": "0176 04069055",
+ "street": "Wachmannstraße 201", "postal_code": "28209", "city": "Bremen",
+ "current_title": "Product Ownerin",
+ "stations": [
+  {"title": "Product Ownerin", "company": "Hansekontor Logistik SE", "location": "Bremen", "start": "2020-01", "current": true,
+   "bullets": ["Verantwortung für das Kundenportal mit 80.000 Nutzern", "Priorisierung des Backlogs für zwei Scrum-Teams", "Einführung von Nutzerinterviews alle zwei Wochen"]},
+  {"title": "Projektmanagerin E-Commerce", "company": "Weserblick Versandhandel GmbH & Co. KG", "location": "Bremen", "start": "2016-05", "end": "2019-12",
+   "bullets": ["Einführung von Shopware in vier Ländern", "Budgetverantwortung bis 1,5 Mio. Euro"]},
+  {"title": "Junior Projektmanagerin", "company": "Agentur Leuchtfeuer", "location": "Oldenburg", "start": "2013-10", "end": "2016-04",
+   "bullets": ["Planung und Abnahme von Webprojekten"]}],
+ "optional_stations": ["Elternzeit"],
+ "education": [{"degree": "Diplom-Kauffrau (FH)", "school": "Hochschule Weserbergland", "start": "2007-10", "end": "2012-09", "grade": "1,9"}],
+ "skills": ["Scrum", "Kanban", "User Story Mapping", "Jira", "Confluence", "Miro", "Shopware"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Englisch", "level": "C1"}, {"name": "Niederländisch", "level": "B1"}],
+ "certificates": ["Professional Scrum Product Owner I", "ITIL 4 Foundation"]}

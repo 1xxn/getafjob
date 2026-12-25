@@ -58,8 +58,20 @@
     }
     return false;
   };
-  const COOKIE_RX = /cookie|consent|gdpr|dsgvo|onetrust|usercentrics|didomi|cookiebot|sp_message|truste|borlabs|klaro|iubenda|cmp-|cmp_|\bcmp\b|cc-banner|cookiefirst|axeptio/i;
+  // The form of an application asks who somebody is or takes a file; nothing in it belongs to a cookie banner, whatever
+  // its classes are called.
+  const personForms = new Map();
+  const inPersonForm = (el) => {
+    const f = el.form || (el.closest && el.closest("form"));
+    if (!f) return false;
+    if (!personForms.has(f)) {
+      personForms.set(f, !!f.querySelector('input[type="file"], input[type="email"], input[type="password"], input[type="tel"], textarea') || f.querySelectorAll('input[type="text"], input:not([type])').length > 2);
+    }
+    return personForms.get(f);
+  };
+  const COOKIE_RX = /cookie|consent|gdpr|dsgvo|onetrust|usercentrics|didomi|cookiebot|sp_message|truste|borlabs|klaro|iubenda|cmpbox|cmpwrapper|cmplz|cc-banner|cc-window|cookiefirst|axeptio|\bccm-/i;
   const inCookieBanner = (el) => {
+    if (inPersonForm(el)) return false;
     for (let e = el, i = 0; e && e.nodeType === 1 && i < 15; i++, e = e.parentElement || (e.getRootNode && e.getRootNode().host)) {
       const sig = `${e.tagName || ""} ${e.id || ""} ${typeof e.className === "string" ? e.className : ""} ${e.getAttribute("aria-label") || ""} ${e.getAttribute("data-testid") || ""}`;
       if (COOKIE_RX.test(sig)) return true;
@@ -299,8 +311,8 @@
   };
 
   // Upload fields are often just "Attach"/"Upload"; what they are for (CV, cover letter) is in the surroundings.
-  const GENERIC_UPLOAD_RX = /^(\+\s*)?(attach( a)?( file)?|upload( a)?( file)?|datei (auswählen|hochladen|anhängen)|choose file|browse|durchsuchen|hochladen|auswählen|select (a )?file|drop (your )?files? here|dateien? hierher ziehen|anhängen)$/i;
-  const UPLOAD_NOISE_RX = /(attach resume\/cv|(?<!\p{L})(attach|choose file|browse|dropbox|google drive|onedrive|enter manually|manuell eingeben|anhängen|durchsuchen|datei (auswählen|hinzufügen)|(or )?drag and drop( it| files?)? here|drop your files? or upload,?|datei(en)? ablegen oder hochladen,?|svgs not supported by this browser\.?)(?!\p{L}))|accepted file types?:.*$|akzeptierte dateitypen:.*$/giu;
+  const GENERIC_UPLOAD_RX = /^(\+\s*)?(uploaded?_?files?|file upload button|(hier klicken|klicken oder|dateien? (hier )?|drücken sie die eingabetaste|dokumente? reinziehen).*|drop files.*|attach( a)?( file)?|upload( a)?( file)?|datei (auswählen|hochladen|anhängen)|choose file|browse|durchsuchen|hochladen|auswählen|select (a )?file|drop (your )?files? here|dateien? hierher ziehen|anhängen)$/i;
+  const UPLOAD_NOISE_RX = /(attach resume\/cv|(?<!\p{L})(attach|choose file|browse|dropbox|google drive|onedrive|enter manually|manuell eingeben|anhängen|durchsuchen|datei (auswählen|hinzufügen)|(or )?drag and drop( it| files?)? here|drop your files? or upload,?|datei(en)? ablegen oder hochladen,?|(klicken )?oder (dateien? )?hier(her)? (ablegen|hin ?ziehen|ziehen)|hier klicken, leertaste drücken oder (eine datei|dateien) hier hin ziehen, um sie hochzuladen\.?|drücken sie die eingabetaste, um das dokument hochzuladen|svgs not supported by this browser\.?)(?!\p{L}))|accepted file types?:.*$|akzeptierte dateitypen:.*$|(?<!\p{L})(\.?(pdf|docx?|rtf|odt|txt|png|jpe?g|bmp|xlsx?|html?|zip)[,\s]*){2,}(\|?\s*max\.?\s*[\d.,]+ ?mb)?|(maximal|maximum|max\.?)\s*[\d.,]+ ?mb\b[^|]*/giu;
   const fileLabel = (label) => {
     const parts = [];
     for (const p of label.split(" | ")) {
@@ -314,10 +326,10 @@
     for (let hops = 0; c && hops < 6; hops++, c = c.parentElement) {
       const t = textOf(c);
       if (t.length > 300) break;
-      const core = clean(t.replace(/attach|dropbox|google drive|enter manually|manuell eingeben|upload|hochladen|datei|choose file|browse|durchsuchen|accepted file types?:?[^.]*\.?|max(imum)?\.? (file )?size[^.]*\.?|\+/gi, " "));
+      const core = clean(t.replace(UPLOAD_NOISE_RX, " ").replace(/attach|dropbox|google drive|enter manually|manuell eingeben|upload|hochladen|datei|choose file|browse|durchsuchen|accepted file types?:?[^.]*\.?|max(imum)?\.? (file )?size[^.]*\.?|\+/gi, " "));
       if (core.length >= 4) return t.slice(0, 200);
     }
-    return "";
+    return sectionOf(el);
   };
 
   // The question of a group of choices: the legend or label of the group, else the text around it.
@@ -383,13 +395,37 @@
     return "";
   };
 
-  const PLACEHOLDER_RX = /^(|-+|select.*|choose.*|please select.*|bitte (wählen|auswählen).*|auswählen.*|wählen.*|keine auswahl|\.\.\.)$/i;
+  const PLACEHOLDER_RX = /^(|-+|select.*|choose.*|please select.*|bitte (wählen|auswählen).*|auswählen.*|wählen.*|.{0,40}\s(auswählen|wählen)\s*(\.\.\.|…)?|keine auswahl|no selection|nothing selected|nichts ausgewählt|\.\.\.)$/i;
   // Inside a CAPTCHA widget. The send button or the form itself may carry the site key of an invisible check; they are
   // none.
   const inCaptcha = (el) => {
     const box = el.closest && el.closest(".g-recaptcha, .h-captcha, .cf-turnstile, .frc-captcha, [data-sitekey]");
     return !!box && !/^(BUTTON|INPUT|FORM|BODY)$/.test(box.tagName);
   };
+  // Many forms hide a real select and draw a list of their own beside it (chosen, select2, jQuery UI, Radix). Both are
+  // one field: the hidden select holds the value and its choices, the drawn list the name and what it shows.
+  const WIDGET_RX = /chosen|select2|selectize|ts-wrapper|nice-select|bootstrap-select|selectmenu|selectpicker|choices|selectric|custom-select/i;
+  const drawnFor = new Map(); // hidden select -> its drawn list
+  for (const el of all) {
+    if (el.tagName !== "SELECT" || visible(el) && getComputedStyle(el).opacity !== "0") continue;
+    const isList = (w) => {
+      if (!w || w.tagName === "SELECT" || !visible(w)) return false;
+      if (w.tagName === "LABEL" || w.querySelector("select")) return false;
+      return w.matches('[role="combobox"], [aria-haspopup="listbox"]') || !!w.querySelector('[role="combobox"], [aria-haspopup="listbox"]') ||
+        WIDGET_RX.test(typeof w.className === "string" ? w.className : "");
+    };
+    const w = [el.nextElementSibling, el.previousElementSibling, el.id && lookup(el.getRootNode(), `${el.id}_chosen`), el.id && lookup(el.getRootNode(), `${el.id}-button`)].find(isList);
+    if (w) drawnFor.set(el, w);
+  }
+  const drawn = Array.from(drawnFor.values());
+  const inDrawn = (el) => drawn.some((w) => w === el || w.contains(el));
+  // A drawn checkbox or radio (Radix and others) keeps a hidden native one beside it for the browser.
+  const isShadowInput = (el) => {
+    if (el.getAttribute("aria-hidden") !== "true" || el.tabIndex >= 0) return false;
+    const role = `[role="${el.type}"]`;
+    return !!(el.previousElementSibling && el.previousElementSibling.matches(role) || el.nextElementSibling && el.nextElementSibling.matches(role));
+  };
+
   const fields = [];
   const seenGroups = new Set();
   const TEXT_TYPES = new Set(["", "text", "email", "tel", "url", "number", "search", "date", "month", "week", "time", "datetime-local"]);
@@ -415,9 +451,10 @@
   };
 
   for (const el of all) {
-    if (inCaptcha(el)) continue;
+    if (inCaptcha(el) || inDrawn(el)) continue;
     const t = el.tagName;
     if (el.disabled) continue;
+    if ((t === "INPUT" || t === "SELECT") && inCookieBanner(el)) continue; // the purposes of a cookie banner
     if (t === "INPUT") {
       const type = (el.getAttribute("type") || "").toLowerCase();
       if (["hidden", "submit", "button", "image", "reset"].includes(type)) continue;
@@ -434,7 +471,7 @@
         continue;
       }
       if (type === "radio" || type === "checkbox") {
-        if (!shown(el)) continue;
+        if (!shown(el) || isShadowInput(el)) continue;
         const name = el.name;
         const root = el.getRootNode();
         let members = name && root.querySelectorAll
@@ -490,10 +527,25 @@
       if (!visible(el) || ariaHidden(el) || shimInput(el)) continue;
       textField(el, { kind: "textarea", value: el.value || "", max_length: el.maxLength > 0 ? el.maxLength : 0 });
     } else if (t === "SELECT") {
-      if (!visible(el) && !(el.parentElement && visible(el.parentElement))) continue;
+      const list = drawnFor.get(el);
+      if (!list && !visible(el) && !(el.parentElement && visible(el.parentElement))) continue;
       const options = Array.from(el.options).slice(0, 250).map((o) => ({ label: clean(o.text), value: o.value })).filter((o) => o.value !== "" || !PLACEHOLDER_RX.test(o.label) && !/(\.\.\.|…)$/.test(o.label));
       const chosen = Array.from(el.selectedOptions).filter((o) => o.value !== "" && !PLACEHOLDER_RX.test(clean(o.text)));
-      textField(el, { kind: "select", multiple: !!el.multiple, options, value: chosen.map((o) => clean(o.text)).join("; ") });
+      const data = { kind: "select", multiple: !!el.multiple, options, value: chosen.map((o) => clean(o.text)).join("; ") };
+      if (list) {
+        const shows = list.matches('[role="combobox"]') ? list : list.querySelector('[role="combobox"]') || list;
+        const names = labelsOf(shows);
+        // Until it is set the drawn list says whether something is chosen: the select itself always has a first choice.
+        const text = textOf(shows);
+        if (!el.hasAttribute("data-gaj-set") && (shows.hasAttribute("data-placeholder") || PLACEHOLDER_RX.test(text))) data.value = "";
+        const box = boxOf([el, list], []);
+        if (!labelsOf(el).length && names.length) data.label = names.join(" | ").slice(0, 300);
+        else data.label = labelOf(el, box);
+        push(el, [el], box, { ...data, required: requiredOf(el, [el], box) || shows.getAttribute("aria-required") === "true" || names.length > 0 && labelEls(shows).some((l) => marks(textOf(l)).req || styledRequired(l)),
+          invalid: el.getAttribute("aria-invalid") === "true" || shows.getAttribute("aria-invalid") === "true" });
+        continue;
+      }
+      textField(el, data);
     } else if (el.isContentEditable && el.getAttribute("contenteditable") !== null && !(el.parentElement && el.parentElement.isContentEditable)) {
       if (visible(el)) textField(el, { kind: "richtext", value: textOf(el).slice(0, 500) });
     } else {
@@ -531,7 +583,7 @@
         const own = el.getAttribute("aria-label") || (el.getAttribute("aria-labelledby") ? labelsOf(el).join(" | ") : "") || textOf(el);
         const box = boxOf([el], []);
         push(el, [el], box, { kind: role === "radio" ? "aria_radio" : "aria_checkbox", label: unmark(own).slice(0, 300) || labelOf(el, box),
-          required: el.getAttribute("aria-required") === "true" || marks(own).req, value: checkedAria(el) ? "checked" : "" });
+          required: requiredOf(el, [el], box) || marks(own).req, value: checkedAria(el) ? "checked" : "" });
       } else if (role === "group" || role === "radiogroup") {
         const btns = Array.from(el.querySelectorAll("button[aria-pressed]")).filter(visible);
         if (btns.length < 2) continue;
@@ -544,24 +596,29 @@
   }
 
   // Buttons and links that drive the flow ("open external page" leads to the employer's form).
-  const ACTION_RX = /apply|bewerb|extern|stellenanzeige|original|unternehmens|submit|absenden|senden|send|weiter|next|continue|fortfahren|review|überprüf|ueberpruef|start|jetzt|interessiert|interested|upload|hochladen|lebenslauf|resume|cv|manuell|manually|accept|akzeptier|zustimm|agree|allow|ablehn|reject|decline|deny|notwendig|erforderlich|essenziell|necessary|essential|alle|cookie|ok\b|got it|verstanden|schließen|close|autofill|ausfüllen/i;
-  const AUTOFILL_RX = /(apply|bewerben) (with|via|mit|über) (linkedin|xing|indeed|google|seek|stepstone)|mit (linkedin|xing|indeed) bewerben|easy apply|auto-?fill|automatisch ausfüllen|(aus|mit) (dem |meinem )?lebenslauf (ausfüllen|befüllen|übernehmen|bewerben)|lebenslauf (importieren|hochladen und ausfüllen)|import (from )?(your )?(resume|cv)|(resume|cv) (import|parsing|autofill)|fill (out )?(the form )?(from|with) (your )?(resume|cv)|apply with (your )?(resume|cv)|mit lebenslauf bewerben|quick ?apply/i;
+  const ACTION_RX = /apply|bewerb|bewirb|formular|sollicit|postul|candidat|solicit|inscri|ansök|ansøg|søk|aplik|absend|abschick|einreich|schritt|konto|account|anmeld|registr|sign ?(in|up)|log ?in|extern|stellenanzeige|original|unternehmens|submit|absenden|senden|send|weiter|next|continue|fortfahren|review|überprüf|ueberpruef|start|jetzt|interessiert|interested|intéress|upload|hochladen|lebenslauf|resume|cv|manuell|manually|accept|akzeptier|zustimm|agree|allow|ablehn|reject|decline|deny|notwendig|erforderlich|essenziell|necessary|essential|alle|cookie|ok\b|got it|verstanden|schließen|close|autofill|ausfüllen/i;
+  const AUTOFILL_RX = /(apply|bewerben|bewirb dich|solliciteren|postuler|continue|weiter|fortfahren|sign ?(in|up)|log ?in|anmelden|einloggen|registrieren|start) (with|via|mit|met|avec|über|using) (linkedin|xing|indeed|google|seek|stepstone|facebook|apple|microsoft|github|whatsapp)|mit (linkedin|xing|indeed|google|whatsapp|facebook|.{2,40}profil) (bewerben|anmelden|fortfahren)|mit .{2,40}profil bewerben|easy apply|auto-?fill|automatisch ausfüllen|(aus|mit) (dem |meinem )?lebenslauf (ausfüllen|befüllen|übernehmen|bewerben)|lebenslauf (importieren|hochladen und ausfüllen)|import (from )?(your )?(resume|cv)|(resume|cv) (import|parsing|autofill)|fill (out )?(the form )?(from|with) (your )?(resume|cv)|apply with (your )?(resume|cv)|mit lebenslauf bewerben|quick ?apply/i;
   const found = [];
   for (const el of all) {
     if (inCaptcha(el)) continue;
     const t = el.tagName;
     const role = el.getAttribute && el.getAttribute("role");
     const isBtn = t === "BUTTON" || (t === "INPUT" && /^(submit|button)$/i.test(el.type)) || role === "button" || role === "tab" || role === "link" || t === "A";
-    if (!isBtn || !visible(el)) continue;
+    if (!isBtn || !visible(el) || inDrawn(el)) continue;
     if (el.getAttribute("aria-haspopup") === "listbox" && (role === "button" || t === "BUTTON")) continue; // a select
-    const text = clean(textOf(el) || el.value || el.getAttribute("aria-label") || el.title || "").slice(0, 120);
+    // A link to the form counts even when its text was left empty.
+    const toForm = t === "A" && /\/apply\/?([?#].*)?$/i.test(el.getAttribute("href") || "");
+    const text = clean(textOf(el) || el.value || el.getAttribute("aria-label") || el.title || (toForm ? "Apply" : "")).slice(0, 120);
     if (!text) continue;
     if (t === "A" && !ACTION_RX.test(text)) continue;
     const isNativePortalApply = (/(linkedin|indeed)\.[a-z.]+$/i.test(window.location.hostname)) && /(easy apply|einfach bewerben|indeed bewerbung|apply now|jetzt bewerben)/i.test(text);
     const isAutofill = !isNativePortalApply && AUTOFILL_RX.test(text);
     const COOKIE_TEXT_RX = /\b(all\s+cookies|alle\s+cookies|cookies?\s+(ablehnen|reject|decline|akzeptieren|accept)|cookie[-\s]?(einstellungen|settings|preferences)|nur\s+(notwendige|erforderliche|essenzielle)\s+cookies|only\s+(necessary|essential|required)\s+cookies)\b/i;
-    const btn = { id: tag(el), text, kind: t === "A" ? "link" : (el.type === "submit" || /submit/i.test(el.getAttribute("type") || "") ? "submit" : "button"),
-      href: t === "A" ? (el.href || "").slice(0, 300) : "", disabled: !!el.disabled || el.getAttribute("aria-disabled") === "true",
+    // A link that goes nowhere runs a script: it is a button.
+    const target = t === "A" ? (el.getAttribute("href") || "").trim() : "";
+    const link = t === "A" && target !== "" && !/^(#!?$|javascript:)/i.test(target);
+    const btn = { id: tag(el), text, kind: link ? "link" : (el.type === "submit" || /submit/i.test(el.getAttribute("type") || "") ? "submit" : "button"),
+      href: link ? (el.href || "").slice(0, 2000) : "", disabled: !!el.disabled || el.getAttribute("aria-disabled") === "true",
       form: formKey(el), section: sectionOf(el), autofill: isAutofill, cookie: inCookieBanner(el) || COOKIE_TEXT_RX.test(text),
       // toggle buttons (Ashby yes/no): pressed = chosen; another click would clear the choice
       pressed: el.getAttribute("aria-pressed") === "true" };

@@ -36,6 +36,11 @@ service RunnerService {
   rpc Submitted(SubmittedRequest) returns (SubmittedResponse) {}
   // Park stops the run for a human look.
   rpc Park(ParkRequest) returns (ParkResponse) {}
+  // SiteAccount returns the user's account with the site of a page, a new one if there is none yet. PermissionDenied:
+  // the user does not allow accounts, or the page does not belong to the job.
+  rpc SiteAccount(SiteAccountRequest) returns (SiteAccountResponse) {}
+  // ReportForm tells what a run saw of the application form, for everyone whose job it is.
+  rpc ReportForm(ReportFormRequest) returns (ReportFormResponse) {}
   // Handoff exchanges screencast frames and user input during a handoff (#31).
   rpc Handoff(HandoffRequest) returns (HandoffResponse) {}
 }
@@ -178,7 +183,7 @@ message CheckpointRequest {
 message CheckpointResponse {}
 
 message Question {
-  // field or captcha.
+  // field, captcha, security_code, confirm_link or session_expired.
   string kind = 1;
   string label = 2;
   // Unused since the AI module was removed (ADR 0027); kept for wire compatibility.
@@ -224,9 +229,14 @@ message BouncedResponse {}
 
 message AskRequest {
   repeated Question questions = 1;
+  // The page the run waits on.
+  string page = 2;
 }
 
-message AskResponse {}
+message AskResponse {
+  // Nobody is there to take a check for humans: the runner frees the browser at once.
+  bool away = 1;
+}
 
 message BeginSubmitRequest {}
 
@@ -249,6 +259,44 @@ message ParkRequest {
 
 message ParkResponse {}
 
+message SiteAccountRequest {
+  // The page that asks for the account.
+  string page = 1;
+  // The site took the account; without it the call asks for one.
+  bool works = 2;
+}
+
+message SiteAccountResponse {
+  string login = 1;
+  string password = 2;
+  // The site took the account before; else it has to be created there first.
+  bool known = 3;
+}
+
+// FormField is a field as the page shows it, never with a value.
+message FormField {
+  string kind = 1;
+  string label = 2;
+  repeated string options = 3;
+  bool required = 4;
+  string hint = 5;
+  string section = 6;
+  string name = 7;
+  string html_id = 8;
+  string input_type = 9;
+  bool multiple = 10;
+  int32 max_length = 11;
+}
+
+message ReportFormRequest {
+  // read, none, blocked (a check for humans) or account (needs an account).
+  string state = 1;
+  // All fields seen so far.
+  repeated FormField fields = 2;
+}
+
+message ReportFormResponse {}
+
 message HandoffRequest {
   // A JPEG frame of the active browser screencast.
   bytes frame = 1;
@@ -260,6 +308,8 @@ message HandoffRequest {
 
 message HandoffResponse {
   repeated HandoffEvent events = 1;
+  // The user has no page open and nothing else will answer: a run that keeps waiting holds a browser for nobody.
+  bool away = 2;
 }
 
 message HandoffEvent {
@@ -268,6 +318,8 @@ message HandoffEvent {
     InputKeyEvent key = 2;
     bool resume = 3;
     bool park = 4;
+    // The link the site mailed to prove the address; opened only on the site of the form.
+    string open_link = 6;
   }
   repeated Answer answers = 5;
 }

@@ -31,7 +31,7 @@ var nations = []nation{
 	{"NL", "netherlands|the netherlands|niederlande|nederland|holland", "dutch|niederlaendisch", "amsterdam|rotterdam|utrecht|the hague|den haag|eindhoven|hoofddorp|delft|groningen"},
 	{"BE", "belgium|belgien|belgie|belgique", "belgian|belgisch", "brussels|bruessel|ghent|gent|antwerp|antwerpen|leuven|diegem"},
 	{"LU", "luxembourg|luxemburg", "", ""},
-	{"ES", "spain|spanien|espana", "spanish|spanisch", "barcelona|madrid|valencia|malaga|sevilla|seville|bilbao"}, //nolint:misspell // German word
+	{"ES", "spain|spanien|espana", "spanish|spanisch", "barcelona|madrid|valencia|malaga|sevilla|seville|bilbao"},
 	{"PT", "portugal", "portuguese|portugiesisch", "lisbon|lisboa|lissabon|porto|braga"},
 	{"IT", "italy|italien|italia", "italian|italienisch", "milan|milano|mailand|rome|roma|turin|torino|bologna|pisa"},
 	{"IE", "ireland|irland|republic of ireland", "irish|irisch", "dublin|cork|galway|limerick|shannon"},

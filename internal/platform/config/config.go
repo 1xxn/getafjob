@@ -81,6 +81,11 @@ type Config struct {
 	SMTPURL Secret
 	// MailFrom is the sender address of all mail.
 	MailFrom string
+	// MailDomain is the domain of the users' application addresses (jobs.example.org); empty: no such addresses. MailHost
+	// is the name of the receiving server as in the MX record (default: the domain), MailAddr where the mail role listens.
+	// MailCertFile and MailCertPrivate are the PEM files (certificate and key) for STARTTLS, read again when they change.
+	MailDomain, MailHost, MailAddr string
+	MailCertFile, MailCertPrivate  string
 	// VAPIDKey is the P-256 private key for Web Push notifications (32 bytes, base64url).
 	VAPIDKey Secret
 	// VAPIDSubject is the contact address in VAPID tokens (mailto: or https://).
@@ -107,8 +112,6 @@ type Config struct {
 	// DevFixtureHost is the host:port of the development fixture site whose plain http origin may take form values;
 	// honored only when PublicURL is local.
 	DevFixtureHost string
-	// DevStyleGuide serves the design system style guide at /dev/styleguide (development builds).
-	DevStyleGuide bool
 
 	// TimeZone is the instance time zone for daily summaries and quiet hours. Default: Europe/Berlin.
 	TimeZone *time.Location
@@ -119,8 +122,22 @@ type Config struct {
 
 	// PerMonth is how many applications a user without a plan of their own may send in 30 days; 0: no limit.
 	PerMonth int
+	// Pace plans automatic applications over the day, the first ones of a user with an hour of notice; off: they start at
+	// once (tests, demos).
+	Pace bool
 	// SignUp says who may create an account: closed (by invitation), waitlist or open.
 	SignUp string
+	// StripeKey switches on plans and payment; empty: no plans, no limits, no prices. StripeWebhookSecret signs Stripe's
+	// calls to /billing/webhook, StripeTaxRate is the ID of an inclusive tax rate for the invoices (optional). StripeURL
+	// is Stripe's API; another address is a stand-in for development.
+	StripeKey, StripeWebhookSecret Secret
+	StripeTaxRate                  string
+	StripeURL                      *url.URL
+	// GoogleClientID and GoogleClientSecret switch on the sign-in with Google. GoogleIssuer is who signs its tokens;
+	// another address is a stand-in for development.
+	GoogleClientID     string
+	GoogleClientSecret Secret
+	GoogleIssuer       *url.URL
 	// Operator names who runs the instance, for the imprint, the privacy policy and the terms.
 	Operator Operator
 	// AnthropicKey switches on the language model for form questions nothing else answers; empty: off. AnswerModel and
@@ -149,6 +166,9 @@ type Operator struct {
 	Email   string
 	Phone   string
 	Details string // register, VAT ID and the like; lines separated by ;
+	// Processors are the companies that process data for the operator, such as hosting, mail and backups; lines
+	// separated by ;
+	Processors string
 }
 
 // Known reports whether the operator can be named on the legal pages.
@@ -219,6 +239,11 @@ var specs = []spec{
 	{"SHUTDOWN_TIMEOUT", "20s", setShutdownTimeout},
 	{"SMTP_URL", "", func(c *Config, v string) error { c.SMTPURL = Secret(v); return nil }},
 	{"MAIL_FROM", "getafjob@localhost", setMailFrom},
+	{"MAIL_DOMAIN", "", func(c *Config, v string) error { return setDomain(&c.MailDomain, v) }},
+	{"MAIL_HOST", "", func(c *Config, v string) error { return setDomain(&c.MailHost, v) }},
+	{"MAIL_ADDR", ":2525", func(c *Config, v string) error { return setAddr(&c.MailAddr, v) }},
+	{"MAIL_TLS_CERT", "", func(c *Config, v string) error { c.MailCertFile = strings.TrimSpace(v); return nil }},
+	{"MAIL_TLS_KEY", "", func(c *Config, v string) error { c.MailCertPrivate = strings.TrimSpace(v); return nil }},
 	{"VAPID_KEY", "", func(c *Config, v string) error { return setKey(&c.VAPIDKey, v) }},
 	{"VAPID_SUBJECT", "", setVAPIDSubject},
 	{"CRAWL_INTERVAL", "6h", setCrawlInterval},
@@ -231,8 +256,8 @@ var specs = []spec{
 	{"NTFY_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.NtfyEnabled, v) }},
 	{"MAILBOX_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.MailboxEnabled, v) }},
 	{"DEV_FIXTURE_HOST", "", func(c *Config, v string) error { c.DevFixtureHost = strings.ToLower(strings.TrimSpace(v)); return nil }},
-	{"DEV_STYLEGUIDE", "false", func(c *Config, v string) error { return setBool(&c.DevStyleGuide, v) }},
 	{"TIMEZONE", "Europe/Berlin", setTimeZone},
+	{"PACE", "true", func(c *Config, v string) error { return setBool(&c.Pace, v) }},
 	{"APPLICATIONS_PER_MONTH", "0", func(c *Config, v string) error {
 		n, err := strconv.Atoi(strings.TrimSpace(v))
 		if err != nil || n < 0 || n > 100000 {
@@ -247,8 +272,16 @@ var specs = []spec{
 	{"OPERATOR_EMAIL", "", func(c *Config, v string) error { c.Operator.Email = strings.TrimSpace(v); return nil }},
 	{"OPERATOR_PHONE", "", func(c *Config, v string) error { c.Operator.Phone = strings.TrimSpace(v); return nil }},
 	{"OPERATOR_DETAILS", "", func(c *Config, v string) error { c.Operator.Details = strings.TrimSpace(v); return nil }},
+	{"OPERATOR_PROCESSORS", "", func(c *Config, v string) error { c.Operator.Processors = strings.TrimSpace(v); return nil }},
+	{"STRIPE_KEY", "", func(c *Config, v string) error { return setToken(&c.StripeKey, v) }},
+	{"STRIPE_WEBHOOK_SECRET", "", func(c *Config, v string) error { return setToken(&c.StripeWebhookSecret, v) }},
+	{"STRIPE_TAX_RATE", "", func(c *Config, v string) error { c.StripeTaxRate = strings.TrimSpace(v); return nil }},
+	{"STRIPE_URL", "https://api.stripe.com", func(c *Config, v string) error { return setService(&c.StripeURL, v) }},
+	{"GOOGLE_CLIENT_ID", "", func(c *Config, v string) error { c.GoogleClientID = strings.TrimSpace(v); return nil }},
+	{"GOOGLE_CLIENT_SECRET", "", func(c *Config, v string) error { return setToken(&c.GoogleClientSecret, v) }},
+	{"GOOGLE_ISSUER", "https://accounts.google.com", func(c *Config, v string) error { return setService(&c.GoogleIssuer, v) }},
 	{"EMBED_MODEL", "/usr/share/getafjob/embed", func(c *Config, v string) error { c.EmbedModel = strings.TrimSpace(v); return nil }},
-	{"ANTHROPIC_API_KEY", "", setAnthropicKey},
+	{"ANTHROPIC_API_KEY", "", func(c *Config, v string) error { return setToken(&c.AnthropicKey, v) }},
 	{"ANSWER_MODEL", "claude-opus-5-6", setAnswerModel},
 	{"ANSWER_EFFORT", "medium", setAnswerEffort},
 	{"ANSWER_FALLBACKS", "true", func(c *Config, v string) error { return setBool(&c.AnswerFallbacks, v) }},
@@ -292,11 +325,38 @@ func Load(src Source) (Config, error) {
 		}
 		slices.Sort(c.Unknown)
 	}
+	if (c.MailCertFile == "") != (c.MailCertPrivate == "") {
+		errs = append(errs, fmt.Errorf("%sMAIL_TLS_CERT and %sMAIL_TLS_KEY belong together", Prefix, Prefix))
+	}
+	if c.MailHost == "" {
+		c.MailHost = c.MailDomain
+	}
 	if c.SignUp != SignUpClosed && c.SignUp != "" && !c.Operator.Known() {
 		// Strangers must be able to see whom they give their data to.
 		errs = append(errs, fmt.Errorf("%sSIGNUP: %s needs %sOPERATOR_NAME, %sOPERATOR_ADDRESS and %sOPERATOR_EMAIL", Prefix, c.SignUp, Prefix, Prefix, Prefix))
 	}
+	if c.StripeKey != "" && (c.StripeWebhookSecret == "" || c.SMTPURL == "" || !c.Operator.Known()) {
+		// A contract needs a named partner and a confirmation by mail, and without the webhook no plan would start or end.
+		errs = append(errs, fmt.Errorf("%sSTRIPE_KEY needs %sSTRIPE_WEBHOOK_SECRET, %sSMTP_URL, %sOPERATOR_NAME, %sOPERATOR_ADDRESS and %sOPERATOR_EMAIL", Prefix, Prefix, Prefix, Prefix, Prefix, Prefix))
+	}
+	if (c.GoogleClientID == "") != (c.GoogleClientSecret == "") {
+		errs = append(errs, fmt.Errorf("%sGOOGLE_CLIENT_ID and %sGOOGLE_CLIENT_SECRET belong together", Prefix, Prefix))
+	}
+	for name, u := range map[string]*url.URL{"STRIPE_URL": c.StripeURL, "GOOGLE_ISSUER": c.GoogleIssuer} {
+		if u != nil && u.Scheme != "https" && !c.Local() {
+			errs = append(errs, fmt.Errorf("%s%s: must be https", Prefix, name))
+		}
+	}
 	return c, errors.Join(errs...)
+}
+
+// Local reports whether the instance is only reachable on the operator's own computer (development).
+func (c Config) Local() bool {
+	if c.PublicURL == nil {
+		return false
+	}
+	h := c.PublicURL.Hostname()
+	return h == "localhost" || h == "127.0.0.1" || h == "::1" || strings.HasSuffix(h, ".localhost") || strings.HasSuffix(h, ".test")
 }
 
 func setSignUp(c *Config, v string) error {
@@ -354,13 +414,23 @@ func setRunnerSecret(c *Config, v string) error {
 	return nil
 }
 
-// setAnthropicKey takes an API key; a value with white space inside is no key but a mix-up of files.
-func setAnthropicKey(c *Config, v string) error {
+// setToken takes a key of another service; a value with white space inside is no key but a mix-up of files.
+func setToken(dst *Secret, v string) error {
 	v = strings.TrimSpace(v)
 	if strings.ContainsAny(v, " \t\r\n") {
-		return errors.New("must be one API key without white space")
+		return errors.New("must be one key without white space")
 	}
-	c.AnthropicKey = Secret(v)
+	*dst = Secret(v)
+	return nil
+}
+
+// setService takes the address of another service.
+func setService(dst **url.URL, v string) error {
+	u, err := url.Parse(strings.TrimSpace(v))
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("must be an http(s) URL without credentials or query")
+	}
+	*dst = u
 	return nil
 }
 
@@ -483,6 +553,18 @@ func setEgressProxy(c *Config, v string) error {
 	return nil
 }
 
+// domainName is a domain with at least two labels.
+var domainName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
+
+func setDomain(dst *string, v string) error {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v != "" && (len(v) > 190 || !domainName.MatchString(v)) {
+		return errors.New("must be a domain, e.g. jobs.example.org")
+	}
+	*dst = v
+	return nil
+}
+
 func setMailFrom(c *Config, v string) error {
 	if strings.ContainsAny(v, "\r\n <>") || !strings.Contains(v, "@") {
 		return errors.New("must be a plain e-mail address")
@@ -563,6 +645,8 @@ func (c Config) LogValue() slog.Value {
 		slog.Bool("vapid_configured", c.VAPIDKey != ""),
 		slog.Bool("master_key_set", c.MasterKey != ""),
 		slog.Bool("language_model", c.AnthropicKey != ""),
+		slog.Bool("billing", c.StripeKey != ""),
+		slog.Bool("google_sign_in", c.GoogleClientID != ""),
 		slog.Bool("old_master_key_set", c.MasterKeyOld != ""),
 		slog.String("blob_store", blobScheme(c.BlobURL)),
 		slog.Duration("shutdown_timeout", c.ShutdownTimeout),

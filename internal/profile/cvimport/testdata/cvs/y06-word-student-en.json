@@ -1,0 +1,7 @@
+{"held_out": true, "language": "en", "kind": "Word with tabs, student with an expected degree, education first",
+ "first_name": "Priya", "last_name": "Raman", "email": "priya.raman@example.com", "phone": "07700 900 446", "city": "Edinburgh", "country": "UK", "linkedin": "https://linkedin.com/in/priyaraman-cs", "current_title": "Teaching Assistant, Programming 1",
+ "stations": [
+  {"title": "Software Engineering Intern", "company": "Tartan Fintech", "location": "Edinburgh, UK", "start": "2025-06", "end": "2025-09", "bullets": ["Added a reconciliation view in React and Kotlin", "Wrote integration tests that found two race conditions"]},
+  {"title": "Teaching Assistant, Programming 1", "company": "Lothian University", "location": "Edinburgh, UK", "start": "2024-09", "current": true, "bullets": ["Run weekly labs in Java for 25 students"]}],
+ "education": [{"degree": "BSc (Hons)", "field": "Computer Science", "school": "Lothian University", "start": "2023-09", "end": "2027-06", "current": true}, {"degree": "A-levels", "field": "Maths (A*), Physics (A), Computing (A)", "school": "Firth Academy", "start": "2021", "end": "2023"}],
+ "skills": ["Java", "Kotlin", "Python", "SQL", "React", "Flutter", "Git", "Linux"], "languages": [], "certificates": []}

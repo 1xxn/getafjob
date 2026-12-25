@@ -1,3 +1,129 @@
+// ts/push.ts
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    out[i] = raw.charCodeAt(i);
+  }
+  return out;
+}
+async function enablePush() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return false;
+  const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+  const keyRes = await fetch("/push/key");
+  if (!keyRes.ok) return false;
+  const { publicKey } = await keyRes.json();
+  if (!publicKey) return false;
+  const sub = await reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(publicKey)
+  });
+  const res = await fetch("/push/subscribe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(sub.toJSON())
+  });
+  return res.ok;
+}
+var PUSH_LATER = "push-later";
+function offerPush() {
+  const able = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const open = able && Notification.permission === "default" && localStorage.getItem(PUSH_LATER) === null;
+  document.documentElement.toggleAttribute("data-offer-push", open);
+}
+document.addEventListener("click", (e) => {
+  const at = e.target;
+  if (at.closest("[data-push-later]")) {
+    localStorage.setItem(PUSH_LATER, "1");
+    offerPush();
+    return;
+  }
+  const push = at.closest("[data-push]");
+  if (!push) return;
+  enablePush().then(
+    (on) => {
+      const label = push.querySelector("span");
+      if (on && label) label.textContent = push.dataset.done ?? "";
+    },
+    () => void 0
+    // denied or cut off: the button stays, the user can try again
+  );
+});
+document.addEventListener("htmx:after:settle", offerPush);
+offerPush();
+
+// ts/setup.ts
+var drop = () => document.querySelector("form[data-cv-form]");
+function mark(step, state) {
+  const li = document.querySelector(`[data-read="${step}"]`);
+  li?.classList.toggle("step-now", state === "now");
+  li?.classList.toggle("step-done", state === "done");
+}
+function send(form, file) {
+  const reading = document.querySelector("[data-reading]");
+  const percent = document.querySelector("[data-read-percent]");
+  const problem = document.querySelector("[data-read-error]");
+  const fail = (text) => {
+    form.hidden = false;
+    form.reset();
+    if (reading) reading.hidden = true;
+    if (problem) {
+      problem.textContent = text;
+      problem.hidden = false;
+    }
+  };
+  if (problem) problem.hidden = true;
+  if (reading) reading.hidden = false;
+  form.hidden = true;
+  mark("send", "now");
+  mark("read", "");
+  const body = new FormData();
+  body.append("file", file);
+  const req = new XMLHttpRequest();
+  req.open("POST", form.action);
+  req.setRequestHeader("Accept", "application/json");
+  req.responseType = "json";
+  req.upload.onprogress = (e) => {
+    if (e.lengthComputable && percent) percent.textContent = Math.round(e.loaded / e.total * 100) + " %";
+  };
+  req.upload.onload = () => {
+    if (percent) percent.textContent = "";
+    mark("send", "done");
+    mark("read", "now");
+  };
+  req.onload = () => {
+    const answer = req.response;
+    if (req.status === 200 && answer?.next) {
+      mark("read", "done");
+      mark("compare", "now");
+      location.assign(answer.next);
+      return;
+    }
+    fail(answer?.error ?? form.dataset.failed ?? "");
+  };
+  req.onerror = () => fail(form.dataset.failed ?? "");
+  req.send(body);
+}
+document.addEventListener("change", (e) => {
+  const input = e.target;
+  const form = drop();
+  const file = input.files?.[0];
+  if (!form || input.form !== form || !file) return;
+  send(form, file);
+});
+for (const type of ["dragover", "dragleave", "drop"]) {
+  document.addEventListener(type, (e) => {
+    const form = drop();
+    if (!form || form.hidden) return;
+    e.preventDefault();
+    form.querySelector("[data-drop]")?.classList.toggle("drop-over", type === "dragover");
+    const file = e.dataTransfer?.files[0];
+    if (type === "drop" && file) send(form, file);
+  });
+}
+
 // ts/shell.ts
 var html = document.documentElement;
 var lastMain = null;
@@ -62,32 +188,18 @@ function afterPage() {
   }
 }
 document.addEventListener("htmx:after:settle", afterPage);
-document.addEventListener(
-  "toggle",
-  (e) => {
-    const dialog = e.target;
-    if (!(dialog instanceof HTMLDialogElement) || !dialog.open || dialog.querySelector("[autofocus]")) return;
-    const field = dialog.querySelector(
-      '.ui-dialog-body :is(input:not([type="hidden"]), textarea, select):not(:disabled)'
-    );
-    field?.focus();
-  },
-  true
-);
-var countTimer = 0;
-async function refreshCounts() {
-  const res = await fetch("/shell/counts", { headers: { Accept: "application/json" } });
-  if (!res.ok) return;
-  const counts = await res.json();
-  for (const el of document.querySelectorAll("[data-count]")) {
-    const n = counts[el.dataset.count ?? ""] ?? 0;
-    el.textContent = String(n);
-    el.hidden = n === 0;
-  }
-}
-document.body.addEventListener("getafjob:app", () => {
-  window.clearTimeout(countTimer);
-  countTimer = window.setTimeout(() => refreshCounts().catch(() => void 0), 400);
+var editing = "";
+document.addEventListener("htmx:before:swap", () => {
+  editing = document.activeElement?.closest("li[id], section[id]")?.id ?? "";
+});
+document.addEventListener("htmx:after:settle", () => {
+  if (!editing) return;
+  const part = document.getElementById(editing);
+  editing = "";
+  if (!part || part.contains(document.activeElement)) return;
+  const form = part.querySelector("form");
+  const to = form?.querySelector('input:not([type="hidden"]):not([hidden]), select, textarea:not([hidden])') ?? part.querySelector("a, button");
+  to?.focus({ preventScroll: !form });
 });
 document.addEventListener("change", (e) => {
   var _a;
@@ -107,7 +219,7 @@ document.addEventListener("change", (e) => {
 document.addEventListener("click", (e) => {
   const btn = e.target.closest?.("[data-copy]");
   const field = btn && document.getElementById(btn.dataset.copy || "");
-  if (!(field instanceof HTMLInputElement)) return;
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
   const done = () => {
     const announcer = document.getElementById("route-announcer");
     const label = btn.querySelector("span");
@@ -215,24 +327,15 @@ document.addEventListener(
 document.addEventListener("htmx:before:request", (e) => {
   const el = e.detail?.ctx?.sourceElement;
   if (!el?.matches("[data-live]")) return;
-  const busy = el.contains(document.activeElement) && document.activeElement?.matches("input, textarea, select, canvas");
+  const at = document.activeElement;
+  const steering = at instanceof HTMLCanvasElement && at.closest("[data-live-view]")?.dataset.mode === "interactive";
+  const busy = el.contains(at) && (steering || at?.matches("input, textarea, select"));
   if (busy || el.querySelector("form[data-dirty], details[open]")) e.preventDefault();
 });
 document.addEventListener("input", (e) => {
   const form = e.target.closest?.("[data-live] form");
   if (form) form.dataset.dirty = "1";
 });
-var roomForPanel = matchMedia("(min-width: 68.76rem)");
-document.addEventListener("click", (e) => {
-  const link = e.target.closest?.("[data-panel-link]");
-  if (!link) return;
-  if (!roomForPanel.matches) {
-    e.stopImmediatePropagation();
-    return;
-  }
-  for (const a of document.querySelectorAll("[data-panel-link][aria-current]")) a.removeAttribute("aria-current");
-  link.setAttribute("aria-current", "true");
-}, true);
 document.addEventListener("click", (e) => {
   e.target.closest("[data-dismiss]")?.closest(".ui-toast")?.remove();
 });

@@ -5,11 +5,14 @@ package ats
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/net/publicsuffix"
 
 	"github.com/1xxn/getafjob/internal/runner/ats/greenhouse"
 	"github.com/1xxn/getafjob/internal/runner/browser"
@@ -17,7 +20,8 @@ import (
 	"github.com/1xxn/getafjob/internal/runner/executor"
 )
 
-// Adapter names: eight primary ATS adapters, four secondary adapters, and the generic fallback.
+// Adapter names: the primary systems, the secondary ones, those common in Germany, Austria and Switzerland, and the
+// generic fallback.
 const (
 	Greenhouse      = "greenhouse"
 	Lever           = "lever"
@@ -31,6 +35,15 @@ const (
 	Taleo           = "taleo"
 	SuccessFactors  = "successfactors"
 	Teamtailor      = "teamtailor"
+	Softgarden      = "softgarden"
+	Join            = "join"
+	Rexx            = "rexx"
+	DVinci          = "dvinci"
+	Onlyfy          = "onlyfy"
+	Umantis         = "umantis"
+	Concludis       = "concludis"
+	Coveto          = "coveto"
+	Heyrecruit      = "heyrecruit"
 	LinkedIn        = "linkedin"
 	Indeed          = "indeed"
 	Generic         = "generic"
@@ -39,7 +52,7 @@ const (
 // Adapter configures a run for one ATS on top of the shared engine, planner, and executor.
 type Adapter struct {
 	Name         string
-	Tier         int // 1: primary eight, 2: secondary four, 0: generic
+	Tier         int // 1: primary, 2: secondary, 3: portals, 0: generic
 	Hosts        []string
 	HostSuffixes []string
 	SlugHosts    func(slug string) []string
@@ -137,6 +150,16 @@ var adapters = []*Adapter{
 			return []string{slug + ".teamtailor.com"}
 		},
 	},
+	{Name: Softgarden, Tier: 2, HostSuffixes: []string{".softgarden.io", ".softgarden.de"}, SlugHosts: under(".softgarden.io", ".career.softgarden.de")},
+	{Name: Join, Tier: 2, Hosts: []string{"join.com"}, HostSuffixes: []string{".join.com"}},
+	{Name: Rexx, Tier: 2, HostSuffixes: []string{".rexx-systems.com"}, SlugHosts: under(".rexx-systems.com")},
+	{Name: DVinci, Tier: 2, HostSuffixes: []string{".dvinci-hr.com"}, SlugHosts: under(".dvinci-hr.com")},
+	{Name: Onlyfy, Tier: 2, HostSuffixes: []string{".onlyfy.jobs", ".prescreenapp.io", ".prescreen.io"}, SlugHosts: under(".onlyfy.jobs")},
+	// The form of umantis creates an account along with the application.
+	{Name: Umantis, Tier: 2, HostSuffixes: []string{".umantis.com"}, SlugHosts: under(".de.umantis.com")},
+	{Name: Concludis, Tier: 2, HostSuffixes: []string{".concludis.de", ".concludis.com"}, SlugHosts: under(".concludis.de")},
+	{Name: Coveto, Tier: 2, HostSuffixes: []string{".coveto.de"}, SlugHosts: under(".coveto.de")},
+	{Name: Heyrecruit, Tier: 2, HostSuffixes: []string{".heyrecruit.de"}, SlugHosts: under(".heyrecruit.de")},
 	{
 		Name:         LinkedIn,
 		KeepsDrafts:  true,
@@ -151,6 +174,17 @@ var adapters = []*Adapter{
 		Hosts:        []string{"www.indeed.com", "indeed.com", "de.indeed.com", "uk.indeed.com", "fr.indeed.com"},
 		HostSuffixes: []string{".indeed.com"},
 	},
+}
+
+// under names the hosts of a company at a system that gives every company a subdomain.
+func under(suffixes ...string) func(string) []string {
+	return func(slug string) []string {
+		out := make([]string, len(suffixes))
+		for i, s := range suffixes {
+			out[i] = slug + s
+		}
+		return out
+	}
 }
 
 var genericAdapter = &Adapter{Name: Generic, Tier: 0}
@@ -310,6 +344,49 @@ func IsKnownOrigin(rawOrigin string) bool {
 		return false
 	}
 	return For("", rawOrigin).Name != Generic
+}
+
+// AccountSite names the site an account on a page belongs to: the host, with the company where one host serves many
+// (SuccessFactors). Empty: the address has no host.
+func AccountSite(rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
+		return ""
+	}
+	site := strings.ToLower(u.Host)
+	if For("", rawURL).Name == SuccessFactors {
+		for _, k := range []string{"company", "career_company"} {
+			if c := cleanSlug(strings.ToLower(u.Query().Get(k))); c != "" {
+				return site + "/" + c
+			}
+		}
+	}
+	return site
+}
+
+// SameSite reports whether a link from a mail belongs to the site of a form: the same registered domain, or the same
+// application system (whose mails link to its own hosts). Only web addresses without a login in them count.
+func SameSite(link, page string) bool {
+	l, err := url.Parse(strings.TrimSpace(link))
+	if err != nil || l.User != nil || l.Hostname() == "" {
+		return false
+	}
+	p, err := url.Parse(page)
+	if err != nil || p.Hostname() == "" {
+		return false
+	}
+	if l.Host == p.Host && l.Scheme == p.Scheme {
+		return true
+	}
+	if l.Scheme != "https" || net.ParseIP(l.Hostname()) != nil {
+		return false
+	}
+	if a := For("", link); a.Name != Generic && !IsPortal(a.Name) && a.Name == For("", page).Name {
+		return true
+	}
+	ld, lerr := publicsuffix.EffectiveTLDPlusOne(strings.ToLower(l.Hostname()))
+	pd, perr := publicsuffix.EffectiveTLDPlusOne(strings.ToLower(p.Hostname()))
+	return lerr == nil && perr == nil && ld == pd
 }
 
 func cleanSlug(slug string) string {

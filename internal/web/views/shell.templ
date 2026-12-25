@@ -2,94 +2,114 @@ package views
 
 import "github.com/1xxn/getafjob/internal/web/views/ui"
 
-// The frame of signed-in pages: the five pages, what needs the user, and the user menu. Links and forms are boosted:
-// only the body is swapped, elements with hx-preserve survive navigation.
-templ shellNav(s Shell, counts *NavCounts) {
-	<ul class="shell-nav">
+// The frame of signed-in pages: three places, the running state with its pause, and a menu for the rest. Links and
+// forms are boosted: only the body is swapped, elements with hx-preserve survive navigation.
+templ shellNav(s Shell, n *NavState) {
+	<nav class="nav" aria-label={ T(ctx, "nav.main") }>
 		for _, it := range navItems {
-			<li>
-				<a
-					href={ templ.SafeURL(it.Href) }
-					class="nav-link"
-					title={ T(ctx, it.Key) }
-					if it.active(s.Path) {
-						aria-current="page"
-					}
-				>
-					@ui.Icon(it.Icon)
-					<span class="nav-label">{ T(ctx, it.Key) }</span>
-					if it.Href == "/" {
-						<span class="nav-count" data-count="needs_you" hidden?={ counts == nil || counts.NeedsYou == 0 }>
-							if counts != nil {
-								{ itoa(counts.NeedsYou) }
-							}
-						</span>
-					}
-				</a>
-			</li>
+			<a
+				href={ templ.SafeURL(it.Href) }
+				if it.active(s.Path) {
+					aria-current="page"
+				}
+			>
+				@ui.Icon(it.Icon)
+				<span>{ T(ctx, it.Key) }</span>
+				if it.Href == "/applications" {
+					@needsCount(n, false)
+				}
+			</a>
 		}
-	</ul>
+	</nav>
 }
 
-templ userMenu(s Shell) {
-	<div class="ui-menu">
-		<button type="button" class="nav-link shell-user" popovertarget="user-menu" aria-label={ T(ctx, "nav.user_menu") }>
-			@ui.Avatar(s.UserName)
-			<span class="nav-label shell-user-name">{ s.UserName }</span>
-		</button>
-		<div id="user-menu" popover class="ui-menu-list">
-			@ui.MenuItem(T(ctx, "nav.settings"), "/settings", "settings")
-			if s.Admin {
-				@ui.MenuItem(T(ctx, "nav.admin"), "/admin", "shield")
+// needsCount is the number of applications that wait for the user; oob replaces the one in the navigation.
+templ needsCount(n *NavState, oob bool) {
+	<span
+		id="needs-count"
+		class="nav-count"
+		hidden?={ n == nil || n.NeedsYou == 0 }
+		if oob {
+			{ HX(ctx, "hx-swap-oob", "true")... }
+		}
+	>
+		if n != nil && n.NeedsYou > 0 {
+			{ itoa(n.NeedsYou) }
+			<span class="ui-sr">{ T(ctx, "nav.needs_you") }</span>
+		}
+	</span>
+}
+
+// RunPill shows what the agent does and pauses it with one tap. It follows live changes.
+templ RunPill(n *NavState, back string) {
+	<div id="run" class="run" { HX(ctx, "hx-get", "/shell/state", "hx-trigger", "getafjob:app from:body delay:600ms", "hx-swap", "outerHTML transition:false")... }>
+		if n != nil {
+			if n.Run.Mode == "off" {
+				<a class="run-pill" data-mode="off" href="/settings#apply">
+					<span class="ui-dot" aria-hidden="true"></span>
+					<span>{ runLabel(ctx, n.Run, false) }</span>
+				</a>
+			} else {
+				<form method="post" action="/pause">
+					<input type="hidden" name="back" value={ back }/>
+					<button
+						type="submit"
+						class="run-pill"
+						data-mode={ n.Run.Mode }
+						if n.Run.Mode == "on" {
+							name="on"
+							value="1"
+							title={ T(ctx, "run.pause") }
+						} else {
+							name="on"
+							value="0"
+							title={ T(ctx, "run.resume") }
+						}
+					>
+						<span class="ui-dot" aria-hidden="true"></span>
+						<span class="run-long">{ runLabel(ctx, n.Run, false) }</span>
+						<span class="run-short" aria-hidden="true">{ runLabel(ctx, n.Run, true) }</span>
+						if n.Run.Mode == "on" {
+							@ui.Icon("pause")
+							<span class="ui-sr">{ T(ctx, "run.pause") }</span>
+						} else {
+							@ui.Icon("play")
+							<span class="ui-sr">{ T(ctx, "run.resume") }</span>
+						}
+					</button>
+				</form>
 			}
-			<hr/>
-			<form method="post" action="/settings/theme" { HX(ctx, "hx-boost", "false")... }>
-				<input type="hidden" name="back" value={ s.Back }/>
-				<p class="ui-menu-heading" id="menu-theme">{ T(ctx, "nav.theme") }</p>
-				<div role="group" aria-labelledby="menu-theme">
-					for _, t := range []string{"", "light", "dark"} {
-						<button type="submit" name="theme" value={ t } class="ui-menu-item" aria-pressed={ boolAttr(s.Theme == t) }>
-							@ui.Icon(themeIcon(t))
-							<span>{ T(ctx, themeLabel(t)) }</span>
-						</button>
-					}
-				</div>
-			</form>
-			<hr/>
-			<form method="post" action="/settings/language" { HX(ctx, "hx-boost", "false")... }>
-				<input type="hidden" name="back" value={ s.Back }/>
-				<p class="ui-menu-heading" id="menu-language">{ T(ctx, "nav.language") }</p>
-				<div role="group" aria-labelledby="menu-language">
-					for _, l := range []string{"en", "de"} {
-						<button type="submit" name="locale" value={ l } class="ui-menu-item" lang={ l } aria-pressed={ boolAttr(string(Locale(ctx)) == l) }>
-							@ui.Icon("globe")
-							<span>{ T(ctx, "locale."+l) }</span>
-						</button>
-					}
-				</div>
-			</form>
-			<hr/>
-			<form method="post" action="/logout">
-				<button type="submit" class="ui-menu-item">
-					@ui.Icon("logout")
-					<span>{ T(ctx, "nav.sign_out") }</span>
-				</button>
-			</form>
-		</div>
+		}
 	</div>
 }
 
+// ShellState refreshes the numbers of the frame.
+templ ShellState(n *NavState, back string) {
+	@RunPill(n, back)
+	@needsCount(n, true)
+}
+
+templ userMenu(s Shell) {
+	@ui.Menu(ui.MenuProps{ID: "user-menu", Label: T(ctx, "nav.menu"), Icon: "more"}) {
+		<p class="ui-menu-heading">{ s.UserName }</p>
+		@ui.MenuItem(T(ctx, "nav.report"), "/report")
+		@ui.MenuItem(T(ctx, "nav.settings"), "/settings")
+		if s.Admin {
+			@ui.MenuItem(T(ctx, "nav.admin"), "/admin")
+		}
+		<hr/>
+		<form method="post" action="/logout">
+			<button type="submit" class="ui-menu-item">{ T(ctx, "nav.sign_out") }</button>
+		</form>
+	}
+}
+
 templ confirmDialog() {
-	<dialog id="confirm-dialog" class="ui-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text" closedby="any">
-		<header class="ui-dialog-head">
-			<h2 id="confirm-title">{ T(ctx, "shell.confirm.title") }</h2>
-		</header>
-		<div class="ui-dialog-body">
-			<p id="confirm-text"></p>
-			<div class="ui-dialog-actions">
-				<button type="button" class="ui-btn ui-btn-secondary" { ui.CloseDialog("confirm-dialog")... }>{ T(ctx, "shell.confirm.cancel") }</button>
-				<button type="button" class="ui-btn ui-btn-danger" data-confirm-ok>{ T(ctx, "shell.confirm.ok") }</button>
-			</div>
+	<dialog id="confirm-dialog" class="ui-dialog" aria-labelledby="confirm-text" closedby="any">
+		<p id="confirm-text"></p>
+		<div class="actions">
+			<button type="button" class="ui-btn ui-btn-danger" data-confirm-ok>{ T(ctx, "shell.confirm.ok") }</button>
+			<button type="button" class="ui-btn ui-btn-secondary" autofocus { ui.CloseDialog("confirm-dialog")... }>{ T(ctx, "shell.confirm.cancel") }</button>
 		</div>
 	</dialog>
 }
@@ -108,53 +128,37 @@ templ maintenanceBanner() {
 	</div>
 }
 
-// shellPage wraps the content of a signed-in page; focus frames a task (the setup) without the navigation.
+// shellPage wraps the content of a signed-in page; focus frames a task (the setup, a round) without the navigation.
 templ shellPage(s Shell, p Page) {
 	<div class="shell-progress" aria-hidden="true"></div>
 	<a class="skip" href="#main">{ T(ctx, "nav.skip") }</a>
-	if p.Focus {
-		<header class="focus-top">
-			@brand()
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "setup.later"), Href: "/", Variant: "ghost", Size: "sm", Attrs: templ.Attributes{"data-setup-later": ""}})
+	if p.Focus != "" {
+		<header class="top top-focus">
+			<div class="top-in">
+				@brand()
+				<a class="top-out" href={ templ.URL(p.FocusHref) } data-focus-out>{ p.Focus }</a>
+			</div>
 		</header>
-		<main id="main" tabindex="-1">
-			{ children... }
-		</main>
 	} else {
-		{{ counts := (*NavCounts)(nil) }}
-		if s.Counts != nil {
-			{{ counts = s.Counts() }}
+		{{ n := (*NavState)(nil) }}
+		if s.Nav != nil {
+			{{ n = s.Nav() }}
 		}
-		<header class="shell-side">
-			@brand()
-			<nav aria-label={ T(ctx, "nav.main") }>
-				@shellNav(s, counts)
-			</nav>
-			<div class="shell-foot">
-				<a href="/applications?phase=working" class="nav-link shell-working">
-					@ui.Icon("live")
-					<span class="nav-label">{ T(ctx, "nav.working") }</span>
-					<span class="nav-count" data-count="running" hidden?={ counts == nil || counts.Running == 0 }>
-						if counts != nil {
-							{ itoa(counts.Running) }
-						}
-					</span>
-				</a>
-				@bellSlot()
+		<header class="top">
+			<div class="top-in">
+				@brand()
+				@shellNav(s, n)
+				@RunPill(n, s.Back)
 				@userMenu(s)
 			</div>
 		</header>
-		<div class="shell-content">
-			<main id="main" tabindex="-1">
-				<div class={ "page", templ.KV("page-form", p.Width == WidthForm) }>
-					if s.Maintenance {
-						@maintenanceBanner()
-					}
-					{ children... }
-				</div>
-			</main>
-		</div>
 	}
+	<main id="main" tabindex="-1" class={ "app", templ.KV("app-slim", p.Slim) }>
+		if s.Maintenance && p.Focus == "" {
+			@maintenanceBanner()
+		}
+		{ children... }
+	</main>
 	@confirmDialog()
 	@ui.ToastRegion() {
 		if s.Flash != "" {
@@ -165,7 +169,7 @@ templ shellPage(s Shell, p Page) {
 }
 
 templ brand() {
-	<a class="shell-brand" href="/">
+	<a class="brand" href="/">
 		@ui.BrandMark()
 		<span>getafjob</span>
 	</a>

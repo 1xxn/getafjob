@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
-# One Dockerfile, three images:
+# One Dockerfile, three images and one for development:
 #   app:    serve, worker, migrate, admin (distroless, non-root; with the embedding model for matching)
 #   runner: browser runner on headless-shell (Chromium with sandbox, non-root)
 #   egress: smokescreen egress proxy (blocks private networks and cloud metadata)
+#   partners: stand-ins for Stripe and Google in the development stack (deploy/compose.partners.yaml)
 
 FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS build
 ARG TARGETOS
@@ -57,6 +58,17 @@ USER 65532:65532
 EXPOSE 8080 8081
 ENTRYPOINT ["/usr/local/bin/getafjob"]
 CMD ["serve"]
+
+FROM build AS buildpartners
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w" -o /out/devpartners ./internal/devpartners
+
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329 AS partners
+COPY --from=buildpartners /out/devpartners /usr/local/bin/devpartners
+USER 65532:65532
+EXPOSE 8070 8071
+ENTRYPOINT ["/usr/local/bin/devpartners"]
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329 AS egress
 COPY --from=smokescreen /out/smokescreen /usr/local/bin/smokescreen

@@ -1,0 +1,17 @@
+{"held_out": true, "language": "en", "kind": "LaTeX, dates left",
+ "first_name": "Priya", "last_name": "Raghunathan", "email": "priya.raghunathan@example.com", "phone": "+41 44 555 01 77",
+ "city": "Zürich", "country": "Switzerland", "website": "https://priya-raghunathan.example.net",
+ "current_title": "Machine Learning Engineer",
+ "stations": [
+  {"title": "Machine Learning Engineer", "company": "Alpenglow Robotics", "location": "Zürich", "start": "2022-08", "current": true,
+   "bullets": ["Train and deploy vision models for picking robots with PyTorch and ONNX", "Cut inference latency from 80 to 22 milliseconds on edge devices", "Maintain the training pipeline on Kubernetes and Airflow"]},
+  {"title": "Software Engineer, Data Platform", "company": "Monsoon Analytics Pvt Ltd", "location": "Bengaluru, India", "start": "2020-02", "end": "2022-07",
+   "bullets": ["Wrote ingestion services in Scala and Python, different sources with one schema", "Operated Spark jobs that process two terabytes a day"]},
+  {"title": "Research Intern", "company": "Institute for Applied Vision", "location": "Chennai, India", "start": "2019-06", "end": "2019-08",
+   "bullets": ["Labelled and cleaned a data set of traffic signs"]}],
+ "education": [
+  {"degree": "M.Tech.", "field": "Computer Science", "school": "Coromandel Institute of Technology", "start": "2018", "end": "2020", "grade": "9.1/10"},
+  {"degree": "B.E.", "field": "Electronics Engineering", "school": "Coromandel Institute of Technology", "start": "2014", "end": "2018", "grade": "8.7/10"}],
+ "skills": ["Python", "Scala", "C++", "SQL", "PyTorch", "ONNX", "OpenCV", "Weights & Biases", "Kubernetes", "Airflow", "Spark", "Docker"], "optional_skills": ["Machine Learning"],
+ "languages": [{"name": "Tamil", "level": "native"}, {"name": "English", "level": "C1"}, {"name": "Hindi", "level": "B2"}, {"name": "German", "level": "A2"}],
+ "certificates": []}

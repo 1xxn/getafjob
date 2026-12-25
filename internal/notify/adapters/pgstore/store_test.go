@@ -64,12 +64,11 @@ func submitAttempt(t *testing.T, pool *pgxpool.Pool, userID, appID uuid.UUID, st
 	}
 }
 
-func suggestion(t *testing.T, pool *pgxpool.Pool, userID, appID uuid.UUID, cat string, createdAt time.Time) {
+func mail(t *testing.T, pool *pgxpool.Pool, userID, appID uuid.UUID, cat string, createdAt time.Time) {
 	t.Helper()
 	if err := db.InSystemTx(t.Context(), pool, func(tx pgx.Tx) error {
-		_, err := tx.Exec(t.Context(), `INSERT INTO tracking_suggestions
-			(id, user_id, application_id, message_uid, message_from, message_subject, message_date, category, suggested_state, status, created_at, updated_at)
-			VALUES ($1, $2, $3, 100, 'hr@example.org', 'Update', $4, $5, 'confirmed', 'pending', $4, $4)`,
+		_, err := tx.Exec(t.Context(), `INSERT INTO mail_messages (id, user_id, application_id, via, kind, unsure, sealed, is_read, at, created_at)
+			VALUES ($1, $2, $3, 'address', $5, true, '', true, $4, $4)`,
 			uuid.New(), userID, appID, createdAt, cat)
 		return err
 	}); err != nil {
@@ -154,7 +153,7 @@ func TestPgstoreNotify(t *testing.T) {
 	j1 := job(t, pool, "Acme Inc", "Go Developer")
 	app1 := application(t, pool, u1, j1, "needs_input")
 	submitAttempt(t, pool, u1, app1, now.Add(-2*time.Hour))
-	suggestion(t, pool, u1, app1, "invitation", now.Add(-1*time.Hour))
+	mail(t, pool, u1, app1, "invitation", now.Add(-1*time.Hour))
 
 	if err := db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO matches (user_id, job_id, score, decision, rules, computed_at) VALUES ($1, $2, 80, 'match', 0, now())`, u1, j1)
@@ -213,13 +212,13 @@ func TestPgstoreActivity(t *testing.T) {
 	event(t, pool, u, app, "needs_input", "needs_input", t0.Add(2*time.Minute)) // no change
 	event(t, pool, u, app, "submitting", "submitted", t0.Add(3*time.Minute))
 	event(t, pool, other, otherApp, "submitting", "submitted", t0.Add(4*time.Minute))
-	suggestion(t, pool, u, app, "confirmation", t0.Add(5*time.Minute))
+	mail(t, pool, u, app, "received", t0.Add(5*time.Minute))
 
 	items, err := st.Activity(ctx, u, t0.Add(time.Hour), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 3 || items[0].Kind != notify.KindSuggestion || items[1].State != "submitted" || items[2].State != "needs_input" ||
+	if len(items) != 3 || items[0].Kind != notify.KindMail || items[1].State != "submitted" || items[2].State != "needs_input" ||
 		items[1].Title != "Platform Engineer" || items[1].Company != "Muster GmbH" || items[1].ApplicationID != app {
 		t.Fatalf("items = %+v", items)
 	}

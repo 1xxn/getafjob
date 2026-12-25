@@ -37,6 +37,26 @@ type gateway struct {
 	asked   []*runnerv1.Question
 	shots   int
 	handoff func(*runnerv1.HandoffRequest) (*runnerv1.HandoffResponse, error)
+	away    bool // the answer to an ask: nobody is there
+	page    string
+	forms   []*runnerv1.ReportFormRequest
+	account bool // the user allows accounts
+	works   bool
+}
+
+func (g *gateway) ReportForm(ctx context.Context, r *runnerv1.ReportFormRequest) (*runnerv1.ReportFormResponse, error) {
+	g.mu.Lock()
+	g.forms = append(g.forms, r)
+	g.mu.Unlock()
+	return &runnerv1.ReportFormResponse{}, check(ctx)
+}
+
+func (g *gateway) SiteAccount(ctx context.Context, r *runnerv1.SiteAccountRequest) (*runnerv1.SiteAccountResponse, error) {
+	if !g.account {
+		return nil, connect.NewError(connect.CodePermissionDenied, "no accounts")
+	}
+	g.works = g.works || r.GetWorks()
+	return &runnerv1.SiteAccountResponse{Login: "max.mustermann@example.org", Password: "Kx7-pQ2mVt9_bRwz", Known: g.works}, check(ctx)
 }
 
 func (g *gateway) Handoff(ctx context.Context, r *runnerv1.HandoffRequest) (*runnerv1.HandoffResponse, error) {
@@ -95,9 +115,9 @@ func (g *gateway) Ask(ctx context.Context, r *runnerv1.AskRequest) (*runnerv1.As
 	if err := check(ctx); err != nil {
 		return nil, err
 	}
-	g.asked = r.GetQuestions()
+	g.asked, g.page = r.GetQuestions(), r.GetPage()
 	g.log("ask")
-	return &runnerv1.AskResponse{}, nil
+	return &runnerv1.AskResponse{Away: g.away}, nil
 }
 
 func (g *gateway) BeginSubmit(ctx context.Context, r *runnerv1.BeginSubmitRequest) (*runnerv1.BeginSubmitResponse, error) {
@@ -398,5 +418,99 @@ func TestUnansweredFormQuestionsFreeTheBrowser(t *testing.T) {
 		return strings.HasPrefix(c, "park:waiting for your answers")
 	}) {
 		t.Fatalf("calls %v after %s", g.calls, time.Since(start))
+	}
+}
+
+// A check for humans while nobody is there: the run ends at once and frees its browser.
+func TestCheckWithoutTheUserFreesTheBrowser(t *testing.T) {
+	g, a, site, _ := setup(t)
+	g.away, a.Wait = true, time.Second
+	g.handoff = func(*runnerv1.HandoffRequest) (*runnerv1.HandoffResponse, error) {
+		return &runnerv1.HandoffResponse{}, nil
+	}
+	r := run(site)
+	r.StartUrl = site + "/captcha_gate.html"
+	start := time.Now()
+	if err := a.RunOne(t.Context(), r); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if last := g.calls[len(g.calls)-1]; last != "park:check: a check for humans on 127.0.0.1" || time.Since(start) > 20*time.Second {
+		t.Fatalf("calls %v after %s", g.calls, time.Since(start))
+	}
+	if g.page != r.StartUrl || len(g.forms) != 1 || g.forms[0].GetState() != "blocked" {
+		t.Fatalf("asked on %q, forms %v", g.page, g.forms)
+	}
+}
+
+// The user goes away while the run waits: it holds the browser no longer than a moment.
+func TestUserLeavesDuringACheck(t *testing.T) {
+	g, a, site, _ := setup(t)
+	defer func(d time.Duration) { awayGrace = d }(awayGrace)
+	awayGrace, a.Wait = 2*time.Second, time.Second
+	g.handoff = func(r *runnerv1.HandoffRequest) (*runnerv1.HandoffResponse, error) {
+		if r.GetWait() {
+			time.Sleep(200 * time.Millisecond)
+		}
+		return &runnerv1.HandoffResponse{Away: r.GetWait()}, nil
+	}
+	r := run(site)
+	r.StartUrl = site + "/captcha_gate.html"
+	start := time.Now()
+	if err := a.RunOne(t.Context(), r); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if last := g.calls[len(g.calls)-1]; !strings.HasPrefix(last, "park:check: ") || time.Since(start) > 30*time.Second {
+		t.Fatalf("calls %v after %s", g.calls, time.Since(start))
+	}
+}
+
+// A page whose script never ends stops the run with a reason that is tried again, instead of holding it for an hour.
+func TestHangingPageIsTriedAgain(t *testing.T) {
+	g, a, site, _ := setup(t)
+	a.Stall = 6 * time.Second
+	r := run(site)
+	r.StartUrl = site + "/hang.html"
+	start := time.Now()
+	if err := a.RunOne(t.Context(), r); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if last := g.calls[len(g.calls)-1]; last != "park:run: "+errStalled.Error() || time.Since(start) > 40*time.Second {
+		t.Fatalf("calls %v after %s", g.calls, time.Since(start))
+	}
+}
+
+// The whole way through an account wall: the account from the server, the link from the mail, the form behind it.
+func TestRunWithAccountAndMailedLink(t *testing.T) {
+	g, a, site, subs := setup(t)
+	g.account = true
+	links := 0
+	g.handoff = func(req *runnerv1.HandoffRequest) (*runnerv1.HandoffResponse, error) {
+		if !req.GetWait() || len(g.asked) == 0 {
+			return &runnerv1.HandoffResponse{}, nil
+		}
+		ev := &runnerv1.HandoffEvent{Msg: &runnerv1.HandoffEvent_Resume{Resume: true}, Answers: []*runnerv1.Answer{
+			{Id: "0192f3a4-5b6c-7d8e-9f01-000000000003", Question: g.asked[0].GetLabel(), Answer: "Ja"},
+		}}
+		if g.asked[0].GetKind() == "confirm_link" {
+			links++
+			ev = &runnerv1.HandoffEvent{Msg: &runnerv1.HandoffEvent_OpenLink{OpenLink: site + "/successfactors_careers.html?mail=1&confirm=8f3a"}}
+		}
+		return &runnerv1.HandoffResponse{Events: []*runnerv1.HandoffEvent{ev}}, nil
+	}
+	r := run(site)
+	r.StartUrl = site + "/successfactors_careers.html?mail=1"
+	r.Profile["work.notice_period"] = "3 Monate"
+	if err := a.RunOne(t.Context(), r); err != nil {
+		t.Fatalf("run: %v (calls %v)", err, g.calls)
+	}
+	if s := subs(); len(s) != 1 || s[0]["account"] != "max.mustermann@example.org" || links != 1 || !g.works || !slices.Contains(g.calls, "submitted:confirmed") {
+		t.Fatalf("subs %v, links %d, works %v, calls %v", s, links, g.works, g.calls)
+	}
+	for _, f := range g.forms {
+		for _, x := range f.GetFields() {
+			if strings.Contains(x.String(), "Mustermann") {
+				t.Fatalf("a reported field names the user: %v", x)
+			}
+		}
 	}
 }

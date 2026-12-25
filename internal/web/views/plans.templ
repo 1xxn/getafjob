@@ -1,0 +1,303 @@
+package views
+
+import (
+	"github.com/1xxn/getafjob/internal/billing"
+	"strconv"
+)
+
+// PlansPage lists the plans; have is the plan of a signed-in user.
+templ PlansPage(d PublicData, have string) {
+	@publicPage(d, PageMeta{Title: T(ctx, "billing.title") + " · getafjob", Description: T(ctx, "billing.lead"), Index: true}) {
+		<section class="part">
+			<h1>{ T(ctx, "billing.title") }</h1>
+			<p class="soft">{ T(ctx, "billing.lead") }</p>
+			@planCards(d, have, "h2")
+			if have != "" {
+				<p><a href="/plan">{ T(ctx, "billing.mine.title") }</a></p>
+			}
+		</section>
+	}
+}
+
+templ orderRow(key string) {
+	<div>
+		<dt>{ T(ctx, "billing.row."+key) }</dt>
+		<dd>
+			{ children... }
+		</dd>
+	</div>
+}
+
+// OrderPage shows what is ordered right above the button that orders it.
+templ OrderPage(d OrderData) {
+	@publicPage(d.PublicData, PageMeta{Title: orderTitle(ctx, d) + " · getafjob"}) {
+		<div class="slim">
+			<h1>{ orderTitle(ctx, d) }</h1>
+			if d.Problem != "" {
+				<p class="say bad" role="alert">{ d.Problem }</p>
+			}
+			<form class="card" method="post" action={ templ.SafeURL("/plans/" + d.Offer.Key) }>
+				<label class="check">
+					<input
+						type="checkbox"
+						name="start"
+						value="now"
+						required
+						if d.NeedsCheck {
+							aria-invalid="true"
+							aria-describedby="start-problem"
+						}
+					/>
+					<span>{ T(ctx, "billing.order.consent") }</span>
+				</label>
+				if d.NeedsCheck {
+					<p class="say bad" id="start-problem" role="alert">{ T(ctx, "billing.order.consent_missing") }</p>
+				}
+				<p class="small">
+					{ T(ctx, "billing.order.terms") }
+					<a href="/terms" target="_blank">{ T(ctx, "legal.terms.title") }</a>, <a href="/withdrawal" target="_blank">{ T(ctx, "legal.withdrawal.title") }</a>
+				</p>
+				<dl class="facts">
+					@orderRow("plan") {
+						{ T(ctx, "billing.order.what", "plan", d.Offer.Name, "n", d.Offer.PerMonth) }
+					}
+					@orderRow("price") {
+						{ T(ctx, "billing.month", "price", price(ctx, d.Offer.PriceCents)) }
+						<br/>
+						<span class="small">{ T(ctx, taxKey(d.PublicData)) }</span>
+					}
+					@orderRow("today") {
+						if d.Have == "" {
+							{ price(ctx, d.Offer.PriceCents) }
+						} else if d.Today == 0 {
+							{ T(ctx, "billing.order.nothing") }
+						} else {
+							{ T(ctx, "billing.order.rest", "price", price(ctx, d.Today)) }
+						}
+					}
+					@orderRow("start") {
+						if d.From == "" {
+							{ T(ctx, "billing.order.now") }
+						} else {
+							{ T(ctx, "billing.order.later", "date", d.From, "plan", d.Have) }
+						}
+					}
+					@orderRow("term") {
+						{ T(ctx, "billing.order.term") }
+					}
+					@orderRow("notice") {
+						{ T(ctx, "billing.order.notice") }
+					}
+					@orderRow("withdraw") {
+						{ T(ctx, "billing.order.withdraw") }
+					}
+				</dl>
+				<input type="hidden" name="at" value={ d.At }/>
+				<input type="hidden" name="price" value={ strconv.Itoa(d.Offer.PriceCents) }/>
+				<div class="actions">
+					<button class="btn" type="submit">{ T(ctx, "billing.order.submit") }</button>
+				</div>
+			</form>
+			if d.Have == "" {
+				<p class="small">{ T(ctx, "billing.order.next") }</p>
+			}
+			<p class="small"><a href="/plans">{ T(ctx, "billing.order.back") }</a></p>
+		</div>
+	}
+}
+
+// ForwardPage sends the browser on to a page of the payment provider. A redirect after a form is refused by the
+// content policy, which lets forms go nowhere but here.
+templ ForwardPage(d PublicData, to string) {
+	@publicPage(d, PageMeta{Title: T(ctx, "billing.pay.title") + " · getafjob", Forward: to}) {
+		<div class="slim">
+			<h1>{ T(ctx, "billing.pay.title") }</h1>
+			<p class="soft">{ T(ctx, "billing.pay.text") }</p>
+			<p class="actions"><a class="btn" href={ templ.SafeURL(to) }>{ T(ctx, "billing.pay.button") }</a></p>
+		</div>
+	}
+}
+
+// PlanPage is the user's own plan: what is used, how it goes on, the bills and the ways out.
+templ PlanPage(d PlanData) {
+	@publicPage(d.PublicData, PageMeta{Title: T(ctx, "billing.mine.title") + " · getafjob"}) {
+		<div class="slim">
+			<h1>{ T(ctx, "billing.mine.have", "plan", d.Plan.Name) }</h1>
+			if d.Notice != "" {
+				<p class={ "say", templ.KV("bad", d.Bad) } role="status">{ d.Notice }</p>
+			}
+			<section class="card">
+				if d.Plan.PerMonth > 0 {
+					<p>{ T(ctx, "billing.mine.used", "n", d.Plan.Used, "limit", d.Plan.PerMonth) }</p>
+					<div class="meter" aria-hidden="true"><svg viewBox="0 0 100 8" preserveAspectRatio="none"><rect width={ strconv.Itoa(d.share()) } height="8"></rect></svg></div>
+				} else {
+					<p>{ T(ctx, "billing.mine.used_free", "n", d.Plan.Used) }</p>
+				}
+				if s := d.state(ctx); s != "" {
+					<p class={ templ.KV("say warn", d.Plan.Status == billing.StatusPastDue) }>{ s }</p>
+				}
+				<div class="actions">
+					if d.Plan.Status == billing.StatusEnding {
+						<form method="post" action="/plan/resume"><button class="btn" type="submit">{ T(ctx, "billing.action.resume") }</button></form>
+					}
+					if d.Plan.Status == billing.StatusPastDue {
+						<form method="post" action="/plan/payment"><button class="btn" type="submit">{ T(ctx, "billing.action.fix") }</button></form>
+					}
+					if !d.Plan.Paid() {
+						<a class="btn" href="/plans">{ T(ctx, "billing.action.more") }</a>
+					} else {
+						<a class="btn quiet" href="/plans">{ T(ctx, "billing.action.change") }</a>
+						if d.Plan.Status != billing.StatusPastDue {
+							<form method="post" action="/plan/payment"><button class="btn quiet" type="submit">{ T(ctx, "billing.action.payment") }</button></form>
+						}
+					}
+				</div>
+			</section>
+			<section class="card" aria-labelledby="bills">
+				<h2 id="bills">{ T(ctx, "billing.invoices") }</h2>
+				if d.InvoicesFailed {
+					<p class="soft">{ T(ctx, "billing.invoices.failed") }</p>
+				} else if len(d.Invoices) == 0 {
+					<p class="soft">{ T(ctx, "billing.invoices.none") }</p>
+				}
+				<ul class="bills">
+					for _, i := range d.Invoices {
+						<li>
+							<span>
+								{ i.Date }, { i.Amount }
+								if !i.Paid {
+									({ T(ctx, "billing.invoices.open") })
+								}
+							</span>
+							if i.URL != "" {
+								<a href={ templ.SafeURL(i.URL) }>{ T(ctx, "billing.invoices.pdf", "number", i.Number) }</a>
+							}
+						</li>
+					}
+				</ul>
+			</section>
+			if d.Plan.Paid() {
+				<p class="actions">
+					if d.Plan.Status != billing.StatusEnding {
+						<a href="/cancel">{ T(ctx, "billing.cancel.title") }</a>
+					}
+					if d.Plan.WithdrawUntil != nil {
+						<a href="/withdraw">{ T(ctx, "billing.withdraw.title") }</a>
+					}
+				</p>
+			}
+		</div>
+	}
+}
+
+templ declareField(name, label, value, hint string, required bool) {
+	<div class="field">
+		<label for={ name }>{ label }</label>
+		<input
+			id={ name }
+			name={ name }
+			value={ value }
+			required?={ required }
+			maxlength="300"
+			if name == "email" {
+				type="email"
+				autocomplete="email"
+			}
+			if name == "name" {
+				autocomplete="name"
+			}
+			if hint != "" {
+				aria-describedby={ name + "-hint" }
+			}
+		/>
+		if hint != "" {
+			<p class="small" id={ name + "-hint" }>{ hint }</p>
+		}
+	</div>
+}
+
+// DeclarePage takes a cancellation or a withdrawal, with or without an account.
+templ DeclarePage(d DeclareData) {
+	@publicPage(d.PublicData, PageMeta{Title: T(ctx, "billing."+d.Kind+".title") + " · getafjob"}) {
+		<div class="slim">
+			<h1>{ T(ctx, "billing."+d.Kind+".title") }</h1>
+			if d.Due {
+				<p class="soft">{ T(ctx, "billing.cancel.text_due") }</p>
+			} else if d.Until != "" {
+				<p class="soft">{ T(ctx, "billing."+d.Kind+".text", "date", d.Until) }</p>
+			} else {
+				<p class="soft">{ T(ctx, "billing."+d.Kind+".text_open") }</p>
+			}
+			if d.Problem != "" {
+				<p class="say bad" role="alert">{ d.Problem }</p>
+			}
+			<form class="card form" method="post" action={ templ.SafeURL("/" + d.Kind) }>
+				if d.Until == "" {
+					@declareField("name", T(ctx, "billing.declare.name"), d.Name, "", true)
+					@declareField("email", T(ctx, "billing.declare.email"), d.Email, "", true)
+					@declareField("contract", T(ctx, "billing.declare.contract"), d.Contract, T(ctx, "billing.declare.contract_hint"), false)
+				}
+				if d.Kind == billing.KindCancel {
+					@declareField("reason", T(ctx, "billing.cancel.reason"), d.Cause, "", false)
+				}
+				<div class="actions">
+					<button class="btn" type="submit">{ T(ctx, "billing."+d.Kind+".submit") }</button>
+					if d.Until != "" {
+						<a href="/plan">{ T(ctx, "billing.declare.back") }</a>
+					}
+				</div>
+			</form>
+			if d.Kind == billing.KindWithdraw {
+				<p class="small"><a href="/withdrawal">{ T(ctx, "billing.withdraw.notice") }</a></p>
+			}
+		</div>
+	}
+}
+
+// DeclaredPage says what arrived and when, to print or save.
+templ DeclaredPage(d DeclaredData) {
+	@publicPage(d.PublicData, PageMeta{Title: T(ctx, "billing.done."+d.Kind) + " · getafjob"}) {
+		<div class="slim">
+			<h1>{ T(ctx, "billing.done."+d.Kind) }</h1>
+			<section class="card">
+				<p>{ T(ctx, "billing.done.received", "received", d.Received) }</p>
+				if d.Ends != "" {
+					<p>{ T(ctx, "billing.done.ends", "date", d.Ends) }</p>
+				}
+				if d.Refund != "" {
+					<p>{ T(ctx, "billing.done.refund", "price", d.Refund) }</p>
+				}
+				<dl class="facts">
+					<div>
+						<dt>{ T(ctx, "billing.declare.name") }</dt>
+						<dd>{ d.Name }</dd>
+					</div>
+					<div>
+						<dt>{ T(ctx, "login.email_label") }</dt>
+						<dd>{ d.Email }</dd>
+					</div>
+					if d.Contract != "" {
+						<div>
+							<dt>{ T(ctx, "billing.declare.contract") }</dt>
+							<dd>{ d.Contract }</dd>
+						</div>
+					}
+					if d.Cause != "" {
+						<div>
+							<dt>{ T(ctx, "billing.declare.cause") }</dt>
+							<dd>{ d.Cause }</dd>
+						</div>
+					}
+				</dl>
+			</section>
+			<p class="soft">
+				if d.Ends != "" {
+					{ T(ctx, "billing.done.mail") }
+				} else {
+					{ T(ctx, "billing.done.open") }
+				}
+				{ T(ctx, "billing.done.save") }
+			</p>
+		</div>
+	}
+}

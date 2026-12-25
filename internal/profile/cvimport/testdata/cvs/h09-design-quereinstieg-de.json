@@ -1,0 +1,16 @@
+{"held_out": true, "language": "de", "kind": "design template with icons and blocks, career changer, years only",
+ "first_name": "Lukas", "last_name": "Weiss", "email": "lukas.weiss@example.org", "phone": "+49 176 04069012",
+ "postal_code": "04109", "city": "Leipzig", "website": "https://lukasweiss.example.org",
+ "current_title": "Junior Webentwickler",
+ "stations": [
+  {"title": "Junior Webentwickler", "company": "Kreuzwerk Digital", "start": "2023", "current": true,
+   "bullets": ["Umsetzung von Kundenseiten mit Vue und PHP", "Pflege von TYPO3-Installationen"]},
+  {"title": "Praktikant Webentwicklung", "company": "Kreuzwerk Digital", "start": "2022", "end": "2022", "bullets": ["Kleine Erweiterungen in JavaScript"]},
+  {"title": "Koch", "company": "Gasthaus Zum Löwen", "location": "Halle (Saale)", "start": "2014", "end": "2021",
+   "bullets": ["Planung von Einkauf und Dienst in einem Team von acht Personen"]}],
+ "education": [
+  {"degree": "Weiterbildung", "field": "Web Development", "school": "Codeschmiede Akademie", "start": "2021", "end": "2022"},
+  {"degree": "Ausbildung", "field": "Koch", "school": "Berufliche Schulen Saalkreis", "start": "2011", "end": "2014"}],
+ "skills": ["JavaScript", "Vue", "PHP", "HTML", "CSS", "MySQL", "TYPO3"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Englisch", "level": "B2"}],
+ "certificates": []}

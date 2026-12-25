@@ -1,0 +1,8 @@
+{"held_out": true, "language": "en", "kind": "Word, dashes between title, company and place, dates in the next line",
+ "first_name": "Antonio", "last_name": "Esposito", "email": "toni.esposito@example.org", "phone": "+39 051 040 6920", "city": "Bologna", "country": "Italy", "current_title": "Senior Network Engineer",
+ "stations": [
+  {"title": "Senior Network Engineer", "company": "Reno Telecom S.p.A.", "location": "Bologna", "start": "2016-01", "current": true, "bullets": ["Design of the regional backbone (Juniper, BGP, MPLS)", "Automation of changes with Python and Ansible"]},
+  {"title": "Network Engineer", "company": "Due Torri Networks S.r.l.", "location": "Bologna", "start": "2011-03", "end": "2015-12", "bullets": ["Operation of 1,200 Cisco routers"]}],
+ "education": [{"degree": "Laurea Magistrale", "field": "Telecommunications Engineering", "school": "Università dell'Appennino", "start": "2008", "end": "2010"}],
+ "skills": ["Juniper", "BGP", "MPLS", "Python", "Ansible", "Cisco"],
+ "languages": [{"name": "Italian", "level": "native"}, {"name": "English", "level": "C1"}], "certificates": ["JNCIP-SP", "Cisco CCNP Enterprise"]}

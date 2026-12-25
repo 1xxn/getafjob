@@ -22,15 +22,18 @@ import (
 	"github.com/1xxn/getafjob/internal/platform/config"
 	"github.com/1xxn/getafjob/internal/platform/crypto"
 	"github.com/1xxn/getafjob/internal/platform/db"
+	"github.com/1xxn/getafjob/internal/platform/queue"
 	"github.com/1xxn/getafjob/internal/privacy"
 	"github.com/1xxn/getafjob/internal/profile"
 	profilestore "github.com/1xxn/getafjob/internal/profile/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/tracking"
 	trackingcrypto "github.com/1xxn/getafjob/internal/tracking/adapters/crypto"
 	trackingstore "github.com/1xxn/getafjob/internal/tracking/adapters/pgstore"
+	"github.com/1xxn/getafjob/internal/wishes"
+	wishesstore "github.com/1xxn/getafjob/internal/wishes/adapters/pgstore"
 )
 
-func newPrivacyServiceFromConfig(cfg config.Config, pool *pgxpool.Pool) (*privacy.Service, error) {
+func newPrivacyServiceFromConfig(ctx context.Context, cfg config.Config, pool *pgxpool.Pool) (*privacy.Service, error) {
 	ring, err := crypto.NewKeyring(cfg.MasterKey, cfg.MasterKeyOld)
 	if err != nil {
 		return nil, fmt.Errorf("init keyring: %w", err)
@@ -60,12 +63,21 @@ func newPrivacyServiceFromConfig(cfg config.Config, pool *pgxpool.Pool) (*privac
 	listings := matching.NewListings(mstore)
 	// Read-only services for the export: no mail, push or IMAP client is needed to read settings.
 	notifySvc := notify.NewService(notifystore.New(pool), nil, nil, nil, "", slog.Default())
-	trackingSvc := tracking.NewService(trackingstore.New(pool), nil, trackingcrypto.NewCipher(env), nil)
+	trackingSvc := tracking.NewService(trackingstore.New(pool), trackingcrypto.NewCipher(env), tracking.Options{Files: sealedFiles})
 
+	ins, err := queue.NewInserter(pool, nil)
+	if err != nil {
+		return nil, err
+	}
+	plans, err := newBilling(ctx, cfg, pool, env, ins, ids, apps, slog.Default())
+	if err != nil {
+		return nil, err
+	}
 	return privacy.NewService(ids, profiles, items, docs, apps, listings, env, sealedFiles).
+		WithContracts(contractKeeper{plans}).
 		WithStations(profile.NewStations(pstore, env)).
-		WithExtras(privacy.Extras{Notes: apps, Searches: matching.NewSavedSearches(mstore, listings), Blocklist: listings,
-			Notify: notifySvc, Mailbox: trackingSvc}), nil
+		WithExtras(privacy.Extras{Notes: apps, Made: newDocuments(pool, env, runData{}), Searches: matching.NewSavedSearches(mstore, listings), Blocklist: listings,
+			Notify: notifySvc, Mailbox: trackingSvc, Wishes: exportedWishes{wishes.NewService(wishesstore.New(pool), nil, env)}}), nil
 }
 
 func adminDeleteUser(ctx context.Context, args []string, env Env) int {
@@ -100,7 +112,7 @@ func adminDeleteUser(ctx context.Context, args []string, env Env) int {
 		return ExitError
 	}
 
-	ps, err := newPrivacyServiceFromConfig(cfg, pool)
+	ps, err := newPrivacyServiceFromConfig(ctx, cfg, pool)
 	if err != nil {
 		_, _ = fmt.Fprintln(env.Stderr, "init privacy service failed:", err)
 		return ExitError
@@ -148,7 +160,7 @@ func adminExportUser(ctx context.Context, args []string, env Env) int {
 		return ExitError
 	}
 
-	ps, err := newPrivacyServiceFromConfig(cfg, pool)
+	ps, err := newPrivacyServiceFromConfig(ctx, cfg, pool)
 	if err != nil {
 		_, _ = fmt.Fprintln(env.Stderr, "init privacy service failed:", err)
 		return ExitError
@@ -183,7 +195,7 @@ func adminCleanup(ctx context.Context, _ []string, env Env) int {
 	}
 	defer pool.Close()
 
-	ps, err := newPrivacyServiceFromConfig(cfg, pool)
+	ps, err := newPrivacyServiceFromConfig(ctx, cfg, pool)
 	if err != nil {
 		_, _ = fmt.Fprintln(env.Stderr, "init privacy service failed:", err)
 		return ExitError

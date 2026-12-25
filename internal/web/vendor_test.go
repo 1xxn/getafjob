@@ -9,7 +9,7 @@ import (
 
 // Vendored files stay exactly as downloaded and checked (static/vendor/<name>/README.md).
 func TestVendoredFilesMatchChecksums(t *testing.T) {
-	for dir, files := range map[string]int{"htmx": 3, "geist": 3} {
+	for dir, files := range map[string]int{"htmx": 2} {
 		sums, err := staticFiles.ReadFile("static/vendor/" + dir + "/SHA256SUMS")
 		if err != nil {
 			t.Fatal(err)

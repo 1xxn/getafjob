@@ -93,7 +93,8 @@ func FuzzFromAcceptLanguage(f *testing.F) {
 // "it" (files, a page), listed here.
 func TestGermanSaysDu(t *testing.T) {
 	formal := regexp.MustCompile(`\b(Sie|Ihnen|Ihr|Ihre|Ihren|Ihrem|Ihrer|Ihres)\b`)
-	third := map[string]bool{"documents.text": true, "jobs.import_error.fetch": true}
+	third := map[string]bool{"public.prices.text": true, "billing.lead": true, "legal.privacy.recipients.text": true, "legal.privacy.inbox.text": true,
+		"documents.text": true, "jobs.import_error.fetch": true}
 	for k, msg := range catalogs[DE] {
 		if formal.MatchString(msg) && !third[k] {
 			t.Errorf("de: %q uses the formal address: %s", k, msg)
@@ -108,7 +109,8 @@ func TestEnglishLabelsUseSentenceCase(t *testing.T) {
 		"Recruitee": true, "Workable": true, "Teamtailor": true, "I": true, "Europe": true, "Germany": true,
 		"German": true, "English": true, "Chromium": true, "Web": true, "Push": true, "Easy": true, "Apply": true,
 		"Assist": true, "Enter": true, "Max": true, "Mustermann": true, "Berlin": true, "Acme": true, "GmbH": true,
-		"Backend": true, "Engineer": true, "Switzerland": true, "Today": true}
+		"Backend": true, "Engineer": true, "Switzerland": true, "Word": true, "Monday": true, "Today": true,
+		"CAPTCHAs": true, "Beispiel": true, "Cloud": true, "Nordlicht": true, "Systems": true, "Google": true, "Plus": true}
 	for k, msg := range catalogs[EN] {
 		// Sentences and texts with parameters are prose; this test looks at short labels.
 		if strings.ContainsAny(msg, "{.?!") || len(msg) > 60 {

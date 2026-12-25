@@ -21,6 +21,7 @@ var publicTables = map[string]bool{
 	"crawl_runs":         true,
 	"jobs":               true,
 	"job_snapshots":      true,
+	"job_forms":          true,
 	"board_checks":       true,
 	"coverage_reports":   true,
 	"skipped_postings":   true,

@@ -6,9 +6,12 @@ import (
 	"net/mail"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/1xxn/getafjob/internal/platform/jobkind"
 )
 
 // Profile is the applicant profile; empty fields are unknown (the planner asks instead of guessing).
@@ -20,6 +23,12 @@ type Profile struct {
 	Languages      []Language `json:"languages,omitempty"`
 	Certifications []string   `json:"certifications,omitempty"`
 	Statements     Statements `json:"statements"`
+	// Settled: the user confirmed that they have not done what neither the profile nor the stations name. Only then an
+	// absent skill, tool, industry, activity or certificate means no.
+	Settled bool `json:"settled,omitempty"`
+	// SkillYears are full years of work with a skill whose time the stations do not show, by the name of the skill.
+	SkillYears map[string]int `json:"skill_years,omitempty"`
+	Stories    []Story        `json:"stories,omitempty"`
 }
 
 // Statements are general answers the user gives once for all employers. Each has a small set of values
@@ -46,6 +55,13 @@ type Statements struct {
 	Clearance string `json:"clearance,omitempty"`
 	// Military: whether compulsory service is done or does not apply to them.
 	Military string `json:"military,omitempty"`
+	// InterviewRules: agree means that they follow what an employer asks for interviews, such as no AI tools and no
+	// recording.
+	InterviewRules string `json:"interview_rules,omitempty"`
+	// Ties: none means that they have had nothing to do with an employer before they apply: no application or interview,
+	// nobody they know there, and as far as they know neither they nor their employer are its customer, partner or
+	// supplier.
+	Ties string `json:"ties,omitempty"`
 }
 
 // StatementValues are the values each statement may have, by its fact key, besides empty.
@@ -60,6 +76,9 @@ var StatementValues = map[string][]string{
 	"statement.contract":      {"permanent", "freelance", "either"},
 	"statement.clearance":     {"none"},
 	"statement.military":      {"done", "not_applicable"},
+
+	"statement.interview_rules": {"agree"},
+	"statement.ties":            {"none"},
 }
 
 // field addresses a statement by its fact key.
@@ -85,6 +104,10 @@ func (s *Statements) field(key string) *string {
 		return &s.Clearance
 	case "statement.military":
 		return &s.Military
+	case "statement.interview_rules":
+		return &s.InterviewRules
+	case "statement.ties":
+		return &s.Ties
 	}
 	return nil
 }
@@ -127,9 +150,18 @@ type Work struct {
 	// given, every other country means no; empty means never answered.
 	WorkCountries []string `json:"work_countries,omitempty"`
 	OfficeDays    string   `json:"office_days,omitempty"` // most days a week in an office, 0 to 5
-	Travel        string   `json:"travel,omitempty"`      // most travel in percent: 0, 25, 50, 75 or 100
+	Travel        string   `json:"travel,omitempty"`      // most travel in percent, 0 to 100
 	HeardFrom     string   `json:"heard_from,omitempty"`  // answer to "how did you hear about us"
+	// AIUse is how they use AI tools at work (AIUses); the tools themselves are skills.
+	AIUse           string `json:"ai_use,omitempty"`
+	OperatingSystem string `json:"operating_system,omitempty"` // the one they mostly work with (OperatingSystems)
 }
+
+// AIUses are the ways to use AI tools at work, from not at all to building one's own automations with them.
+var AIUses = []string{"none", "sometimes", "daily", "builder"}
+
+// OperatingSystems are the values of Work.OperatingSystem.
+var OperatingSystems = []string{"linux", "macos", "windows"}
 
 // MayWork returns where the user may work without a visa and whether they said so.
 func (w Work) MayWork() (places []string, known bool) {
@@ -159,6 +191,8 @@ type Preferences struct {
 	CoverLetterLang string   `json:"cover_letter_lang,omitempty"`
 	Diversity       string   `json:"diversity,omitempty"` // decline or answer
 	TalentPool      bool     `json:"talent_pool"`
+	NotKinds        []string `json:"not_kinds,omitempty"` // sorts of employers and duties to leave out (jobkind.Kind)
+	Language        string   `json:"language,omitempty"`  // de or en: only postings in this language
 }
 
 // Limits of the schema.
@@ -258,7 +292,11 @@ func (p Profile) Validate() []FieldError {
 	}
 	c.oneOf("salutation", pe.Salutation, "mr", "ms")
 	c.oneOf("office_days", w.OfficeDays, "0", "1", "2", "3", "4", "5")
-	c.oneOf("travel", w.Travel, "0", "25", "50", "75", "100")
+	if n, err := strconv.Atoi(w.Travel); w.Travel != "" && (err != nil || n < 0 || n > 100 || strconv.Itoa(n) != w.Travel) {
+		c.add("travel", "profile.error.invalid")
+	}
+	c.oneOf("ai_use", w.AIUse, AIUses...)
+	c.oneOf("operating_system", w.OperatingSystem, OperatingSystems...)
 	if pe.BirthDate != "" {
 		if d, err := time.Parse(time.DateOnly, pe.BirthDate); err != nil || d.Year() < 1900 || d.After(time.Now()) {
 			c.add("birth_date", "profile.error.invalid")
@@ -271,6 +309,16 @@ func (p Profile) Validate() []FieldError {
 	c.text("summary", p.Summary, maxLong)
 	c.list("skills", p.Skills)
 	c.list("certifications", p.Certifications)
+	if len(p.SkillYears) > maxItems {
+		c.add("skill_years", "profile.error.too_many")
+	}
+	for name, n := range p.SkillYears {
+		c.text("skill_years", name, maxListItem)
+		if n < 0 || n > 60 || strings.TrimSpace(name) == "" {
+			c.add("skill_years", "profile.error.invalid")
+		}
+	}
+	c.stories(p.Stories)
 	if len(p.Languages) > 30 {
 		c.add("languages", "profile.error.too_many")
 	}
@@ -314,6 +362,13 @@ func (p Preferences) Validate() []FieldError {
 	if p.CoverLetterLang != "" && p.CoverLetterLang != "auto" && p.CoverLetterLang != "en" && p.CoverLetterLang != "de" {
 		c.add("cover_letter_lang", "profile.error.invalid")
 	}
+	for _, k := range p.NotKinds {
+		if !slices.Contains(jobkind.Kinds, jobkind.Kind(k)) {
+			c.add("not_kinds", "profile.error.invalid")
+			break
+		}
+	}
+	c.oneOf("language", p.Language, "de", "en")
 	if p.Diversity != "" && p.Diversity != "decline" && p.Diversity != "answer" {
 		c.add("diversity", "profile.error.invalid")
 	}
@@ -407,6 +462,10 @@ func (p *Profile) fields(key string) (s *string, b *Tri) {
 		return &w.Travel, nil
 	case "work.heard_from":
 		return &w.HeardFrom, nil
+	case "work.ai_use":
+		return &w.AIUse, nil
+	case "work.operating_system":
+		return &w.OperatingSystem, nil
 	case "work.work_authorized_eu":
 		return nil, &w.WorkAuthorizedEU
 	case "work.needs_sponsorship":

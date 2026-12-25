@@ -72,7 +72,7 @@ Englisch fließend
 `
 
 func TestParseEnglish(t *testing.T) {
-	p := Parse(cvEN)
+	p := ParseAll(cvEN).Profile
 	pe := p.Personal
 	if pe.FirstName != "Max" || pe.LastName != "Mustermann" || pe.Email != "max.mustermann@example.org" ||
 		pe.Phone != "+49 30 1234567" || pe.PostalCode != "10115" || pe.City != "Berlin" ||
@@ -101,22 +101,22 @@ func TestParseEnglish(t *testing.T) {
 }
 
 func TestParseGerman(t *testing.T) {
-	p := Parse(cvDE)
+	p := ParseAll(cvDE).Profile
 	if p.Personal.FirstName != "Erika" || p.Personal.LastName != "Mustermann" || p.Personal.City != "München" ||
 		p.Personal.Phone != "0151 23456789" {
 		t.Errorf("personal = %+v", p.Personal)
 	}
-	if !slices.Equal(p.Skills, []string{"Go", "Python", "Docker"}) {
+	if !slices.Equal(p.Skills, []string{"Go", "Python", "Docker", "Microservices"}) {
 		t.Errorf("skills = %q", p.Skills)
 	}
-	if len(p.Languages) != 2 || p.Languages[0].Name != "Deutsch" || p.Languages[1].Level != "fließend" {
+	if len(p.Languages) != 2 || p.Languages[0].Name != "Deutsch" || p.Languages[1].Level != "C1" {
 		t.Errorf("languages = %+v", p.Languages)
 	}
 }
 
 func TestMergeKeepsUserValues(t *testing.T) {
 	cur := profile.Profile{Personal: profile.Personal{FirstName: "Maximilian"}, Skills: []string{"Rust"}}
-	got := Merge(cur, Parse(cvEN))
+	got := Merge(cur, ParseAll(cvEN).Profile)
 	if got.Personal.FirstName != "Maximilian" || got.Personal.LastName != "Mustermann" || !slices.Equal(got.Skills, []string{"Rust"}) {
 		t.Errorf("merged = %+v", got)
 	}
@@ -144,8 +144,13 @@ Skills
 Go, Kubernetes, PostgreSQL, Linux
 `
 
+func stationsOf(text string) ([]profile.WorkExperience, []profile.EducationStation) {
+	cv := ParseAll(text)
+	return cv.Experiences, cv.Educations
+}
+
 func TestExtractStationsEnglish(t *testing.T) {
-	exps, edus := ExtractStations(cvEN)
+	exps, edus := stationsOf(cvEN)
 	if len(exps) != 2 {
 		t.Fatalf("expected 2 work experiences, got %d", len(exps))
 	}
@@ -174,7 +179,7 @@ func TestExtractStationsEnglish(t *testing.T) {
 }
 
 func TestExtractStationsGerman(t *testing.T) {
-	exps, edus := ExtractStations(cvDE)
+	exps, edus := stationsOf(cvDE)
 	if len(exps) != 1 {
 		t.Fatalf("expected 1 work experience, got %d", len(exps))
 	}
@@ -278,7 +283,7 @@ func pdfFile(lines []string, positioned bool) []byte {
 
 func TestTextFromFiles(t *testing.T) {
 	got, err := Text(profile.MimeDOCX, docx(t, cvEN))
-	if err != nil || !strings.Contains(got, "Senior Platform Engineer at Muster GmbH") || Parse(got).Personal.LastName != "Mustermann" {
+	if err != nil || !strings.Contains(got, "Senior Platform Engineer at Muster GmbH") || ParseAll(got).Profile.Personal.LastName != "Mustermann" {
 		t.Fatalf("docx text = %q, %v", got, err)
 	}
 	for _, positioned := range []bool{false, true} {
@@ -296,8 +301,8 @@ func TestTextFromFiles(t *testing.T) {
 	if _, err := Text(profile.MimePDF, []byte("%PDF-1.4 garbage")); !errors.Is(err, profile.ErrFileType) {
 		t.Errorf("broken pdf: %v", err)
 	}
-	if got := Clean("M¨ unchen  ﬁle\n\n\n\nnext     col"); got != "München  file\n\nnext  col" {
-		t.Errorf("Clean = %q", got)
+	if got := cleanRun(" M¨ unchen  ﬁle"); got != " München file" {
+		t.Errorf("cleanRun = %q", got)
 	}
 }
 
@@ -307,18 +312,18 @@ func TestExtractorChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	ex := NewExtractorFor(exe, 20*time.Second)
-	got, err := ex.Text(t.Context(), profile.MimeDOCX, docx(t, cvEN))
-	if err != nil || !strings.Contains(got, "Max Mustermann") {
-		t.Fatalf("child text = %q, %v", got, err)
+	got, err := ex.Read(t.Context(), profile.MimeDOCX, docx(t, cvEN))
+	if err != nil || !strings.Contains(got.Text(), "Max Mustermann") {
+		t.Fatalf("child text = %q, %v", got.Text(), err)
 	}
-	if _, err := ex.Text(t.Context(), profile.MimePDF, []byte("%PDF-1.4 garbage")); !errors.Is(err, profile.ErrFileType) {
+	if _, err := ex.Read(t.Context(), profile.MimePDF, []byte("%PDF-1.4 garbage")); !errors.Is(err, profile.ErrFileType) {
 		t.Errorf("broken pdf in child: %v", err)
 	}
-	if _, err := ex.Text(t.Context(), profile.MimeDOCX, docx(t, "too short")); !errors.Is(err, ErrNoText) {
+	if _, err := ex.Read(t.Context(), profile.MimeDOCX, docx(t, "too short")); !errors.Is(err, ErrNoText) {
 		t.Errorf("short docx in child: %v", err)
 	}
 	slow := NewExtractorFor(exe, time.Nanosecond)
-	if _, err := slow.Text(t.Context(), profile.MimeDOCX, docx(t, cvEN)); !errors.Is(err, profile.ErrFileType) {
+	if _, err := slow.Read(t.Context(), profile.MimeDOCX, docx(t, cvEN)); !errors.Is(err, profile.ErrFileType) {
 		t.Errorf("timeout: %v", err)
 	}
 }
@@ -343,12 +348,12 @@ func FuzzText(f *testing.F) {
 }
 
 func TestLinksNeedTheirHost(t *testing.T) {
-	p := Parse("Max Mustermann\nevil-linkedin.com/in/max and xgithub.com/max\nhttps://www.linkedin.com/in/max-m (github.com/maxm)")
-	if p.Personal.LinkedIn != "https://www.linkedin.com/in/max-m" || p.Personal.GitHub != "https://github.com/maxm" {
-		t.Errorf("links = %q, %q", p.Personal.LinkedIn, p.Personal.GitHub)
+	p := ParseAll("Max Mustermann\nevil-linkedin.com/in/max and xgithub.com/max\nhttps://www.linkedin.com/in/max-m (github.com/maxm)")
+	if p.Profile.Personal.LinkedIn != "https://www.linkedin.com/in/max-m" || p.Profile.Personal.GitHub != "https://github.com/maxm" {
+		t.Errorf("links = %q, %q", p.Profile.Personal.LinkedIn, p.Profile.Personal.GitHub)
 	}
-	if p := Parse("evil-linkedin.com/in/max"); p.Personal.LinkedIn != "" {
-		t.Errorf("look-alike host taken: %q", p.Personal.LinkedIn)
+	if p := ParseAll("evil-linkedin.com/in/max"); p.Profile.Personal.LinkedIn != "" {
+		t.Errorf("look-alike host taken: %q", p.Profile.Personal.LinkedIn)
 	}
 }
 

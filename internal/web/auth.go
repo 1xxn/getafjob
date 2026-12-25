@@ -1,15 +1,14 @@
 package web
 
 import (
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/1xxn/getafjob/internal/identity"
-	"github.com/1xxn/getafjob/internal/platform/i18n"
 	"github.com/1xxn/getafjob/internal/web/views"
 )
 
@@ -65,7 +64,7 @@ func (s *Server) loginForm(w http.ResponseWriter, r *http.Request, u *identity.U
 	case r.URL.Query().Get("deleted") == "1":
 		notice = views.T(r.Context(), "account.deleted.notice")
 	}
-	s.render(w, r, http.StatusOK, views.Login("", notice, s.Identity.PasskeysEnabled()))
+	s.render(w, r, http.StatusOK, views.Login("", notice, s.Identity.PasskeysEnabled(), s.loginWays()))
 }
 
 func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request, _ *identity.User) {
@@ -115,7 +114,18 @@ func (s *Server) inviteForm(w http.ResponseWriter, r *http.Request, u *identity.
 		s.problem(w, r, nil, http.StatusBadRequest, "invite.title", views.T(r.Context(), "msg.identity.invitation_invalid"))
 		return
 	}
-	s.render(w, r, http.StatusOK, views.Invite("/invite/"+token, inv.Email, sessionEmail(u), "", "", s.Public.Operator.Known()))
+	name := ""
+	if s.Public.Preview != nil {
+		cv := previewToken(r)
+		if t := r.URL.Query().Get("cv"); t != "" { // the link was opened in another browser than the one with the CV
+			setPreview(w, t)
+			cv = t
+		}
+		if v, err := s.Public.Preview.View(r.Context(), cv); err == nil {
+			name = v.FullName
+		}
+	}
+	s.render(w, r, http.StatusOK, views.Invite("/invite/"+token, inv.Email, sessionEmail(u), name, s.Public.Legal.Operator.Known()))
 }
 
 // sessionEmail is the address of the open session, if any.
@@ -126,20 +136,19 @@ func sessionEmail(u *identity.User) string {
 	return u.Email
 }
 
-func (s *Server) inviteSubmit(w http.ResponseWriter, r *http.Request, u *identity.User) {
+func (s *Server) inviteSubmit(w http.ResponseWriter, r *http.Request, _ *identity.User) {
 	token := r.PathValue("token")
 	name := identity.CleanDisplayName(r.PostFormValue("name"))
-	locale := i18n.Parse(r.PostFormValue("locale"))
+	locale := views.Locale(r.Context())
+	if l, ok := languageOf(r.PostFormValue("locale")); ok {
+		locale = l
+	}
 	ctx := views.WithLocale(r.Context(), locale)
 	r = r.WithContext(ctx)
-	if name == "" {
-		inv, err := s.Identity.PendingInvitation(ctx, token)
-		if err != nil {
-			s.problem(w, r, nil, http.StatusBadRequest, "invite.title", views.T(ctx, "msg.identity.invitation_invalid"))
-			return
+	if name == "" { // nobody is kept out for a name; the setup finds it in the CV
+		if inv, err := s.Identity.PendingInvitation(ctx, token); err == nil {
+			name, _, _ = strings.Cut(inv.Email, "@")
 		}
-		s.render(w, r, http.StatusUnprocessableEntity, views.Invite("/invite/"+token, inv.Email, sessionEmail(u), "", views.T(ctx, "invite.name_required"), s.Public.Operator.Known()))
-		return
 	}
 	created, session, err := s.Identity.AcceptInvitation(ctx, token, name, locale)
 	if errors.Is(err, identity.ErrInvalidToken) {
@@ -150,14 +159,9 @@ func (s *Server) inviteSubmit(w http.ResponseWriter, r *http.Request, u *identit
 		s.failed(w, r, nil, err)
 		return
 	}
-	if s.Public.Operator.Known() {
-		if err := s.Identity.Record(ctx, created.ID, "identity.terms_accepted", map[string]any{"version": TermsVersion}); err != nil {
-			s.Logger.WarnContext(ctx, "terms not recorded", "err", err)
-		}
-	}
 	setSession(w, session)
 	// A new account has nothing to show yet: the setup is the only useful next step (#628).
-	http.Redirect(w, r, "/setup", http.StatusSeeOther)
+	http.Redirect(w, r, s.welcome(w, r, created), http.StatusSeeOther)
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request, u *identity.User) {
@@ -178,56 +182,6 @@ func sessionToken(r *http.Request) string {
 	return t
 }
 
-func (s *Server) account(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	notice := ""
-	if r.URL.Query().Get("added") == "1" {
-		notice = views.T(r.Context(), "passkey.added")
-	}
-	s.renderAccount(w, r, u, notice)
-}
-
-func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, u *identity.User, notice string) {
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	list, err := s.Identity.Sessions(r.Context(), u.ID, sessionToken(r))
-	if err != nil {
-		s.failed(w, r, u, err)
-		return
-	}
-	rows := make([]views.SessionRow, len(list))
-	for i, si := range list {
-		rows[i] = views.SessionRow{Method: string(si.Method), Created: views.Since(r.Context(), si.CreatedAt),
-			LastSeen: views.Since(r.Context(), si.LastSeen), Current: si.Current}
-	}
-	d := views.AccountData{Name: u.DisplayName, Notice: notice, Sessions: rows, Enabled: s.Identity.PasskeysEnabled()}
-	if d.Enabled {
-		keys, err := s.Identity.Passkeys(r.Context(), u.ID)
-		if err != nil {
-			s.failed(w, r, u, err)
-			return
-		}
-		for _, k := range keys {
-			p := views.PasskeyRow{ID: base64.RawURLEncoding.EncodeToString(k.ID), Name: k.Name, Created: views.Since(r.Context(), k.CreatedAt)}
-			if !k.LastUsed.IsZero() {
-				p.LastUsed = views.Since(r.Context(), k.LastUsed)
-			}
-			d.Passkeys = append(d.Passkeys, p)
-		}
-	}
-	rec, err := s.Identity.Recovery(r.Context(), u.ID)
-	if err != nil {
-		s.failed(w, r, u, err)
-		return
-	}
-	if rec != nil {
-		d.Recovery = views.T(r.Context(), "account.recovery.pending", "requested", views.DateTime(r.Context(), rec.RequestedAt),
-			"ready", views.DateTime(r.Context(), rec.ReadyAt), "until", views.DateTime(r.Context(), rec.ExpiresAt))
-	}
-	s.render(w, r, http.StatusOK, views.Account(d))
-}
-
 func (s *Server) signOutOthers(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -242,7 +196,7 @@ func (s *Server) signOutOthers(w http.ResponseWriter, r *http.Request, u *identi
 		s.failed(w, r, u, err)
 		return
 	}
-	s.renderAccount(w, r, u, views.T(r.Context(), "account.sessions.signed_out_others", "count", n))
+	s.settingsNotice(w, r, u, views.T(r.Context(), "account.sessions.signed_out_others", "count", n))
 }
 
 // cancelRecovery stops a pending sign-in without passkey. Any signed-in session may do it: it only removes access.
@@ -255,7 +209,7 @@ func (s *Server) cancelRecovery(w http.ResponseWriter, r *http.Request, u *ident
 		s.failed(w, r, u, err)
 		return
 	}
-	s.renderAccount(w, r, u, views.T(r.Context(), "account.recovery.canceled"))
+	s.settingsNotice(w, r, u, views.T(r.Context(), "account.recovery.canceled"))
 }
 
 func (s *Server) accountExport(w http.ResponseWriter, r *http.Request, u *identity.User) {
@@ -291,7 +245,7 @@ func (s *Server) accountDelete(w http.ResponseWriter, r *http.Request, u *identi
 		http.Redirect(w, r, "/login?reauth=1", http.StatusSeeOther)
 		return
 	case errors.Is(err, identity.ErrLastAdmin):
-		s.renderAccount(w, r, u, views.T(r.Context(), "admin.error.last_admin"))
+		s.settingsNotice(w, r, u, views.T(r.Context(), "admin.error.last_admin"))
 		return
 	case err != nil:
 		s.failed(w, r, u, err)

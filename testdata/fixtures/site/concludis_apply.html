@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- concludis: steps of one form behind "Weiter", and a send link above the form that only works at the end. -->
+<html lang="de"><head><meta charset="utf-8"><title>Jetzt bewerben als Backend Developer</title><script src="apply.js"></script><style>section{display:none}section.on{display:block}label{display:block}</style></head><body>
+<h1>Bewerbung auf die Position: Backend Developer</h1><a href="javascript:void(0)">Absenden</a><input type="file" name="uploadfile" style="opacity:0;position:absolute">
+<form id="f" onsubmit="return false"><section class="on"><h2>Persönliche Angaben</h2>
+<label>Anrede<select name="sex"><option value="">Bitte wählen</option><option>Herr</option><option>Frau</option></select></label>
+<label>Vorname *<input name="FirstName" data-needed></label><label>Nachname *<input name="LastName" data-needed></label><label>E-Mail *<input type="email" name="email" data-needed></label>
+<button type="button" class="next">Weiter</button></section>
+<section><h2>Unterlagen</h2><label>Lebenslauf *<input type="file" name="cv" data-needed></label><button type="button" class="back">Zurück</button><button type="button" class="next">Weiter</button></section>
+<section><h2>Abschluss</h2><label><input type="checkbox" name="dsgvo" data-needed> Ich habe die Datenschutzhinweise gelesen und bin einverstanden *</label><button type="button" class="back">Zurück</button><button type="button" class="done">Bewerbung absenden</button></section></form>
+<script>
+const s = [...document.querySelectorAll("section")], show = (i) => s.forEach((x, n) => x.classList.toggle("on", n === i));
+s.forEach((x, i) => { for (const [c, to] of [["next", i + 1], ["back", i - 1]]) { const b = x.querySelector("." + c); if (b) b.onclick = () => { if (c === "back" || !complain(x)) show(to); }; } });
+document.querySelector(".done").onclick = () => send(document.getElementById("f"), "Vielen Dank für Ihre Bewerbung");
+</script></body></html>

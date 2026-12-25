@@ -242,3 +242,29 @@ func TestRunnerChoiceAndHomeRunnerTokens(t *testing.T) {
 		t.Fatalf("carol switched to server: lease=%+v, ok=%v, err=%v, want AppID=%v", leaseCarol, ok, err, aCarol)
 	}
 }
+
+// A pause with an end is over once it is reached, for the settings and for the planner.
+func TestPauseEnds(t *testing.T) {
+	ctx := context.Background()
+	pool, st, svc, _ := setup(t)
+	u := user(t, pool, "pause@example.org")
+	on := application.Settings{Level: application.LevelAutonomous, MinScore: 60, DailyLimit: 5}
+	at := time.Now().Add(-time.Hour)
+	for _, tt := range []struct {
+		until  *time.Time
+		paused bool
+	}{{nil, true}, {new(time.Now().Add(time.Hour)), true}, {new(time.Now().Add(-time.Minute)), false}} {
+		on.Paused, on.PausedUntil = &at, tt.until
+		if err := svc.SaveSettings(ctx, u, on); err != nil {
+			t.Fatal(err)
+		}
+		got, err := svc.Settings(ctx, u)
+		if err != nil || (got.Paused != nil) != tt.paused || got.AutoQueue() == tt.paused || (got.PausedUntil != nil) != (tt.paused && tt.until != nil) {
+			t.Errorf("until %v: %+v, %v", tt.until, got, err)
+		}
+		users, err := st.PlanUsers(ctx)
+		if err != nil || slices.Contains(users, u) == tt.paused {
+			t.Errorf("until %v: planned %v, %v", tt.until, users, err)
+		}
+	}
+}

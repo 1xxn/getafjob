@@ -1,7 +1,6 @@
 package web_test
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -16,7 +15,7 @@ func TestAppShell(t *testing.T) {
 
 	page := a.do(http.MethodGet, "/jobs", nil, cookie, nil)
 	body := page.Body.String()
-	for _, want := range []string{`hx-boost:inherited="true"`, `id="confirm-dialog"`, `aria-current="page"`, `href="/autopilot"`, "/static/js/shell.js"} {
+	for _, want := range []string{`hx-boost:inherited="true"`, `id="confirm-dialog"`, `aria-current="page"`, `href="/me"`, "/static/js/shell.js"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("shell lacks %s", want)
 		}
@@ -54,17 +53,13 @@ func TestAppShell(t *testing.T) {
 		t.Fatal("unknown flash key rendered")
 	}
 
-	// Counters as JSON for the live refresh.
-	rec = a.do(http.MethodGet, "/shell/counts", nil, cookie, nil)
-	var counts map[string]int
-	if err := json.Unmarshal(rec.Body.Bytes(), &counts); err != nil || rec.Code != http.StatusOK {
-		t.Fatalf("counts: %d %v", rec.Code, err)
+	// The state of the agent and the number of what waits, for the live refresh.
+	rec = a.do(http.MethodGet, "/shell/state", nil, cookie, nil)
+	if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(body), `<div id="run"`) || !strings.Contains(body, `id="needs-count"`) || !strings.Contains(body, "hx-swap-oob") {
+		t.Fatalf("state: %d %s", rec.Code, body)
 	}
-	if _, ok := counts["needs_you"]; !ok {
-		t.Fatalf("counts: %v", counts)
-	}
-	if rec := a.do(http.MethodGet, "/shell/counts", nil, "", nil); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("counts signed out: %d", rec.Code)
+	if rec := a.do(http.MethodGet, "/shell/state", nil, "", nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("state signed out: %d", rec.Code)
 	}
 }
 
@@ -77,20 +72,20 @@ func cookies(session, extra string, hdr map[string]string) map[string]string {
 	return out
 }
 
-// Someone new sees the way into the onboarding; the body of Today refreshes on its own.
-func TestTodayForSomeoneNew(t *testing.T) {
+// Someone new sees the way into the setup; the body of the page refreshes on its own.
+func TestAgentForSomeoneNew(t *testing.T) {
 	a := newApp(t)
 	cookie := signedIn(t, a)
 	page := a.do(http.MethodGet, "/", nil, cookie, nil)
 	body := page.Body.String()
-	for _, want := range []string{`data-autopilot="setup"`, `href="/setup"`, `id="today"`} {
+	for _, want := range []string{`data-card="setup"`, `href="/setup"`, `id="agent"`} {
 		if !strings.Contains(body, want) {
-			t.Errorf("Today lacks %s", want)
+			t.Errorf("the page lacks %s", want)
 		}
 	}
 	checkNonces(t, page)
 	part := a.do(http.MethodGet, "/", nil, cookie, map[string]string{"HX-Request": "true", "HX-Request-Type": "partial"})
-	if body := strings.TrimSpace(part.Body.String()); part.Code != http.StatusOK || !strings.HasPrefix(body, `<div id="today"`) || strings.Contains(body, "<html") {
+	if body := strings.TrimSpace(part.Body.String()); part.Code != http.StatusOK || !strings.HasPrefix(body, `<div id="agent"`) || strings.Contains(body, "<html") {
 		t.Fatalf("fragment: %d %.80s", part.Code, body)
 	}
 	if rec := a.do(http.MethodGet, "/", nil, "", nil); rec.Code != http.StatusSeeOther {

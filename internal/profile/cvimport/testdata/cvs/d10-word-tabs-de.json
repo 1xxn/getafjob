@@ -1,0 +1,8 @@
+{"language": "de", "kind": "Word with tabs, dates left, headings only bold",
+ "first_name": "Ayşe", "last_name": "Demir", "email": "ayse.demir@example.org", "phone": "0221 4710 933", "street": "Keupstraße 55", "postal_code": "51063", "city": "Köln", "birth_date": "1996-02-14",
+ "current_title": "Frontend-Entwicklerin",
+ "stations": [{"title": "Frontend-Entwicklerin", "company": "Domstadt Medien GmbH", "location": "Köln", "start": "2021-11", "current": true, "bullets": ["Entwicklung barrierefreier Oberflächen mit React", "Abstimmung mit Design und Redaktion"]},
+  {"title": "Webentwicklerin", "company": "Kleeblatt Internetagentur", "location": "Bonn", "start": "2019-02", "end": "2021-10", "bullets": ["Shops mit Shopware und WooCommerce"]}],
+ "education": [{"degree": "Ausbildung", "field": "Fachinformatikerin für Anwendungsentwicklung", "school": "Kleeblatt Internetagentur", "start": "2016-08", "end": "2019-01", "grade": "1,3"}, {"degree": "Fachhochschulreife", "school": "Berufskolleg Köln-Mülheim", "start": "2013-08", "end": "2016-07"}],
+ "skills": ["TypeScript", "React", "PHP", "Sass", "Git", "Figma", "Webpack", "Shopware", "WooCommerce"], "optional_skills": ["Teamfähigkeit", "Zuverlässigkeit", "Barrierefreiheit"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Türkisch", "level": "native"}, {"name": "Englisch", "level": "B2"}], "certificates": []}

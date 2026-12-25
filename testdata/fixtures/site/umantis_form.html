@@ -1,0 +1,13 @@
+<!doctype html>
+<!-- umantis: the application form creates an account along the way, so it asks for a password. ?free=1: it may stay empty. -->
+<html lang="de"><head><meta charset="utf-8"><title>Backend Developer - Bewerbung</title><script src="apply.js"></script></head><body class="cmp-page">
+<h1>Backend Developer</h1><form id="f" class="consent-form" onsubmit="return false"><h2>Persönliche Daten / Personal Data</h2>
+<fieldset><legend>Anrede / Title: *</legend><label><input type="radio" name="t" value="Frau" data-needed> Frau</label><label><input type="radio" name="t" value="Herr"> Herr</label><label><input type="radio" name="t" value="-"> keine Angabe</label></fieldset>
+<p><label for="input_1">Vorname / First name *</label><input id="input_1" name="form_data6" data-needed></p><p><label for="input_2">Nachname / Last name *</label><input id="input_2" name="form_data7" data-needed></p>
+<p><label for="input_3">Telefon / Phone Number *</label><input id="input_3" name="form_data16" data-needed></p>
+<h2>Benutzereinstellungen / User settings</h2><p><label for="input_4">E-Mail-Adresse/Login *</label><input id="input_4" name="form_data22" data-needed></p>
+<p id="pw"><label for="input_5">Passwort / Password *</label><input type="password" id="input_5" name="form_data23" data-needed><small>Das Passwort muss mindestens 8 Zeichen lang sein.</small></p>
+<h2>Dokumente / Documents</h2><p><label for="input_6">Drücken Sie die Eingabetaste, um das Dokument hochzuladen Lebenslauf / CV *</label><input type="file" id="input_6" name="form_data33" data-needed><small>Maximal 50 MB. Dateiformat: .pdf, .doc</small></p>
+<p><label><input type="checkbox" name="form_data48" data-needed> Ich bin mit der Datenschutzerklärung einverstanden / I agree to the Privacy Policy *</label></p>
+<button type="submit" onclick="send(document.getElementById('f'), 'Vielen Dank für Ihre Bewerbung')">Bewerbung einreichen / Submit your application</button></form>
+<script>if (location.search.includes("free")) { const i = document.getElementById("input_5"); i.removeAttribute("data-needed"); document.querySelector("#pw label").textContent = "Passwort"; }</script></body></html>

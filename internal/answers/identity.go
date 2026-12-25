@@ -142,7 +142,7 @@ var (
 // birthAndNationality gives personal data only where the form insists on it.
 func birthAndNationality(p *person, r *reading) (*Answer, bool) {
 	switch {
-	case adultRx.MatchString(r.label) && !strings.Contains(r.label, "experience"):
+	case adultRx.MatchString(r.label) && !has(r.label, `\b(experience|people|work(ed|ing)? with)\b`):
 		return p.adult(r)
 	case olderRx.MatchString(r.ask) && r.simplePolar():
 		// 21 and the like; whether somebody is over 40 is none of a form's business.

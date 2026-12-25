@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -43,6 +46,7 @@ type Service struct {
 	onSettings func(ctx context.Context, userID uuid.UUID)
 	// rating reports whether the user's jobs are still being rated by their latest wishes.
 	rating func(ctx context.Context, userID uuid.UUID) (bool, error)
+	pace   *Pace // nil: automatic applications start at once
 }
 
 // NewService returns an application service.
@@ -55,6 +59,12 @@ func (s *Service) WithOriginCheck(vetted func(ctx context.Context, jobID int64, 
 	return s
 }
 
+// OwnOrigin reports whether a page belongs to the job: its own sites or a known application system.
+func (s *Service) OwnOrigin(ctx context.Context, jobID int64, page string) bool {
+	u, err := url.Parse(page)
+	return err == nil && u.Host != "" && s.vetted != nil && s.vetted(ctx, jobID, strings.ToLower(u.Scheme+"://"+u.Host))
+}
+
 // Consent is something the user allows in the settings.
 type Consent string
 
@@ -62,6 +72,8 @@ type Consent string
 const (
 	ConsentMandate Consent = "mandate" // getafjob acts for them in a form
 	ConsentAssist  Consent = "assist"  // the language model reads parts of their profile
+	// ConsentAccounts: getafjob creates accounts with employers' sites for them.
+	ConsentAccounts Consent = "accounts"
 )
 
 // WithOnConsent registers fn to record that the user gave or withdrew a consent; settings whose change cannot be
@@ -226,7 +238,18 @@ func (s *Service) applyChange(ctx context.Context, userID, id uuid.UUID, c Chang
 	if err := s.store.Apply(ctx, userID, app, c); err != nil {
 		return app.State, err
 	}
+	if c.Event == EvSkip && c.Actor == ActorUser {
+		return to, s.lookedAt(ctx, userID, app)
+	}
 	return to, nil
+}
+
+// lookedAt counts an application the user has just decided on, when it waited only because it is one of the first.
+func (s *Service) lookedAt(ctx context.Context, userID uuid.UUID, app App) error {
+	if !app.AwaitingApproval() || !slices.Contains(app.ApprovalReasons, ReasonFirstLook) {
+		return nil
+	}
+	return s.store.LookedAt(ctx, userID)
 }
 
 // plan sets the automatic tries of a change: a stop gets its next one, the user's own step starts the count anew.
@@ -318,17 +341,21 @@ func (s *Service) SaveSettings(ctx context.Context, userID uuid.UUID, st Setting
 	if err := st.Validate(); err != nil {
 		return err
 	}
+	before, err := s.store.Settings(ctx, userID)
+	if err != nil {
+		return err
+	}
 	if s.onConsent != nil {
-		before, err := s.store.Settings(ctx, userID)
-		if err != nil {
-			return err
-		}
 		for _, c := range []struct {
 			what    Consent
-			was, is *time.Time
-		}{{ConsentMandate, before.Mandate, st.Mandate}, {ConsentAssist, before.Assist, st.Assist}} {
-			if given := c.is != nil; given != (c.was != nil) {
-				if err := s.onConsent(ctx, userID, c.what, given); err != nil {
+			was, is bool
+		}{
+			{ConsentMandate, before.Mandate != nil, st.Mandate != nil},
+			{ConsentAssist, before.Assist != nil, st.Assist != nil},
+			{ConsentAccounts, before.Accounts, st.Accounts},
+		} {
+			if c.is != c.was {
+				if err := s.onConsent(ctx, userID, c.what, c.is); err != nil {
 					return err
 				}
 			}
@@ -336,6 +363,11 @@ func (s *Service) SaveSettings(ctx context.Context, userID uuid.UUID, st Setting
 	}
 	if err := s.store.SaveSettings(ctx, userID, st, s.now()); err != nil {
 		return err
+	}
+	if st.Accounts && !before.Accounts { // what waited for this goes on
+		if _, err := s.requeue(ctx, userID, StopAccount, Change{Actor: ActorWorker, Detail: map[string]any{"via": "accounts"}}); err != nil {
+			return err
+		}
 	}
 	if s.onSettings != nil {
 		s.onSettings(ctx, userID)
@@ -404,6 +436,56 @@ func (s *Service) Continue(ctx context.Context, userID, id uuid.UUID) (State, er
 	return s.applyChange(ctx, userID, id, Change{Event: EvRequeue, Actor: ActorWorker, Detail: map[string]any{"via": "answers"}})
 }
 
+// StartRound starts the user's applications that wait for a check only they can do (a CAPTCHA, a code), while they are
+// there: all of them at once and before everything else, so that the live view can show one after the other. It returns
+// how many it started.
+func (s *Service) StartRound(ctx context.Context, userID uuid.UUID) (int, error) {
+	return s.requeue(ctx, userID, StopCheck, Change{Actor: ActorUser, Urgent: true, Detail: map[string]any{"via": "round"}})
+}
+
+// Checks counts the applications a round would start.
+func (s *Service) Checks(ctx context.Context, userID uuid.UUID) (int, error) {
+	ids, err := s.stopped(ctx, userID, StopCheck)
+	return len(ids), err
+}
+
+// stopped lists the user's parked applications with a stop that were not sent.
+func (s *Service) stopped(ctx context.Context, userID uuid.UUID, stop Stop) ([]uuid.UUID, error) {
+	apps, reasons, err := s.List(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	var out []uuid.UUID
+	for _, a := range apps {
+		if a.State == Parked && StopOf(reasons[a.ID]) == stop && (a.ApprovalAskedAt == nil || a.ApprovedAt != nil) {
+			out = append(out, a.ID)
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) requeue(ctx context.Context, userID uuid.UUID, stop Stop, c Change) (int, error) {
+	ids, err := s.stopped(ctx, userID, stop)
+	if err != nil {
+		return 0, err
+	}
+	c.Event = EvRequeue
+	n := 0
+	var errs []error
+	for _, id := range ids {
+		_, err := s.applyChange(ctx, userID, id, c)
+		switch {
+		case err == nil:
+			n++
+		case errors.Is(err, ErrConflict), errors.Is(err, ErrTransition), errors.Is(err, ErrAlreadySubmitted):
+			// it moved on meanwhile
+		default:
+			errs = append(errs, err)
+		}
+	}
+	return n, errors.Join(errs...)
+}
+
 // Waiting lists the user's applications whose last run asked something, oldest first.
 func (s *Service) Waiting(ctx context.Context, userID uuid.UUID) ([]Waiting, error) {
 	return s.store.Waiting(ctx, userID)
@@ -456,6 +538,9 @@ func (s *Service) Approve(ctx context.Context, userID, id uuid.UUID) (State, err
 		return app.State, ErrAlreadySubmitted
 	}
 	if err := s.store.Approve(ctx, userID, app, s.now()); err != nil {
+		return app.State, err
+	}
+	if err := s.lookedAt(ctx, userID, app); err != nil {
 		return app.State, err
 	}
 	c := Change{Actor: ActorUser, Urgent: true, Detail: map[string]any{"via": "approval"}}
@@ -648,6 +733,7 @@ type QueueItem struct {
 	Title   string
 	Company string
 	Paused  bool
+	StartAt *time.Time // of a planned one
 }
 
 // QueueItems lists the user's queued applications in the order their runs start.
@@ -697,6 +783,27 @@ func (s *Service) SkipJob(ctx context.Context, userID uuid.UUID, jobID int64) er
 		return nil
 	}
 	_, err = s.Fire(ctx, userID, id, EvSkip, ActorUser, map[string]any{"reason": "skipped by user"})
+	return err
+}
+
+// Unskip takes back that the user did not want a job: it is planned again and waits for its turn. A job that is not
+// skipped stays as it is.
+func (s *Service) Unskip(ctx context.Context, userID uuid.UUID, jobID int64) error {
+	app, err := s.store.ByJob(ctx, userID, jobID)
+	if err != nil {
+		return err
+	}
+	if app.State != Skipped {
+		return nil
+	}
+	_, err = s.applyChange(ctx, userID, app.ID, Change{Event: EvRequeue, Actor: ActorUser, Detail: map[string]any{"reason": "wanted after all"}})
+	return err
+}
+
+// StartNow starts a planned application now instead of at its time; ErrTransition when it is not planned any more.
+func (s *Service) StartNow(ctx context.Context, userID, id uuid.UUID) error {
+	now := s.now()
+	_, err := s.applyChange(ctx, userID, id, Change{Event: EvSooner, Actor: ActorUser, Wanted: &now, Urgent: true})
 	return err
 }
 

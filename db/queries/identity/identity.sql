@@ -185,3 +185,11 @@ SELECT email, locale, created_at, invited_at FROM waitlist ORDER BY created_at, 
 
 -- name: MarkInvited :exec
 UPDATE waitlist SET invited_at = $2 WHERE email = $1;
+
+-- name: UserByIdentity :one
+SELECT u.id, u.email, u.display_name, u.role, u.locale, u.disabled_at
+FROM user_identities i JOIN users u ON u.id = i.user_id WHERE i.provider = $1 AND i.subject = $2;
+
+-- name: LinkIdentity :exec
+INSERT INTO user_identities (provider, subject, user_id, created_at) VALUES ($1, $2, $3, $4)
+ON CONFLICT (provider, subject) DO NOTHING;

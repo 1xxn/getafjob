@@ -26,7 +26,7 @@ const (
 )
 
 // MandateVersion names the text of the mandate the user agrees to; change it with the text.
-const MandateVersion = "2026-12-24"
+const MandateVersion = "2026-12-25"
 
 // RunnerChoice is where a user wants their applications to be executed (ADR 0007, #40).
 type RunnerChoice string
@@ -50,9 +50,16 @@ type Settings struct {
 	// requires (never marketing) and confirm that their data is true. Without it these questions go to the user.
 	Mandate *time.Time
 	// Paused is when the user paused the autopilot; it then starts nothing the user did not ask for. Nil: running.
-	Paused *time.Time
+	// PausedUntil ends the pause on its own; a pause that is over reads as none. Nil: until the user resumes it.
+	Paused, PausedUntil *time.Time
 	// Assist is when the user allowed the language model to answer questions from their profile. Nil: nothing goes to it.
 	Assist *time.Time
+	// Accounts: getafjob may create an account with an employer's site where a form wants one, and sign in to it later.
+	// Without it such applications wait (StopAccount).
+	Accounts bool
+	// FirstLook is how many applications the user still wants to look at before getafjob sends on its own
+	// (LevelAutonomous). Every one they sent or left out counts it down.
+	FirstLook int
 	// Saved: the user chose their settings once (not stored); false while the defaults apply, so the first
 	// application asks (#667).
 	Saved bool
@@ -65,6 +72,7 @@ var DefaultSettings = Settings{Level: LevelSuggest, MinScore: 60, DailyLimit: 10
 // Limits of the settings.
 const (
 	MaxDailyLimit = 500
+	MaxFirstLook  = 100
 )
 
 // ErrInvalidSettings reports settings outside their limits.
@@ -79,6 +87,8 @@ func (s Settings) Validate() error {
 		return fmt.Errorf("%w: min score out of range", ErrInvalidSettings)
 	case s.DailyLimit < 0 || s.DailyLimit > MaxDailyLimit:
 		return fmt.Errorf("%w: daily limit out of range", ErrInvalidSettings)
+	case s.FirstLook < 0 || s.FirstLook > MaxFirstLook:
+		return fmt.Errorf("%w: first look out of range", ErrInvalidSettings)
 	case s.RunnerChoice != "" && s.RunnerChoice != RunnerServer && s.RunnerChoice != RunnerHomeRunner && s.RunnerChoice != RunnerExtension:
 		return fmt.Errorf("%w: unknown runner choice", ErrInvalidSettings)
 	case s.EasyApplyEnabled && s.EasyApplyTermsAcceptedAt == nil:
@@ -132,6 +142,7 @@ type Reason string
 // Reasons, in the order the rule checks them.
 const (
 	ReasonLevel        Reason = "level"         // the user's level does not allow autonomous submits
+	ReasonFirstLook    Reason = "first_look"    // one of the first applications, which the user wants to see
 	ReasonScore        Reason = "score"         // the match score is below the user's threshold
 	ReasonExcluded     Reason = "excluded"      // the user's filters reject the job
 	ReasonDuplicate    Reason = "duplicate"     // the same job is applied for through another source
@@ -214,6 +225,9 @@ func Rule(in RuleInput, now time.Time) []Reason {
 	}
 	if in.Settings.Level == LevelApprove || (in.Settings.Level != LevelAutonomous && !in.Wanted) {
 		add(ReasonLevel)
+	}
+	if in.Settings.Level == LevelAutonomous && in.Settings.FirstLook > 0 {
+		add(ReasonFirstLook)
 	}
 	if !in.Wanted && (!in.Matched || in.Score < in.Settings.MinScore) {
 		add(ReasonScore)

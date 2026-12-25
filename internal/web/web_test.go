@@ -39,6 +39,8 @@ import (
 	"github.com/1xxn/getafjob/internal/platform/crypto"
 	"github.com/1xxn/getafjob/internal/platform/db/dbtest"
 	"github.com/1xxn/getafjob/internal/platform/httpx"
+	"github.com/1xxn/getafjob/internal/preview"
+	previewstore "github.com/1xxn/getafjob/internal/preview/pgstore"
 	"github.com/1xxn/getafjob/internal/privacy"
 	"github.com/1xxn/getafjob/internal/profile"
 	profilestore "github.com/1xxn/getafjob/internal/profile/adapters/pgstore"
@@ -82,11 +84,13 @@ func (e *testMatchEvaluator) EvaluateAndSave(ctx context.Context, userID uuid.UU
 }
 
 type app struct {
-	t    *testing.T
-	h    http.Handler
-	ids  *identity.Service
-	mail *mailbox
-	pool *pgxpool.Pool
+	t     *testing.T
+	h     http.Handler
+	ids   *identity.Service
+	mail  *mailbox
+	pool  *pgxpool.Pool
+	items *profile.Items
+	shop  *shop // with plans only
 }
 
 func newApp(t *testing.T, opts ...func(*web.Server)) *app {
@@ -135,7 +139,7 @@ func newApp(t *testing.T, opts ...func(*web.Server)) *app {
 		AllowPrivate: true,
 	})
 	srv := &web.Server{Identity: ids, Profile: profiles, Documents: docs, Items: items, Stations: stations, Importer: importer,
-		Jobs: listings, Discovery: discoverySvc, Apps: apps, Privacy: privacySvc, StyleGuide: true,
+		Jobs: listings, Discovery: discoverySvc, Apps: apps, Privacy: privacySvc,
 		Notify: notify.NewService(notifystore.New(pool), nil, nil, nil, "", nil),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		// as the dev stack
@@ -143,9 +147,16 @@ func newApp(t *testing.T, opts ...func(*web.Server)) *app {
 	for _, o := range opts {
 		o(srv)
 	}
+	if srv.Public.SignUp != "" {
+		srv.Public.Preview = preview.NewService(previewstore.New(pool), importer, nil)
+	}
+	var sh *shop
+	if srv.Public.Legal.Billing {
+		sh = openShop(t, pool, srv)
+	}
 	srv.Register(mux)
-	return &app{t: t, h: httpx.RequestLog(httpx.Protect(httpx.Routes(mux), 1<<20, true, httpx.Upload{Path: "/documents", Max: web.MaxUpload},
-		httpx.Upload{Path: "/setup/cv", Max: web.MaxUpload}), srv.Logger), ids: ids, mail: mb, pool: pool}
+	return &app{shop: sh, t: t, h: httpx.RequestLog(httpx.Protect(httpx.Routes(mux), 1<<20, true, httpx.Upload{Path: "/documents", Max: web.MaxUpload},
+		httpx.Upload{Path: "/setup/cv", Max: web.MaxUpload}, httpx.Upload{Path: "/preview", Max: preview.MaxFile + 64<<10}), srv.Logger), ids: ids, mail: mb, pool: pool, items: items}
 }
 
 func (a *app) do(method, path string, form url.Values, cookie string, hdr map[string]string) *httptest.ResponseRecorder {
@@ -200,10 +211,6 @@ func TestInvitationAndSignOut(t *testing.T) {
 		t.Errorf("Cache-Control = %q", rec.Header().Get("Cache-Control"))
 	}
 
-	// Empty name: form again with an error, no account.
-	if rec := a.do(http.MethodPost, path, url.Values{"name": {"  "}, "locale": {"en"}}, "", nil); rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("empty name: %d", rec.Code)
-	}
 	rec = a.do(http.MethodPost, path, url.Values{"name": {"<script>alert(1)</script>"}, "locale": {"de"}}, "", nil)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup" {
 		t.Fatalf("accept: %d %s", rec.Code, rec.Header().Get("Location"))
@@ -212,7 +219,7 @@ func TestInvitationAndSignOut(t *testing.T) {
 
 	home := a.do(http.MethodGet, "/", nil, session, nil)
 	body := home.Body.String()
-	if home.Code != http.StatusOK || !strings.Contains(body, "Dein Autopilot ist noch nicht eingerichtet.") || !strings.Contains(body, `lang="de"`) {
+	if home.Code != http.StatusOK || !strings.Contains(body, `data-card="setup"`) || !strings.Contains(body, `lang="de"`) {
 		t.Fatalf("home %d: %s", home.Code, body)
 	}
 	if strings.Contains(body, "<script>alert(1)") || !strings.Contains(body, "&lt;script&gt;") {
@@ -393,9 +400,9 @@ func TestAccountSessions(t *testing.T) {
 	}
 	other := sessionFrom(t, a.do(http.MethodPost, strings.TrimPrefix(link, "https://jobs.example.org"), url.Values{}, "", nil))
 
-	page := a.do(http.MethodGet, "/settings/account", nil, here, nil)
+	page := a.do(http.MethodGet, "/settings", nil, here, nil)
 	body := page.Body.String()
-	if page.Code != http.StatusOK || strings.Count(body, "Signed in ") != 2 || !strings.Contains(body, "This device") ||
+	if page.Code != http.StatusOK || !strings.Contains(body, "This device") || strings.Count(body, "last used") != 1 ||
 		!strings.Contains(body, "Sign-in link") || !strings.Contains(body, "Invitation") {
 		t.Fatalf("account %d: %s", page.Code, body)
 	}
@@ -406,7 +413,7 @@ func TestAccountSessions(t *testing.T) {
 	if rec := a.do(http.MethodGet, "/", nil, other, nil); rec.Code != http.StatusSeeOther {
 		t.Errorf("other session still signed in: %d", rec.Code)
 	}
-	if rec := a.do(http.MethodGet, "/settings/account", nil, "", nil); rec.Code != http.StatusSeeOther {
+	if rec := a.do(http.MethodGet, "/settings", nil, "", nil); rec.Code != http.StatusSeeOther {
 		t.Errorf("account without session: %d", rec.Code)
 	}
 }
@@ -474,7 +481,7 @@ func TestPasskeyPages(t *testing.T) {
 	if rec := a.json("/account/passkeys", map[string]any{"challenge": o.Challenge, "name": "Laptop", "credential": json.RawMessage(cred)}, session); rec.Code != http.StatusCreated {
 		t.Fatalf("register %d: %s", rec.Code, rec.Body.String())
 	}
-	page := a.do(http.MethodGet, "/settings/account?added=1", nil, session, nil).Body.String()
+	page := a.do(http.MethodGet, "/settings?added=1", nil, session, nil).Body.String()
 	if !strings.Contains(page, "Laptop") || !strings.Contains(page, "Passkey added") || !strings.Contains(page, `src="/static/js/passkey.js?v=`) {
 		t.Fatalf("account page: %s", page)
 	}
@@ -532,26 +539,28 @@ func TestPasskeyRegistrationNeedsFreshSignIn(t *testing.T) {
 func TestPasskeyNudgeAndRecovery(t *testing.T) {
 	a := newApp(t)
 	session := signedIn(t, a)
-	startAutopilot(t, a, session, "approve") // first things first: the hint comes once the autopilot is set up
-	if home := a.do(http.MethodGet, "/", nil, session, nil).Body.String(); !strings.Contains(home, "Add a passkey now") {
+	startAgent(t, a, session, "each") // first things first: the hint comes once an application exists
+	_, ids := addJobs(t, a, goCriteria, discovery.Posting{ExternalID: "1", Company: "Acme GmbH", Title: "Go Developer", Location: "Berlin", Description: "Go and PostgreSQL."})
+	a.do(http.MethodPost, jobPath(ids["Go Developer"])+"/apply", nil, session, nil)
+	if home := a.do(http.MethodGet, "/", nil, session, nil).Body.String(); !strings.Contains(home, "Set up a passkey") {
 		t.Fatalf("no nudge without passkey: %s", home)
 	}
-	recDismiss := a.do(http.MethodPost, "/account/passkeys/nudge/dismiss", nil, session, nil)
+	recDismiss := a.do(http.MethodPost, "/later", url.Values{"key": {"passkey"}}, session, nil)
 	if recDismiss.Code != http.StatusSeeOther {
 		t.Fatalf("dismiss nudge %d", recDismiss.Code)
 	}
 	var dismissedCookie *http.Cookie
 	for _, c := range recDismiss.Result().Cookies() {
-		if c.Name == "getafjob_passkey_nudge" {
+		if c.Name == "later" {
 			dismissedCookie = c
 		}
 	}
-	if dismissedCookie == nil || dismissedCookie.Value != "1" || !dismissedCookie.HttpOnly || !dismissedCookie.Secure || dismissedCookie.SameSite != http.SameSiteLaxMode {
+	if dismissedCookie == nil || dismissedCookie.Value != "passkey" || !dismissedCookie.HttpOnly || !dismissedCookie.Secure || dismissedCookie.SameSite != http.SameSiteLaxMode {
 		t.Fatalf("unexpected nudge cookie: %+v", dismissedCookie)
 	}
 	if home := a.do(http.MethodGet, "/", nil, "", map[string]string{
-		"Cookie": web.SessionCookie + "=" + session + "; getafjob_passkey_nudge=1",
-	}).Body.String(); strings.Contains(home, "Add a passkey now") {
+		"Cookie": web.SessionCookie + "=" + session + "; later=passkey",
+	}).Body.String(); strings.Contains(home, "Set up a passkey") {
 		t.Errorf("nudge still shown after dismiss: %s", home)
 	}
 	key := softauthn.New("jobs.example.org", "https://jobs.example.org")
@@ -560,7 +569,7 @@ func TestPasskeyNudgeAndRecovery(t *testing.T) {
 	if rec := a.json("/account/passkeys", map[string]any{"challenge": o.Challenge, "credential": json.RawMessage(cred)}, session); rec.Code != http.StatusCreated {
 		t.Fatalf("register %d", rec.Code)
 	}
-	if home := a.do(http.MethodGet, "/", nil, session, nil).Body.String(); strings.Contains(home, "Add a passkey now") {
+	if home := a.do(http.MethodGet, "/", nil, session, nil).Body.String(); strings.Contains(home, "Set up a passkey") {
 		t.Error("nudge with a passkey")
 	}
 
@@ -571,7 +580,7 @@ func TestPasskeyNudgeAndRecovery(t *testing.T) {
 	if strings.Contains(a.mail.last.Text, "/login/link/") {
 		t.Fatal("a sign-in link was mailed to an account with a passkey")
 	}
-	page := a.do(http.MethodGet, "/settings/account", nil, session, nil).Body.String()
+	page := a.do(http.MethodGet, "/settings", nil, session, nil).Body.String()
 	if !strings.Contains(page, "without your passkey") || !strings.Contains(page, "Cancel this request") {
 		t.Fatalf("account page without the pending recovery: %s", page)
 	}
@@ -581,75 +590,42 @@ func TestPasskeyNudgeAndRecovery(t *testing.T) {
 	}
 }
 
-func TestProfilePage(t *testing.T) {
+func TestMePage(t *testing.T) {
 	a := newApp(t)
 	session := signedIn(t, a)
-	if rec := a.do(http.MethodGet, "/profile", nil, "", nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("profile without session: %d", rec.Code)
+	if rec := a.do(http.MethodGet, "/me", nil, "", nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("without session: %d", rec.Code)
 	}
-	get := func() string { return a.do(http.MethodGet, "/profile", nil, session, nil).Body.String() }
-	// What forms ask for and the profile lacks stands first and is stored on its own.
-	body := get()
-	for _, want := range []string{`name="version" value="0"`, `action="/profile/facts"`, `id="gap-phone"`, `name="visa" value="1"`} {
+	get := func(query string) string { return a.do(http.MethodGet, "/me"+query, nil, session, nil).Body.String() }
+	if body := get(""); !strings.Contains(body, "Which salary shall I name?") {
+		t.Fatalf("an empty profile does not say what is missing: %s", body)
+	}
+	saveFact(t, a, session, "contact", url.Values{"first_name": {"Max"}, "last_name": {"Mustermann"}, "email": {"max.mustermann@example.org"}, "phone": {"+49 30 1234567"}, "city": {"Berlin"}})
+	saveFact(t, a, session, "links", url.Values{"github": {"github.com/maxmustermann"}})
+	saveFact(t, a, session, "pay", url.Values{"min_salary": {"70,000"}, "salary_expectation": {"82.000"}})
+	saveFact(t, a, session, "start", url.Values{"start": {"3"}})
+	saveFact(t, a, session, "permit", url.Values{"work_eu": {"on"}, "work_countries": {"Norway"}, "sponsorship": {"false"}})
+	saveFact(t, a, session, "speak", url.Values{"language-0": {"German"}, "level-0": {"native"}, "language-1": {"English"}, "level-1": {"C1"}})
+	body := get("")
+	for _, want := range []string{"Max Mustermann", "+49 30 1234567", "github.com/maxmustermann", "70,000 €", "82,000 €", "3 months", "the EU and Switzerland and Norway", "German as your native language", "English at C1"} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("empty profile lacks %q: %s", want, body)
+			t.Errorf("page lacks %q", want)
 		}
 	}
-	if rec := a.do(http.MethodPost, "/profile/facts", url.Values{"phone": {"+49 30 1234567"}, "notice_period": {"3 months"}, "city": {""}, "visa": {"1"}, "work_eu": {"on"}}, session, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("facts %d", rec.Code)
-	}
-	body = get()
-	if strings.Contains(body, `id="gap-phone"`) || strings.Contains(body, `name="visa"`) || !strings.Contains(body, `id="gap-city"`) || !strings.Contains(body, `value="3 months"`) {
-		t.Fatal("answered facts are still missing, or open ones are gone")
-	}
-	if rec := a.do(http.MethodPost, "/profile/facts", url.Values{"email": {"nonsense"}}, session, nil); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "Enter a plain e-mail address") {
-		t.Fatalf("invalid fact %d", rec.Code)
-	}
-
-	form := url.Values{"version": {"1"}, "first_name": {"Max"}, "last_name": {"Mustermann"}, "email": {"max.mustermann@example.org"},
-		"phone": {"+49 30 1234567"}, "github": {"github.com/maxmustermann"}, "skills": {"Go, PostgreSQL\nKubernetes"},
-		"languages": {"German: native\nEnglish: C1"}, "needs_sponsorship": {"no"}}
-	if rec := a.do(http.MethodPost, "/profile", form, session, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/profile" {
-		t.Fatalf("save %d", rec.Code)
-	}
-	body = get()
-	for _, want := range []string{`value="Mustermann"`, `value="https://github.com/maxmustermann"`, "Go\nPostgreSQL\nKubernetes",
-		"German: native\nEnglish: C1", `<option value="no" selected>No</option>`, `name="version" value="2"`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("profile page lacks %q", want)
-		}
-	}
-	// The form does not show the visa answer of the autopilot page, so it keeps it.
-	if page := a.do(http.MethodGet, "/autopilot", nil, session, nil).Body.String(); !regexp.MustCompile(`name="work_eu"[^>]*checked`).MatchString(page) {
-		t.Error("saving the profile dropped an answer of the autopilot page")
-	}
-
-	// Errors: the form comes back with the typed values and a message per field.
-	form.Set("version", "2")
-	form.Set("email", "Max <max@example.org>")
-	rec := a.do(http.MethodPost, "/profile", form, session, nil)
-	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "Enter a plain e-mail address") ||
-		!strings.Contains(rec.Body.String(), `aria-invalid="true"`) {
+	// A wrong value comes back at its field and changes nothing.
+	hx := map[string]string{"HX-Request": "true"}
+	rec := a.do(http.MethodPost, "/me/fact/contact", url.Values{"email": {"Max <max@example.org>"}, "first_name": {"Erik"}}, session, hx)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "Enter a plain e-mail address") || !strings.Contains(rec.Body.String(), `aria-invalid="true"`) {
 		t.Fatalf("invalid save %d: %s", rec.Code, rec.Body.String())
 	}
-	// A stale version: conflict with the current data.
-	form.Set("email", "max@example.org")
-	form.Set("version", "0")
-	if rec := a.do(http.MethodPost, "/profile", form, session, nil); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "another tab") {
-		t.Fatalf("stale save %d", rec.Code)
+	if strings.Contains(get(""), "Erik") {
+		t.Error("a refused form was saved")
 	}
-	// Every field has its own id, so each label names its field.
-	ids := map[string]int{}
-	for _, m := range regexp.MustCompile(` id="([^"]+)"`).FindAllStringSubmatch(get(), -1) {
-		if ids[m[1]]++; ids[m[1]] == 2 {
-			t.Errorf("duplicate id %q on /profile", m[1])
-		}
+	if body := get("?q=visa"); !strings.Contains(body, "the EU and Switzerland") || strings.Contains(body, "82,000") {
+		t.Error("the search does not find the detail, or finds everything")
 	}
-	// The pages that became sections lead there.
-	for old, want := range map[string]string{"/documents": "/profile#documents", "/answers": "/profile#answers", "/texts": "/profile#answers"} {
-		if rec := a.do(http.MethodGet, old, nil, session, nil); rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != want {
-			t.Errorf("%s: %d %s", old, rec.Code, rec.Header().Get("Location"))
-		}
+	if rec := a.do(http.MethodGet, "/me/fact/nonsense", nil, session, hx); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown detail: %d", rec.Code)
 	}
 }
 
@@ -657,13 +633,13 @@ func TestNotificationSettings(t *testing.T) {
 	a := newApp(t)
 	session := signedIn(t, a)
 	get := func() string {
-		return a.do(http.MethodGet, "/settings/notifications", nil, session, nil).Body.String()
+		return a.do(http.MethodGet, "/settings", nil, session, nil).Body.String()
 	}
 	checked := func(body, field string) bool {
 		return regexp.MustCompile(`<input[^>]*name="` + field + `"[^>]*checked`).MatchString(body)
 	}
-	// New jobs that fit are announced unless turned off (#717). Only mails about what needs the user start on. Without a
-	// key there is no web push.
+	// New jobs that fit are announced unless turned off (#717). Mails about what needs the user and the weekly report
+	// start on. Without a key there is no web push.
 	body := get()
 	if !checked(body, "push_new_jobs") {
 		t.Error("alerts on new jobs are off by default")
@@ -671,9 +647,9 @@ func TestNotificationSettings(t *testing.T) {
 	if strings.Contains(body, `name="push"`) {
 		t.Error("web push is offered without a key")
 	}
-	fields := []string{"mail_needs_you", "mail_new_jobs", "mail_summary"}
+	fields := []string{"mail_needs_you", "mail_new_jobs", "mail_summary", "mail_weekly"}
 	for _, f := range fields {
-		if !strings.Contains(body, `name="`+f+`"`) || checked(body, f) != (f == "mail_needs_you") {
+		if !strings.Contains(body, `name="`+f+`"`) || checked(body, f) != (f == "mail_needs_you" || f == "mail_weekly") {
 			t.Errorf("%s: wrong start", f)
 		}
 	}
@@ -696,57 +672,57 @@ func TestNotificationSettings(t *testing.T) {
 	}
 }
 
-func TestProfileStations(t *testing.T) {
+func TestStations(t *testing.T) {
 	a := newApp(t)
 	session := signedIn(t, a)
-	get := func() string { return a.do(http.MethodGet, "/profile", nil, session, nil).Body.String() }
+	get := func() string { return a.do(http.MethodGet, "/me", nil, session, nil).Body.String() }
 	for _, c := range []struct {
-		kind, part string
-		one, two   url.Values
-		change     string
+		kind     string
+		one, two url.Values
+		change   string
 	}{
-		{"experiences", "stations", url.Values{"title": {"Junior Dev"}, "company": {"Company 1"}, "start_date": {"2019"}, "end_date": {"2021"}, "workplace_type": {"onsite"}, "bullets": {"Built tools\nRan them"}},
-			url.Values{"title": {"Senior Dev"}, "company": {"Company 2"}, "start_date": {"2021"}, "is_current": {"on"}, "workplace_type": {"remote"}}, "title"},
-		{"educations", "education", url.Values{"degree": {"B.Sc."}, "institution": {"Uni 1"}, "start_date": {"2015"}, "end_date": {"2018"}, "grade": {"1.7"}},
+		{"work", url.Values{"title": {"Junior Dev"}, "company": {"Company 1"}, "start_date": {"2019"}, "end_date": {"2021"}, "bullets": {"Built tools\nRan them"}},
+			url.Values{"title": {"Senior Dev"}, "company": {"Company 2"}, "start_date": {"2021"}, "is_current": {"on"}}, "title"},
+		{"education", url.Values{"degree": {"B.Sc."}, "institution": {"Uni 1"}, "start_date": {"2015"}, "end_date": {"2018"}, "grade": {"1.7"}},
 			url.Values{"degree": {"M.Sc."}, "institution": {"Uni 2"}, "start_date": {"2018"}, "end_date": {"2020"}}, "degree"},
 	} {
-		path := "/profile/" + c.kind
+		path := "/me/station/" + c.kind + "/"
 		post := func(to string, form url.Values) {
 			t.Helper()
-			if rec := a.do(http.MethodPost, path+to, form, session, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/profile#"+c.part {
+			if rec := a.do(http.MethodPost, path+to, form, session, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/me#cv" {
 				t.Fatalf("%s: %d %s", path+to, rec.Code, rec.Header().Get("Location"))
 			}
 		}
 		order := func() (ids []string) {
-			for _, m := range regexp.MustCompile(`action="`+path+`/([0-9a-f-]{36})"`).FindAllStringSubmatch(get(), -1) {
+			for _, m := range regexp.MustCompile(`hx-get="`+path+`([0-9a-f-]{36})\?edit=1"`).FindAllStringSubmatch(get(), -1) {
 				ids = append(ids, m[1])
 			}
 			return ids
 		}
-		post("", c.one)
-		post("", c.two)
+		post("new", c.one)
+		post("new", c.two)
 		ids := order()
 		if len(ids) != 2 {
 			t.Fatalf("%s: %v", c.kind, ids)
 		}
-		post("/"+ids[1]+"/up", nil)
+		post(ids[1]+"/up", nil)
 		if got := order(); got[0] != ids[1] {
 			t.Errorf("%s: not moved up: %v", c.kind, got)
 		}
 		c.one.Set(c.change, "Changed Entry")
-		post("/"+ids[0], c.one)
+		post(ids[0], c.one)
 		if !strings.Contains(get(), "Changed Entry") {
 			t.Errorf("%s: change not stored", c.kind)
 		}
-		post("/"+ids[0]+"/delete", nil)
+		post(ids[0]+"/delete", nil)
 		if got := order(); len(got) != 1 || got[0] != ids[1] {
 			t.Errorf("%s: after delete %v", c.kind, got)
 		}
-		// An empty entry comes back on the profile page instead of the error page.
-		if rec := a.do(http.MethodPost, path, url.Values{c.change: {""}}, session, nil); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "was not saved") {
+		// An empty entry comes back on the page instead of the error page.
+		if rec := a.do(http.MethodPost, path+"new", url.Values{c.change: {""}}, session, nil); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "Please check the company, title and dates.") {
 			t.Errorf("%s: empty entry %d", c.kind, rec.Code)
 		}
-		if rec := a.do(http.MethodPost, path+"/"+ids[1]+"/nonsense", nil, session, nil); rec.Code != http.StatusNotFound {
+		if rec := a.do(http.MethodPost, path+ids[1]+"/nonsense", nil, session, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("%s: unknown step %d", c.kind, rec.Code)
 		}
 	}
@@ -780,7 +756,7 @@ func TestDocuments(t *testing.T) {
 	if rec := a.upload("cv", "CV Max.pdf", pdf, session); rec.Code != http.StatusSeeOther || flashOf(rec) != "flash.documents.unread_failed" {
 		t.Fatalf("upload %d %s", rec.Code, flashOf(rec))
 	}
-	page := a.do(http.MethodGet, "/profile", nil, session, nil).Body.String()
+	page := a.do(http.MethodGet, "/me", nil, session, nil).Body.String()
 	m := regexp.MustCompile(`data-doc="([0-9a-f-]{36})"`).FindStringSubmatch(page)
 	if m == nil || !strings.Contains(page, "CV Max.pdf") || strings.Contains(page, "/variant") {
 		t.Fatalf("documents: %s", page) // one CV needs no choice between CVs
@@ -798,7 +774,7 @@ func TestDocuments(t *testing.T) {
 	if rec := a.do(http.MethodPost, "/documents/"+id+"/variant", url.Values{"label": {"Platform"}, "language": {"en"}, "focus": {"platform, kubernetes"}}, session, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("variant %d", rec.Code)
 	}
-	if page := a.do(http.MethodGet, "/profile", nil, session, nil).Body.String(); !strings.Contains(page, `value="platform, kubernetes"`) || !strings.Contains(page, ">Platform</a>") {
+	if page := a.do(http.MethodGet, "/me", nil, session, nil).Body.String(); !strings.Contains(page, `value="platform, kubernetes"`) || !strings.Contains(page, "<b>Platform</b>") {
 		t.Error("the variant is not on the page")
 	}
 
@@ -822,59 +798,51 @@ func TestDocuments(t *testing.T) {
 			t.Errorf("erika posts %s for max's CV: %d", step, rec.Code)
 		}
 	}
-	if rec := a.do(http.MethodPost, "/documents/"+id+"/delete", url.Values{}, session, nil); rec.Code != http.StatusSeeOther || strings.Contains(a.do(http.MethodGet, "/profile", nil, session, nil).Body.String(), id) {
+	if rec := a.do(http.MethodPost, "/documents/"+id+"/delete", url.Values{}, session, nil); rec.Code != http.StatusSeeOther || strings.Contains(a.do(http.MethodGet, "/me", nil, session, nil).Body.String(), id) {
 		t.Errorf("delete: %d", rec.Code)
 	}
 }
 
-func TestAnswersAndCoverLetters(t *testing.T) {
+// Saved answers can be changed and deleted, by their owner only.
+func TestSavedAnswers(t *testing.T) {
 	a := newApp(t)
 	session := signedIn(t, a)
-	profilePage := func(session string) string {
-		return a.do(http.MethodGet, "/profile", nil, session, nil).Body.String()
+	u, err := a.ids.UserByEmail(t.Context(), "max.mustermann@example.com")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if rec := a.do(http.MethodPost, "/answers", url.Values{"question": {"Why us? *"}, "answer": {"Because of the product."}}, session, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("add answer %d", rec.Code)
+	answer, err := a.items.SaveAnswer(t.Context(), u.ID, profile.Answer{Question: "Why us? *", Answer: "Because of the product."})
+	if err != nil {
+		t.Fatal(err)
 	}
-	page := profilePage(session)
-	m := regexp.MustCompile(`data-answer="([0-9a-f-]{36})"`).FindStringSubmatch(page)
-	if m == nil || !strings.Contains(page, "Because of the product.") {
-		t.Fatalf("answers: %s", page)
+	text, err := a.items.SaveTextBlock(t.Context(), u.ID, profile.TextBlock{Name: "Cover letter", Body: "Dear team"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	id := m[1]
-	// What was typed is still there when an entry is refused.
-	if rec := a.do(http.MethodPost, "/answers", url.Values{"question": {"Why go?"}, "answer": {""}}, session, nil); rec.Code != http.StatusUnprocessableEntity ||
-		!strings.Contains(rec.Body.String(), `value="Why go?"`) || !strings.Contains(rec.Body.String(), "This field is required.") {
-		t.Fatalf("empty answer %d", rec.Code)
+	page := func(cookie string) string { return a.do(http.MethodGet, "/me", nil, cookie, nil).Body.String() }
+	if body := page(session); !strings.Contains(body, "Because of the product.") || !strings.Contains(body, "Dear team") {
+		t.Fatal("the answers are not on the page")
 	}
-	if rec := a.do(http.MethodPost, "/answers/"+id, url.Values{"question": {"Why us?"}, "answer": {"Changed."}}, session, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("edit %d", rec.Code)
+	link, _, err := a.ids.Invite(t.Context(), identity.InviteRequest{Email: "erika.mustermann@example.com", Role: identity.RoleUser})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if body := profilePage(session); !strings.Contains(body, "Changed.") || strings.Count(body, "data-answer=") != 1 {
-		t.Fatalf("after edit: %s", body)
-	}
-
-	if rec := a.do(http.MethodPost, "/texts", url.Values{"name": {"Cover letter"}, "language": {"en"}, "body": {"Dear {company} team"}}, session, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("add cover letter %d", rec.Code)
-	}
-	rec := a.do(http.MethodPost, "/texts", url.Values{"name": {"Cover letter"}, "body": {"Hi {employer}"}}, session, nil)
-	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "Unknown placeholder") || !strings.Contains(rec.Body.String(), "Hi {employer}") {
-		t.Fatalf("typo %d", rec.Code)
-	}
-	if body := profilePage(session); !strings.Contains(body, "Dear {company} team") || !strings.Contains(body, "{job_title}") {
-		t.Fatalf("cover letters: %s", body)
-	}
-
-	link, _, _ := a.ids.Invite(t.Context(), identity.InviteRequest{Email: "erika.mustermann@example.com", Role: identity.RoleUser})
 	erika := sessionFrom(t, a.do(http.MethodPost, strings.TrimPrefix(link, "https://jobs.example.org"), url.Values{"name": {"Erika"}, "locale": {"en"}}, "", nil))
-	if rec := a.do(http.MethodPost, "/answers/"+id+"/delete", url.Values{}, erika, nil); rec.Code != http.StatusNotFound {
-		t.Errorf("erika deletes max's answer: %d", rec.Code)
-	}
-	if strings.Contains(profilePage(erika), "Changed.") {
-		t.Error("erika sees max's answers")
-	}
-	if rec := a.do(http.MethodPost, "/answers/"+id+"/delete", url.Values{}, session, nil); rec.Code != http.StatusSeeOther || strings.Contains(profilePage(session), id) {
-		t.Errorf("delete %d", rec.Code)
+	for path, id := range map[string]uuid.UUID{"/answers/": answer, "/texts/": text} {
+		for _, step := range []string{"", "/delete"} {
+			if rec := a.do(http.MethodPost, path+id.String()+step, url.Values{"answer": {"Mine"}}, erika, nil); rec.Code != http.StatusNotFound {
+				t.Errorf("erika posts %s%s: %d", path, step, rec.Code)
+			}
+		}
+		if rec := a.do(http.MethodPost, path+id.String(), url.Values{"answer": {""}}, session, nil); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: an empty answer is taken: %d", path, rec.Code)
+		}
+		if rec := a.do(http.MethodPost, path+id.String(), url.Values{"answer": {"Changed."}}, session, nil); rec.Code != http.StatusSeeOther || !strings.Contains(page(session), "Changed.") {
+			t.Errorf("%s: change %d", path, rec.Code)
+		}
+		if rec := a.do(http.MethodPost, path+id.String()+"/delete", nil, session, nil); rec.Code != http.StatusSeeOther || strings.Contains(page(session), id.String()) {
+			t.Errorf("%s: delete %d", path, rec.Code)
+		}
 	}
 }
 
@@ -905,9 +873,7 @@ func cvDocx(t *testing.T, lines ...string) []byte {
 func TestCVFillsTheProfile(t *testing.T) {
 	a := newApp(t)
 	session := signedIn(t, a)
-	if rec := a.do(http.MethodPost, "/profile", url.Values{"version": {"0"}, "first_name": {"Maximilian"}}, session, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("profile %d", rec.Code)
-	}
+	saveFact(t, a, session, "contact", url.Values{"first_name": {"Maximilian"}})
 	cv := cvDocx(t, "Max Mustermann", "10115 Berlin", "max.mustermann@example.org | +49 30 1234567",
 		"Summary", "Platform engineer with eight years of experience in Go, Kubernetes and PostgreSQL in production.",
 		"Experience", "Senior Platform Engineer at Muster GmbH 01/2021 - present", "• Built cloud developer platform",
@@ -916,11 +882,11 @@ func TestCVFillsTheProfile(t *testing.T) {
 	if rec := a.upload("cv", "cv.docx", cv, session); rec.Code != http.StatusSeeOther || flashOf(rec) != "flash.documents.read" {
 		t.Fatalf("upload %d %s", rec.Code, flashOf(rec))
 	}
-	body := a.do(http.MethodGet, "/profile", nil, session, nil).Body.String()
+	body := a.do(http.MethodGet, "/me", nil, session, nil).Body.String()
 	// What was entered before stays; the years in total come from the stations (#631).
 	years := profile.YearsOfExperience([]profile.WorkExperience{{StartDate: "2021-01", IsCurrent: true}}, time.Now())
-	for _, want := range []string{`value="Maximilian"`, `value="Mustermann"`, `value="max.mustermann@example.org"`, `value="Berlin"`,
-		"Go\nKubernetes\nPostgreSQL", "German: native", `value="Senior Platform Engineer"`, "Built cloud developer platform", "TU Berlin", `value="` + years + `"`} {
+	for _, want := range []string{"Maximilian Mustermann", "max.mustermann@example.org", "Berlin", "Kubernetes", "PostgreSQL", "German as your native language",
+		"Senior Platform Engineer", "Built cloud developer platform", "TU Berlin", years + " years"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("profile lacks %q", want)
 		}
@@ -952,7 +918,7 @@ func (a *app) uploadTo(path, name string, data []byte, cookie string) *httptest.
 	return rec
 }
 
-// About six clicks from the invitation to the first application: the CV, a look at what is missing, start.
+// Two minutes from the invitation to the first application: the CV, what fits, then one question per screen.
 func TestSetup(t *testing.T) {
 	a := newApp(t)
 	session := signedIn(t, a)
@@ -960,87 +926,81 @@ func TestSetup(t *testing.T) {
 	resume := func(want string) {
 		t.Helper()
 		if rec := a.do(http.MethodGet, "/setup", nil, session, nil); rec.Header().Get("Location") != want {
-			t.Fatalf("resume at %s, want %s", rec.Header().Get("Location"), want)
+			t.Errorf("the setup goes on at %q, want %q", rec.Header().Get("Location"), want)
 		}
 	}
 	resume("/setup/cv")
-	// The setup has no navigation, only the brand and a way out (#641).
 	page := get("/setup/cv")
-	for _, want := range []string{"data-setup-later", `data-setup-step="cv"`, `href="/setup/check"`} {
+	for _, want := range []string{"data-focus-out", `data-setup-step="cv"`, `href="/setup/look"`} {
 		if !strings.Contains(page, want) {
-			t.Errorf("cv step lacks %q", want)
+			t.Errorf("CV step lacks %q", want)
 		}
 	}
-	if strings.Contains(page, `class="shell-side"`) {
-		t.Error("cv step shows the navigation")
+	if strings.Contains(page, `class="nav"`) {
+		t.Error("the setup shows the navigation")
 	}
-	cv := cvDocx(t, "Max Mustermann", "10115 Berlin", "max.mustermann@example.org | +49 30 1234567",
+	cv := cvDocx(t, "Max Mustermann", "10115 Berlin", "max.mustermann@example.org",
 		"Summary", "Platform engineer with eight years of experience in Go, Kubernetes and PostgreSQL in production.",
-		"Experience", "Senior Platform Engineer at Muster GmbH 01/2021 - present", "Backend Developer, Beispiel AG 2017 - 2020",
-		"Skills", "Go, Kubernetes")
-	if rec := a.uploadTo("/setup/cv", "cv.docx", cv, session); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup/check" {
-		t.Fatalf("cv step %d %s: %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+		"Experience", "Senior Platform Engineer at Muster GmbH 01/2021 - present", "Skills", "Go, Kubernetes")
+	if rec := a.uploadTo("/setup/cv", "cv.docx", cv, session); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/setup/found" {
+		t.Fatalf("upload %d %s", rec.Code, rec.Header().Get("Location"))
 	}
-
-	// What the CV says is filled in and folded; the search starts from its job title, and what is missing is asked.
-	page = get("/setup/check")
-	for _, want := range []string{`value="Mustermann"`, "Senior Platform Engineer", "Berlin", `name="work_eu"`, `data-gap=`, `data-known=`} {
-		if !strings.Contains(page, want) {
-			t.Errorf("check step lacks %q", want)
+	// Only what the CV does not say is asked; the search started with its title and city.
+	if page = get("/setup/found"); !strings.Contains(page, `name="phone"`) || strings.Contains(page, `name="last_name"`) {
+		t.Fatalf("checks: %s", page)
+	}
+	if rec := a.do(http.MethodPost, "/setup/found", url.Values{"phone": {"bad"}}, session, nil); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `value="bad"`) {
+		t.Fatalf("invalid phone %d", rec.Code)
+	}
+	if page = get("/setup/look"); !strings.Contains(page, "Platform Engineer") || !strings.Contains(page, "Berlin") {
+		t.Fatalf("proposed search: %s", page)
+	}
+	if rec := a.do(http.MethodPost, "/setup/look", url.Values{"titles": {""}}, session, nil); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("without a title %d", rec.Code)
+	}
+	for _, step := range []struct {
+		path, next string
+		form       url.Values
+	}{
+		{"/setup/found", "/setup/look", url.Values{"phone": {"+49 30 1234567"}}},
+		{"/setup/look", "/setup/pay", url.Values{"titles": {"Platform Engineer"}, "locations": {"Berlin"}, "remote": {"on"}}},
+		{"/setup/pay", "/setup/start", url.Values{"salary_expectation": {"82.000"}}},
+		{"/setup/start", "/setup/permit", url.Values{"start": {"3"}}},
+		{"/setup/permit", "/setup/skills", url.Values{"work_eu": {"on"}}},
+		{"/setup/skills", "/setup/stories", url.Values{"new_skills": {"Terraform"}}},
+		{"/setup/stories", "/setup/apply", url.Values{"topic-0": {"next"}, "use-0": {"on"}, "story-0": {"I look for a team that runs its own platform."}}},
+	} {
+		if rec := a.do(http.MethodPost, step.path, step.form, session, nil); rec.Header().Get("Location") != step.next {
+			t.Fatalf("%s: %d %s", step.path, rec.Code, rec.Header().Get("Location"))
 		}
 	}
-	form := url.Values{"first_name": {"Max"}, "last_name": {"Mustermann"}, "email": {"bad"}, "phone": {"+49 30 1234567"}, "city": {"Berlin"}, "country": {"Germany"},
-		"notice_period": {"3 months"}, "salary_expectation": {"80000"}, "titles": {"Platform Engineer"}, "locations": {"Berlin"}, "remote": {"on"}, "work_eu": {"on"}}
-	if rec := a.do(http.MethodPost, "/setup/check", form, session, nil); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `value="bad"`) {
-		t.Fatalf("invalid mail %d", rec.Code)
+	resume("/setup/apply")
+	page = get("/setup/apply")
+	if !regexp.MustCompile(`value="first"[^>]*checked`).MatchString(page) || regexp.MustCompile(`name="mandate"[^>]*checked`).MatchString(page) {
+		t.Error("seeing the first ones is not preselected, or the permission is")
 	}
-	form.Set("email", "max.mustermann@example.org")
-	titles := form.Get("titles")
-	form.Set("titles", "")
-	if rec := a.do(http.MethodPost, "/setup/check", form, session, nil); rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("without a job title %d", rec.Code)
+	if rec := a.do(http.MethodPost, "/setup/apply", url.Values{"mode": {"alone"}}, session, nil); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("started without permission: %d", rec.Code)
 	}
-	form.Set("titles", titles)
-	if rec := a.do(http.MethodPost, "/setup/check", form, session, nil); rec.Header().Get("Location") != "/setup/start" {
-		t.Fatalf("check %d: %s", rec.Code, rec.Body.String())
+	if rec := a.do(http.MethodPost, "/setup/apply", url.Values{"mode": {"alone"}, "mandate": {"on"}}, session, nil); rec.Header().Get("Location") != "/" {
+		t.Fatalf("start %d", rec.Code)
 	}
-	resume("/setup/start")
-
-	// Sending by itself is the proposal; the user starts it, with or without the mandate.
-	page = get("/setup/start")
-	for _, want := range []string{`value="autonomous" checked`, `name="mandate"`, "Start the autopilot"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("start step lacks %q", want)
+	if home := get("/"); !strings.Contains(home, "Working, 0 of 10 today") || strings.Contains(home, `data-card="setup"`) {
+		t.Fatalf("the agent does not work: %s", home)
+	}
+	me := get("/me")
+	for _, want := range []string{"Platform Engineer", "Berlin or remote", "82,000 €", "3 months", "the EU and Switzerland", "Terraform", "I look for a team that runs its own platform."} {
+		if !strings.Contains(me, want) {
+			t.Errorf("the page about the user lacks %q", want)
 		}
 	}
-	if strings.Contains(page, `name="mandate" checked`) {
-		t.Error("the mandate is ticked before the user gave it")
-	}
-	if rec := a.do(http.MethodPost, "/setup/start", url.Values{"mode": {"autonomous"}, "daily_limit": {"8"}, "mandate": {"on"}, "mail_needs_you": {"on"}}, session, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
-		t.Fatalf("start %d %s", rec.Code, rec.Header().Get("Location"))
-	}
-	u, err := a.ids.UserByEmail(t.Context(), "max.mustermann@example.com")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st, err := application.NewService(applicationstore.New(a.pool)).Settings(t.Context(), u.ID); err != nil || st.Level != application.LevelAutonomous || st.DailyLimit != 8 || st.Mandate == nil {
-		t.Fatalf("settings = %+v %v", st, err)
-	}
-	if home := get("/"); !strings.Contains(home, "0 of 8 sent") || strings.Contains(home, `data-autopilot="setup"`) {
-		t.Fatalf("Today after the start: %s", home)
-	}
-	if !regexp.MustCompile(`name="mail_needs_you"[^>]*checked`).MatchString(get("/settings/notifications")) {
-		t.Error("the mail when something needs the user is off")
-	}
-
-	// Bookmarks of the earlier assistants lead to the step that holds their fields now.
-	for old, want := range map[string]string{"/setup/history": "/setup/check", "/setup/profile": "/setup/check", "/setup/search": "/setup/check", "/setup/automation": "/setup/start", "/setup/matches": "/setup/start"} {
-		if rec := a.do(http.MethodGet, old, nil, session, nil); rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != want {
-			t.Errorf("old step %s: %d %s", old, rec.Code, rec.Header().Get("Location"))
+	for old, want := range map[string]string{"/setup/history": "/setup/found", "/setup/search": "/setup/look", "/setup/automation": "/setup/apply"} {
+		if rec := a.do(http.MethodGet, old, nil, session, nil); rec.Header().Get("Location") != want {
+			t.Errorf("%s: %s", old, rec.Header().Get("Location"))
 		}
 	}
 	if rec := a.do(http.MethodGet, "/setup/nonsense", nil, session, nil); rec.Code != http.StatusNotFound {
-		t.Errorf("unknown step %d", rec.Code)
+		t.Errorf("unknown step: %d", rec.Code)
 	}
 }
 
@@ -1078,8 +1038,8 @@ func TestPrivacyExportAndDelete(t *testing.T) {
 	session := sessionFrom(t, rec)
 
 	// 4. View account page and verify privacy section is present
-	accPage := a.do(http.MethodGet, "/settings/account", nil, session, nil).Body.String()
-	if !strings.Contains(accPage, "Privacy and your data") {
+	accPage := a.do(http.MethodGet, "/settings", nil, session, nil).Body.String()
+	if !strings.Contains(accPage, "Take my data with me") {
 		t.Errorf("account page lacks privacy section: %s", accPage)
 	}
 
@@ -1201,18 +1161,19 @@ func TestRequestLogOmitsTokens(t *testing.T) {
 func TestSetupProposesNoCompanyAsTitle(t *testing.T) {
 	a := newApp(t)
 	session := signedIn(t, a)
-	form := url.Values{"version": {"0"}, "first_name": {"Max"}, "last_name": {"Mustermann"}, "email": {"max@example.org"}, "city": {"Berlin"}, "current_title": {"Muster Cloud GmbH"}}
-	if rec := a.do(http.MethodPost, "/profile", form, session, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("profile %d", rec.Code)
+	saveFact(t, a, session, "years", url.Values{"current_title": {"Muster Cloud GmbH"}})
+	cv := cvDocx(t, "Max Mustermann", "10115 Berlin", "max.mustermann@example.org",
+		"Summary", "Eight years of experience in Go, Kubernetes and PostgreSQL in production, from the first idea to the on-call shift, and the last two years with a team of four.", "Skills", "Go")
+	if rec := a.uploadTo("/setup/cv", "cv.docx", cv, session); rec.Header().Get("Location") != "/setup/found" {
+		t.Fatalf("upload %d", rec.Code)
 	}
-	page := a.do(http.MethodGet, "/setup/check", nil, session, nil).Body.String()
-	if strings.Contains(page, "Muster Cloud GmbH</textarea>") || !strings.Contains(page, "Berlin</textarea>") {
+	if page := a.do(http.MethodGet, "/setup/look", nil, session, nil).Body.String(); strings.Contains(page, "Muster Cloud GmbH") || !strings.Contains(page, "Berlin</textarea>") {
 		t.Fatalf("proposed search: %s", page)
 	}
 }
 
-// Without anything to do Today is calm; new strong jobs come best first, others stay in Jobs.
-func TestTodayCalm(t *testing.T) {
+// Without anything to do the page is calm and says what comes next, the best job first.
+func TestAgentCalm(t *testing.T) {
 	a := newApp(t, func(s *web.Server) { s.VAPIDPublicKey = "key" })
 	session := signedIn(t, a)
 	u, err := a.ids.UserByEmail(t.Context(), "max.mustermann@example.com")
@@ -1231,15 +1192,12 @@ func TestTodayCalm(t *testing.T) {
 	if err := matchingstore.New(a.pool).SaveMatches(t.Context(), u.ID, rated, now); err != nil {
 		t.Fatal(err)
 	}
-	startAutopilot(t, a, session, "approve")
+	startAgent(t, a, session, "each")
 	home := a.do(http.MethodGet, "/", nil, session, nil).Body.String()
-	for _, want := range []string{"Nothing needs you right now.", "Principal Go Developer", "New strong fits", "data-push-offer"} {
+	for _, want := range []string{"There is nothing for you to do right now.", "Principal Go Developer", "These fit you best"} {
 		if !strings.Contains(home, want) {
-			t.Errorf("Today lacks %q in:\n%s", want, home)
+			t.Errorf("the page lacks %q in:\n%s", want, home)
 		}
-	}
-	if strings.Contains(home, "Platform Engineer") {
-		t.Error("a job that fits less is among the strong ones")
 	}
 	if strings.Index(home, "Principal Go Developer") > strings.Index(home, ">Go Developer<") {
 		t.Error("the best job does not come first")

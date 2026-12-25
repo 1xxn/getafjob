@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/1xxn/getafjob/internal/platform/prose"
 )
 
 // Questions about the user's positions and degrees beyond employer, title and years: whether they worked for a named
@@ -12,7 +14,7 @@ import (
 // positions and degrees of the profile are the user's whole history; without any, nothing is said.
 
 var (
-	namedEmployerRx = regexp.MustCompile(`(?:[Ee]mployed (?:by|at|with|within|in)|[Ee]mployee (?:of|at|with|within|in)|[Ww]ork(?:ed|ing)? (?:for|at|within)|[Pp]art of),?\s+(?:(?:any|an?|one)\s+(?:company|entity|subsidiary|member|part|affiliate|business)\s+(?:of|in|within)\s+)?(?:the\s+)?([A-Z][\w&.'’-]*(?:\s+(?:[A-Z&(][\w&.'’)-]*|and|or|of|und|oder))*)`)
+	namedEmployerRx = regexp.MustCompile(`(?:[Ee]mployed (?:by|at|with|within|in)|[Ee]mployee (?:of|at|with|within|in)|[Ww]ork(?:ed|ing)?(?: as an? \w+)? (?:for|at|within)|[Pp]art of),?\s+(?:(?:any|an?|one)\s+(?:company|entity|subsidiary|member|part|affiliate|business)\s+(?:of|in|within)\s+)?(?:the\s+)?([A-Z][\w&.'’-]*(?:\s+(?:[A-Z&(][\w&.'’)-]*|and|or|of|und|oder))*)`)
 	// aKindRx: a kind of company, not one company.
 	aKindRx         = regexp.MustCompile(`\b(fortune|big (four|4|tech)|faang|maang|start ?ups?|scale ?ups?|series [a-e]|compan(y|ies)|industry|sector|enterprises?|agenc\w*|remote\w*|saas|b2b|us|u s|eu|european|english|german|google cloud|home)\b`)
 	aroundWorkRx    = regexp.MustCompile(`\b(customers?|partners?|suppliers?|competitors?|vendors?|clients?|anyone|someone|friends?|relatives?|family|how long|how many|when|why|refer\w*|experience|product|products|government|union|authori[sz]\w*|visa|sponsor\w*|reason)\b`)
@@ -28,7 +30,7 @@ var (
 	lastJobsRx      = regexp.MustCompile(`\b(last|most recent|previous|past|recent|former|prior|letzte\w*|bisherige\w*|vorherige\w*) (\w+ )?(employers|companies|jobs|arbeitgeber|firmen|stellen)\b|\bemployment history\b`)
 	formerRx        = regexp.MustCompile(`^((what|who) (is|was) )?(your |the name of your )?(previous|former|prior) (employer|company|job title|position|role|title)( name)?$`)
 	inRoleRx        = regexp.MustCompile(`^how long have you (been|worked) (in|at|for|with) your (current|present) (\w+ )?(role|position|job|employer|company)$|^(time|years) in (your )?current (role|position|job|company)$`)
-	remoteWorkRx    = regexp.MustCompile(`\bremote(ly)? (work(ing)? )?experience\b|\bexperience (with |in )?(remote work\w*|working remote\w*)\b|\bworked (\w+ )?remotely\b|\bworked in an? (\w+ ){0,3}remote\b|\berfahrung (mit|im) (remote\w*|home ?office)\b`)
+	remoteWorkRx    = regexp.MustCompile(`\bremote(ly)? (work(ing)? )?experience\b|\bexperience (with |in )?(remote work\w*|working remote\w*)\b|\bworked (\w+ )?remotely\b|\bworked in an? (\w+ ){0,3}remote\b|\bexperience working in an? (\w+ ){0,4}remote\b|\berfahrung (mit|im) (remote\w*|home ?office)\b`)
 	wayOfWorkRx     = regexp.MustCompile(`\b(preferred|preference|prefer|ideal|bevorzugte\w*)\b.{0,40}\b(way of working|work(place|ing)? (model|mode|arrangement|style|type|setup|setting|location type)|arbeitsmodell)\b|\b(work(place|ing)?) (preference|type preference)\b|^do you prefer .{0,30}\b(remote\w*|on ?site|office|hybrid)\b`)
 	allRemoteRx     = regexp.MustCompile(`\b(all|fully|full|100|remote first|completely|entirely) ?(remote\w*)?\b`)
 	gradeRx         = regexp.MustCompile(`\b(grades?|gpa|abschlussnoten?|notendurchschnitt|endnote|gesamtnote)\b|^(deine |ihre )?note\b|\bnote (im|des|deines|ihres|in deinem) \w+`)
@@ -40,6 +42,8 @@ var (
 	representedRx   = regexp.MustCompile(`\b(represented by|applying (directly|through|via)|application (directly|through an agency))\b.*\b(agency|recruiter|recruiting)\b`)
 	contactWayRx    = regexp.MustCompile(`\b(preferred|best|bevorzugte\w*) (method|way|means|mode|form|channel|kontakt\w*)( of| to| for)?( (communication|contact\w*|reach) ?(you)?)?\b|\bpreferred contact method\b|^wie (moechtest|willst|moechten|wollen|sollen|duerfen|koennen) (du|sie|wir) .{0,20}(kontaktiert|erreicht|kontaktieren|erreichen)( werden)?$|^how (should|can|may) we (communicate with|contact|reach) you$`)
 	programLangRx   = regexp.MustCompile(`^(in |mit )?(what|which|welche\w*) (programming |coding |scripting |programmier)?(languages?|sprachen?)\b.*\b(cod(e|ing)|program\w*|script\w*|develop\w*|programmier\w*)\b|^(which|what|welche\w*) (programming languages?|programmiersprachen?)\b`)
+	onlyHomeRx      = regexp.MustCompile(`\b(do|would) you (want|like|need|wish) to work (only|exclusively|100|fully) (remote\w*|from home)\b|\b(moechtest|moechten|willst|wollen) (du|sie) (ausschliesslich|nur|zu 100) (im home ?office|remote|von zu ?hause) arbeiten\b`)
+	stackRx         = regexp.MustCompile(`^(what|which|mit welche\w*) (is your )?((tech|technology|technologie) ?stacks?|technologies|technologien|tools and technologies)( (do|are|have) you ((currently|mainly) )?(work(ing|ed)? with|us(e|ing|ed)|familiar with)| arbeitest du| nutzt du)?$`)
 	programTongues  = []string{"go", "python", "typescript", "javascript", "java", "kotlin", "csharp", "cpp", "c", "rust", "ruby", "php", "swift", "scala", "r", "elixir", "erlang", "clojure", "haskell", "dart", "perl", "objective c", "groovy", "lua", "julia", "fsharp"}
 	aiAddressedRx   = regexp.MustCompile(`\b(ai assistant|language model|llm|if you are an? (ai|bot|llm)|chatgpt)\b`)
 	levelWordsOrder = []string{"principal", "senior staff", "staff", "lead", "senior", "junior"}
@@ -69,6 +73,13 @@ func history(p *person, r *reading) (*Answer, bool) {
 		return derived(v, ok, "work")
 	case lastJobsRx.MatchString(r.label) && r.free():
 		return p.listJobs(r)
+	case has(r.ask, `^are you (currently )?still (employed|working)\b`) && r.polar(): // at the employer named before
+		s, ok := p.latest()
+		if !ok {
+			return nil, true
+		}
+		v, okV := r.yesNo(s.Current, false)
+		return derived(v, okV, "work:"+s.Name)
 	case employedNowRx.MatchString(r.ask), situationRx.MatchString(r.ask):
 		return p.employment(r)
 	case yearsAtLevelRx.MatchString(r.ask):
@@ -121,6 +132,13 @@ func history(p *person, r *reading) (*Answer, bool) {
 			return derived(v, ok, "work:"+s.Name)
 		}
 		return derived(whole(n)+r.say(" years", " Jahre"), n >= 2 && r.free(), "work:"+s.Name)
+	case onlyHomeRx.MatchString(r.ask) && r.simplePolar():
+		most, ok := leadingNumber(p.fact("work.office_days"))
+		if !ok || most == 0 {
+			return nil, true
+		}
+		v, okV := r.yesNo(false, false)
+		return derived(v, okV, "fact:work.office_days")
 	case wayOfWorkRx.MatchString(r.ask) && r.q.Choice():
 		// What they wrote as the workplace they prefer, when it names just one way.
 		var said []string
@@ -136,15 +154,8 @@ func history(p *person, r *reading) (*Answer, bool) {
 			return has(o, `^(fully |100 |full )?(`+said[0]+`)(ly)?\b`) && len(strings.Fields(o)) <= 3
 		})
 		return derived(v, ok, "fact:work.workplace_preferred")
-	case remoteWorkRx.MatchString(r.ask) && r.simplePolar():
-		full := allRemoteRx.MatchString(r.ask)
-		for _, s := range p.work {
-			if s.Workplace == "remote" || s.Workplace == "hybrid" && !full {
-				v, ok := r.yesNo(true, false)
-				return derived(v, ok && r.q.Input != "textarea", "work:"+s.Name)
-			}
-		}
-		return nil, true
+	case remoteWorkRx.MatchString(r.ask) && (r.simplePolar() || r.free() && has(r.ask, `^(have|do|did|tell|describe|share|please describe|hast|haben|beschreib\w*)\b`)):
+		return p.remoteWork(r)
 	case gradeRx.MatchString(r.ask) && !notGradeRx.MatchString(r.ask) && r.free() && len(strings.Fields(r.ask)) <= maxPlainAsk:
 		return p.grade(r)
 	case universityRx.MatchString(r.ask) && r.q.Choice() && len(r.opts) > 3:
@@ -174,6 +185,14 @@ func history(p *person, r *reading) (*Answer, bool) {
 			}
 		}
 		return derived(strings.Join(vs, ", "), len(vs) > 0 && !has(r.ask, `\b(most|primar\w*|best|main|favou?rite|years|why|extent)\b`), bs...)
+	case stackRx.MatchString(r.ask) && r.free():
+		var vs, bs []string
+		for _, s := range p.skills {
+			if isTech(s.key) {
+				vs, bs = append(vs, s.name), append(bs, "skill:"+s.name)
+			}
+		}
+		return derived(strings.Join(vs, ", "), len(vs) > 0, bs...)
 	case r.free() && !aiAddressedRx.MatchString(r.label) && (aboutYouRx.MatchString(r.ask) || introduceRx.MatchString(r.ask)):
 		return p.inShort(r)
 	}
@@ -334,6 +353,36 @@ func (p *person) university(r *reading) (*Answer, bool) {
 	return derived(v, ok, basis)
 }
 
+// remoteWork says whether a position was remote; days at home count unless all of it is asked for.
+func (p *person) remoteWork(r *reading) (*Answer, bool) {
+	full, partly, said := allRemoteRx.MatchString(r.ask), stint{}, len(p.work) > 0
+	for _, s := range p.work {
+		if s.Workplace == "remote" || s.Workplace == "hybrid" && !full {
+			if r.q.Input != "textarea" {
+				v, ok := r.yesNo(true, false)
+				return derived(v, ok, "work:"+s.Name)
+			}
+			if text, ok := p.story(storyTeam, r); ok {
+				return r.prose([]string{text}, "story:team")
+			}
+			return nil, true
+		}
+		if s.Workplace == "hybrid" && partly.Name == "" {
+			partly = s
+		}
+		said = said && s.Workplace != ""
+	}
+	switch {
+	case !said || !p.k.Settled:
+		return nil, true
+	case r.q.Input == "textarea" && partly.Name != "":
+		return r.prose([]string{r.say("Not fully remote so far. At "+partly.Name+" I worked partly from home and partly in the office.",
+			"Bisher nicht komplett remote. Bei "+partly.Name+" habe ich teils von zu Hause und teils im Büro gearbeitet.")}, "work:"+partly.Name)
+	}
+	v, ok := r.yesNo(false, false)
+	return derived(v, ok, "work", settledBasis)
+}
+
 // Limits of a text about the user: how many skills it names, and when their own summary is too long for it.
 const (
 	shortSkills  = 5
@@ -352,7 +401,7 @@ func (p *person) inShort(r *reading) (*Answer, bool) {
 	}
 	var used, rest []string
 	for _, k := range p.skills {
-		if len(p.usedAt(k.key)) > 0 {
+		if len(p.prove(term{tech: k.key}).at) > 0 {
 			used = append(used, k.name)
 		} else {
 			rest = append(rest, k.name)
@@ -370,7 +419,7 @@ func (p *person) inShort(r *reading) (*Answer, bool) {
 	}
 	v := s.Title + r.say(" with ", " mit ") + years + r.say(" of professional experience", " Berufserfahrung")
 	if len(top) > 0 {
-		v += r.say(", mainly with ", ", vor allem mit ") + enumerate(top, r.say("and", "und"))
+		v += r.say(", mainly with ", ", vor allem mit ") + prose.List(top, r.language())
 	}
 	if introduceRx.MatchString(r.ask) {
 		article := "a "
@@ -383,11 +432,4 @@ func (p *person) inShort(r *reading) (*Answer, bool) {
 		}
 	}
 	return derived(v+".", r.q.MaxLength == 0 || len([]rune(v)) < r.q.MaxLength, append([]string{"work:" + s.Name, basis}, basisSkills...)...)
-}
-
-func enumerate(vs []string, and string) string {
-	if len(vs) < 2 {
-		return strings.Join(vs, "")
-	}
-	return strings.Join(vs[:len(vs)-1], ", ") + " " + and + " " + vs[len(vs)-1]
 }

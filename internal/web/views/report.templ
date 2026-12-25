@@ -1,0 +1,97 @@
+package views
+
+import (
+	"strconv"
+
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// ReportDay is what went out on one day.
+type ReportDay struct {
+	Label string // Mon
+	Full  string // Monday, December 21
+	N     int
+}
+
+// ReportData is one week in numbers.
+type ReportData struct {
+	Name           string
+	Headline, Lead string
+	Week           string // December 21 to 27
+	Prev, Next     string
+	Numbers        []ReportNumber
+	Days           []ReportDay
+	Max            int
+	News           []AppRow
+	Saved          string // time saved, in words
+	SavedHow       string
+}
+
+// ReportNumber is a count with its word.
+type ReportNumber struct {
+	Key string
+	N   int
+}
+
+templ ReportPage(d ReportData) {
+	@Layout(Page{Title: T(ctx, "nav.report"), UserName: d.Name}) {
+		@ui.PageHead(ui.HeadProps{Title: d.Headline, Lead: d.Week, Back: "/", BackLabel: T(ctx, "nav.agent")})
+		<div class="cols">
+			<div>
+				<section class="card" aria-labelledby="numbers">
+					<h2 id="numbers">{ T(ctx, "report.numbers") }</h2>
+					<dl class="numbers">
+						for _, n := range d.Numbers {
+							<div data-number={ n.Key }>
+								<dt>{ T(ctx, "report."+n.Key) }</dt>
+								<dd>{ itoa(n.N) }</dd>
+							</div>
+						}
+					</dl>
+					if d.Max > 0 {
+						<figure class="week">
+							<figcaption>{ T(ctx, "report.per_day") }</figcaption>
+							<ul>
+								for _, day := range d.Days {
+									<li>
+										<svg viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+											<rect x="0" y={ strconv.Itoa(100 - day.N*100/d.Max) } width="10" height={ strconv.Itoa(day.N * 100 / d.Max) }></rect>
+										</svg>
+										<b>{ itoa(day.N) }</b>
+										<span aria-hidden="true">{ day.Label }</span>
+										<span class="ui-sr">{ day.Full }</span>
+									</li>
+								}
+							</ul>
+						</figure>
+					}
+				</section>
+				if len(d.News) > 0 {
+					<section class="group group-calm" aria-labelledby="report-news">
+						<h2 id="report-news">{ T(ctx, "report.news") }</h2>
+						<ul>
+							for _, a := range d.News {
+								@appRow(a)
+							}
+						</ul>
+					</section>
+				}
+			</div>
+			<div>
+				<section class="card" aria-labelledby="saved">
+					<h2 id="saved">{ T(ctx, "report.saved") }</h2>
+					<p class="big">{ d.Saved }</p>
+					<p class="card-note">{ d.SavedHow }</p>
+				</section>
+				<nav class="ui-pager" aria-label={ T(ctx, "report.weeks") }>
+					if d.Prev != "" {
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "report.prev"), Href: d.Prev, Size: "sm"})
+					}
+					if d.Next != "" {
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "report.next"), Href: d.Next, Size: "sm"})
+					}
+				</nav>
+			</div>
+		</div>
+	}
+}

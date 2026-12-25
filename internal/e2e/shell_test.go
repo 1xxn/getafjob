@@ -3,47 +3,51 @@
 package e2e
 
 import (
-	"strings"
 	"testing"
+
+	"github.com/go-rod/rod/lib/input"
 )
 
-// setLanguage switches the signed-in user's language in the account menu.
+// setLanguage switches the signed-in user's language.
 func setLanguage(tab *Tab, locale string) {
 	tab.t.Helper()
-	tab.Go("/")
-	tab.Click(`.shell-user`)
-	tab.WaitFor("document.getElementById('user-menu').matches(':popover-open')")
-	tab.Click(`#user-menu button[name="locale"][value="` + locale + `"]`)
-	tab.WaitFor("document.documentElement.lang === '" + locale + "'")
+	tab.Go("/settings")
+	tab.Click(`#look button[name="locale"][value="` + locale + `"]`)
+	tab.WaitFor("document.documentElement.lang === '" + locale + "' && document.readyState === 'complete'")
 }
 
-// follow clicks through the navigation: every link opens its page and is marked as the current one.
+// follow clicks through the three places: every link opens its page and is marked as the current one.
 func follow(tab *Tab) {
 	tab.t.Helper()
 	tab.Go("/")
 	tab.Mark()
-	for _, p := range []string{"/jobs", "/applications", "/profile", "/autopilot", "/"} {
-		tab.Click(`.shell-nav a[href="` + p + `"]`)
-		tab.WaitFor("location.pathname === '" + p + "' && document.querySelector('.shell-nav [aria-current=\"page\"]')?.getAttribute('href') === '" + p + "'")
+	for _, p := range []string{"/applications", "/me", "/"} {
+		tab.Click(`.nav a[href="` + p + `"]`)
+		tab.WaitFor("location.pathname === '" + p + "' && document.querySelector('.nav [aria-current=\"page\"]')?.getAttribute('href') === '" + p + "'")
 		tab.WaitFor("document.activeElement?.tagName === 'H1'")
 		tab.NoOverflow(p)
 	}
 	tab.Same("a link")
 }
 
-// Links swap the page without a reload, move focus to the heading and mark where you are; theme and language are in the
-// account menu.
+const menuOpen = "document.getElementById('user-menu').matches(':popover-open')"
+
+// Links swap the page without a reload, move focus to the heading and mark where you are; the rest is in a menu.
 func TestNavigation(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 1440, 900, "light")
 	follow(tab)
-	tab.Click(".shell-user")
-	tab.WaitFor("document.getElementById('user-menu').matches(':popover-open')")
-	tab.Axe("account menu")
-	tab.Click(`#user-menu button[name="theme"][value="dark"]`)
+	menu := `[popovertarget="user-menu"], [commandfor="user-menu"]`
+	for _, p := range []string{"/report", "/settings"} {
+		tab.Click(menu)
+		tab.WaitFor(menuOpen)
+		tab.Axe("menu")
+		tab.Click(`#user-menu a[href="` + p + `"]`)
+		tab.WaitFor("location.pathname === '" + p + "' && document.querySelector('main h1')")
+	}
+	tab.Click(`#look button[name="theme"][value="dark"]`)
 	tab.WaitFor("document.documentElement.dataset.theme === 'dark'")
 	tab.Shot("dark")
-	tab.Click(".shell-user")
-	tab.Click(`#user-menu button[name="theme"][value=""]`)
+	tab.Click(`#look button[name="theme"][value=""]`)
 	tab.WaitFor("!document.documentElement.dataset.theme")
 
 	before := tab.Text("return document.documentElement.lang")
@@ -51,67 +55,57 @@ func TestNavigation(t *testing.T) {
 	setLanguage(tab, before)
 }
 
-// On a phone the navigation is a bar at the bottom edge with every page in reach.
+// On a phone the navigation is a bar at the bottom edge with every place in reach.
 func TestNavigationOnAPhone(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 375, 812, "dark")
 	follow(tab)
-	if tab.Eval("const r = document.querySelector('.shell-nav').getBoundingClientRect(); return r.bottom > innerHeight - 40 && r.bottom <= innerHeight && r.width > 300") != "true" {
+	if tab.Eval("const r = document.querySelector('.nav').getBoundingClientRect(); return r.bottom > innerHeight - 40 && r.bottom <= innerHeight && r.width > 300") != "true" {
 		t.Error("the navigation is not at the bottom edge")
 	}
 	tab.Shot("bottom")
-	tab.Click(".shell-user")
-	tab.Click(`#user-menu a[href="/settings"]`)
-	tab.WaitFor("location.pathname === '/settings/notifications'")
 }
 
-// The bell opens the newest entries, each a link to its application; a live event refreshes it in place and marking
-// read clears the count.
-func TestBell(t *testing.T) {
+// Something new shows without a reload: a live event refreshes the state in the top bar and the page in place.
+func TestLiveRefresh(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 1440, 900, "light")
 	tab.Go("/")
-	tab.El(`#bell[data-unread] .shell-bell-btn`)
-	tab.Click(`#bell .shell-bell-btn`)
-	tab.WaitFor("document.getElementById('bell-menu').matches(':popover-open')")
-	if tab.Has(`#bell-menu .act-item`) {
-		if href := tab.Text(`return document.querySelector('#bell-menu .act-item').getAttribute('href')`); !strings.HasPrefix(href, "/applications/") {
-			t.Errorf("bell entry links to %s", href)
-		}
-	}
-	tab.Axe("bell menu")
-	tab.Shot("bell")
-
 	tab.Mark()
-	tab.Eval("document.getElementById('bell').dataset.e2e = 'old'; document.body.dispatchEvent(new CustomEvent('getafjob:app', {detail: {}})); return true")
-	tab.WaitFor("!document.getElementById('bell').dataset.e2e")
+	tab.Eval("document.getElementById('run').dataset.e2e = 'old'; document.body.dispatchEvent(new CustomEvent('getafjob:app', {detail: {}})); return true")
+	tab.WaitFor("!document.getElementById('run').dataset.e2e")
 	tab.Same("the live refresh")
-	if tab.Has(`#bell [data-mark-read]`) {
-		tab.Click(`#bell [data-mark-read]`)
-		tab.WaitFor("document.getElementById('bell').dataset.unread === '0'")
-	}
 }
 
-// Today offers push messages once per browser. "Not now" takes the offer away for good; a browser that cannot take them
-// never shows it.
-func TestPushOffer(t *testing.T) {
+// The weekly report counts what was sent and says how the saved time is counted.
+func TestReport(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 1440, 900, "light")
-	visible := `document.querySelector('[data-push-offer]')?.checkVisibility() === true`
-	tab.Go("/")
-	tab.Eval("localStorage.removeItem('push-later'); return true")
-	tab.Go("/")
-	if tab.Eval("return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && Notification.permission === 'default'") != "true" {
-		if tab.Eval("return "+visible) == "true" {
-			t.Error("the offer is there although this browser cannot take push messages")
+	tab.Go("/report")
+	tab.El(`[data-number="sent"]`)
+	tab.Axe("/report")
+	tab.FullShot("report")
+}
+
+// Everything can be reached with the Tab key, in sight and with a visible focus; the first stop skips the navigation.
+func TestKeyboard(t *testing.T) {
+	tab := OpenIn(t, Demo(t), 1440, 900, "light")
+	for _, p := range []string{"/", "/applications", "/me", "/jobs", "/settings", "/setup/look"} {
+		tab.Go(p)
+		for i := range 25 {
+			must(t, tab.Page.Keyboard.Type(input.Tab))
+			at := tab.Text(`const a = document.activeElement, r = a.getBoundingClientRect(), s = getComputedStyle(a);
+				if (a === document.body) return '';
+				const around = [a, a.parentElement, a.nextElementSibling, a.closest('.search, .tell-form, .drop, .ui-pick')].filter(Boolean).map(e => getComputedStyle(e));
+				const seen = around.some(c => c.outlineStyle !== 'none' && parseFloat(c.outlineWidth) > 0 || c.boxShadow !== 'none');
+				const inSight = r.width > 0 && r.bottom > 0 && r.top < innerHeight;
+				return seen && inSight ? 'ok' : (a.outerHTML.slice(0, 160).replaceAll('"', "'") + (inSight ? ' has no visible focus' : ' is out of sight'))`)
+			if at == "" {
+				break
+			}
+			if at != "ok" {
+				t.Errorf("%s, stop %d: %s", p, i+1, at)
+			}
+			if i == 0 && tab.Text(`return document.activeElement.getAttribute('href') ?? ''`) != "#main" {
+				t.Errorf("%s: the first stop does not skip the navigation", p)
+			}
 		}
-		t.Log("this browser takes no push messages")
-		return
-	}
-	tab.WaitFor(visible)
-	tab.Axe("push offer")
-	tab.Shot("offer")
-	tab.Click(`[data-push-later]`)
-	tab.WaitFor("!(" + visible + ")")
-	tab.Go("/")
-	if tab.Eval("return "+visible) == "true" {
-		t.Error("the offer is back after a reload")
 	}
 }

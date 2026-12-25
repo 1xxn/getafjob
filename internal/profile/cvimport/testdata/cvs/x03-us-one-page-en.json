@@ -1,0 +1,10 @@
+{"held_out": true, "language": "en", "kind": "one page US resume: company and place, title and date on two lines with both ends used",
+ "first_name": "Tyrone J.", "last_name": "Whitfield", "email": "tyrone.whitfield@example.com", "phone": "(512) 555-0184", "postal_code": "78704", "city": "Austin", "github": "https://github.com/tjwhitfield",
+ "current_title": "Senior Software Engineer, Motion Control",
+ "stations": [
+  {"title": "Senior Software Engineer, Motion Control", "company": "Lone Star Robotics, Inc.", "location": "Austin, TX", "start": "2021-01", "current": true, "bullets": ["Rewrote the trajectory planner in C++17 and cut its worst case from 9 ms to 2 ms on the same hardware, which made a faster arm possible", "Introduced Rust for the safety supervisor"]},
+  {"title": "Software Engineer II", "company": "Bluebonnet Semiconductor", "location": "Dallas, TX", "start": "2018-06", "end": "2020-12", "bullets": ["Built test tooling in Python for wafer probes", "Maintained device drivers for Linux"]},
+  {"title": "Software Engineering Intern", "company": "Bluebonnet Semiconductor", "location": "Dallas, TX", "start": "2017-05", "end": "2017-08", "bullets": ["Automated nightly builds with Jenkins"]}],
+ "education": [{"degree": "B.S.", "field": "Computer Engineering", "school": "Pecan Valley State University", "start": "2014-08", "end": "2018-05", "grade": "3.7/4.0"}],
+ "skills": ["C++17", "Rust", "Python", "Bash", "CMake", "GDB", "Valgrind", "Git", "Jenkins", "Docker", "Linux"], "optional_skills": ["lock-free data structures", "profiling"],
+ "languages": [], "certificates": []}

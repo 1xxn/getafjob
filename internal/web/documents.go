@@ -30,9 +30,8 @@ func (s *Server) documentRows(ctx context.Context, u *identity.User) ([]views.Do
 	}
 	rows := make([]views.DocumentRow, len(docs))
 	for i, d := range docs {
-		rows[i] = views.DocumentRow{ID: d.ID.String(), Name: d.Name, Kind: d.Kind, Size: views.Size(d.Size),
-			Created: views.Since(ctx, d.CreatedAt), Label: d.Label, Language: d.Language, Focus: strings.Join(d.Focus, ", "),
-			Import: s.Importer != nil && (d.Mime == profile.MimePDF || d.Mime == profile.MimeDOCX)}
+		rows[i] = views.DocumentRow{ID: d.ID.String(), Name: d.Name, Kind: d.Kind, Size: views.Size(ctx, d.Size),
+			Created: views.Since(ctx, d.CreatedAt), Label: d.Label, Language: d.Language, Focus: strings.Join(d.Focus, ", ")}
 	}
 	return rows, nil
 }
@@ -93,9 +92,9 @@ func (s *Server) documentUpload(w http.ResponseWriter, r *http.Request, u *ident
 	case err == nil:
 		s.documentDone(w, r, "flash.documents.uploaded")
 	case errors.Is(err, profile.ErrFileTooLarge):
-		s.profileInvalid(w, r, u, http.StatusRequestEntityTooLarge, uploadErrorKey(err))
+		s.meInvalid(w, r, u, http.StatusRequestEntityTooLarge, uploadErrorKey(err))
 	case uploadErrorKey(err) != "":
-		s.profileInvalid(w, r, u, http.StatusUnprocessableEntity, uploadErrorKey(err))
+		s.meInvalid(w, r, u, http.StatusUnprocessableEntity, uploadErrorKey(err))
 	default:
 		s.failed(w, r, u, err)
 	}
@@ -103,7 +102,7 @@ func (s *Server) documentUpload(w http.ResponseWriter, r *http.Request, u *ident
 
 func (s *Server) documentDone(w http.ResponseWriter, r *http.Request, key string) {
 	s.flash(w, key)
-	http.Redirect(w, r, "/profile#documents", http.StatusSeeOther)
+	http.Redirect(w, r, "/me#documents", http.StatusSeeOther)
 }
 
 // documentRead fills the empty fields of the profile from a CV once more.
@@ -122,7 +121,7 @@ func (s *Server) documentRead(w http.ResponseWriter, r *http.Request, u *identit
 
 // readCV fills what is still empty from a CV; nothing the user entered changes.
 func (s *Server) readCV(w http.ResponseWriter, r *http.Request, u *identity.User, id uuid.UUID) {
-	filled, err := s.Importer.Import(r.Context(), u.ID, id)
+	_, filled, err := s.Importer.Import(r.Context(), u.ID, id)
 	switch {
 	case err == nil && filled:
 		s.documentDone(w, r, "flash.documents.read")
@@ -130,8 +129,10 @@ func (s *Server) readCV(w http.ResponseWriter, r *http.Request, u *identity.User
 		s.documentDone(w, r, "flash.documents.known")
 	case errors.Is(err, profile.ErrNotFound):
 		s.notFound(w, r, u)
+	case errors.Is(err, cvimport.ErrLocked): // the file is stored all the same
+		s.documentDone(w, r, "flash.documents.locked")
 	case errors.Is(err, cvimport.ErrNoText), errors.Is(err, profile.ErrFileType), errors.Is(err, profile.ErrFileTooLarge):
-		s.documentDone(w, r, "flash.documents.unread_failed") // the file is stored all the same
+		s.documentDone(w, r, "flash.documents.unread_failed")
 	default:
 		s.failed(w, r, u, err)
 	}
@@ -187,7 +188,7 @@ func (s *Server) documentVariant(w http.ResponseWriter, r *http.Request, u *iden
 	case errors.Is(err, profile.ErrNotFound):
 		s.notFound(w, r, u)
 	case errors.Is(err, profile.ErrVariant):
-		s.profileInvalid(w, r, u, http.StatusUnprocessableEntity, "profile.invalid")
+		s.meInvalid(w, r, u, http.StatusUnprocessableEntity, "me.invalid")
 	default:
 		s.failed(w, r, u, err)
 	}
@@ -212,4 +213,17 @@ func (s *Server) documentDelete(w http.ResponseWriter, r *http.Request, u *ident
 	default:
 		s.failed(w, r, u, err)
 	}
+}
+
+// uploadErrorKey says why a file was refused; empty for any other error.
+func uploadErrorKey(err error) string {
+	switch {
+	case errors.Is(err, profile.ErrFileTooLarge):
+		return "document.error.size"
+	case errors.Is(err, profile.ErrTooManyFiles):
+		return "document.error.count"
+	case errors.Is(err, profile.ErrFileType):
+		return "document.error.type"
+	}
+	return ""
 }

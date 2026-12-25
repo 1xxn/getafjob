@@ -49,6 +49,10 @@ const (
 	RunnerServiceSubmittedProcedure = "/runner.v1.RunnerService/Submitted"
 	// RunnerServiceParkProcedure is the procedure name of the RunnerService's Park RPC.
 	RunnerServiceParkProcedure = "/runner.v1.RunnerService/Park"
+	// RunnerServiceSiteAccountProcedure is the procedure name of the RunnerService's SiteAccount RPC.
+	RunnerServiceSiteAccountProcedure = "/runner.v1.RunnerService/SiteAccount"
+	// RunnerServiceReportFormProcedure is the procedure name of the RunnerService's ReportForm RPC.
+	RunnerServiceReportFormProcedure = "/runner.v1.RunnerService/ReportForm"
 	// RunnerServiceHandoffProcedure is the procedure name of the RunnerService's Handoff RPC.
 	RunnerServiceHandoffProcedure = "/runner.v1.RunnerService/Handoff"
 )
@@ -131,6 +135,20 @@ var (
 			Procedure:  RunnerServiceParkProcedure,
 		}
 	})
+	runnerServiceSiteAccountSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_runner_v1_runner_proto.Services().ByName("RunnerService").Methods().ByName("SiteAccount"),
+			Procedure:  RunnerServiceSiteAccountProcedure,
+		}
+	})
+	runnerServiceReportFormSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_runner_v1_runner_proto.Services().ByName("RunnerService").Methods().ByName("ReportForm"),
+			Procedure:  RunnerServiceReportFormProcedure,
+		}
+	})
 	runnerServiceHandoffSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -164,6 +182,11 @@ type RunnerServiceClient interface {
 	Submitted(context.Context, *v1.SubmittedRequest) (*v1.SubmittedResponse, error)
 	// Park stops the run for a human look.
 	Park(context.Context, *v1.ParkRequest) (*v1.ParkResponse, error)
+	// SiteAccount returns the user's account with the site of a page, a new one if there is none yet. PermissionDenied:
+	// the user does not allow accounts, or the page does not belong to the job.
+	SiteAccount(context.Context, *v1.SiteAccountRequest) (*v1.SiteAccountResponse, error)
+	// ReportForm tells what a run saw of the application form, for everyone whose job it is.
+	ReportForm(context.Context, *v1.ReportFormRequest) (*v1.ReportFormResponse, error)
 	// Handoff exchanges screencast frames and user input during a handoff (#31).
 	Handoff(context.Context, *v1.HandoffRequest) (*v1.HandoffResponse, error)
 }
@@ -198,6 +221,11 @@ type RunnerServiceHandler interface {
 	Submitted(context.Context, *v1.SubmittedRequest) (*v1.SubmittedResponse, error)
 	// Park stops the run for a human look.
 	Park(context.Context, *v1.ParkRequest) (*v1.ParkResponse, error)
+	// SiteAccount returns the user's account with the site of a page, a new one if there is none yet. PermissionDenied:
+	// the user does not allow accounts, or the page does not belong to the job.
+	SiteAccount(context.Context, *v1.SiteAccountRequest) (*v1.SiteAccountResponse, error)
+	// ReportForm tells what a run saw of the application form, for everyone whose job it is.
+	ReportForm(context.Context, *v1.ReportFormRequest) (*v1.ReportFormResponse, error)
 	// Handoff exchanges screencast frames and user input during a handoff (#31).
 	Handoff(context.Context, *v1.HandoffRequest) (*v1.HandoffResponse, error)
 }
@@ -218,6 +246,8 @@ func RegisterRunnerServiceHandler(server *connect.Server, svc RunnerServiceHandl
 		connect.Method{Spec: runnerServiceBouncedSpec(), Handler: adapter.bounced},
 		connect.Method{Spec: runnerServiceSubmittedSpec(), Handler: adapter.submitted},
 		connect.Method{Spec: runnerServiceParkSpec(), Handler: adapter.park},
+		connect.Method{Spec: runnerServiceSiteAccountSpec(), Handler: adapter.siteAccount},
+		connect.Method{Spec: runnerServiceReportFormSpec(), Handler: adapter.reportForm},
 		connect.Method{Spec: runnerServiceHandoffSpec(), Handler: adapter.handoff},
 	)
 }
@@ -267,6 +297,14 @@ func (UnimplementedRunnerServiceHandler) Submitted(context.Context, *v1.Submitte
 
 func (UnimplementedRunnerServiceHandler) Park(context.Context, *v1.ParkRequest) (*v1.ParkResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "runner.v1.RunnerService.Park is not implemented")
+}
+
+func (UnimplementedRunnerServiceHandler) SiteAccount(context.Context, *v1.SiteAccountRequest) (*v1.SiteAccountResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "runner.v1.RunnerService.SiteAccount is not implemented")
+}
+
+func (UnimplementedRunnerServiceHandler) ReportForm(context.Context, *v1.ReportFormRequest) (*v1.ReportFormResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "runner.v1.RunnerService.ReportForm is not implemented")
 }
 
 func (UnimplementedRunnerServiceHandler) Handoff(context.Context, *v1.HandoffRequest) (*v1.HandoffResponse, error) {
@@ -360,6 +398,22 @@ func (c *runnerServiceClient) Submitted(ctx context.Context, req *v1.SubmittedRe
 func (c *runnerServiceClient) Park(ctx context.Context, req *v1.ParkRequest) (*v1.ParkResponse, error) {
 	var res v1.ParkResponse
 	if err := c.client.CallUnary(ctx, runnerServiceParkSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *runnerServiceClient) SiteAccount(ctx context.Context, req *v1.SiteAccountRequest) (*v1.SiteAccountResponse, error) {
+	var res v1.SiteAccountResponse
+	if err := c.client.CallUnary(ctx, runnerServiceSiteAccountSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *runnerServiceClient) ReportForm(ctx context.Context, req *v1.ReportFormRequest) (*v1.ReportFormResponse, error) {
+	var res v1.ReportFormResponse
+	if err := c.client.CallUnary(ctx, runnerServiceReportFormSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -501,6 +555,30 @@ func (h runnerServiceHandler) park(ctx context.Context, _ connect.Spec, stream c
 		return err
 	}
 	res, err := h.svc.Park(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h runnerServiceHandler) siteAccount(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SiteAccountRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SiteAccount(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h runnerServiceHandler) reportForm(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReportFormRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReportForm(ctx, &req)
 	if err != nil {
 		return err
 	}

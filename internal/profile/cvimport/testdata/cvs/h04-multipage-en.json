@@ -1,0 +1,18 @@
+{"held_out": true, "language": "en", "kind": "one column, several pages, headers and footers",
+ "first_name": "Daniel", "last_name": "O'Sullivan", "email": "daniel.osullivan@example.com", "phone": "+353 1 555 0142",
+ "street": "12 Harbour Terrace", "city": "Dublin", "country": "Ireland", "github": "https://github.com/danosullivan",
+ "current_title": "Principal Software Engineer",
+ "stations": [
+  {"title": "Principal Software Engineer", "company": "Liffey Payments", "location": "Dublin, Ireland", "start": "2021-02", "current": true,
+   "bullets": ["Own the architecture of the settlement platform, a set of thirty Go and Java services on Google Cloud, and answer for its availability towards partner banks", "Designed an event-sourced ledger on Kafka and PostgreSQL that replaced a nightly batch run of four hours", "Run the architecture guild with forty members and write the technical strategy for the payments area every year", "Introduced contract testing between teams, which halved the number of failed releases"]},
+  {"title": "Senior Software Engineer", "company": "Liffey Payments", "location": "Dublin, Ireland", "start": "2016-07", "end": "2021-01",
+   "bullets": ["Split the card processing monolith into services without any planned downtime over a period of eighteen months", "Built the fraud rules engine in Java with Spring Boot and Redis", "Mentored five engineers, two of whom now lead teams of their own"]},
+  {"title": "Software Engineer", "company": "Claddagh Insurance Group", "location": "Galway, Ireland", "start": "2012-09", "end": "2016-06",
+   "bullets": ["Developed quote and claims services in Java EE on Oracle Database", "Wrote the import of legacy policies, 1.2 million records with a complete audit trail", "Set up continuous integration with Jenkins for a department that until then had built releases by hand on one machine"]},
+  {"title": "Graduate Developer", "company": "Atlantic Freight Systems", "location": "Cork, Ireland", "start": "2010-10", "end": "2012-08",
+   "bullets": ["Maintained a C# desktop application for the planning of freight trains", "Added a REST interface for customers and documented it"]}],
+ "education": [
+  {"degree": "MSc", "field": "Software Engineering", "school": "Munster Institute of Technology and Science", "start": "2009", "end": "2010"},
+  {"degree": "BSc (Hons)", "field": "Computer Science", "school": "National College of Galway Bay", "start": "2005", "end": "2009", "grade": "2.1"}],
+ "skills": ["Go", "Java", "Kotlin", "SQL", "C#", "Google Cloud", "Kubernetes", "Terraform", "PostgreSQL", "Kafka", "Redis", "Oracle Database", "Spring Boot", "Java EE", "Jenkins"], "optional_skills": ["CI/CD", "REST", "Event-driven"],
+ "languages": [], "certificates": []}

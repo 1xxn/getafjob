@@ -1,7 +1,7 @@
 package pgstore_test
 
 import (
-	"context"
+	"bytes"
 	"errors"
 	"testing"
 	"time"
@@ -16,201 +16,175 @@ import (
 	"github.com/1xxn/getafjob/internal/tracking/adapters/pgstore"
 )
 
-func user(t *testing.T, pool *pgxpool.Pool, email string) uuid.UUID {
+func insert(t *testing.T, pool *pgxpool.Pool, dst any, sql string, args ...any) {
 	t.Helper()
-	var id uuid.UUID
 	if err := db.InSystemTx(t.Context(), pool, func(tx pgx.Tx) error {
-		return tx.QueryRow(t.Context(), "INSERT INTO users (email) VALUES ($1) RETURNING id", email).Scan(&id)
+		return tx.QueryRow(t.Context(), sql+" RETURNING id", args...).Scan(dst)
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func user(t *testing.T, pool *pgxpool.Pool, email string) (id uuid.UUID) {
+	insert(t, pool, &id, "INSERT INTO users (email) VALUES ($1)", email)
 	return id
 }
 
-func job(t *testing.T, pool *pgxpool.Pool, company, title, url string) int64 {
+func application(t *testing.T, pool *pgxpool.Pool, userID uuid.UUID, state string, updated time.Time) (id uuid.UUID) {
 	t.Helper()
-	var id int64
-	now := time.Now()
-	if err := db.InSystemTx(t.Context(), pool, func(tx pgx.Tx) error {
-		return tx.QueryRow(t.Context(), `INSERT INTO jobs (fingerprint, match_key, source, external_id, company, title, url,
-			content_hash, first_seen, last_seen) VALUES ($1, $2, 'test', $1, $3, $4, $5, 'hash', $6, $6)
-			RETURNING id`, uuid.NewString(), company+"|"+title, company, title, url, now).Scan(&id)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	var job int64
+	insert(t, pool, &job, `INSERT INTO jobs (fingerprint, match_key, source, external_id, company, title, url, content_hash, first_seen, last_seen)
+		VALUES ($1, $1, 'test', $1, 'Muster GmbH', 'Go Developer', 'https://muster.example/jobs/1', 'hash', now(), now())`, uuid.NewString())
+	insert(t, pool, &id, "INSERT INTO applications (user_id, job_id, state, created_at, updated_at) VALUES ($1, $2, $3, $4, $4)", userID, job, state, updated)
 	return id
 }
 
-func applicationForJob(t *testing.T, pool *pgxpool.Pool, userID uuid.UUID, jobID int64, state string) uuid.UUID {
-	t.Helper()
-	var id uuid.UUID
-	now := time.Now()
-	if err := db.InSystemTx(t.Context(), pool, func(tx pgx.Tx) error {
-		return tx.QueryRow(t.Context(), `INSERT INTO applications (user_id, job_id, state, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $4) RETURNING id`, userID, jobID, state, now).Scan(&id)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	return id
-}
-
-func TestPgstoreTracking(t *testing.T) {
-	ctx := context.Background()
+func TestMailbox(t *testing.T) {
 	pool := dbtest.AppPool(t)
-	st := pgstore.New(pool)
+	st, ctx, now := pgstore.New(pool), t.Context(), time.Now().UTC().Truncate(time.Second)
+	u, other := user(t, pool, "max@example.org"), user(t, pool, "erika@example.org")
+	if _, err := st.GetMailbox(ctx, u); !errors.Is(err, tracking.ErrNotFound) {
+		t.Fatalf("no mailbox: %v", err)
+	}
+	if err := st.SaveMailbox(ctx, tracking.MailboxAccount{UserID: u, Host: "imap.example.org", Port: 993, TLS: true, Username: "max",
+		EncryptedPassword: []byte("sealed"), Enabled: true, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateMailboxCursor(ctx, u, 7, 9, now, "login failed"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetMailbox(ctx, u)
+	if err != nil || got.LastUID != 7 || got.UIDValidity != 9 || got.LastError != "login failed" || got.Username != "max" {
+		t.Fatalf("mailbox = %+v, %v", got, err)
+	}
+	if _, err := st.GetMailbox(ctx, other); !errors.Is(err, tracking.ErrNotFound) {
+		t.Errorf("another user's mailbox: %v", err)
+	}
+	if all, err := st.EnabledMailboxes(ctx, nil); err != nil || len(all) != 1 || all[0] != u {
+		t.Errorf("enabled = %v, %v", all, err)
+	}
+	since := now.Add(-time.Hour)
+	if w, err := st.EnabledMailboxes(ctx, &since); err != nil || len(w) != 0 {
+		t.Errorf("nothing waits: %v, %v", w, err)
+	}
+	application(t, pool, u, "needs_input", now)
+	if w, err := st.EnabledMailboxes(ctx, &since); err != nil || len(w) != 1 {
+		t.Errorf("one waits: %v, %v", w, err)
+	}
+}
 
-	u1 := user(t, pool, "tracking1@example.org")
-	u2 := user(t, pool, "tracking2@example.org")
+func TestAddresses(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	st, ctx, now := pgstore.New(pool), t.Context(), time.Now()
+	u, other := user(t, pool, "max@example.org"), user(t, pool, "erika@example.org")
+	if ok, err := st.CreateAddress(ctx, u, "max.mustermann.k7qp", now); !ok || err != nil {
+		t.Fatalf("create: %v, %v", ok, err)
+	}
+	if ok, err := st.CreateAddress(ctx, u, "max.mustermann.abcd", now); ok || err != nil {
+		t.Errorf("a second address: %v, %v", ok, err)
+	}
+	if a, err := st.Address(ctx, u); err != nil || a.Local != "max.mustermann.k7qp" || !a.InForms || a.AutoFollowUp {
+		t.Errorf("address = %+v, %v", a, err)
+	}
+	if err := st.SetAddress(ctx, tracking.Address{UserID: u, AutoFollowUp: true}); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := st.FollowUpUsers(ctx); err != nil || len(l) != 1 {
+		t.Errorf("follow-up users = %v, %v", l, err)
+	}
+	if o, err := st.AddressOwner(ctx, "max.mustermann.k7qp"); err != nil || o != u {
+		t.Errorf("owner = %v, %v", o, err)
+	}
+	// The account goes, the address is never given out again.
+	if err := db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "DELETE FROM users WHERE id = $1", u)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.CreateAddress(ctx, other, "max.mustermann.k7qp", now); ok || err != nil {
+		t.Errorf("a used address was given out again: %v, %v", ok, err)
+	}
+	if ok, err := st.CreateAddress(ctx, other, "max.mustermann.abcd", now); !ok || err != nil {
+		t.Errorf("an address that was only tried: %v, %v", ok, err)
+	}
+}
 
-	// 1. Mailbox not found initially
-	if _, err := st.GetMailbox(ctx, u1); !errors.Is(err, tracking.ErrNotFound) {
-		t.Fatalf("GetMailbox before save: got %v, want ErrNotFound", err)
+func TestMessages(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	st, ctx, now := pgstore.New(pool), t.Context(), time.Now().UTC().Truncate(time.Microsecond)
+	u, other := user(t, pool, "max@example.org"), user(t, pool, "erika@example.org")
+	app := application(t, pool, u, "submitted", now.AddDate(0, 0, -20))
+	quiet := application(t, pool, u, "confirmed", now.AddDate(0, 0, -20))
+	in := tracking.Record{ID: uuid.New(), UserID: u, Via: tracking.ViaAddress, Folder: tracking.FolderInbox, Kind: tracking.CategoryCode,
+		Hash: []byte("h1"), Sealed: []byte("sealed"), HasFile: true, CodeWaits: true, At: now.AddDate(0, 0, -20), CreatedAt: now.AddDate(0, 0, -31)}
+	if ok, err := st.AddMessage(ctx, in); !ok || err != nil {
+		t.Fatalf("add: %v, %v", ok, err)
 	}
-
-	// 2. Save and Get Mailbox
-	now := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
-	acc1 := tracking.MailboxAccount{
-		UserID:            u1,
-		Host:              "imap.example.com",
-		Port:              993,
-		TLS:               true,
-		Username:          "u1@example.com",
-		EncryptedPassword: []byte("enc-pass-1"),
-		Enabled:           true,
-		CreatedAt:         now,
-		UpdatedAt:         now,
+	if l, err := st.Undone(ctx, now); err != nil || len(l) != 1 || l[0].Read {
+		t.Errorf("undone = %+v, %v", l, err)
 	}
-	if err := st.SaveMailbox(ctx, acc1); err != nil {
-		t.Fatalf("SaveMailbox: %v", err)
+	slot := now.Add(24 * time.Hour)
+	in.Read, in.Application, in.Slots, in.Kind, in.State, in.Before = true, &app, []time.Time{slot}, tracking.CategoryInvitation, "interview", "submitted"
+	if err := st.UpdateMessage(ctx, in); err != nil {
+		t.Fatal(err)
 	}
-
-	got1, err := st.GetMailbox(ctx, u1)
-	if err != nil {
-		t.Fatalf("GetMailbox(u1): %v", err)
+	got, err := st.Message(ctx, u, in.ID)
+	if err != nil || got.Application == nil || *got.Application != app || !got.Slots[0].Equal(slot) || !bytes.Equal(got.Sealed, in.Sealed) || got.Before != "submitted" {
+		t.Fatalf("message = %+v, %v", got, err)
 	}
-	if got1.Host != "imap.example.com" || got1.Username != "u1@example.com" || string(got1.EncryptedPassword) != "enc-pass-1" {
-		t.Errorf("GetMailbox(u1) = %+v, want %+v", got1, acc1)
+	if _, err := st.Message(ctx, other, in.ID); !errors.Is(err, tracking.ErrNotFound) {
+		t.Errorf("another user reads it: %v", err)
 	}
-
-	// 3. Update Cursor
-	checkTime := now.Add(time.Hour)
-	if err := st.UpdateMailboxCursor(ctx, u1, 150, 443322, checkTime, ""); err != nil {
-		t.Fatalf("UpdateMailboxCursor: %v", err)
+	if err := st.UpdateMessage(ctx, tracking.Record{ID: in.ID, UserID: other, Folder: "inbox", Sealed: []byte("x"), At: now}); !errors.Is(err, tracking.ErrNotFound) {
+		t.Errorf("another user changes it: %v", err)
 	}
-	got1, err = st.GetMailbox(ctx, u1)
-	if err != nil {
-		t.Fatalf("GetMailbox after cursor: %v", err)
+	if r, err := st.ByHash(ctx, u, [][]byte{[]byte("h0"), []byte("h1")}); err != nil || r.ID != in.ID {
+		t.Errorf("by hash = %+v, %v", r.ID, err)
 	}
-	if got1.LastUID != 150 || got1.UIDValidity != 443322 || got1.LastCheckedAt == nil || !got1.LastCheckedAt.Equal(checkTime) {
-		t.Errorf("cursor after update: lastUID=%d, val=%d, checkedAt=%v", got1.LastUID, got1.UIDValidity, got1.LastCheckedAt)
+	if known, err := st.Known(ctx, u, in.Hash, in.ID); err != nil || known {
+		t.Errorf("a mail knows itself: %v, %v", known, err)
 	}
-
-	// 4. ListEnabledMailboxes (system query)
-	mailboxes, err := st.ListEnabledMailboxes(ctx)
-	if err != nil {
-		t.Fatalf("ListEnabledMailboxes: %v", err)
+	if known, err := st.Known(ctx, u, in.Hash, uuid.Nil); err != nil || !known {
+		t.Errorf("known = %v, %v", known, err)
 	}
-	foundU1 := false
-	for _, m := range mailboxes {
-		if m.UserID == u1 {
-			foundU1 = true
-			break
+	for name, list := range map[string]func() (int, error){
+		"codes": func() (int, error) { l, err := st.WaitingCodes(ctx); return len(l), err },
+		"files": func() (int, error) { l, err := st.OldFiles(ctx, now.AddDate(0, 0, -30)); return len(l), err },
+		"own":   func() (int, error) { l, err := st.UserFiles(ctx, u); return len(l), err },
+		"thread": func() (int, error) {
+			l, err := st.Thread(ctx, u, app)
+			return len(l), err
+		},
+		"mails": func() (int, error) { l, err := st.Messages(ctx, u, 10); return len(l), err },
+		// quiet has no mail nobody could answer, app has one from 20 days ago.
+		"silent": func() (int, error) {
+			l, err := st.SilentApplications(ctx, u, now.AddDate(0, 0, -14))
+			return len(l), err
+		},
+	} {
+		if n, err := list(); n != 1 || err != nil {
+			t.Errorf("%s = %d, %v", name, n, err)
 		}
 	}
-	if !foundU1 {
-		t.Errorf("ListEnabledMailboxes missing u1")
+	ask := tracking.Record{ID: uuid.New(), UserID: u, Application: &app, Out: true, Via: tracking.ViaApp, Folder: tracking.FolderInbox,
+		Kind: tracking.CategoryFollowUp, Sealed: []byte("s"), Read: true, Delivery: tracking.DeliveryPending, At: now, CreatedAt: now}
+	if ok, err := st.AddMessage(ctx, ask); !ok || err != nil {
+		t.Fatalf("follow-up: %v, %v", ok, err)
 	}
-
-	// 5. Active Applications for Tracking
-	j1 := job(t, pool, "Acme Inc", "Software Engineer", "https://jobs.acme.example.com/1")
-	app1 := applicationForJob(t, pool, u1, j1, "submitted")
-
-	apps, err := st.ListActiveApplications(ctx, u1)
-	if err != nil {
-		t.Fatalf("ListActiveApplications: %v", err)
+	ask.ID = uuid.New()
+	if ok, err := st.AddMessage(ctx, ask); ok || err != nil {
+		t.Errorf("a second follow-up: %v, %v", ok, err)
 	}
-	if len(apps) != 1 || apps[0].ID != app1 || apps[0].Company != "Acme Inc" {
-		t.Errorf("ListActiveApplications = %+v, want app1", apps)
+	apps, err := st.Applications(ctx, u)
+	if err != nil || len(apps) != 2 || apps[0].Company != "Muster GmbH" {
+		t.Errorf("applications = %+v, %v", apps, err)
 	}
-
-	// 6. Suggestions
-	sugID := uuid.New()
-	sug := tracking.StatusSuggestion{
-		ID:             sugID,
-		UserID:         u1,
-		ApplicationID:  app1,
-		MessageUID:     151,
-		MessageID:      "msg-123@acme.example.com",
-		MessageFrom:    "hr@acme.example.com",
-		MessageSubject: "Invitation to interview",
-		MessageDate:    now,
-		Category:       tracking.CategoryInvitation,
-		SuggestedState: tracking.StateInterview,
-		Reasons:        []string{"Interview invitation keyword", "Company name matched"},
-		CreatedAt:      now,
-		UpdatedAt:      now,
-		SealedMail:     []byte("sealed by the service"),
+	if err := st.DeleteMessage(ctx, u, in.ID); err != nil {
+		t.Fatal(err)
 	}
-	if err := st.CreateSuggestion(ctx, sug); err != nil {
-		t.Fatalf("CreateSuggestion: %v", err)
+	if _, err := st.MessageOwner(ctx, in.ID); !errors.Is(err, tracking.ErrNotFound) {
+		t.Errorf("deleted: %v", err)
 	}
-	// Only the sealed record is stored; sender, subject and Message-ID never reach a plain column (#578).
-	if got, err := st.Suggestion(ctx, u1, sugID); err != nil || string(got.SealedMail) != "sealed by the service" ||
-		got.MessageFrom != "" || got.MessageSubject != "" || got.MessageID != "" {
-		t.Fatalf("stored suggestion = %+v, %v", got, err)
-	}
-	if old, err := st.UnsealedSuggestions(ctx); err != nil || len(old) != 0 {
-		t.Fatalf("UnsealedSuggestions = %+v, %v", old, err)
-	}
-
-	// Suggestions for user
-	sugs, err := st.Suggestions(ctx, u1, tracking.SuggestionPending)
-	if err != nil {
-		t.Fatalf("Suggestions: %v", err)
-	}
-	if len(sugs) != 1 || sugs[0].ID != sugID || sugs[0].Company != "Acme Inc" || sugs[0].JobTitle != "Software Engineer" {
-		t.Errorf("Suggestions = %+v", sugs)
-	}
-
-	// Suggestions for application
-	appSugs, err := st.SuggestionsForApplication(ctx, u1, app1)
-	if err != nil {
-		t.Fatalf("SuggestionsForApplication: %v", err)
-	}
-	if len(appSugs) != 1 || appSugs[0].ID != sugID {
-		t.Errorf("SuggestionsForApplication = %+v", appSugs)
-	}
-
-	// Single suggestion
-	single, err := st.Suggestion(ctx, u1, sugID)
-	if err != nil {
-		t.Fatalf("Suggestion: %v", err)
-	}
-	if single.ID != sugID || single.Category != tracking.CategoryInvitation {
-		t.Errorf("single suggestion = %+v", single)
-	}
-
-	// Update status
-	if err := st.SetSuggestionStatus(ctx, u1, sugID, tracking.SuggestionAccepted); err != nil {
-		t.Fatalf("SetSuggestionStatus: %v", err)
-	}
-	single, err = st.Suggestion(ctx, u1, sugID)
-	if err != nil {
-		t.Fatalf("Suggestion after accept: %v", err)
-	}
-	if single.Status != tracking.SuggestionAccepted {
-		t.Errorf("single.Status = %v, want accepted", single.Status)
-	}
-
-	// 7. RLS Isolation: u2 cannot see u1's suggestions or mailbox
-	if _, err := st.GetMailbox(ctx, u2); !errors.Is(err, tracking.ErrNotFound) {
-		t.Errorf("u2 GetMailbox of u1: got %v, want ErrNotFound", err)
-	}
-	u2Sugs, err := st.Suggestions(ctx, u2, "")
-	if err != nil {
-		t.Fatalf("u2 Suggestions: %v", err)
-	}
-	if len(u2Sugs) != 0 {
-		t.Errorf("u2 should see 0 suggestions, got %d", len(u2Sugs))
-	}
+	_ = quiet
 }

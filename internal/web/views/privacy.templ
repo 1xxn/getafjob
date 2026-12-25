@@ -3,12 +3,11 @@ package views
 // PrivacyData holds information for the privacy notice page.
 type PrivacyData struct {
 	UserName string
-	Passkeys bool
 }
 
 templ Privacy(d PrivacyData) {
-	@Layout(Page{Title: T(ctx, "privacy.title"), UserName: d.UserName, Passkeys: d.Passkeys, Width: WidthForm}) {
-		<div class="stack">
+	@Layout(Page{Title: T(ctx, "privacy.title"), UserName: d.UserName, Slim: true}) {
+		<div class="prose">
 			<h1>{ T(ctx, "privacy.title") }</h1>
 			<p>{ T(ctx, "privacy.intro") }</p>
 			<h2>{ T(ctx, "privacy.section.self_hosted.title") }</h2>

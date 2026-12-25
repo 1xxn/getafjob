@@ -1,0 +1,13 @@
+{"held_out": true, "language": "en", "kind": "Word with tabs, company first",
+ "first_name": "Michael", "last_name": "Andersson", "email": "michael.andersson@example.com", "phone": "+46 8 555 013 20",
+ "street": "Götgatan 41", "postal_code": "118 26", "city": "Stockholm", "country": "Sweden", "website": "https://andersson-dev.example.com",
+ "current_title": "Java Developer",
+ "stations": [
+  {"title": "Java Developer", "company": "Norrsken Banking AB", "location": "Stockholm", "start": "2019-03", "current": true,
+   "bullets": ["Develop loan origination services with Spring Boot and Hibernate", "Moved forty applications from WebLogic to OpenShift", "Take part in the on-call rotation of the lending platform"]},
+  {"title": "Consultant Software Development", "company": "Fjällräv IT Konsult", "location": "Uppsala", "start": "2015-08", "end": "2019-02",
+   "bullets": ["Delivered integrations for public sector customers in Java and Camel", "Trained customer teams in test driven development"]}],
+ "education": [{"degree": "Bachelor of Engineering", "field": "Computer Engineering", "school": "Mälardalen Technical College", "start": "2011", "end": "2015"}],
+ "skills": ["Java", "Spring Boot", "Hibernate", "Apache Camel", "Oracle", "OpenShift", "Maven", "JUnit", "Git"], "optional_skills": ["TDD", "WebLogic"],
+ "languages": [{"name": "Swedish", "level": "native"}, {"name": "English", "level": "C1"}, {"name": "Finnish", "level": "B1"}],
+ "certificates": []}

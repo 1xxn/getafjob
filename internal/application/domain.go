@@ -55,6 +55,8 @@ const (
 	EvCrash       Event = "crash"   // the run died while submitting
 	EvReconciled  Event = "reconciled"
 	EvNotSent     Event = "not_sent" // reconciliation found no submission; a human decides what follows
+	EvUnplan      Event = "unplan"   // the autopilot takes a planned application back before it started (Store.PutBackPlanned)
+	EvSooner      Event = "sooner"   // the user does not want to wait for the planned time
 	EvBounced     Event = "bounced"  // the form refused the submit (invalid fields, a code): nothing was sent, the run goes on
 )
 
@@ -62,20 +64,21 @@ const (
 var transitions = map[State]map[Event]State{
 	Discovered: {EvMatch: Matched, EvSkip: Skipped},
 	Matched:    {EvQueue: Queued, EvSkip: Skipped, EvPark: Parked, EvSubmitted: Submitted},
-	Queued:     {EvStart: Running, EvSkip: Skipped, EvPark: Parked},
+	Queued:     {EvStart: Running, EvSkip: Skipped, EvPark: Parked, EvUnplan: Matched, EvSooner: Queued},
 	Running: {EvAsk: NeedsInput, EvBeginSubmit: Submitting, EvPark: Parked, EvFail: Failed, EvSkip: Skipped,
 		EvSubmitted: Submitted}, // EvSubmitted only for flows whose last step is not ours (e.g. a portal)
 	NeedsInput: {EvAnswer: Running, EvRequeue: Queued, EvPark: Parked, EvSkip: Skipped, EvFail: Failed, EvSubmitted: Submitted},
 	Submitting: {EvSubmitted: Submitted, EvCrash: SubmitUnknown, EvPark: Parked, EvFail: SubmitUnknown,
 		EvBounced: Running},
 	Submitted:     {EvConfirm: Confirmed, EvReject: Rejected, EvInterview: Interview, EvOffer: Offer, EvWithdraw: Withdrawn},
-	Confirmed:     {EvInterview: Interview, EvReject: Rejected, EvOffer: Offer, EvWithdraw: Withdrawn},
+	Confirmed:     {EvInterview: Interview, EvReject: Rejected, EvOffer: Offer, EvWithdraw: Withdrawn, EvSubmitted: Submitted},
 	Interview:     {EvReject: Rejected, EvOffer: Offer, EvWithdraw: Withdrawn, EvInterview: Interview, EvSubmitted: Submitted},
 	Offer:         {EvWithdraw: Withdrawn, EvReject: Rejected, EvInterview: Interview},
 	Rejected:      {EvInterview: Interview, EvWithdraw: Withdrawn, EvSubmitted: Submitted},
 	Withdrawn:     {EvSubmitted: Submitted, EvInterview: Interview},
 	Parked:        {EvRequeue: Queued, EvSkip: Skipped, EvSubmitted: Submitted},
 	Failed:        {EvRequeue: Queued, EvSkip: Skipped, EvSubmitted: Submitted},
+	Skipped:       {EvRequeue: Queued}, // the user wants the job after all
 	SubmitUnknown: {EvReconciled: Submitted, EvNotSent: Parked, EvConfirm: Confirmed},
 }
 
@@ -180,11 +183,12 @@ type NavCounts struct {
 	Unclear    int // maybe sent: the user says what happened
 	Unfinished int // getafjob could not complete it and has stopped trying; the user may apply by hand
 	Running    int // running or submitting right now
+	Invited    int // an invitation without a date or an offer: the company waits for the user
 }
 
 // NeedsYou is everything that waits for the user: the badge and the "Needs you" list. Applications getafjob could not
 // finish are not in it: nothing is waiting, the user may still apply by hand.
-func (c NavCounts) NeedsYou() int { return c.NeedsInput + c.Approvals + c.Unclear }
+func (c NavCounts) NeedsYou() int { return c.NeedsInput + c.Approvals + c.Unclear + c.Invited }
 
 // Count adds one application by its state, whether a review waits, the reason of its last stop and whether getafjob
 // tries it again on its own. The start page sorts applications by the same rule, so the badge and the list agree.
@@ -202,8 +206,10 @@ func (c *NavCounts) Count(st State, review bool, reason string, retrying bool) {
 		c.NeedsInput++
 	case st == SubmitUnknown:
 		c.Unclear++
+	case st == Interview || st == Offer:
+		c.Invited++
 	case st != Parked && st != Failed, retrying:
-	case stop == StopAnswers || stop == StopCheck:
+	case stop == StopAnswers || stop == StopCheck || stop == StopAccount:
 		c.NeedsInput++
 	case stop.Unfinished():
 		c.Unfinished++

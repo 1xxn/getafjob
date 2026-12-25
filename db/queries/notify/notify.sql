@@ -9,7 +9,7 @@ INSERT INTO notify_preferences (
     ntfy_enabled, ntfy_url, ntfy_topic, ntfy_token,
     daily_summary_enabled, daily_summary_time,
     quiet_hours_enabled, quiet_hours_start, quiet_hours_end,
-    new_jobs, email_new_jobs,
+    new_jobs, email_new_jobs, email_weekly,
     created_at, updated_at
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
@@ -17,7 +17,7 @@ INSERT INTO notify_preferences (
     $9, $10, $11, $12,
     $13, $14,
     $15, $16, $17,
-    $19, $20,
+    $19, $20, $21,
     $18, $18
 )
 ON CONFLICT (user_id) DO UPDATE SET
@@ -39,6 +39,7 @@ ON CONFLICT (user_id) DO UPDATE SET
     quiet_hours_end = EXCLUDED.quiet_hours_end,
     new_jobs = EXCLUDED.new_jobs,
     email_new_jobs = EXCLUDED.email_new_jobs,
+    email_weekly = EXCLUDED.email_weekly,
     updated_at = EXCLUDED.updated_at;
 
 -- name: ListEnabledDailySummaryUsers :many
@@ -66,12 +67,14 @@ SELECT count(*)::bigint
 FROM applications a
 WHERE a.user_id = $1 AND NOT (a.approval_asked_at IS NOT NULL AND a.approved_at IS NULL) AND (a.state = 'needs_input'
   OR a.state = 'parked' AND (SELECT e.detail->>'reason' FROM application_events e
-    WHERE e.application_id = a.id AND e.to_state = 'parked' ORDER BY e.id DESC LIMIT 1) ~ '^(waiting for your answers|handoff window closed)');
+    WHERE e.application_id = a.id AND e.to_state = 'parked' ORDER BY e.id DESC LIMIT 1) ~ '^(waiting for your answers|check:|account:|handoff window closed)');
 
--- name: CountPendingSuggestions :one
+-- name: CountOpenMails :one
+-- Mails that wait for a word of the user: which application they belong to, or whether they mean what they seem to.
 SELECT count(*)::bigint
-FROM tracking_suggestions
-WHERE user_id = $1 AND status = 'pending';
+FROM mail_messages
+WHERE user_id = $1 AND NOT outgoing AND is_read AND folder = 'inbox' AND kind <> 'other'
+  AND (unsure OR application_id IS NULL AND NOT code_waits AND kind <> 'code');
 
 -- name: CountPendingApprovals :one
 SELECT count(*)::bigint
@@ -85,10 +88,10 @@ JOIN jobs j ON j.id = m.job_id
 WHERE m.user_id = $1 AND m.decision = 'match' AND j.status = 'open' AND j.first_seen >= sqlc.arg(since);
 
 -- name: CategoryCountsSince :many
-SELECT category, count(*)::bigint AS count
-FROM tracking_suggestions
-WHERE user_id = $1 AND created_at >= $2
-GROUP BY category;
+SELECT kind AS category, count(*)::bigint AS count
+FROM mail_messages
+WHERE user_id = $1 AND created_at >= $2 AND NOT outgoing AND is_read AND folder = 'inbox' AND application_id IS NOT NULL
+GROUP BY kind;
 
 -- name: GetUserLocale :one
 SELECT locale FROM users WHERE id = $1;
@@ -104,11 +107,13 @@ SELECT x.id, x.kind, x.state, x.application_id, x.title, x.company, x.at FROM (
     -- A park that only waits for the approval (asked right before), that the user did or that requeues an answer at once is no news.
     AND NOT (e.to_state = 'parked' AND coalesce(e.detail->>'reason', '') IN ('waiting for your approval', 'parked by user', 'answered without active session'))
   UNION ALL
-  SELECT s.id::text, 'suggestion'::text, s.suggested_state, s.application_id, j.title, j.company, s.created_at
-  FROM tracking_suggestions s
+  -- What a mail did to the application is a state change already; the others are news of their own.
+  SELECT s.id::text, 'mail'::text, s.kind, s.application_id, j.title, j.company, s.at
+  FROM mail_messages s
   JOIN applications a ON a.id = s.application_id
   JOIN jobs j ON j.id = a.job_id
-  WHERE s.user_id = sqlc.arg(user_id) AND s.created_at < sqlc.arg(before)
+  WHERE s.user_id = sqlc.arg(user_id) AND s.at < sqlc.arg(before) AND NOT s.outgoing AND s.is_read AND s.folder = 'inbox'
+    AND s.state = '' AND s.kind IN ('received', 'rejection', 'invitation', 'question', 'offer')
 ) x
 ORDER BY x.at DESC, x.id DESC
 LIMIT sqlc.arg(lim);
@@ -118,7 +123,9 @@ SELECT ((SELECT count(*) FROM application_events e
          WHERE e.user_id = sqlc.arg(user_id) AND e.to_state = ANY(sqlc.arg(states)::text[]) AND e.from_state <> e.to_state
            AND e.at > sqlc.arg(since)
            AND NOT (e.to_state = 'parked' AND coalesce(e.detail->>'reason', '') IN ('waiting for your approval', 'parked by user', 'answered without active session')))
-      + (SELECT count(*) FROM tracking_suggestions s WHERE s.user_id = sqlc.arg(user_id) AND s.created_at > sqlc.arg(since)))::bigint;
+      + (SELECT count(*) FROM mail_messages s WHERE s.user_id = sqlc.arg(user_id) AND s.at > sqlc.arg(since) AND NOT s.outgoing
+           AND s.is_read AND s.folder = 'inbox' AND s.application_id IS NOT NULL AND s.state = ''
+           AND s.kind IN ('received', 'rejection', 'invitation', 'question', 'offer')))::bigint;
 
 -- name: GetSeenAt :one
 SELECT seen_at FROM notify_reads WHERE user_id = $1;
@@ -168,3 +175,22 @@ SELECT coalesce((SELECT through FROM notify_new_jobs WHERE user_id = $1), 0)::bi
 -- name: SaveNewJobsThrough :exec
 INSERT INTO notify_new_jobs (user_id, through) VALUES ($1, $2)
 ON CONFLICT (user_id) DO UPDATE SET through = greatest(notify_new_jobs.through, EXCLUDED.through);
+
+-- name: WeeklyUsers :many
+-- Without settings of their own users get the report.
+SELECT u.id FROM users u
+LEFT JOIN notify_preferences p ON p.user_id = u.id
+LEFT JOIN notify_email_sent s ON s.user_id = u.id AND s.kind = 'weekly'
+WHERE u.disabled_at IS NULL AND coalesce(p.email_weekly, true) AND (s.sent_at IS NULL OR s.sent_at <= sqlc.arg(since)::timestamptz)
+  AND (EXISTS (SELECT 1 FROM autonomy_settings a WHERE a.user_id = u.id AND a.level <> 'suggest' AND a.paused_at IS NULL)
+    OR EXISTS (SELECT 1 FROM submit_attempts t WHERE t.user_id = u.id AND t.started_at >= sqlc.arg(since)::timestamptz));
+
+-- name: WeekStats :one
+SELECT
+  (SELECT count(*) FROM submit_attempts t WHERE t.user_id = sqlc.arg(user_id) AND t.started_at >= sqlc.arg(since) AND t.outcome = 'submitted')::bigint AS sent,
+  (SELECT count(DISTINCT e.application_id) FROM application_events e WHERE e.user_id = sqlc.arg(user_id) AND e.at >= sqlc.arg(since)
+    AND e.from_state <> e.to_state AND e.to_state = 'confirmed')::bigint AS confirmed,
+  (SELECT count(DISTINCT e.application_id) FROM application_events e WHERE e.user_id = sqlc.arg(user_id) AND e.at >= sqlc.arg(since)
+    AND e.from_state <> e.to_state AND e.to_state = 'interview')::bigint AS invited,
+  (SELECT count(DISTINCT e.application_id) FROM application_events e WHERE e.user_id = sqlc.arg(user_id) AND e.at >= sqlc.arg(since)
+    AND e.from_state <> e.to_state AND e.to_state = 'rejected')::bigint AS declined;

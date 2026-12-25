@@ -89,9 +89,74 @@ export GETAFJOB_OPERATOR_DETAILS="Amtsgericht Musterstadt, HRB 12345; VAT ID DE1
 export GETAFJOB_APPLICATIONS_PER_MONTH=100   # 0: no limit
 ```
 
-Before you open it: have imprint, terms and privacy policy checked by a lawyer, sign contracts with the companies that
-process data for you (hosting, mail, backup), set up SPF, DKIM and DMARC for the sending domain, and keep backups in
-another place. `admin waitlist invite 20` lets the first twenty in, `admin user-plan` gives one user another limit.
+Visitors can drop a CV before they have an account. It is kept for an hour at most, sealed with a key that only their
+browser holds; nothing has to be set up for it.
+
+Before you open it: read [Legal texts](#legal-texts), sign contracts with the companies that process data for you
+(hosting, mail, backup), set up the [mail domain](#mail-domain), and keep backups in another place. `admin waitlist invite 20` lets the first twenty in, `admin user-plan` gives one user another limit.
+
+### Legal texts
+
+**Have them checked by a lawyer before you take users. They are templates, not legal advice, and nobody has checked them.**
+
+Imprint, terms, privacy policy and withdrawal notice are at `/imprint`, `/terms`, `/privacy` and `/withdrawal`. They take
+what is yours from the settings and leave out what is switched off:
+
+| Placeholder | Setting |
+|---|---|
+| who you are, address, mail, telephone | `GETAFJOB_OPERATOR_NAME`, `_ADDRESS`, `_EMAIL`, `_PHONE` |
+| register, VAT ID, supervisory authority | `GETAFJOB_OPERATOR_DETAILS` |
+| companies that process data for you | `GETAFJOB_OPERATOR_PROCESSORS` |
+| plans, Google, language model, application mailbox, own mailbox | shown when the feature is on |
+
+The words are in `internal/platform/i18n/catalog/{en,de}.json` under `legal.`. After a change raise `Version` in
+`internal/legal/legal.go`: it is stored with each account (audit log, `identity.terms_accepted`) and each order. Points a
+lawyer should look at: whether searching jobs for a fee counts as job placement, the mandate to apply and to open
+accounts in the user's name, the share kept after a withdrawal, liability, storage periods, transfers to the USA.
+
+### Mail domain
+
+Sign-in links, contracts and reports go out over `smtp_url` from `GETAFJOB_MAIL_FROM`. For the sender's domain set SPF
+(the `include` of your mail provider), DKIM (its key) and DMARC (`v=DMARC1; p=quarantine; rua=mailto:...`), or the mails
+end up as spam. Notices carry `List-Unsubscribe` with one click, as large mail providers ask for. The addresses for
+applications need a domain of their own with an MX record, see
+[configuration.md](configuration.md).
+
+### Sell plans
+
+The plans are in `internal/billing/plans.go`: name, applications in 30 days and price. A new price holds for new orders,
+running contracts keep theirs. Without a Stripe key nothing of this exists.
+
+1. In Stripe create a restricted key with write access to Customers, Checkout Sessions, Customer portal, Prices, Products,
+   Subscriptions and Refunds, and read access to Invoices. Put it into `stripe_key` next to the other secrets.
+2. Add a webhook for `https://<domain>/billing/webhook` with the events `checkout.session.completed`,
+   `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed`. Put its
+   signing secret into `stripe_webhook_secret`.
+3. In the customer portal's settings allow changing the payment method and nothing else: changing, cancelling and
+   withdrawing happen in getafjob, because the law asks for its own buttons and confirmations.
+4. Under Billing, let Stripe retry failed payments for 14 days or less. The plan goes on for 14 days, then getafjob ends it.
+5. If you charge VAT, create an inclusive tax rate and set `GETAFJOB_STRIPE_TAX_RATE=txr_...`. Fill in your address and tax ID
+   for the invoices in Stripe.
+6. Set the operator variables and deploy with the overlay:
+
+```bash
+export COMPOSE_FILES="-f deploy/compose.yaml -f deploy/compose.prod.yaml -f deploy/compose.billing.yaml"
+```
+
+Use Stripe's test mode first (keys with `sk_test_` or `rk_test_`). Cancellations and withdrawals from people who are not
+signed in reach you by mail and on the page Business in the admin area; carry them out there. `admin user-plan` still gives a
+user another limit, and no payment changes it.
+
+To try all of it without Stripe, start the development stack with `deploy/compose.partners.yaml`.
+
+### Sign-in with Google
+
+Create an OAuth client of the type web application in the Google Cloud console, with the redirect address
+`https://<domain>/login/google/callback` and the scopes `openid`, `email` and `profile`. Then put its secret into
+`google_client_secret`, set `GETAFJOB_GOOGLE_CLIENT_ID` and add `-f deploy/compose.google.yaml` to `COMPOSE_FILES`.
+
+Google opens an account only for an address it runs itself (Gmail and Google Workspace); everybody else gets a link by
+mail. An account with a passkey is never opened this way.
 
 ### Let Claude answer what is left
 
@@ -209,3 +274,21 @@ GETAFJOB_OTEL_ENDPOINT=http://otel-collector:4318 \
 ```
 
 Grafana (`127.0.0.1:3000`), Prometheus (`127.0.0.1:9090`), Tempo (`127.0.0.1:3200`), and Loki (`127.0.0.1:3100`) bind strictly to localhost so you can tunnel via SSH without exposing telemetry ports publicly.
+
+### Alerts
+
+Prometheus checks `deploy/observability/alerts.yaml`: worker or site down, errors on the pages, a stuck queue, applications
+planned but none sent, forms of one job system failing, mails not going out, payments failing or calls of Stripe not worked off,
+declarations waiting for you, old backups. Alertmanager (`127.0.0.1:9093`) shows them, and mails them once you gave it an
+address:
+
+```bash
+cp deploy/observability/alertmanager.yaml /etc/getafjob/alertmanager.yaml   # fill in the server and your address
+export GETAFJOB_ALERTMANAGER_CONFIG=/etc/getafjob/alertmanager.yaml
+export GETAFJOB_ALERTMANAGER_PASSWORD=/etc/getafjob/alert-mail-password     # the file with the password alone
+```
+
+A server that is off cannot say so: let a service elsewhere open `https://<domain>/healthz` every minute.
+
+The page Business in the admin area shows accounts, active agents, applications sent and confirmed, the share that went
+out without asking anybody, and the plans.

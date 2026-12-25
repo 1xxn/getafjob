@@ -408,7 +408,7 @@ func TestPrepareNamesASignIn(t *testing.T) {
 		t.Fatalf("prepare: %v", err)
 	}
 	e := r.engine(planner{})
-	if err := e.Run(t.Context(), r.page); !errors.Is(err, ErrParked) || !strings.HasPrefix(r.coord.calls[len(r.coord.calls)-1], "park:sign-in: ") {
+	if err := e.Run(t.Context(), r.page); !errors.Is(err, ErrParked) || !strings.HasPrefix(r.coord.calls[len(r.coord.calls)-1], "park:account: ") {
 		t.Fatalf("run: %v, calls %v", err, r.coord.calls)
 	}
 }

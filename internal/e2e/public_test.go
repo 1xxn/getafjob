@@ -23,7 +23,7 @@ func TestPublicPages(t *testing.T) {
 			b, err := shared.Incognito()
 			must(t, err)
 			tab := OpenIn(t, b, v.width, v.height, v.scheme)
-			for _, p := range []string{"/", "/?lang=de", "/signup", "/login", "/imprint", "/terms", "/privacy"} {
+			for _, p := range []string{"/?lang=en", "/?lang=de", "/signup", "/login", "/imprint", "/terms", "/privacy"} {
 				tab.Go(p)
 				tab.El("main h1")
 				tab.NoOverflow(p)
@@ -40,7 +40,7 @@ func TestPublicPages(t *testing.T) {
 			must(t, tab.El("input[name=email]").Input("nobody@example.org"))
 			tab.Click(`form[data-login] button[type="submit"]`)
 			tab.WaitFor("document.readyState === 'complete' && !document.querySelector('form[data-login]')")
-			tab.El(".pub-main .pub-head h1")
+			tab.El("main .pub-head h1")
 			tab.NoOverflow("sent")
 			tab.Axe("sent")
 			tab.Shot("sent")
@@ -48,7 +48,7 @@ func TestPublicPages(t *testing.T) {
 	}
 }
 
-// A visitor leaves an address on the product page, opens the link in the mail and lands in the onboarding.
+// A visitor leaves an address, opens the link in the mail and lands in the onboarding.
 func TestSignUp(t *testing.T) {
 	mailpit := os.Getenv("GETAFJOB_E2E_MAILPIT")
 	if mailpit == "" {
@@ -58,14 +58,15 @@ func TestSignUp(t *testing.T) {
 	must(t, err)
 	tab := OpenIn(t, b, 1440, 900, "light")
 	tab.Go("/")
-	if !tab.Has("#hero-email") {
-		t.Fatal("no sign-up on the product page: the stack needs GETAFJOB_SIGNUP=open and an operator (compose.dev.yaml)")
+	if !tab.Has("form[data-drop]") {
+		t.Fatal("no box for a CV on the start page: the stack needs GETAFJOB_SIGNUP=open and an operator (compose.dev.yaml)")
 	}
 	email := "e2e-signup-" + strconv.FormatInt(time.Now().UnixNano(), 36) + "@example.org"
 	since := time.Now().Add(-2 * time.Second)
-	must(t, tab.El("#hero-email").Input(email))
-	tab.Click(`.site-hero button[type="submit"]`)
-	tab.WaitFor("location.pathname === '/signup' && !document.querySelector('.site-form')")
+	tab.Go("/signup")
+	must(t, tab.El("#email").Input(email))
+	tab.Click(`form[action="/signup"] button[type="submit"]`)
+	tab.WaitFor("document.readyState === 'complete' && !document.querySelector('#email')")
 	tab.Shot("sent")
 	link, err := mailLink(mailpit, email, since)
 	must(t, err)
@@ -78,5 +79,5 @@ func TestSignUp(t *testing.T) {
 	tab.Click(`main form button[type="submit"]`)
 	tab.WaitWithin(15*time.Second, "document.querySelector('.setup[data-setup-step=\"cv\"]')")
 	tab.Go("/")
-	tab.El(`[data-autopilot="setup"]`)
+	tab.El(`[data-card="setup"]`)
 }

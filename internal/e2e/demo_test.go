@@ -83,7 +83,7 @@ func resumeDemo() (*rod.Browser, error) {
 	if err := p.WaitLoad(); err != nil {
 		return nil, err
 	}
-	if ok, _, err := p.Has(`.shell-side`); err != nil || !ok {
+	if ok, _, err := p.Has(`.nav`); err != nil || !ok {
 		_ = b.Close()
 		return nil, nil // expired session: sign in again
 	}
@@ -149,7 +149,7 @@ func signInDemo(mailpit string) (*rod.Browser, error) {
 	if err := submit(p, `main form button[type="submit"]`); err != nil {
 		return nil, err
 	}
-	if _, err := p.Element(`.shell-side`); err != nil {
+	if _, err := p.Element(`.nav`); err != nil {
 		return nil, fmt.Errorf("no app shell after the mail link: %w", err)
 	}
 	return b, nil

@@ -3,7 +3,6 @@ package app
 import (
 	"bufio"
 	"cmp"
-	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -14,11 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/1xxn/getafjob/internal/answers"
 	"github.com/1xxn/getafjob/internal/application"
 	"github.com/1xxn/getafjob/internal/profile"
 	"github.com/1xxn/getafjob/internal/runner/browser"
-	"github.com/1xxn/getafjob/internal/runner/engine"
 	"github.com/1xxn/getafjob/internal/runner/executor"
 	"github.com/1xxn/getafjob/internal/runner/planner"
 )
@@ -29,12 +29,19 @@ import (
 // The numbers flatter: the rules were written while reading these forms. Part 1, 438 forms, was read throughout. Part 2,
 // 112 forms of other companies, was measured before anybody read it: 37 forms done (33.0 %), 226 questions open and 3
 // answers wrong, when part 1 stood at 50.7 %. The rules were then widened with one half of it in view, which raised the
-// unread half from 32.7 to 40.0 %; after that the second half was read as well. Expect a form nobody has seen to do about
-// as well as that half did, not as well as the totals here. Measure new forms with FORMS_CORPUS before reading them.
+// unread half from 32.7 to 40.0 %; after that the second half was read as well.
+//
+// With the settled profile two more samples of unread forms were measured, none of them in this file: 110 forms with
+// 43.8 % of the fitting ones waiting (35.2 % in Germany, Austria, Switzerland or remote) and 7 forms with a wrong
+// answer, and after one round of widening 100 others with 35.2 % (25.0 %) waiting and 4 wrong, 2 left out for no good
+// reason. Then every answer had to pass a general guard (internal/answers/guard.go), and four more samples were measured
+// before anybody read them: 75 forms, 8 with something wrong; 78, 6; 124, 6; and last 75 forms, nearly all at home, with 3
+// (4.0 %) wrong and 50.0 % of the fitting ones at home waiting. Expect a form nobody has seen to do as well as the last
+// one, not as well as the totals here. Measure new forms with FORMS_CORPUS before reading them.
 const (
-	formsDone  = 285 // forms the autopilot fills in alone
-	formsOpen  = 769 // required questions left for the user
-	formsWrong = 0   // answers judged wrong
+	formsReady   = 363 // fitting forms the autopilot fills in alone
+	formsWaiting = 132 // fitting forms with a question for the user
+	formsWrong   = 0   // forms with a wrong answer, or left out for no good reason
 )
 
 type corpusForm struct {
@@ -42,8 +49,10 @@ type corpusForm struct {
 	Language string        `json:"language"`
 	Location string        `json:"location"`
 	Company  string        `json:"company"`
-	Home     bool          `json:"home"` // the job is in Germany, Austria or Switzerland, or remote and open to them
-	Part     int           `json:"part"` // 2: added later, see formsDone
+	Title    string        `json:"title"`
+	Home     bool          `json:"home"`   // the job is in Germany, Austria or Switzerland, or remote and open to them
+	Part     int           `json:"part"`   // 2: added later, see formsReady
+	Misfit   string        `json:"misfit"` // judged: why the job is not for the applicant, "-" for no reason although the rules may think so
 	Fields   []corpusField `json:"fields"`
 }
 
@@ -62,7 +71,7 @@ type corpusField struct {
 	Want     string            `json:"want"`
 }
 
-func (f corpusForm) page() *browser.State {
+func (f corpusForm) fields() []browser.Field {
 	fields := make([]browser.Field, len(f.Fields))
 	for i, x := range f.Fields {
 		fields[i] = browser.Field{ID: fmt.Sprintf("0-%d", i), Kind: x.Kind, Label: x.Label, Required: x.Required, Hint: x.Hint, Section: x.Section,
@@ -74,18 +83,11 @@ func (f corpusForm) page() *browser.State {
 			fields[i].Options = append(fields[i].Options, browser.Option{Label: o, Value: o})
 		}
 	}
-	return &browser.State{Frames: []*browser.Frame{{Fields: fields}}}
+	return fields
 }
 
-// persona is the invented applicant the forms are filled for.
-type persona struct {
-	p     profile.Profile
-	prefs profile.Preferences
-	work  []profile.WorkExperience
-	edu   []profile.EducationStation
-}
-
-func invented() persona {
+// invented is the invented applicant the forms are filled for, with what a CV and the old profile form hold.
+func invented() applicant {
 	p := profile.Profile{
 		Personal: profile.Personal{FirstName: "Max", LastName: "Mustermann", Email: "max.mustermann@example.org", Phone: "+49 30 1234567",
 			Street: "Beispielstr. 12", PostalCode: "10115", City: "Berlin", Country: "Germany", LinkedIn: "https://www.linkedin.com/in/max-mustermann",
@@ -107,87 +109,88 @@ func invented() persona {
 	edu := []profile.EducationStation{
 		{Institution: "Universität Beispielstadt", Degree: "Master", FieldOfStudy: "Computer Science", StartDate: "2016-10", EndDate: "2018-09", Grade: "1.7"},
 		{Institution: "Hochschule Musterstadt", Degree: "Bachelor", FieldOfStudy: "Computer Science", StartDate: "2013-10", EndDate: "2016-09", Grade: "2.0"}}
-	return persona{p: p, prefs: prefs, work: work, edu: edu}
+	id := func(n byte) uuid.UUID { return uuid.UUID{15: n} }
+	return applicant{Snapshot: profile.Snapshot{Profile: p, Preferences: prefs}, work: work, edu: edu,
+		docs:  []profile.Document{{ID: id(1), Name: "cv.pdf", Kind: profile.KindCV}},
+		texts: []profile.TextBlock{{ID: id(2), Name: "Cover letter", Language: "en", Body: "[COVER LETTER TEXT EN]"}, {ID: id(3), Name: "Anschreiben", Language: "de", Body: "[ANSCHREIBEN TEXT DE]"}}}
 }
+
+// setUp is the invented applicant after the setup: they confirmed that the CV is complete, took the drafts of the texts
+// as they were, said how they use AI tools and how long they have worked with the skills their CV does not date, and
+// ticked what else they have done from a list of common practices.
+func setUp() applicant {
+	a := invented()
+	a.work[0].DescriptionBullets = append(a.work[0].DescriptionBullets, "Reduced failed settlement runs by 90 percent by replacing nightly cron jobs with a queue")
+	a.Profile.Skills = append(a.Profile.Skills, "SQL", "REST APIs", "Scrum", "Automated tests", "Code reviews", "GitHub Copilot", "Claude Code")
+	a.Profile.SkillYears = map[string]int{"Python": 4, "Docker": 6, "Terraform": 3, "Linux": 8}
+	a.Profile.Work.AIUse, a.Profile.Work.OperatingSystem = "daily", "linux"
+	a.Profile.Settled, a.Profile.Statements.InterviewRules, a.Profile.Statements.Ties = true, "agree", "none"
+	a.docs = append(a.docs, profile.Document{ID: uuid.UUID{15: 4}, Name: "arbeitszeugnis.pdf", Kind: profile.KindCertificate, Language: "de"},
+		profile.Document{ID: uuid.UUID{15: 5}, Name: "masterzeugnis.pdf", Kind: profile.KindCertificate, Language: "de"})
+	for _, lang := range []string{"en", "de"} {
+		a.Profile.Stories = append(a.Profile.Stories, profile.DraftStories(a.Profile, a.work, a.edu, lang)...)
+	}
+	return a
+}
+
+// today is the fixed day of the measurement.
+var today = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 
 // testSolvers are the solvers of a server without a language model on a fixed day, so that "when can you start" does not
 // change its answer with the calendar.
 func testSolvers() []answers.Solver {
-	day := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	out := answerSolvers(nil, nil)
 	for i, s := range out {
 		if _, ok := s.(answers.Derived); ok {
-			out[i] = answers.Derived{Now: func() time.Time { return day }}
+			out[i] = answers.Derived{Now: func() time.Time { return today }}
 		}
 	}
 	return out
 }
 
-// filled is a form after planner, server and planner again, as in a run.
-type filled struct {
-	values map[string]executor.Value // by field
-	basis  map[string]string         // of the server's answers, by field
-	found  []*answers.Answer
-	open   []engine.Question
+// fill fills a form as the server does ahead of an application.
+func (a applicant) fill(t *testing.T, form corpusForm, solvers []answers.Solver) filledForm {
+	t.Helper()
+	job := application.Job{Title: form.Title, Location: form.Location, Company: form.Company}
+	run := a.run(job, "", uuid.Nil, today)
+	run.Language = form.Language
+	k := a.knowledge(job, application.Settings{Mandate: &today}, "", nil)
+	out, err := fillForm(t.Context(), planner.FromRun(run), k, solvers, form.fields())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
-func (a persona) fill(t *testing.T, form corpusForm, solvers []answers.Solver) filled {
+// readForms reads the forms of the repository, or the ones FORMS_CORPUS names.
+func readForms(t *testing.T) []corpusForm {
 	t.Helper()
-	const cv, letter = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
-	p, prefs, work, edu := a.p, a.prefs, a.work, a.edu
-	job := application.Job{Location: form.Location, Company: form.Company}
-	known := knowledgeOf(p, prefs, work, edu, job)
-	known.Mandate = true
-	pl := &planner.Planner{K: planner.Knowledge{CV: cv, Language: form.Language, Profile: facts(p, prefs),
-		Texts:     []planner.Text{{ID: "1", Name: "Cover letter", Language: "en", Body: "[COVER LETTER TEXT EN]"}, {ID: "2", Name: "Anschreiben", Language: "de", Body: "[ANSCHREIBEN TEXT DE]"}},
-		Documents: []planner.Document{{ID: cv, File: "cv.pdf", Kind: "cv"}, {ID: letter, File: "cover-letter.pdf", Kind: "cover_letter"}}}}
-	pl.K.Profile["job.location"] = form.Location
-	for _, w := range work {
-		pl.K.WorkExperiences = append(pl.K.WorkExperiences, planner.WorkExperience{Company: w.Company, Title: w.Title, Location: w.Location,
-			WorkplaceType: w.WorkplaceType, StartDate: w.StartDate, EndDate: w.EndDate, IsCurrent: w.IsCurrent, Description: strings.Join(w.DescriptionBullets, "\n• ")})
-	}
-	for _, e := range edu {
-		pl.K.Educations = append(pl.K.Educations, planner.EducationStation{Institution: e.Institution, Degree: e.Degree, FieldOfStudy: e.FieldOfStudy,
-			StartDate: e.StartDate, EndDate: e.EndDate, Grade: e.Grade})
-	}
-	page := form.page()
-	_, qs, err := pl.Plan(t.Context(), page)
+	f, err := os.Open(cmp.Or(os.Getenv("FORMS_CORPUS"), filepath.Join("..", "..", "testdata", "forms", "corpus.jsonl")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	found, err := answers.Solve(t.Context(), solvers, known, askedOf(qs))
-	if err != nil {
-		t.Fatal(err)
-	}
-	basis := map[string]string{}
-	for i, a := range found {
-		if a != nil {
-			pl.Learn(qs[i], engine.Resolution{Index: i, ID: fmt.Sprint(i), Answer: a.Value})
-			basis[qs[i].FieldID] = string(a.Method) + " " + a.Basis
+	defer func() { _ = f.Close() }()
+	var out []corpusForm
+	lines := bufio.NewScanner(f)
+	lines.Buffer(nil, 1<<20)
+	for lines.Scan() {
+		var form corpusForm
+		if err := json.Unmarshal(lines.Bytes(), &form); err != nil {
+			t.Fatal(err)
 		}
+		out = append(out, form)
 	}
-	plan, qs, err := pl.Plan(context.Background(), page)
-	if err != nil {
+	if err := lines.Err(); err != nil {
 		t.Fatal(err)
 	}
-	values := map[string]executor.Value{}
-	for _, v := range plan.Values {
-		values[v.FieldID] = v
-	}
-	return filled{values: values, basis: basis, found: found, open: qs}
+	return out
 }
 
 // TestForms measures runner and server together: the runner's rules, then the server's answers for what they leave open,
 // then the rules again with those answers, as in a run. Run it with -v for the numbers; FORMS_DUMP=file writes every
 // answer with its verdict and every open question, FORMS_CORPUS=file reads other forms.
 func TestForms(t *testing.T) {
-	who, solvers := invented(), testSolvers()
-	corpus := cmp.Or(os.Getenv("FORMS_CORPUS"), filepath.Join("..", "..", "testdata", "forms", "corpus.jsonl"))
-	f, err := os.Open(corpus)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = f.Close() }()
+	who, solvers := setUp(), testSolvers()
 	var dump *json.Encoder
 	if path := os.Getenv("FORMS_DUMP"); path != "" {
 		w, err := os.Create(path)
@@ -198,28 +201,37 @@ func TestForms(t *testing.T) {
 		dump = json.NewEncoder(w)
 		dump.SetEscapeHTML(false)
 	}
-	forms, done, open, required, resolved := map[string]int{}, map[string]int{}, 0, 0, 0
-	verdicts, classes, methods, histogram := map[string]int{}, map[string]int{}, map[answers.Method]int{}, map[int]int{}
-	lines := bufio.NewScanner(f)
-	lines.Buffer(nil, 1<<20)
-	for lines.Scan() {
-		var form corpusForm
-		if err := json.Unmarshal(lines.Bytes(), &form); err != nil {
-			t.Fatal(err)
-		}
+	tallies := map[string]*tally{}
+	open, required := 0, 0
+	verdicts, classes, methods, histogram, reasons := map[string]int{}, map[string]int{}, map[answers.Method]int{}, map[int]int{}, map[string]int{}
+	for _, form := range readForms(t) {
 		page := who.fill(t, form, solvers)
-		values, basis, qs := page.values, page.basis, page.open
+		values, qs := page.values, page.open
 		for _, a := range page.found {
-			if a != nil {
-				methods[a.Method]++
-				resolved++
+			methods[a.Method]++
+		}
+		wrong := false
+		if why := page.fit.Misfit; why != "" {
+			reasons[why]++
+			switch form.Misfit {
+			case why:
+			case "":
+				t.Logf("%s: nobody has judged that %q is the reason against it", form.ID, why)
+			default:
+				wrong = true
+				t.Logf("%s: is left out for %q, judged %q", form.ID, why, form.Misfit)
 			}
 		}
 		for i, x := range form.Fields {
+			id := fmt.Sprintf("0-%d", i)
+			basis := ""
+			if a := page.found[id]; a != nil {
+				basis = string(a.Method) + " " + a.Basis
+			}
 			if x.Required {
 				required++
 			}
-			v, ok := values[fmt.Sprintf("0-%d", i)]
+			v, ok := values[id]
 			text, verdict := cmp.Or(v.Text, strings.Join(v.Files, "; ")), "open"
 			switch {
 			case ok && x.Judged[text] != "":
@@ -238,7 +250,8 @@ func TestForms(t *testing.T) {
 			}
 			verdicts[verdict]++
 			if verdict == "wrong" {
-				t.Logf("%s: wrong answer %q to %q %q (%s, job in %s)", form.ID, text, x.Label, x.Options, cmp.Or(basis[fmt.Sprintf("0-%d", i)], v.Source), form.Location)
+				wrong = true
+				t.Logf("%s: wrong answer %q to %q %q (%s, job in %s)", form.ID, text, x.Label, x.Options, cmp.Or(basis, v.Source), form.Location)
 			}
 			if dump != nil {
 				picked := ""
@@ -247,57 +260,65 @@ func TestForms(t *testing.T) {
 				}
 				if err := dump.Encode(map[string]any{"form": form.ID, "field": i, "label": x.Label, "kind": x.Kind, "required": x.Required, "options": x.Options,
 					"hint": x.Hint, "section": x.Section, "location": form.Location, "class": x.Class, "value": text, "picked": picked, "source": v.Source,
-					"basis": basis[fmt.Sprintf("0-%d", i)], "verdict": verdict}); err != nil {
+					"basis": basis, "verdict": verdict, "misfit": page.fit.Misfit}); err != nil {
 					t.Fatal(err)
 				}
 			}
 		}
 		system, _, _ := strings.Cut(form.ID, "-")
-		forms[system]++
-		forms["all"]++
-		open += len(qs)
-		histogram[min(len(qs), 7)]++
+		groups := []string{"all", system}
 		if form.Home {
-			forms["home"]++
-			if len(qs) == 0 {
-				done["home"]++
-			}
+			groups = append(groups, "home")
 		}
 		if form.Part == 2 {
-			forms["part 2"]++
-			if len(qs) == 0 {
-				done["part 2"]++
+			groups = append(groups, "part 2")
+		}
+		for _, g := range groups {
+			if tallies[g] == nil {
+				tallies[g] = &tally{}
 			}
+			tallies[g].add(page.fit, wrong)
 		}
-		if len(qs) == 0 {
-			done[system]++
-			done["all"]++
+		if page.fit.Misfit == "" {
+			open += len(qs)
+			histogram[min(len(qs), 7)]++
 		}
 	}
-	if err := lines.Err(); err != nil {
-		t.Fatal(err)
+	for _, name := range slices.Sorted(maps.Keys(tallies)) {
+		t.Logf("%-11s %v", name, tallies[name])
 	}
-	t.Logf("jobs in Germany, Austria, Switzerland or remote and open to them: %d of %d forms without a question = %.1f%%", done["home"], forms["home"], 100*float64(done["home"])/float64(forms["home"]))
-	delete(forms, "home")
-	for _, name := range slices.Sorted(maps.Keys(forms)) {
-		t.Logf("%-11s %4d of %4d forms without a question = %5.1f%%", name, done[name], forms[name], 100*float64(done[name])/float64(forms[name]))
-	}
-	t.Logf("%d of %d required questions open = %.1f%%, by class %v, per form (7: or more) %v", open, required, 100*float64(open)/float64(required), classes, histogram)
-	t.Logf("%d answers of the server: %v; verdicts %v", resolved, methods, verdicts)
+	t.Logf("in fitting forms %d required questions open, per form (7: or more) %v; of %d in all forms open by class %v", open, histogram, required, classes)
+	t.Logf("answers of the server %v; verdicts %v; misfits %v", methods, verdicts, reasons)
 	if os.Getenv("FORMS_CORPUS") != "" {
 		return // the bounds belong to the corpus of the repository
 	}
-	if done["all"] < formsDone || open > formsOpen || verdicts["wrong"] > formsWrong {
-		t.Errorf("%d forms done, %d questions open, %d answers wrong; before %d, %d, %d", done["all"], open, verdicts["wrong"], formsDone, formsOpen, formsWrong)
+	if all := tallies["all"]; all.ready < formsReady || all.waiting > formsWaiting || all.wrong > formsWrong {
+		t.Errorf("%d forms ready, %d waiting, %d with something wrong; before %d, %d, %d", all.ready, all.waiting, all.wrong, formsReady, formsWaiting, formsWrong)
 	}
 }
 
-func askedOf(qs []engine.Question) []answers.Question {
-	out := make([]application.Question, len(qs))
-	for i, q := range qs {
-		out[i] = application.Question{Label: q.Label, Hint: q.Hint, Section: q.Section, Input: q.Input, Options: q.Options, Required: q.Required, MaxLength: q.MaxLength}
+// tally counts forms: a misfit is left out by the autopilot, a ready one filled in alone, a waiting one has a question
+// for the user. Wrong are forms with a wrong answer or left out for no good reason.
+type tally struct{ ready, waiting, misfit, wrong int }
+
+func (c *tally) add(fit answers.Fit, wrong bool) {
+	switch {
+	case fit.Misfit != "":
+		c.misfit++
+	case len(fit.Open) == 0:
+		c.ready++
+	default:
+		c.waiting++
 	}
-	return deskQuestions(out)
+	if wrong {
+		c.wrong++
+	}
+}
+
+func (c *tally) String() string {
+	fits, all := float64(max(c.ready+c.waiting, 1)), float64(c.ready+c.waiting+c.misfit)
+	return fmt.Sprintf("%4d fit: %4d ready (%4.1f%%), %3d wait (%4.1f%%); %3d misfits; %2d with something wrong (%.1f%% of all)",
+		c.ready+c.waiting, c.ready, 100*float64(c.ready)/fits, c.waiting, 100*float64(c.waiting)/fits, c.misfit, c.wrong, 100*float64(c.wrong)/all)
 }
 
 // TestWordings asks questions in the words of this project: what the rules make of a subject must not depend on how one

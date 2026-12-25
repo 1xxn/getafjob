@@ -49,3 +49,4 @@ rewritten once accepted: a changed decision gets a new ADR that supersedes the o
 | [0041](0041-reader-for-workday-bot-checks.md) | A reader for Workday boards behind bot checks | accepted |
 | [0042](0042-autopilot.md) | The autopilot applies on its own | accepted |
 | [0043](0043-open-sign-up.md) | Open sign-up where the operator allows it | accepted |
+| [0044](0044-agent-without-a-language-model.md) | An agent that needs neither its user nor a language model | accepted |

@@ -29,13 +29,20 @@ func or(s, fallback string) string {
 	return s
 }
 
-// Size formats a byte count (KB; MB and GB with one decimal).
-func Size(n int) string {
+// Size formats a byte count (KB; MB and GB with one decimal) the way the reader writes numbers.
+func Size(ctx context.Context, n int) string {
+	decimal := func(v float64) string {
+		s := strconv.FormatFloat(v, 'f', 1, 64)
+		if Locale(ctx) == "de" {
+			s = strings.Replace(s, ".", ",", 1)
+		}
+		return s
+	}
 	switch {
 	case n >= 1<<30:
-		return strconv.FormatFloat(float64(n)/(1<<30), 'f', 1, 64) + " GB"
+		return decimal(float64(n)/(1<<30)) + " GB"
 	case n >= 1<<20:
-		return strconv.FormatFloat(float64(n)/(1<<20), 'f', 1, 64) + " MB"
+		return decimal(float64(n)/(1<<20)) + " MB"
 	case n >= 1<<10:
 		return strconv.Itoa(n>>10) + " KB"
 	default:
@@ -45,16 +52,8 @@ func Size(n int) string {
 
 func i64(n int64) string { return strconv.FormatInt(n, 10) }
 
-// points shows score points with their sign.
-func points(n int) string {
-	if n > 0 {
-		return "+" + strconv.Itoa(n)
-	}
-	return strconv.Itoa(n)
-}
-
-// htmxConfig: only the reviewed extensions, no indicator styles, view transitions on swaps.
-const htmxConfig = `extensions:"hx-csp,hx-sse",includeIndicatorCSS:false,transitions:true`
+// htmxConfig: only the reviewed extension, no indicator styles, view transitions on swaps.
+const htmxConfig = `extensions:"hx-csp",includeIndicatorCSS:false,transitions:true`
 
 // HX returns htmx attributes as name/value pairs plus the response's hx-nonce; elements without it are inert
 // under hx-csp. Use it for every element with hx-* attributes.
@@ -185,4 +184,42 @@ func Ago(ctx context.Context, t time.Time) string {
 	default:
 		return T(ctx, "jobs.age_days", "days", int(d.Hours()/24))
 	}
+}
+
+// Short is when something happened, for the end of a row: 14:12, yesterday, Monday, then the date.
+func Short(ctx context.Context, t time.Time) string {
+	now := time.Now().In(Zone(ctx))
+	at := t.In(Zone(ctx))
+	day := func(x time.Time) time.Time { return time.Date(x.Year(), x.Month(), x.Day(), 0, 0, 0, 0, time.UTC) }
+	switch days := int(day(now).Sub(day(at)).Hours() / 24); {
+	case days <= 0:
+		return at.Format("15:04")
+	case days == 1:
+		return T(ctx, "time.yesterday")
+	case days < 7:
+		return Weekday(ctx, at)
+	}
+	return Date(ctx, t)
+}
+
+// Weekday is the name of the day: Monday, Montag.
+func Weekday(ctx context.Context, t time.Time) string {
+	return T(ctx, "time.weekday."+strconv.Itoa(int(t.In(Zone(ctx)).Weekday())))
+}
+
+func containsFold(s, part string) bool {
+	return strings.Contains(strings.ToLower(s), strings.ToLower(part))
+}
+
+// Clip shortens running text at a word, with three dots.
+func Clip(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	cut := string(r[:n])
+	if i := strings.LastIndex(cut, " "); i > n/2 {
+		cut = cut[:i]
+	}
+	return strings.TrimRight(cut, " ,.;:") + "..."
 }

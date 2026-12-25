@@ -190,7 +190,7 @@ func (r *reading) yesNo(yes, long bool) (string, bool) {
 		if stance(o) != want {
 			continue
 		}
-		if found >= 0 {
+		if found >= 0 && r.opts[found] != o { // some forms list an option twice
 			return "", false
 		}
 		found = i
@@ -208,7 +208,7 @@ func (r *reading) only(match func(i int, opt string) bool) (string, bool) {
 		if !match(i, o) {
 			continue
 		}
-		if found >= 0 {
+		if found >= 0 && r.opts[found] != o {
 			return "", false
 		}
 		found = i

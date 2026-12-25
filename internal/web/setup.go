@@ -4,24 +4,39 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/1xxn/getafjob/internal/application"
+	"github.com/1xxn/getafjob/internal/documents"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/matching"
 	"github.com/1xxn/getafjob/internal/profile"
 	"github.com/1xxn/getafjob/internal/profile/cvimport"
 	"github.com/1xxn/getafjob/internal/web/views"
+	"github.com/1xxn/getafjob/internal/wishes"
 )
 
-// oldSetupSteps lead bookmarks of the earlier assistants to the step that holds their fields now.
-var oldSetupSteps = map[string]string{"contact": "check", "work": "check", "history": "check", "profile": "check", "search": "check",
-	"matches": "start", "automation": "start", "done": "start"}
+// The setup: the CV, what it leads to, then one question per screen. Every answer is stored at once, so the way can be
+// left and taken up again; every question has a default and can be skipped.
 
-// setupStart resumes the onboarding where something is still open.
+const (
+	setupCookie = "setup" // the screen to go on with
+	setupAsks   = 12      // technologies asked about
+)
+
+// oldSetupSteps lead bookmarks of the earlier assistants to the screen that holds their fields now.
+var oldSetupSteps = map[string]string{"contact": "found", "work": "start", "history": "found", "profile": "found", "check": "found", "search": "look",
+	"matches": "found", "automation": "apply", "done": "apply"}
+
+// setupStart goes on where the setup was left.
 func (s *Server) setupStart(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -32,23 +47,23 @@ func (s *Server) setupStart(w http.ResponseWriter, r *http.Request, u *identity.
 		s.failed(w, r, u, err)
 		return
 	}
-	step := "check"
-	switch {
-	case setupDone(snap):
-		step = "start"
-	case snap.Version == 0 && len(snap.Preferences.Titles) == 0:
+	step := "look"
+	if snap.Version == 0 && len(snap.Preferences.Titles) == 0 {
 		step = "cv"
+	} else if c, err := r.Cookie(setupCookie); err == nil && slices.Contains(views.SetupSteps, c.Value) {
+		step = c.Value
+	} else if setupDone(snap) {
+		step = "apply"
 	}
-	http.Redirect(w, r, "/setup/"+step, http.StatusSeeOther)
+	http.Redirect(w, r, "/setup/"+step, http.StatusSeeOther) //nolint:gosec // G710: a step of the list
 }
 
-// setupDone reports whether the autopilot could start: it knows what to look for and who applies.
+// setupDone reports whether the agent could start: it knows what to look for and who applies.
 func setupDone(snap profile.Snapshot) bool {
 	pe := snap.Profile.Personal
 	return len(snap.Preferences.Titles) > 0 && pe.FirstName != "" && pe.LastName != "" && pe.Email != ""
 }
 
-// setupPage shows one step with the stored data.
 func (s *Server) setupPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -63,52 +78,115 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request, u *identity.U
 		s.notFound(w, r, u)
 		return
 	}
+	http.SetCookie(w, &http.Cookie{Name: setupCookie, Value: step, Path: "/setup", MaxAge: laterAge, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 	s.renderSetup(w, r, u, step, http.StatusOK, nil)
 }
 
-// renderSetup shows a step; f replaces the stored values after an error.
-func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, u *identity.User, step string, status int, f *views.Form) {
-	ctx := r.Context()
+// setupWay are the screens this user sees: stories only when there is something to show.
+func (s *Server) setupWay(ctx context.Context, u *identity.User) ([]string, []profile.Story, error) {
+	stories, err := s.storyDrafts(ctx, u)
+	if err != nil {
+		return nil, nil, err
+	}
+	way := slices.Clone(views.SetupSteps)
+	if len(stories) == 0 {
+		way = slices.DeleteFunc(way, func(x string) bool { return x == "stories" })
+	}
+	if s.Papers == nil {
+		way = slices.DeleteFunc(way, func(x string) bool { return x == "papers" })
+	}
+	return way, stories, nil
+}
+
+// storyDrafts are the user's stories, or what the CV suggests for the topics without one.
+func (s *Server) storyDrafts(ctx context.Context, u *identity.User) ([]profile.Story, error) {
 	snap, err := s.Profile.Get(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	var work []profile.WorkExperience
+	var edu []profile.EducationStation
+	if s.Stations != nil {
+		if work, err = s.Stations.WorkExperiences(ctx, u.ID); err != nil {
+			return nil, err
+		}
+		if edu, err = s.Stations.Educations(ctx, u.ID); err != nil {
+			return nil, err
+		}
+	}
+	drafts := profile.DraftStories(snap.Profile, work, edu, string(views.Locale(ctx)))
+	var out []profile.Story
+	for _, topic := range profile.StoryTopics {
+		st := story(ctx, snap.Profile, topic)
+		if i := slices.IndexFunc(drafts, func(d profile.Story) bool { return d.Topic == topic }); st.Text == "" && i >= 0 {
+			st = drafts[i]
+		}
+		if st.Text != "" {
+			out = append(out, st)
+		}
+	}
+	return out, nil
+}
+
+// renderSetup shows a screen; f replaces the stored values after an error.
+func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, u *identity.User, step string, status int, change func(*views.SetupData)) {
+	ctx := r.Context()
+	m, err := s.mine(ctx, u)
 	if err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
-	d := views.SetupData{Name: u.DisplayName, Step: step}
+	d := views.SetupData{Name: u.DisplayName, Step: step, First: m.snap.Profile.Personal.FirstName}
+	var stories []profile.Story
+	if d.Steps, stories, err = s.setupWay(ctx, u); err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	if !slices.Contains(d.Steps, step) {
+		http.Redirect(w, r, "/setup/apply", http.StatusSeeOther)
+		return
+	}
 	switch step {
 	case "cv":
 		d.CVs, err = s.readableCVs(ctx, u)
-	case "check":
-		d.Form = checkForm(snap, u.Email)
-		d.Skills = len(snap.Profile.Skills)
-		if s.Stations != nil {
-			work, werr := s.Stations.WorkExperiences(ctx, u.ID)
-			edu, eerr := s.Stations.Educations(ctx, u.ID)
-			d.Positions, d.Degrees, err = len(work), len(edu), errors.Join(werr, eerr)
-		}
-		cvs, cerr := s.readableCVs(ctx, u)
-		d.Read, err = len(cvs) > 0, errors.Join(err, cerr)
+	case "found":
+		err = s.setupFound(ctx, u, m, unsureValues(r), &d)
+	case "look":
+		err = s.setupLook(ctx, u, m, &d)
+	case "pay":
+		err = s.setupPay(ctx, u, m, &d)
 	case "start":
-		var st application.Settings
-		if st, err = s.settings(ctx, u); err != nil {
-			break
+		d.Form = m.form(ctx, "start")
+	case "permit":
+		d.Form = m.form(ctx, "permit")
+		if _, known := m.snap.Profile.Work.MayWork(); !known && inEU(m.snap.Profile.Personal.Country) {
+			d.Suggested, d.Form.Checks["work_eu"] = m.snap.Profile.Personal.Country, true
 		}
-		if !st.On() {
-			st.Level = application.LevelAutonomous
+	case "skills":
+		d.Known = m.skills()
+		err = s.skillAsks(ctx, u, m.snap.Profile, &d)
+	case "stories":
+		for _, x := range stories {
+			d.Stories = append(d.Stories, views.StoryRow{Topic: x.Topic, Text: x.Text})
 		}
-		d.Mail, d.Model = s.Identity.MailEnabled(), s.Public.Model
-		d.Form = views.Form{Values: map[string]string{"mode": string(st.Level), "daily_limit": strconv.Itoa(st.DailyLimit)},
-			Checks: map[string]bool{"mandate": st.Mandate != nil, "assist": st.Assist != nil, "mail_needs_you": true}}
-		if s.Apps != nil {
-			d.Fits, err = s.Apps.Reach(ctx, u.ID, st.MinScore)
+	case "papers":
+		err = s.setupPapers(ctx, u, &d)
+	case "apply":
+		d.Form, err = s.applyForm(ctx, u)
+		if d.Form.Values["mode"] == "" {
+			d.Form.Values["mode"] = "first" // answers are seen before anything goes out alone
 		}
 	}
 	if err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
-	if f != nil {
-		d.Form = *f
+	if change != nil {
+		change(&d)
+	}
+	if step == "found" && partial(r) && r.Method == http.MethodGet {
+		s.render(w, r, status, views.FoundPart(d))
+		return
 	}
 	s.render(w, r, status, views.SetupPage(d))
 }
@@ -131,139 +209,582 @@ func (s *Server) readableCVs(ctx context.Context, u *identity.User) ([]views.Doc
 	return out, nil
 }
 
-// checkForm holds what the second step shows. A first search starts from the profile: the current title and the city
-// are the likeliest answers.
-func checkForm(snap profile.Snapshot, email string) views.Form {
-	p := snap.Preferences
-	if first := firstSearch(snap); len(first.Titles)+len(first.Locations) > 0 {
-		p.Titles, p.Locations = first.Titles, first.Locations
+// unsureCookie names the values of the CV read last that need a look: keys only, never a value.
+const unsureCookie = "setup-check"
+
+var unsureKey = regexp.MustCompile(`^((experience|education)\.\d{1,2}|[a-z_]{1,20})$`)
+
+// keepUnsure remembers what the reader was not sure of until the user has seen it.
+func keepUnsure(w http.ResponseWriter, cv cvimport.ParsedCV) {
+	var keys []string
+	for _, f := range cv.Open() {
+		key := f.Key
+		if parts := strings.Split(key, "."); len(parts) == 3 { // experience.0.dates: the station needs a look
+			key = parts[0] + "." + parts[1]
+		}
+		if f.Key != key && f.State == cvimport.Missing || !unsureKey.MatchString(key) || slices.Contains(keys, key) {
+			continue // a detail the CV never had is no doubt about the station
+		}
+		keys = append(keys, key)
 	}
-	f := lookForForm(p)
-	pe, wk := snap.Profile.Personal, snap.Profile.Work
-	places, _ := wk.MayWork()
-	for k, v := range map[string]string{"first_name": pe.FirstName, "last_name": pe.LastName, "email": cmp.Or(pe.Email, email), "phone": pe.Phone,
-		"city": pe.City, "country": pe.Country, "notice_period": wk.NoticePeriod, "salary_expectation": wk.SalaryExpectation,
-		"work_countries": joinLines(slices.DeleteFunc(slices.Clone(places), func(p string) bool { return p == euCountries }))} {
-		f.Values[k] = v
-	}
-	f.Checks["work_eu"] = slices.Contains(places, euCountries)
-	return f
+	http.SetCookie(w, &http.Cookie{Name: unsureCookie, Value: strings.Join(keys, "|"), Path: "/setup", MaxAge: laterAge, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 }
 
-// firstSearch is the search a profile suggests when the user has none yet: the current title when it is a known
-// role, and the city. Empty when the user saved a search before.
-func firstSearch(snap profile.Snapshot) profile.Preferences {
-	var p profile.Preferences
-	if len(snap.Preferences.Titles) > 0 || len(snap.Preferences.Locations) > 0 {
-		return p
+func unsureValues(r *http.Request) []string {
+	c, err := r.Cookie(unsureCookie)
+	if err != nil {
+		return nil
 	}
-	if t := strings.TrimSpace(snap.Profile.Work.CurrentTitle); matching.IsKnownRole(t) {
-		p.Titles = []string{t}
-	}
-	if c := strings.TrimSpace(snap.Profile.Personal.City); c != "" {
-		p.Locations = []string{c}
-	}
-	return p
+	return slices.DeleteFunc(strings.Split(c.Value, "|"), func(k string) bool { return !unsureKey.MatchString(k) })
 }
 
-// setupSave stores a step and moves on; errors show the step again with the typed values.
+// checked are the facts the setup asks for when the CV does not say them for sure.
+var checked = []string{"first_name", "last_name", "phone", "city", "country", "years_total", "linkedin"}
+
+// setupFound shows what fits and what the CV says; open are the values the reader is not sure of.
+func (s *Server) setupFound(ctx context.Context, u *identity.User, m mine, open []string, d *views.SetupData) error {
+	p := m.snap.Profile
+	unsure := append(p.Missing(), open...)
+	for _, a := range profile.SetupAsks(p) {
+		unsure = append(unsure, strings.TrimPrefix(a.Key, "personal."))
+	}
+	for _, f := range checked {
+		if slices.Contains(unsure, f) {
+			d.Check = append(d.Check, f)
+		}
+	}
+	if s.Stations != nil {
+		work, err := s.Stations.WorkExperiences(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		edu, err := s.Stations.Educations(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		for i, x := range work {
+			row := experienceRow(x)
+			row.Unsure = slices.Contains(open, "experience."+strconv.Itoa(i))
+			d.Work = append(d.Work, row)
+		}
+		for i, x := range edu {
+			row := educationRow(x)
+			row.Unsure = slices.Contains(open, "education."+strconv.Itoa(i))
+			d.Education = append(d.Education, row)
+		}
+	}
+	d.Form = m.form(ctx, "contact")
+	d.Form.Values["years_total"] = p.Work.YearsTotal
+	d.Read = readLine(ctx, p)
+	if s.Jobs == nil {
+		return nil
+	}
+	l, err := s.Jobs.List(ctx, u.ID, matching.Filter{Decisions: []matching.Decision{matching.Match}, Sort: "match", Page: 1})
+	if err != nil {
+		return err
+	}
+	d.Fits = l.Total
+	d.Comparing = len(l.Counts) == 0 && l.BlockedCount == 0 && len(m.snap.Preferences.Titles) > 0
+	seen := map[string]bool{}
+	for _, it := range l.Items {
+		if !seen[it.Company] && len(d.Jobs) < 3 { // three companies say more than one three times
+			seen[it.Company] = true
+			d.Jobs = append(d.Jobs, jobRow(ctx, it, time.Now()))
+		}
+	}
+	return nil
+}
+
+// readLine is what the CV says, in a line: Backend Engineer, 7 years of experience, above all Go and Kubernetes.
+func readLine(ctx context.Context, p profile.Profile) string {
+	var out []string
+	if p.Work.CurrentTitle != "" {
+		out = append(out, p.Work.CurrentTitle)
+	}
+	if n, err := strconv.Atoi(p.Work.YearsTotal); err == nil {
+		out = append(out, T(ctx, "me.years", "n", n))
+	}
+	if len(p.Skills) > 0 {
+		out = append(out, T(ctx, "setup.found.skills", "what", views.SentenceList(ctx, p.Skills[:min(3, len(p.Skills))])))
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return strings.Join(out, ", ") + "."
+}
+
+func (s *Server) setupLook(ctx context.Context, u *identity.User, m mine, d *views.SetupData) error {
+	d.CanTell = s.Looks != nil
+	d.Form = m.form(ctx, "look")
+	for k, v := range m.form(ctx, "place").Values {
+		d.Form.Values[k] = v
+	}
+	d.Form.Checks["remote"] = m.snap.Preferences.Remote || len(m.snap.Preferences.Titles) == 0
+	if !d.CanTell {
+		return nil
+	}
+	look, err := s.look(ctx, u, m.snap)
+	if err != nil {
+		return err
+	}
+	d.Sentence = lookSentence(ctx, look)
+	d.Understood, d.Unknown = understood(ctx, d.Sentence)
+	return nil
+}
+
+// lookSentence says a search the way people write it, so that reading it gives the same search.
+func lookSentence(ctx context.Context, l wishes.Look) string {
+	if len(l.Titles) == 0 {
+		return ""
+	}
+	places := slices.Clone(l.Places)
+	if l.Remote {
+		places = append(places, "remote")
+	}
+	out := orList(ctx, l.Titles)
+	if len(places) > 0 {
+		out += ", " + orList(ctx, places)
+	}
+	if l.OfficeDays != nil {
+		out += ", " + T(ctx, "search.office", "n", *l.OfficeDays)
+	}
+	if l.MinSalary > 0 {
+		out += ", " + T(ctx, "search.salary", "n", views.Amount(ctx, strconv.Itoa(l.MinSalary)))
+	}
+	out += "."
+	var no []string
+	for _, k := range l.NotKinds {
+		no = append(no, T(ctx, "kind."+string(k)))
+	}
+	if no = append(no, l.NotTitles...); len(no) > 0 {
+		out += " " + T(ctx, "setup.look.no", "what", orList(ctx, no))
+	}
+	return out
+}
+
+// understood is what a sentence about the whole search means, as chips, and the parts nobody understood.
+func understood(ctx context.Context, sentence string) (chips, unknown []string) {
+	res := wishes.Parse(sentence, wishes.Options{Now: time.Now().In(views.Zone(ctx)), Fresh: true})
+	order := []wishes.Field{wishes.Titles, wishes.Places, wishes.Remote, wishes.Regions} // what and where first
+	slices.SortStableFunc(res.Changes, func(a, b wishes.Change) int {
+		at := func(f wishes.Field) int {
+			if i := slices.Index(order, f); i >= 0 {
+				return i
+			}
+			return len(order)
+		}
+		return cmp.Compare(at(a.Field), at(b.Field))
+	})
+	for _, c := range res.Changes {
+		switch {
+		case c.Field == wishes.Titles && c.Op != wishes.Drop && c.Value != "":
+			chips = append(chips, c.Value)
+		case c.Field == wishes.Places && c.Op != wishes.Drop && c.Value != "":
+			chips = append(chips, placeWords(ctx, c.Value))
+		default:
+			chips = append(chips, views.UpperFirst(changeWords(ctx, c)))
+		}
+	}
+	return chips, res.Unknown
+}
+
+// setupRead shows what the sentence means while the user writes it.
+func (s *Server) setupRead(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	if u == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	chips, unknown := understood(r.Context(), posted(r)("text"))
+	s.render(w, r, http.StatusOK, views.Understood(chips, unknown))
+}
+
+// salaries are what the fitting jobs that name one pay: the middle half of them; zero when too few do.
+func (s *Server) salaries(ctx context.Context, u *identity.User) (from, to int, err error) {
+	if s.Jobs == nil {
+		return 0, 0, nil
+	}
+	l, err := s.Jobs.List(ctx, u.ID, matching.Filter{Decisions: []matching.Decision{matching.Match, matching.Maybe}, MinSalary: 1, Sort: "match", Page: 1})
+	if err != nil {
+		return 0, 0, err
+	}
+	var pays []int
+	for _, it := range l.Items {
+		if it.SalaryCurrency != "" && it.SalaryCurrency != "EUR" {
+			continue
+		}
+		pay := (it.SalaryMin + it.SalaryMax) / 2
+		if it.SalaryMin <= 0 || it.SalaryMax <= 0 {
+			pay = max(it.SalaryMin, it.SalaryMax)
+		}
+		if pay >= 20_000 && pay <= 400_000 { // a year, not an hour or a day
+			pays = append(pays, pay)
+		}
+	}
+	if len(pays) < 5 {
+		return 0, 0, nil
+	}
+	slices.Sort(pays)
+	round := func(n int) int { return (n + 500) / 1000 * 1000 }
+	return round(pays[len(pays)/4]), round(pays[len(pays)*3/4]), nil
+}
+
+func (s *Server) setupPay(ctx context.Context, u *identity.User, m mine, d *views.SetupData) error {
+	d.Form = m.form(ctx, "pay")
+	from, to, err := s.salaries(ctx, u)
+	if err != nil {
+		return err
+	}
+	have := plainAmount(m.snap.Profile.Work.SalaryExpectation)
+	if from > 0 && to > from {
+		d.From, d.To = from, to
+		named := (from + to) / 2000 * 1000
+		if n, err := strconv.Atoi(have); err == nil {
+			named = n // what the user said before is one of the choices
+		} else if have != "" {
+			named = 0
+			d.Form.Values["amount"] = "other"
+		}
+		for _, n := range []int{from, named, to} {
+			if n > 0 && !slices.Contains(d.Amounts, n) {
+				d.Amounts = append(d.Amounts, n)
+			}
+		}
+		slices.Sort(d.Amounts)
+		if named > 0 {
+			d.Form.Values["amount"] = strconv.Itoa(named)
+		}
+	}
+	return nil
+}
+
+// skillAsks are what the user may have worked with: what their jobs ask for, and the kinds of work and AI tools forms ask
+// about and CVs seldom name. They come before the profile is settled, or a "no" that follows could be wrong.
+func (s *Server) skillAsks(ctx context.Context, u *identity.User, p profile.Profile, d *views.SetupData) error {
+	seen := map[string]bool{}
+	add := func(list *[]views.SkillAsk, name, label string) {
+		if key := strings.ToLower(name); !seen[key] {
+			seen[key] = true
+			*list = append(*list, views.SkillAsk{Name: name, Label: label})
+		}
+	}
+	for _, a := range profile.SetupAsks(p) {
+		for _, o := range a.Options {
+			switch a.Key {
+			case "skills.practices":
+				add(&d.Kinds, o, practiceName(ctx, o))
+			case "skills.ai":
+				add(&d.Tools, o, o)
+			}
+		}
+	}
+	if s.Foresight == nil {
+		return nil
+	}
+	asks, err := s.Foresight.SkillAsks(ctx, u.ID, setupAsks)
+	for _, a := range asks {
+		add(&d.Asks, a.Name, a.Name)
+	}
+	return err
+}
+
+// practiceName is a kind of work in the reader's language; the profile keeps the English name.
+func practiceName(ctx context.Context, name string) string {
+	key := "practice." + strings.NewReplacer(" ", "_", "-", "_").Replace(strings.ToLower(name))
+	if w := T(ctx, key); w != key {
+		return w
+	}
+	return name
+}
+
+// inEU reports a country whose people may work in the whole EU, by its English or German name.
+func inEU(country string) bool {
+	names := []string{"austria", "österreich", "belgium", "belgien", "bulgaria", "bulgarien", "croatia", "kroatien", "cyprus", "zypern", "czechia",
+		"czech republic", "tschechien", "denmark", "dänemark", "estonia", "estland", "finland", "finnland", "france", "frankreich", "germany", "deutschland",
+		"greece", "griechenland", "hungary", "ungarn", "ireland", "irland", "italy", "italien", "latvia", "lettland", "lithuania", "litauen", "luxembourg",
+		"luxemburg", "malta", "netherlands", "niederlande", "poland", "polen", "portugal", "romania", "rumänien", "slovakia", "slowakei", "slovenia",
+		"slowenien", "spain", "spanien", "sweden", "schweden"}
+	return slices.Contains(names, strings.ToLower(strings.TrimSpace(country)))
+}
+
+// setupSave stores the answer of a screen and moves on; what is wrong shows the screen again.
 func (s *Server) setupSave(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	switch r.PathValue("step") {
-	case "check":
-		s.setupSaveCheck(w, r, u)
-	case "start":
-		s.setupSaveStart(w, r, u)
-	default:
+	step := r.PathValue("step")
+	if !slices.Contains(views.SetupSteps, step) || step == "cv" {
 		s.notFound(w, r, u)
+		return
 	}
-}
-
-func (s *Server) setupInvalid(w http.ResponseWriter, r *http.Request, u *identity.User, step string, errs []profile.FieldError) {
-	f := posted(r)
-	f.Errors = fieldErrors(r, &profile.ValidationError{Fields: errs})
-	f.Notice, f.Failed = views.T(r.Context(), "profile.invalid"), true
-	s.renderSetup(w, r, u, step, http.StatusUnprocessableEntity, &f)
-}
-
-func (s *Server) setupSaveCheck(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	snap, err := s.Profile.Get(r.Context(), u.ID)
+	ctx := r.Context()
+	m, err := s.mine(ctx, u)
 	if err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
-	v := func(name string) string { return strings.TrimSpace(r.PostFormValue(name)) }
-	p := snap.Profile
-	pe, wk := &p.Personal, &p.Work
-	pe.FirstName, pe.LastName, pe.Email, pe.Phone, pe.City, pe.Country = v("first_name"), v("last_name"), v("email"), v("phone"), v("city"), v("country")
-	wk.NoticePeriod, wk.SalaryExpectation = v("notice_period"), v("salary_expectation")
-	readVisaFree(r, wk)
-	prefs := snap.Preferences
-	prefs.Titles, prefs.Locations = profile.Lines(v("titles")), profile.Lines(v("locations"))
-	prefs.Remote = v("remote") == "on"
-
-	errs := append(p.Validate(), prefs.Validate()...)
-	if len(prefs.Titles) == 0 {
-		errs = append(errs, profile.FieldError{Field: "titles", Code: "profile.error.required"})
+	var errs []profile.FieldError
+	switch step {
+	case "found":
+		errs, err = s.saveFound(r, u, m)
+	case "look":
+		errs, err = s.saveLook(r, u, m)
+	case "pay":
+		old := m
+		if v := posted(r); v("amount") != "" && v("amount") != "other" {
+			m.snap.Profile.Work.SalaryExpectation = plainAmount(v("amount"))
+		} else {
+			m.snap.Profile.Work.SalaryExpectation = plainAmount(v("salary_expectation"))
+		}
+		err = s.saveMine(ctx, u, old, m)
+	case "start", "permit":
+		old := m
+		if step == "permit" {
+			readVisaFree(r, &m.snap.Profile.Work)
+			m.snap.Profile.Work.WillingToRelocate = profile.ParseTri(posted(r)("relocate"))
+			if posted(r)("work_eu") == "on" && inEU(m.snap.Profile.Personal.Country) {
+				m.snap.Profile.Work.NeedsSponsorship = profile.No // may work where they live
+			}
+		} else {
+			readStart(r, &m.snap.Profile.Work)
+		}
+		err = s.saveMine(ctx, u, old, m)
+	case "skills":
+		err = s.saveKnowledge(r, u)
+	case "stories":
+		err = s.saveStories(r, u)
+	case "papers":
+		if s.Papers != nil {
+			err = s.Papers.SetOptions(ctx, u.ID, documents.Options{TailorCV: r.PostFormValue("tailor_cv") == "on", Letters: r.PostFormValue("letters") == "on"})
+		}
+	case "apply":
+		s.setupApply(w, r, u, m)
+		return
+	}
+	if len(errs) == 0 {
+		errs = invalidFields(err)
 	}
 	if len(errs) > 0 {
-		s.setupInvalid(w, r, u, "check", errs)
+		s.renderSetup(w, r, u, step, http.StatusUnprocessableEntity, func(d *views.SetupData) { typed(r, d, errs) })
 		return
-	}
-	if err = s.Profile.SaveProfile(r.Context(), u.ID, p, snap.Version); err == nil {
-		err = s.Profile.SavePreferences(r.Context(), u.ID, prefs)
 	}
 	if err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
-	http.Redirect(w, r, "/setup/start", http.StatusSeeOther)
+	way, _, err := s.setupWay(ctx, u)
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	next := way[min(slices.Index(way, step)+1, len(way)-1)]
+	http.Redirect(w, r, "/setup/"+next, http.StatusSeeOther)
 }
 
-// setupSaveStart starts the autopilot: mode, mandate and limit are stored and Today shows what happens. The search
-// began when the titles were saved.
-func (s *Server) setupSaveStart(w http.ResponseWriter, r *http.Request, u *identity.User) {
+// typed puts what the user typed back into the screen, with what is wrong about it.
+func typed(r *http.Request, d *views.SetupData, errs []profile.FieldError) {
+	for k := range r.PostForm {
+		d.Form.Values[k] = r.PostForm.Get(k)
+		if d.Form.Checks != nil {
+			d.Form.Checks[k] = r.PostForm.Get(k) == "on"
+		}
+	}
+	d.Form.Errors = fieldErrors(r.Context(), errs)
+	d.Problem = T(r.Context(), "me.invalid")
+	if v := r.PostForm.Get("text"); v != "" {
+		d.Sentence = v
+		d.Understood, d.Unknown = understood(r.Context(), v)
+	}
+}
+
+// saveFound stores the facts the CV left open; an empty one stays open.
+func (s *Server) saveFound(r *http.Request, u *identity.User, m mine) ([]profile.FieldError, error) {
+	old, v := m, posted(r)
+	for _, f := range checked {
+		val := v(f)
+		if val == "" {
+			continue
+		}
+		if f == "years_total" {
+			m.snap.Profile.Work.YearsTotal = val
+		} else {
+			m.snap.Profile.SetFact("personal."+f, val)
+		}
+	}
+	m.snap.Profile.Personal.Email = cmp.Or(m.snap.Profile.Personal.Email, u.Email)
+	return nil, s.saveMine(r.Context(), u, old, m)
+}
+
+// saveLook stores what to look for, from the sentence or, without the module for it, from the lists.
+func (s *Server) saveLook(r *http.Request, u *identity.User, m mine) ([]profile.FieldError, error) {
+	ctx, v := r.Context(), posted(r)
+	if s.Looks == nil {
+		old := m
+		if errs := m.apply(r, "look"); len(errs) > 0 {
+			return errs, nil
+		}
+		m.snap.Preferences.ExcludeTitles = old.snap.Preferences.ExcludeTitles
+		m.snap.Preferences.Locations, m.snap.Preferences.Remote = profile.Lines(r.PostFormValue("locations")), v("remote") == "on"
+		return nil, s.saveMine(ctx, u, old, m)
+	}
+	before, err := s.Looks.Look(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	res := wishes.Parse(v("text"), wishes.Options{Now: time.Now().In(views.Zone(ctx)), Fresh: true})
+	after, _ := wishes.Apply(before, res.Changes)
+	if !slices.ContainsFunc(res.Changes, func(c wishes.Change) bool { return c.Field == wishes.Titles && c.Op != wishes.Drop }) || len(after.Titles) == 0 {
+		return []profile.FieldError{{Field: "text", Code: "setup.look.no_title"}}, nil
+	}
+	return nil, s.Looks.SaveLook(ctx, u.ID, before, after)
+}
+
+// saveKnowledge adds the technologies the user knows and settles the profile: what they left out they have not done.
+func (s *Server) saveKnowledge(r *http.Request, u *identity.User) error {
+	add := slices.DeleteFunc(slices.Clone(r.PostForm["know"]), func(k string) bool { return !slices.Contains(r.PostForm["asked"], k) })
+	add = append(add, profile.Lines(r.PostFormValue("new_skills"))...)
+	_, years := postedSkills(r)
+	return s.changeProfile(r.Context(), u, func(p *profile.Profile) {
+		withSkills(p, add)
+		p.SkillYears = maps.Clone(p.SkillYears)
+		for name, n := range years {
+			if p.SkillYears == nil {
+				p.SkillYears = map[string]int{}
+			}
+			p.SkillYears[name] = n
+		}
+		p.Settled = true
+	})
+}
+
+// saveStories keeps the stories the user confirmed.
+func (s *Server) saveStories(r *http.Request, u *identity.User) error {
+	ctx, v := r.Context(), posted(r)
+	return s.changeProfile(ctx, u, func(p *profile.Profile) {
+		for i := range profile.StoryTopics {
+			n := strconv.Itoa(i)
+			topic, text := v("topic-"+n), v("story-"+n)
+			if !slices.Contains(profile.StoryTopics, topic) {
+				continue
+			}
+			if v("use-"+n) != "on" {
+				text = ""
+			}
+			st := story(ctx, *p, topic)
+			st.Text = text
+			p.SetStory(st)
+		}
+	})
+}
+
+// setupApply starts the agent. It needs the user's consent, and to know who applies for what.
+func (s *Server) setupApply(w http.ResponseWriter, r *http.Request, u *identity.User, m mine) {
 	ctx := r.Context()
+	if !setupDone(m.snap) {
+		step := "found"
+		if len(m.snap.Preferences.Titles) == 0 {
+			step = "look"
+		}
+		s.renderSetup(w, r, u, step, http.StatusUnprocessableEntity, func(d *views.SetupData) { d.Problem = T(ctx, "setup.missing."+step) })
+		return
+	}
 	st, err := s.settings(ctx, u)
 	if err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
-	st, bad := s.readMode(r, st)
-	if len(bad) > 0 {
-		errs := make([]profile.FieldError, len(bad))
-		for i, name := range bad {
-			errs[i] = profile.FieldError{Field: name, Code: "profile.error.invalid"}
-		}
-		s.setupInvalid(w, r, u, "start", errs)
+	st, errs := s.readApply(r, st)
+	if len(errs) > 0 {
+		s.renderSetup(w, r, u, "apply", http.StatusUnprocessableEntity, func(d *views.SetupData) {
+			typed(r, d, errs)
+			d.Problem = ""
+		})
 		return
 	}
 	st.Paused = nil
-	err = s.Apps.SaveSettings(ctx, u.ID, st)
-	if err == nil && s.Notify != nil && s.Identity.MailEnabled() {
-		err = s.mailNeedsYou(ctx, u, r.PostFormValue("mail_needs_you") == "on")
-	}
-	if err != nil {
+	if err := s.saveApply(ctx, u, st); err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
+	http.SetCookie(w, &http.Cookie{Name: setupCookie, Path: "/setup", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-func (s *Server) mailNeedsYou(ctx context.Context, u *identity.User, on bool) error {
-	np, err := s.notifyPreferences(ctx, u)
+// applyForm is how the agent applies: alone, the first ones shown, or each one shown.
+func (s *Server) applyForm(ctx context.Context, u *identity.User) (views.Form, error) {
+	st, err := s.settings(ctx, u)
 	if err != nil {
-		return err
+		return views.Form{}, err
 	}
-	np.EmailNeedsInput, np.EmailApprovals = on, on
-	np.EmailEnabled = np.AnyEmailEvent()
-	return s.Notify.SavePreferences(ctx, np)
+	f := views.Form{Values: map[string]string{"daily_limit": strconv.Itoa(st.DailyLimit), "fit": "good"}, Checks: map[string]bool{"mandate": st.Mandate != nil, "assist": st.Assist != nil, "accounts": st.Accounts}}
+	if st.MinScore >= strongFit {
+		f.Values["fit"] = "strong"
+	}
+	switch st.Level {
+	case application.LevelAutonomous:
+		f.Values["mode"] = "alone"
+		if st.FirstLook > 0 {
+			f.Values["mode"] = "first"
+		}
+	case application.LevelApprove:
+		f.Values["mode"] = "each"
+	default:
+	}
+	return f, nil
 }
 
-// setupCVUpload stores an uploaded CV and fills the profile from it.
+// firstLooks is how many applications "show me the first ones" shows.
+const firstLooks = 3
+
+// readApply applies the posted way to apply. Saving "the first ones" again does not start their count anew.
+func (s *Server) readApply(r *http.Request, st application.Settings) (_ application.Settings, errs []profile.FieldError) {
+	v := posted(r)
+	switch v("mode") {
+	case "alone":
+		st.Level, st.FirstLook = application.LevelAutonomous, 0
+	case "first":
+		if st.Level != application.LevelAutonomous || st.FirstLook == 0 {
+			st.Level, st.FirstLook = application.LevelAutonomous, firstLooks
+		}
+	case "each":
+		st.Level, st.FirstLook = application.LevelApprove, 0
+	default:
+		errs = append(errs, profile.FieldError{Field: "mode", Code: "profile.error.invalid"})
+	}
+	if raw := v("daily_limit"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 1 && n <= application.MaxDailyLimit {
+			st.DailyLimit = n
+		} else {
+			errs = append(errs, profile.FieldError{Field: "daily_limit", Code: "profile.error.invalid"})
+		}
+	}
+	if st.Mandate = readConsent(r, "mandate", st.Mandate); st.Mandate == nil {
+		errs = append(errs, profile.FieldError{Field: "mandate", Code: "consent.needed"})
+	}
+	st.Accounts = st.Mandate != nil && v("accounts") == "on" // a part of acting for the user, asked for on its own
+	return st, errs
+}
+
+func (s *Server) saveApply(ctx context.Context, u *identity.User, st application.Settings) error {
+	if s.Apps == nil {
+		return errors.New("no application service")
+	}
+	return s.Apps.SaveSettings(ctx, u.ID, st)
+}
+
+// readConsent keeps the time the user gave a consent, starts it with a new tick and ends it without one.
+func readConsent(r *http.Request, name string, old *time.Time) *time.Time {
+	if r.PostFormValue(name) != "on" {
+		return nil
+	}
+	if old != nil {
+		return old
+	}
+	now := time.Now()
+	return &now
+}
+
+// setupCVUpload stores a CV and fills the profile from it. The script that shows the progress asks for JSON.
 func (s *Server) setupCVUpload(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -275,7 +796,7 @@ func (s *Server) setupCVUpload(w http.ResponseWriter, r *http.Request, u *identi
 		doc, err = s.Documents.Upload(r.Context(), u.ID, profile.KindCV, name, data)
 	}
 	if err == nil {
-		s.setupImport(w, r, u, doc.ID.String())
+		s.setupImport(w, r, u, doc.ID)
 		return
 	}
 	if key := uploadErrorKey(err); key != "" {
@@ -285,49 +806,79 @@ func (s *Server) setupCVUpload(w http.ResponseWriter, r *http.Request, u *identi
 	s.failed(w, r, u, err)
 }
 
-func (s *Server) setupCVFailed(w http.ResponseWriter, r *http.Request, u *identity.User, key string) {
-	s.renderSetup(w, r, u, "cv", http.StatusUnprocessableEntity, &views.Form{Notice: views.T(r.Context(), key), Failed: true})
-}
-
 func (s *Server) setupCVImport(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	s.setupImport(w, r, u, r.PathValue("id"))
-}
-
-func (s *Server) setupImport(w http.ResponseWriter, r *http.Request, u *identity.User, rawID string) {
-	r.SetPathValue("id", rawID)
 	id, ok := docID(r)
-	if !ok || s.Importer == nil {
-		http.Redirect(w, r, "/setup/check", http.StatusSeeOther)
+	if !ok {
+		s.notFound(w, r, u)
 		return
 	}
-	_, err := s.Importer.Import(r.Context(), u.ID, id)
-	switch {
-	case err == nil:
-		http.Redirect(w, r, "/setup/check", http.StatusSeeOther)
-	case errors.Is(err, profile.ErrNotFound):
-		s.notFound(w, r, u)
-	case errors.Is(err, cvimport.ErrNoText):
-		s.setupCVFailed(w, r, u, "documents.import_no_text")
-	case errors.Is(err, profile.ErrFileType), errors.Is(err, profile.ErrFileTooLarge):
-		s.setupCVFailed(w, r, u, "documents.import_unreadable")
-	default:
-		s.failed(w, r, u, err)
-	}
+	s.setupImport(w, r, u, id)
 }
 
-// uploadErrorKey says why a file was refused; empty for any other error.
-func uploadErrorKey(err error) string {
-	switch {
-	case errors.Is(err, profile.ErrFileTooLarge):
-		return "documents.error.size"
-	case errors.Is(err, profile.ErrTooManyFiles):
-		return "documents.error.count"
-	case errors.Is(err, profile.ErrFileType):
-		return "documents.error.type"
+func wantsJSON(r *http.Request) bool { return r.Header.Get("Accept") == "application/json" }
+
+func (s *Server) setupCVFailed(w http.ResponseWriter, r *http.Request, u *identity.User, key string) {
+	if wantsJSON(r) {
+		s.jsonError(w, r, http.StatusUnprocessableEntity, key)
+		return
 	}
-	return ""
+	s.renderSetup(w, r, u, "cv", http.StatusUnprocessableEntity, func(d *views.SetupData) { d.Problem = T(r.Context(), key) })
+}
+
+func (s *Server) setupImport(w http.ResponseWriter, r *http.Request, u *identity.User, id uuid.UUID) {
+	if s.Importer != nil {
+		cv, _, err := s.Importer.Import(r.Context(), u.ID, id)
+		switch {
+		case err == nil:
+			keepUnsure(w, cv)
+			err = s.firstSearch(r.Context(), u, cvimport.ProposeTitles(cv))
+		case errors.Is(err, profile.ErrNotFound):
+			s.notFound(w, r, u)
+			return
+		case errors.Is(err, cvimport.ErrNoText):
+			s.setupCVFailed(w, r, u, "document.error.no_text")
+			return
+		case errors.Is(err, cvimport.ErrLocked):
+			s.setupCVFailed(w, r, u, "document.error.locked")
+			return
+		case errors.Is(err, profile.ErrFileType), errors.Is(err, profile.ErrFileTooLarge):
+			s.setupCVFailed(w, r, u, "document.error.unreadable")
+			return
+		}
+		if err != nil {
+			s.failed(w, r, u, err)
+			return
+		}
+	}
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusOK, map[string]string{"next": "/setup/found"})
+		return
+	}
+	http.Redirect(w, r, "/setup/found", http.StatusSeeOther)
+}
+
+// firstSearch starts the search with what the CV suggests, so that fitting jobs show before the first question. What
+// the user said before stays.
+func (s *Server) firstSearch(ctx context.Context, u *identity.User, titles []string) error {
+	snap, err := s.Profile.Get(ctx, u.ID)
+	if err != nil {
+		return err
+	}
+	now := snap
+	now.Profile.Personal.Email = cmp.Or(snap.Profile.Personal.Email, u.Email)
+	if p := &now.Preferences; len(p.Titles)+len(p.Locations) == 0 {
+		p.Titles = titles
+		if t := strings.TrimSpace(snap.Profile.Work.CurrentTitle); len(p.Titles) == 0 && matching.IsKnownRole(t) {
+			p.Titles = []string{t}
+		}
+		if c := strings.TrimSpace(snap.Profile.Personal.City); c != "" {
+			p.Locations = []string{c}
+		}
+		p.Remote = true
+	}
+	return s.saveProfile(ctx, u, snap, now)
 }

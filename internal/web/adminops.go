@@ -72,6 +72,7 @@ type QueueFailure struct {
 
 // AdminOps reads and changes what the admin console shows about runners, sources and the job queue.
 type AdminOps interface {
+	Business(ctx context.Context, now time.Time) (BusinessStat, error)
 	Runners(ctx context.Context, now time.Time) ([]RunnerStat, error)
 	// ServerRunnerUsers counts the people whose applications the server runners sent since since (#620).
 	ServerRunnerUsers(ctx context.Context, since time.Time) (int, error)

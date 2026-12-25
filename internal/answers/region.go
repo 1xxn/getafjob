@@ -46,6 +46,8 @@ func (p *person) state() ([2]string, bool) {
 
 const usStates = `(alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming)`
 
+var usStatesRx = regexp.MustCompile(`\b` + usStates + `\b`)
+
 var (
 	stateFieldRx  = regexp.MustCompile(`^((your |current )?(state|province|state province|province state|state region|state or province|state province region|federal state|bundesland|canton|kanton)|(in )?(what|which) (state|province|bundesland|federal state) (are|do|is|bist|wohnst|lebst) (you|du|your)?.{0,40}|in welchem bundesland .{0,30})$`)
 	usStateRx     = regexp.MustCompile(`\b(us|u s|united states) state\b`)

@@ -21,6 +21,8 @@ func with(changes ...string) Knowledge {
 		switch key {
 		case "job":
 			k.Job.Location = v
+		case "posting":
+			k.Job.Description = v
 		case "company":
 			k.Job.Company = v
 		case "source":
@@ -74,7 +76,8 @@ func TestWorkRights(t *testing.T) {
 		{"Will you now or in the future require sponsorship to work in the United States?", yn, "Yes", nil},
 		{"Will you now or in the future require sponsorship for employment visa status?", yn, "No", nil},
 		{"Will you now or in the future require sponsorship for employment visa status?", yn, "Yes", []string{"job=Austin, TX, United States"}},
-		{"Will you now or in the future require sponsorship for employment visa status?", yn, "", []string{"job=Remote"}},
+		{"Will you now or in the future require sponsorship for employment visa status?", yn, "No", []string{"job=Remote"}}, // from home
+		{"Will you now or in the future require sponsorship for employment visa status?", yn, "", []string{"job=Remote", "posting=You must be based in the United States."}},
 		{"Are you authorised to work in Germany without sponsorship?", yn, "Yes", nil},
 		{"Are you authorized to work in the U.S. without sponsorship?", yn, "No", nil},
 		{"We cannot provide visa sponsorship. Are you authorised to work in your current country of residence without sponsorship?", yn, "Yes", []string{"job=London"}},
@@ -110,8 +113,11 @@ func TestWorkRights(t *testing.T) {
 		{"Are you a national of a NATO member country?", yn, "Yes", nil},
 		{"Are you a national of a NATO member country?", yn, "No", []string{"personal.nationality=Austrian"}},
 		{"Are you a national of an EU country?", yn, "No", []string{"personal.nationality=Indian"}},
-		{"Are you a citizen or resident of Cuba, Iran or Syria?", yn, "", nil},
-		{"Are you a foreign person of an embargoed country?", yn, "", nil},
+		{"Are you a citizen or resident of Cuba, Iran or Syria?", yn, "No", nil},
+		{"Are you a citizen or resident of Cuba, Iran or Syria?", yn, "", []string{"personal.nationality=German, Iranian"}},
+		{"Are you a citizen or resident of Cuba, Iran or Syria?", yn, "", []string{"personal.nationality="}},
+		{"Do you hold another citizenship besides Cuba, Iran or Syria?", yn, "", nil},
+		{"Are you a foreign person of an embargoed country?", yn, "No", nil},
 		{"What is your right to work status in Germany?", "", "Citizen of Germany, no visa or sponsorship needed", nil},
 		{"What is your right to work status in France?", "", "EU citizen (Germany), no visa or sponsorship needed", nil},
 		{"What is your right to work status in Germany?", "", "", []string{"personal.nationality=Indian", "work.work_countries=Germany"}},
@@ -131,7 +137,8 @@ func TestWorkRights(t *testing.T) {
 		{"Is your work authorization linked to an H-1B or another work visa?", yn, "", []string{"personal.nationality=Indian", "work.work_countries=Germany"}},
 		{"Will you now or in the future require visa sposorship?", yn, "No", nil}, // written like that
 		{"Are you authorized to work in the country you plan to work from?", yn, "Yes", []string{"job=Remote"}},
-		{"Are you authorized to work in the country where the job is located?", yn, "", []string{"job=Remote"}},
+		{"Are you authorized to work in the country where the job is located?", yn, "Yes", []string{"job=Remote"}},
+		{"Are you authorized to work in the country where the job is located?", yn, "", []string{"job=Remote", "posting=Remote within the US only."}},
 		// A permit for Germany alone.
 		{"Are you authorized to work in Germany?", yn, "Yes", []string{"work.work_countries=Germany", "personal.nationality=Indian"}},
 		{"Do you have an EU passport or a valid work permit?", yn, "Yes", []string{"work.work_countries=Germany", "personal.nationality=Indian"}},
@@ -152,18 +159,22 @@ func TestSalary(t *testing.T) {
 		{"Gehaltsvorstellung", "", "75000 EUR brutto pro Jahr", nil},
 		{"What is your expected monthly base salary in EUR gross?", "", "6250", nil},
 		{"Bitte geben Sie uns Ihren Gehaltswunsch bekannt (brutto/Monat)", "", "6250 EUR", nil},
-		{"What are your monthly gross salary expectations (in USD)?", "", "", nil},
-		{"What are your salary expectations in GBP?", "", "", nil},
+		{"What are your monthly gross salary expectations (in USD)?", "", "6700 USD", nil},
+		{"What are your salary expectations in GBP?", "", "63000 GBP gross per year", nil},
+		{"What is your expected annual salary (GBP, gross)? Please put numbers only.", "", "63000", nil},
+		{"What are your hourly salary expectations in USD?", "", "39 USD", nil},
+		{"What are your salary expectations in dirhams (AED)?", "", "", nil}, // no rate for it
+		{"What is your current salary?", "£50,000 - £60,000|£60,000 - £70,000", "", nil},
 		{"What is your salary expectation?", "", "75000 EUR gross per year", []string{"job=London, United Kingdom"}},
 		{"What is your annual salary expectation?", "", "75000 EUR gross per year", []string{"job=Zürich, Schweiz"}},
-		{"What is your salary expectation?", "Under 70,000|70,000 - 90,000|Over 90,000", "", []string{"job=Zürich, Schweiz"}},
-		{"What is your current salary?", "", "", nil},
+		{"What is your salary expectation?", "Under 70,000|70,000 - 90,000|Over 90,000", "Under 70,000", []string{"job=Zürich, Schweiz"}},
+		{"What is your current salary?", "", "Not stated. I expect 75000 EUR gross per year.", nil},
 		{"Expected salary / day rate", "", "75000 EUR gross per year", nil},
 		{"Expected day rate", "", "", nil},
 		{"Wat is je salarisindicatie? (bruto per maand)", "", "6250 EUR", nil},
 		{"What is your expected day rate (in euros)?", "", "", nil},
 		{"What are your salary expectations?", "< 60.000 €|60.000 - 70.000 €|70.000 - 75.000 €|75.000 - 80.000 €|> 80.000 €", "75.000 - 80.000 €", nil},
-		{"What are your salary expectations?", "$60,000 - $80,000|$80,000 - $100,000", "", nil},
+		{"What are your salary expectations?", "$60,000 - $80,000|$80,000 - $100,000", "$80,000 - $100,000", nil},
 		{"What is your target gross annual salary in euros?", "Under €80,000|€80,000–€90,000|Over €90,000", "Under €80,000", nil},
 		{"Select the currency for your salary expectation.", "USD|EUR|GBP", "EUR", nil},
 		{"Are you comfortable with the salary range listed in the job description?", yn, "", nil},

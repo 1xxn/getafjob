@@ -25,7 +25,7 @@ var (
 	looseRx = regexp.MustCompile(`\b(no|without|not|any) (any )?(restrict\w*|limit\w*)|\b(now (or|and)|or) (in the )?(future|later)\b|\bnow or in the future\b`)
 	mayRx   = regexp.MustCompile(`\b(authori[sz]ed|eligible|permitted|allowed|entitled|lawful\w*|legally|berechtigt)\b.*\b(work\w*|employ\w*|arbeiten)\b|\b(right|rights|permission|authori[sz]ation|eligibility|eligible|entitlement) to (live and )?(work|be employed)\b|` +
 		`\b(work|working|employment) (permit|permits|rights|authori[sz]ation|authori[sz]ations|visa|eligibility)\b|\bworking permit\b|\b(arbeits|beschaeftigungs)(erlaubnis|genehmigung|berechtigung|bewilligung)\b|\baufenthalts (und )?arbeitserlaubnis\b|\blegally (work|employed)\b|\bberechtigt\b.*\b(arbeiten|beschaeftigung)\b`)
-	needRx = regexp.MustCompile(`\b(need|needs|require|requires|requiring|required|benoetig\w*|brauch\w*|erforderlich)\b.*\b(sponsor\w*|visas?|visum|work permit|work authori[sz]ation|immigration|right to work support|support|arbeitserlaubnis|arbeitsgenehmigung|aufenthaltstitel|transfer)\b|` +
+	needRx = regexp.MustCompile(`\b(need|needs|require|requires|requiring|required|benoetig\w*|brauch\w*|erforderlich)\b.*\b(sponsor\w*|visas?|visum|work permit|work authori[sz]ation|immigration|right to work support|support|arbeitserlaubnis|arbeitsgenehmigung|aufenthaltstitel|transfer)\b|\b(need|require)s? (an? )?(\w+ )?authori[sz]ation to work\b|` +
 		`\bsponsor(ship)? (you|required|needed|is required)\b|\b(immigration|visa|work permit) (case|sponsorship)\b`)
 	withoutRx = regexp.MustCompile(`\b(without|ohne|not (need|require)|do not require|dont (need|require))\b.*\b(sponsor\w*|visas?|visum|work permit|employment pass|permit|arbeitserlaubnis)\b`)
 	permitRx  = regexp.MustCompile(`sponsor|\b(allowed|entitled|permitted) to work\b|\bvisas?\b|\bvisum\b|permit|authori[sz]|right to|rights\b|legally|eligib|erlaubnis|genehmigung|berechtig|immigration|bewilligung`)
@@ -37,9 +37,9 @@ var (
 	liveRx = regexp.MustCompile(`\b(are|do|bist|sind|bin) (you|du|sie|ich|currently|presently)\b.*\b(live|living|reside|residing|located|based|lebst|leben|wohnst|wohnen|wohnhaft|ansaessig)\b|\b(wohnst|lebst) du\b|\bi (am )?(currently )?(live|reside|based|located)\b`)
 	moveRx = regexp.MustCompile(`\b(relocat\w*|move|moving|umzieh\w*|umzuziehen|umzug|ziehen|willing|open to|plan\w*|bereit|alternativ\w*)\b`)
 	// reachRx asks for more than an address.
-	reachRx = regexp.MustCompile(`\b(citizen\w*|national|permanent|nationality|passport|time ?zone|(mountain|eastern|central|pacific|european|standard) time|between|continuously|years|export|clearance|equivalent|location that|\d+ (miles|km|minutes|kilometers))\b`)
+	reachRx = regexp.MustCompile(`\b(citizen\w*|right to|national|permanent|nationality|passport|time ?zone|our (\w+ )?(offices?|hubs?|studios?)|(mountain|eastern|central|pacific|european|standard) time|between|continuously|years|export|clearance|equivalent|location that|\d+ (miles|km|minutes|kilometers))\b`)
 	// homeRx points to the country the applicant lives in, there to the one of the job.
-	homeRx   = regexp.MustCompile(`country of residence|your (current )?residence|where you (currently |are currently |are )?(live|reside|resid\w*|located|based)|(current|present) (location|country)|you (currently )?(live|reside) in|with which you reside|in which you (currently )?(live|reside)|land in dem du (derzeit |aktuell )?(wohnst|lebst)|you are currently (in|resid\w*|located|based)|that you are located`)
+	homeRx   = regexp.MustCompile(`country of residence|your (current )?residence|where you (currently |are currently |are )?(live|reside|resid\w*|located|based|domiciled)|(current|present) (location|country)|you (currently )?(live|reside) in|with which you reside|in which you (currently )?(live|reside)|land in dem du (derzeit |aktuell )?(wohnst|lebst)|you are currently (in|resid\w*|located|based|domiciled)|that you are located`)
 	targetRx = regexp.MustCompile(`target relocation|or your target`)
 	allRx    = regexp.MustCompile(`\b(any|every|all) (country|countries)\b|\bworldwide\b`)
 	// chosenRx: the country is an answer elsewhere on the form, which its examples may name.

@@ -7,21 +7,16 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
-	"mime"
-	"mime/multipart"
-	"mime/quotedprintable"
 	"net"
-	"net/mail"
-	"net/textproto"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/1xxn/getafjob/internal/platform/mail"
 	"github.com/1xxn/getafjob/internal/platform/netguard"
 	"github.com/1xxn/getafjob/internal/tracking"
 )
@@ -89,7 +84,7 @@ func (c *Client) TestConnection(ctx context.Context, acc tracking.MailboxAccount
 }
 
 // FetchNewMessages opens INBOX strictly read-only (EXAMINE) and fetches new messages using BODY.PEEK.
-func (c *Client) FetchNewMessages(ctx context.Context, acc tracking.MailboxAccount, password string) ([]tracking.EmailMessage, uint32, uint32, error) {
+func (c *Client) FetchNewMessages(ctx context.Context, acc tracking.MailboxAccount, password string) ([]tracking.Mail, uint32, uint32, error) {
 	conn, err := c.connect(ctx, acc)
 	if err != nil {
 		return nil, acc.LastUID, acc.UIDValidity, err
@@ -126,7 +121,7 @@ func (c *Client) FetchNewMessages(ctx context.Context, acc tracking.MailboxAccou
 		return nil, lastUID, validity, nil
 	}
 
-	var messages []tracking.EmailMessage
+	var messages []tracking.Mail
 	highestUID := lastUID
 
 	for _, uid := range uids {
@@ -308,20 +303,20 @@ func (s *session) searchNewUIDs(lastUID uint32) ([]uint32, error) {
 }
 
 // fetchMessagePeek fetches the message headers and bounded body text using BODY.PEEK so \Seen is NEVER set.
-func (s *session) fetchMessagePeek(uid uint32) (tracking.EmailMessage, error) {
+func (s *session) fetchMessagePeek(uid uint32) (tracking.Mail, error) {
 	tag := s.nextTag()
 	// RFC 3501: BODY.PEEK does NOT set \Seen flag; <0.N> bounds transfer size to headers + first N bytes.
 	cmd := fmt.Sprintf("%s UID FETCH %d (UID RFC822.SIZE BODY.PEEK[]<0.%d>)", tag, uid, maxFetchBytes)
 	if err := s.sendCommand(cmd); err != nil {
-		return tracking.EmailMessage{}, err
+		return tracking.Mail{}, err
 	}
 
-	var rawRFC822 []byte
+	var raw []byte
 	for {
 		s.bumpDeadline(commandTimeout)
 		line, err := s.reader.ReadString('\n')
 		if err != nil {
-			return tracking.EmailMessage{}, err
+			return tracking.Mail{}, err
 		}
 		trimmed := strings.TrimSpace(line)
 
@@ -334,7 +329,7 @@ func (s *session) fetchMessagePeek(uid uint32) (tracking.EmailMessage, error) {
 				if size, err := strconv.Atoi(sizeStr); err == nil && size > 0 && size <= 1<<20 {
 					buf := make([]byte, size)
 					if _, err := io.ReadFull(s.reader, buf); err == nil {
-						rawRFC822 = buf
+						raw = buf
 					}
 				}
 			}
@@ -344,15 +339,12 @@ func (s *session) fetchMessagePeek(uid uint32) (tracking.EmailMessage, error) {
 			break
 		}
 		if strings.HasPrefix(trimmed, tag+" NO") || strings.HasPrefix(trimmed, tag+" BAD") {
-			return tracking.EmailMessage{}, errors.New("UID FETCH failed: " + trimmed)
+			return tracking.Mail{}, errors.New("UID FETCH failed: " + trimmed)
 		}
 	}
 
-	if len(rawRFC822) == 0 {
-		return tracking.EmailMessage{UID: uid}, nil
-	}
-
-	return parseRawEmail(uid, rawRFC822)
+	p, err := mail.Parse(raw)
+	return tracking.Mail{Parsed: p, UID: uid}, err
 }
 
 func (s *session) logout() error {
@@ -360,133 +352,4 @@ func (s *session) logout() error {
 	_ = s.sendCommand(tag + " LOGOUT")
 	_ = s.conn.Close()
 	return nil
-}
-
-// parseRawEmail parses an RFC 822 / MIME email.
-func parseRawEmail(uid uint32, raw []byte) (tracking.EmailMessage, error) {
-	msg, err := mail.ReadMessage(strings.NewReader(string(raw)))
-	if err != nil {
-		return tracking.EmailMessage{UID: uid}, err
-	}
-
-	dec := new(mime.WordDecoder)
-	subject, _ := dec.DecodeHeader(msg.Header.Get("Subject"))
-	from, _ := dec.DecodeHeader(msg.Header.Get("From"))
-	messageID := strings.Trim(msg.Header.Get("Message-ID"), "<>")
-
-	var date time.Time
-	if dateStr := msg.Header.Get("Date"); dateStr != "" {
-		if parsed, err := mail.ParseDate(dateStr); err == nil {
-			date = parsed
-		}
-	}
-
-	bodyText := extractPlainText(msg.Header, msg.Body)
-
-	return tracking.EmailMessage{
-		UID:       uid,
-		MessageID: messageID,
-		From:      from,
-		Subject:   subject,
-		Date:      date,
-		Body:      bodyText,
-	}, nil
-}
-
-// extractPlainText parses multipart (including nested alternatives) or single-part email bodies,
-// decoding Content-Transfer-Encoding and falling back to stripped text/html when no text/plain part exists.
-func extractPlainText(header mail.Header, r io.Reader) string {
-	plain, html := extractMIME(header.Get("Content-Type"), header.Get("Content-Transfer-Encoding"), r, 0)
-	if plain != "" {
-		return plain
-	}
-	return html
-}
-
-func extractMIME(contentType, cte string, r io.Reader, depth int) (plain, html string) {
-	if depth > 4 {
-		return "", ""
-	}
-	if contentType == "" {
-		return decodePartBody(r, cte), ""
-	}
-
-	mediaType, params, err := mime.ParseMediaType(contentType)
-	if err != nil {
-		return decodePartBody(r, cte), ""
-	}
-
-	if strings.HasPrefix(mediaType, "multipart/") {
-		boundary := params["boundary"]
-		if boundary == "" {
-			return "", ""
-		}
-		mr := multipart.NewReader(r, boundary)
-		var plains, htmls []string
-		for {
-			p, err := mr.NextPart()
-			if err != nil {
-				break
-			}
-			subPlain, subHTML := extractMIME(
-				p.Header.Get("Content-Type"),
-				p.Header.Get("Content-Transfer-Encoding"),
-				p,
-				depth+1,
-			)
-			_ = p.Close()
-			if subPlain != "" {
-				plains = append(plains, subPlain)
-			}
-			if subHTML != "" {
-				htmls = append(htmls, subHTML)
-			}
-		}
-		return strings.Join(plains, "\n"), strings.Join(htmls, "\n")
-	}
-
-	raw := decodePartBody(r, cte)
-	switch mediaType {
-	case "text/plain":
-		return raw, ""
-	case "text/html":
-		return "", stripHTML(raw)
-	default:
-		return "", ""
-	}
-}
-
-func decodePartBody(r io.Reader, cte string) string {
-	limited := io.LimitReader(r, maxFetchBytes)
-	switch strings.ToLower(strings.TrimSpace(cte)) {
-	case "quoted-printable":
-		b, _ := io.ReadAll(io.LimitReader(quotedprintable.NewReader(limited), maxFetchBytes))
-		return string(b)
-	case "base64":
-		b, _ := io.ReadAll(io.LimitReader(base64.NewDecoder(base64.StdEncoding, limited), maxFetchBytes))
-		return string(b)
-	default:
-		b, _ := io.ReadAll(limited)
-		return string(b)
-	}
-}
-
-func stripHTML(s string) string {
-	var b strings.Builder
-	inTag := false
-	for _, r := range s {
-		if r == '<' {
-			inTag = true
-			continue
-		}
-		if r == '>' {
-			inTag = false
-			b.WriteByte(' ')
-			continue
-		}
-		if !inTag {
-			b.WriteRune(r)
-		}
-	}
-	return textproto.TrimString(b.String())
 }

@@ -1,0 +1,8 @@
+{"language": "de", "kind": "two columns made of a table with two rows, short years with month names",
+ "first_name": "Carolin", "last_name": "Neumann", "email": "carolin.neumann@example.org", "phone": "+49 511 555 0125", "street": "Calenberger Esplanade 4", "postal_code": "30169", "city": "Hannover",
+ "current_title": "IT-Security-Spezialistin",
+ "stations": [{"title": "IT-Security-Spezialistin", "company": "Leinewelle Versicherungen", "location": "Hannover", "start": "2022-01", "current": true, "bullets": ["Betrieb des SIEM und Bearbeitung von Vorfällen", "Durchführung von Penetrationstests mit Burp Suite", "Vorbereitung der Zertifizierung nach ISO 27001"]},
+  {"title": "Netzwerkadministratorin", "company": "Harzer Hüttenwerke AG", "location": "Goslar", "start": "2017-08", "end": "2021-12", "bullets": ["Betrieb der Firewalls und des WLAN an drei Standorten"]}],
+ "education": [{"degree": "B.Sc.", "field": "IT-Sicherheit", "school": "Hochschule Südharz", "start": "2013-10", "end": "2017-07"}, {"degree": "Allgemeine Hochschulreife", "school": "Gymnasium Bad Harzburg", "start": "2005-08", "end": "2013-06"}],
+ "skills": ["Splunk", "Burp Suite", "Wireshark", "Python", "ISO 27001", "Fortinet", "SIEM"], "optional_skills": ["Penetration testing", "Security", "IT-Sicherheit", "IT-Security"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Englisch", "level": "C1"}], "certificates": ["OSCP", "CompTIA Security+"]}

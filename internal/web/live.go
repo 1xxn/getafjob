@@ -183,6 +183,9 @@ func (s *Server) screenWebSocket(w http.ResponseWriter, r *http.Request, u *iden
 		if json.Unmarshal(data, &in) != nil {
 			continue
 		}
+		if s.Presence != nil {
+			s.Presence.Seen(u.ID) // whoever works in one live view is there for the next one too
+		}
 		ev := s.screenEvent(ctx, u, appID, in)
 		// Input only counts while the runner waits for the user; queued clicks must never replay into the page later.
 		if ev == nil || !sess.Interactive() {

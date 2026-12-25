@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-var pages = []string{"/", "/jobs", "/applications", "/profile", "/autopilot", "/settings/notifications", "/settings/connections",
-	"/settings/account", "/setup/cv", "/setup/check", "/setup/start"}
+var pages = []string{"/", "/jobs", "/applications", "/me", "/report", "/round", "/settings", "/setup/cv", "/setup/found", "/setup/look", "/setup/pay",
+	"/setup/start", "/setup/permit", "/setup/skills", "/setup/papers", "/setup/apply"}
 
 // Every page renders for someone new with a heading, without console errors, horizontal scrolling or WCAG A/AA
 // violations found by axe, in light and dark.
@@ -33,11 +33,11 @@ func TestPagesRender(t *testing.T) {
 func demoPages(tab *Tab) []string {
 	paths := slices.Clone(pages)
 	tab.Go("/jobs")
-	if job := tab.Text("return document.querySelector('.job-row')?.dataset.job || ''"); job != "" {
+	if job := tab.Text("return document.querySelector('.job-list li')?.dataset.job || ''"); job != "" {
 		paths = append(paths, "/jobs/"+job)
 	}
 	tab.Go("/applications")
-	if app := tab.Text("return document.querySelector('.app-row')?.dataset.app || ''"); app != "" {
+	if app := tab.Text(`return document.querySelector('.app-row[data-app]:not([data-app=""])')?.dataset.app || ''`); app != "" {
 		paths = append(paths, "/applications/"+app)
 	}
 	return paths

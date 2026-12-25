@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -35,6 +36,7 @@ var throwaway = []string{"10minutemail.com", "guerrillamail.com", "guerrillamail
 type SignUpRequest struct {
 	Email  string
 	Locale i18n.Locale
+	CV     string // key to the CV they uploaded before, for the link; empty: none
 	Client string // address of the client, stored only as a hash and for signUpWindow
 }
 
@@ -108,9 +110,13 @@ func (s *Service) SignUp(ctx context.Context, r SignUpRequest) error {
 	if err != nil {
 		return err
 	}
+	link := s.link("/invite/", token)
+	if r.CV != "" {
+		link += "?cv=" + url.QueryEscape(r.CV)
+	}
 	l := i18n.Parse(string(r.Locale))
-	body := i18n.T(l, "mail.signup.body", map[string]any{"link": s.link("/invite/", token), "expires": s.stamp(l, expires)})
-	if err := s.mailer.Send(ctx, Mail{To: inv.Email, Subject: i18n.T(l, "mail.signup.subject", nil), Text: body}); err != nil {
+	body := i18n.T(l, "mail.signup.body", map[string]any{"link": link, "expires": s.stamp(l, expires)})
+	if err := s.mailer.Send(ctx, Mail{To: inv.Email, Locale: l, Subject: i18n.T(l, "mail.signup.subject", nil), Text: body, Button: i18n.T(l, "invite.submit", nil)}); err != nil {
 		return fmt.Errorf("send sign-up link: %w", err)
 	}
 	return nil

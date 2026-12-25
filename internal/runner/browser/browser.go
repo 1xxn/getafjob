@@ -119,6 +119,17 @@ func Launch(ctx context.Context, opts Options) (*Browser, error) {
 	return &Browser{Browser: b, launcher: l, dataDir: dataDir}, nil
 }
 
+// Shot is a screenshot of the visible part of a page; nil when the page does not answer in time.
+func Shot(p *rod.Page) []byte {
+	p = p.Timeout(10 * time.Second)
+	defer p.CancelTimeout()
+	b, err := p.Screenshot(false, nil)
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
 // Args returns the actual command line (tests use it to check that no security switch is missing).
 func (b *Browser) Args() []string { return b.launcher.FormatArgs() }
 

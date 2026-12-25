@@ -1,681 +1,597 @@
 package cvimport
 
 import (
+	"fmt"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/1xxn/getafjob/internal/platform/vocab"
 	"github.com/1xxn/getafjob/internal/profile"
 )
 
-// Heuristics: only what a pattern finds with good confidence. Everything else stays empty; the user corrects and
-// completes it in the assistant.
+// ParsedCV is what the reader found in a CV: the flat profile, the stations, the skills with their evidence, and how
+// sure it is of each part. Nothing in it is made up: a doubtful value is marked in Fields, not hidden.
+type ParsedCV struct {
+	Profile     profile.Profile
+	Experiences []profile.WorkExperience
+	Educations  []profile.EducationStation
+	Skills      []Skill
+	Language    string // of the CV: de or en
+	Fields      []Field
+}
 
-var (
-	emailRx = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
-	phoneRx = regexp.MustCompile(`(?:\+\d{1,3}[\s./-]?)?(?:\(\d{1,5}\)[\s./-]?)?\d[\d\s./-]{6,18}\d`)
-	// The host must start the line or follow a separator, so evil-linkedin.com or xgithub.com never count.
-	linkedinRx = regexp.MustCompile(`(?i)(?:^|[\s(<|,;:])((?:https?://)?(?:www\.|[a-z]{2}\.)?linkedin\.com/in/[A-Za-z0-9_%-]+/?)`)
-	githubRx   = regexp.MustCompile(`(?i)(?:^|[\s(<|,;:])((?:https?://)?(?:www\.)?github\.com/[A-Za-z0-9-]{1,39}/?)`)
-	webRx      = regexp.MustCompile(`(?i)\bhttps?://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?:/[^\s]*)?`)
-	postalRx   = regexp.MustCompile(`\b(\d{5})\s+([\p{Lu}][\p{L}.-]+(?:\s[\p{Lu}][\p{L}.-]+)?)`)
-	monthNum   = `(?:0?[1-9]|1[0-2])`
-	monthName  = `(?:jan|feb|mar|mär|apr|may|mai|jun|jul|aug|sep|oct|okt|nov|dec|dez)[a-zä]*\.?`
-	yearTok    = `(?:19[5-9]\d|20[0-3]\d)`
-	dateTok    = `(?:` + monthNum + `[./]` + yearTok + `|` + monthName + `\s+` + yearTok + `|` + yearTok + `)`
-	rangeRx    = regexp.MustCompile(`(?i)(` + dateTok + `)\s*(?:-|\x{2013}|\x{2014}|to|bis)\s*(` + dateTok + `|present|current|now|today|heute|jetzt|aktuell)`)
-	bulletRx   = regexp.MustCompile(`^[•·▪●◦*\-\x{2013}]\s*`)
+// State says how far a value can be trusted.
+type State string
+
+// States of a field.
+const (
+	Sure    State = "sure"
+	Unsure  State = "unsure"
+	Missing State = "missing"
 )
 
-// enDash and emDash as escapes: CVs use them in date ranges and between title and company.
-const enDash, emDash = "\xe2\x80\x93", "\xe2\x80\x94"
+// Reasons for an unsure or missing field.
+const (
+	ReasonNotFound  = "not_found"  // the CV says nothing about it
+	ReasonNameSplit = "name_split" // where the last name begins is a guess
+	ReasonGuessed   = "guessed"    // taken from its place in the text, not from its words
+	ReasonNoDate    = "no_date"    // a station without a date
+	ReasonNoEnd     = "no_end"     // a range without a readable end
+	ReasonWording   = "wording"    // a level in words that people use differently
+	ReasonNoLevel   = "no_level"   // a language without a level
+	ReasonPartial   = "incomplete" // the total leaves out stations without dates
+	ReasonShort     = "under_a_year"
+)
 
-// section names in English and German, lower case without punctuation.
-var sections = map[string][]string{
-	"summary": {"summary", "profile", "profil", "about me", "über mich", "kurzprofil", "professional summary"},
-	"skills": {"skills", "technical skills", "kenntnisse", "fähigkeiten", "it kenntnisse", "fachkenntnisse",
-		"technische kenntnisse", "technologies", "technologien", "technologien tools", "tools technologien",
-		"tech stack", "technischer stack", "kompetenzen", "kernkompetenzen", "kenntnisse fähigkeiten",
-		"skills technologies", "edv kenntnisse"},
-	"languages":      {"languages", "sprachen", "sprachkenntnisse"},
-	"experience":     {"experience", "work experience", "professional experience", "employment", "berufserfahrung", "berufliche erfahrung", "werdegang", "beruflicher werdegang"},
-	"education":      {"education", "ausbildung", "studium", "bildung", "academic background"},
-	"certifications": {"certifications", "certificates", "zertifikate", "zertifizierungen", "weiterbildung"},
-	// other ends the sections above; its lines are not read.
-	"other": {"projects", "personal projects", "side projects", "projekte", "awards", "auszeichnungen",
-		"publications", "publikationen", "interests", "interessen", "hobbies", "volunteering", "ehrenamt",
-		"references", "referenzen"},
+// Field is the state of one value. Keys are those of the profile form ("email", "city"), and for lists the place in
+// them: "experience.0.title", "experience.0.company", "experience.0.dates", "education.0.degree",
+// "education.0.institution", "education.0.dates", "languages.0.level".
+type Field struct {
+	Key    string
+	State  State
+	Reason string
 }
 
-var notName = []string{"lebenslauf", "curriculum vitae", "resume", "résumé", "cv"}
-
-var headingRepl = strings.NewReplacer("-", " ", "&", " ", "/", " ", "·", " ", ":", "", "#", "", "*", "", "_", " ")
-
-func heading(line string) string {
-	l := strings.ToLower(strings.TrimSpace(line))
-	l = strings.Join(strings.Fields(headingRepl.Replace(l)), " ")
-	if l == "" || utf8.RuneCountInString(l) > 40 {
-		return ""
-	}
-	for name, words := range sections {
-		for _, w := range words {
-			if l == w {
-				return name
-			}
+// Field returns the state of a value; what the reader does not know is missing.
+func (c ParsedCV) Field(key string) Field {
+	for _, f := range c.Fields {
+		if f.Key == key {
+			return f
 		}
 	}
-	return ""
+	return Field{Key: key, State: Missing, Reason: ReasonNotFound}
 }
 
-// Parse fills a profile from CV text.
-func Parse(text string) profile.Profile {
-	var p profile.Profile
-	lines := strings.Split(text, "\n")
-	p.Personal.FirstName, p.Personal.LastName = name(lines)
-	if m := emailRx.FindString(text); m != "" {
-		p.Personal.Email = strings.ToLower(m)
-	}
-	p.Personal.Phone = phone(text)
-	if m := linkedinRx.FindStringSubmatch(text); m != nil {
-		p.Personal.LinkedIn = profile.WebURL(m[1])
-	}
-	if m := githubRx.FindStringSubmatch(text); m != nil {
-		p.Personal.GitHub = profile.WebURL(m[1])
-	}
-	for _, m := range webRx.FindAllString(text, 10) {
-		if !linkedinRx.MatchString(" "+m) && !githubRx.MatchString(" "+m) {
-			p.Personal.Website = strings.TrimRight(m, ".,;)")
-			break
-		}
-	}
-	if m := postalRx.FindStringSubmatch(text); m != nil {
-		p.Personal.PostalCode, p.Personal.City = m[1], m[2]
-	}
-	if city, country := headerPlace(lines); city != "" {
-		if p.Personal.City == "" {
-			p.Personal.City = city
-		}
-		p.Personal.Country = country
-	}
-
-	parts := split(lines)
-	p.Summary = strings.Join(strings.Fields(strings.Join(parts["summary"], " ")), " ")
-	if r := []rune(p.Summary); len(r) > 1500 {
-		p.Summary = string(r[:1500])
-	}
-	p.Skills = mergeSkills(skillItems(parts["skills"], 60, 80), vocab.KnownSkills(strings.Join(parts["skills"], "\n")), 80)
-	p.Certifications = items(dropDateColumn(parts["certifications"]), 120, 40)
-	p.Languages = languages(parts["languages"])
-	return p
-}
-
-func mergeSkills(a, b []string, maxCount int) []string {
-	out := make([]string, 0, len(a)+len(b))
-	seen := make(map[string]bool, len(a)+len(b))
-	for _, list := range [][]string{a, b} {
-		for _, s := range list {
-			k := strings.ToLower(strings.TrimSpace(s))
-			if k == "" || seen[k] {
-				continue
-			}
-			seen[k] = true
-			out = append(out, s)
-			if len(out) >= maxCount {
-				return out
-			}
+// Open lists what the user should look at: unsure and missing fields.
+func (c ParsedCV) Open() []Field {
+	var out []Field
+	for _, f := range c.Fields {
+		if f.State != Sure {
+			out = append(out, f)
 		}
 	}
 	return out
 }
 
-// name takes the first short line of two to four capitalized words as the person's name.
-func name(lines []string) (first, last string) {
-	for i, l := range lines {
-		if i > 8 {
-			break
-		}
-		l = strings.TrimSpace(l)
-		low := strings.ToLower(l)
-		skip := l == "" || heading(l) != "" || emailRx.MatchString(l) || strings.ContainsAny(l, "0123456789@/:|,")
-		for _, n := range notName {
-			skip = skip || low == n
-		}
-		if skip {
-			continue
-		}
-		words := strings.Fields(l)
-		if len(words) < 2 || len(words) > 4 {
-			continue
-		}
-		ok := true
-		for _, w := range words {
-			r, _ := utf8.DecodeRuneInString(w)
-			ok = ok && unicode.IsUpper(r) && strings.IndexFunc(w, func(r rune) bool { return !unicode.IsLetter(r) && r != '-' && r != '.' }) < 0
-		}
-		if ok {
-			return strings.Join(words[:len(words)-1], " "), words[len(words)-1]
-		}
-	}
-	return "", ""
+// reader collects the result.
+type reader struct {
+	now          time.Time
+	out          ParsedCV
+	nameSure     bool
+	placeSure    bool
+	languageSure []bool
+	skillAt      map[string]int
+	workFields   []Field
+	eduFields    []Field
 }
 
-func phone(text string) string {
-	for _, m := range phoneRx.FindAllString(text, 20) {
+// ParseAll reads a CV from plain text. ParseLayout reads more from the file itself.
+func ParseAll(text string) ParsedCV { return ParseLayout(plainLayout(text)) }
+
+// ParseLayout reads a CV from the lines of a document.
+func ParseLayout(l Layout) ParsedCV { return parse(l, time.Now()) }
+
+func parse(l Layout, now time.Time) ParsedCV {
+	r := &reader{now: now, skillAt: map[string]int{}}
+	l.Lines = bounded(l.Lines)
+	if !l.Whole {
+		l.Lines = unwrap(l.Lines)
+	}
+	r.out.Language = languageOf(l)
+	bs := blocks(l)
+	if len(bs) == 0 {
+		r.states()
+		return r.out
+	}
+	for i := range bs { // a "career summary" may be either
+		if bs[i].sec == secSummary && len(splitEntries(bs[i].lines, false, false)) >= 2 {
+			bs[i].sec = secExperience
+		}
+	}
+	r.contact(l, bs)
+	headed := slices.ContainsFunc(bs, func(b block) bool {
+		return len(b.lines) > 0 && (b.sec == secExperience || b.sec == secEducation || b.sec == secProjects)
+	})
+	worked := slices.ContainsFunc(bs, func(b block) bool { return len(b.lines) > 0 && (b.sec == secExperience || b.sec == secProjects) })
+	for _, b := range bs {
+		switch b.sec {
+		case "":
+			if !headed || !worked && sectionByContent(b.lines) == secExperience {
+				r.mixed(b.lines, l.Whole)
+			}
+		case secSummary:
+			if r.out.Profile.Summary == "" {
+				r.out.Profile.Summary = paragraph(b.lines, l.Whole)
+			}
+		case secExperience:
+			r.work(b.lines, l.Whole)
+		case secEducation:
+			r.educationOf(splitEntries(b.lines, false, true))
+		case secSkills:
+			r.skillsOf(b.lines, l.Whole)
+		case secLanguages:
+			r.languagesOf(b.lines)
+		case secCertificates:
+			r.certificatesOf(b.lines, l.Whole)
+		case secContact:
+			for _, line := range b.lines { // tables of personal data often name the languages, too
+				if label, value, ok := strings.Cut(strings.Join(cellTexts(line), ": "), ": "); ok && labelSection(strings.TrimSuffix(label, ":")) == secLanguages {
+					r.skillLine(strings.TrimSuffix(label, ":"), value)
+				}
+			}
+		}
+	}
+	if headed && len(bs[0].lines) > 0 && bs[0].sec == "" {
+		for _, line := range bs[0].lines { // a table at the top without a heading
+			if len(line.Cells) == 2 && labelSection(line.Cells[0].String()) == secLanguages {
+				r.skillLine(line.Cells[0].String(), line.Cells[1].String())
+			}
+		}
+	}
+	for _, b := range bs { // after the employment: projects count only beside it
+		if b.sec == secProjects && !privateRx.MatchString(b.title) {
+			r.projects(b.lines, l.Whole)
+		}
+	}
+	r.finish()
+	return r.out
+}
+
+// bounded drops what no CV has, so that a hostile file cannot keep the parser busy.
+func bounded(ls []Line) []Line {
+	const maxLine, maxAll = 4000, 300_000
+	all := 0
+	for i, l := range ls {
 		n := 0
-		for _, r := range m {
-			if unicode.IsDigit(r) {
-				n++
+		for _, c := range l.Cells {
+			for _, r := range c {
+				n += len(r.Text)
 			}
 		}
-		if n >= 8 && n <= 15 && !rangeRx.MatchString(m) && !strings.Contains(m, "..") {
-			return strings.TrimSpace(m)
+		if n > maxLine {
+			ls = slices.Clone(ls)
+			ls[i].Cells = []Cell{{{Text: cut(l.String(), maxLine)}}}
+			n = maxLine
+		}
+		if all += n; i >= maxLines || all > maxAll {
+			return ls[:i]
 		}
 	}
-	return ""
+	return ls
 }
 
-// placeRx finds "City, Country" with a country CVs in this market name, e.g. "Hamburg, Germany".
-var placeRx = regexp.MustCompile(`(?:^|[\s|·•,])([\p{Lu}][\p{L}.-]+(?:[\s-][\p{Lu}][\p{L}.-]+)?),\s*(Germany|Deutschland|Austria|Österreich|Switzerland|Schweiz|Netherlands|Niederlande|Poland|Polen|France|Frankreich|Spain|Spanien|Italy|Italien|Portugal|Ireland|Irland|Denmark|Dänemark|Sweden|Schweden|Norway|Norwegen|Finland|Finnland|Belgium|Belgien|Luxembourg|Luxemburg|Czechia|Tschechien|United Kingdom|UK)\b`)
+var privateRx = regexp.MustCompile(`(?i)personal|private?|side|eigene|open source|hobby|studien|university|academic`)
 
-// headerPlace takes the city and country from the lines before the first section heading (the contact block).
-func headerPlace(lines []string) (city, country string) {
-	for _, l := range lines {
-		if heading(l) != "" {
-			break
-		}
-		if m := placeRx.FindStringSubmatch(l); m != nil {
-			return cut(m[1], 200), cut(m[2], 200)
-		}
-	}
-	return "", ""
-}
-
-// dropDateColumn removes a right column that holds only a date or year ("Certified X  2023").
-func dropDateColumn(lines []string) []string {
-	out := make([]string, len(lines))
-	for i, l := range lines {
-		out[i] = l
-		if locs := colGapRx.FindAllStringIndex(l, -1); len(locs) > 0 {
-			last := locs[len(locs)-1]
-			if dateOnlyRx.MatchString(strings.TrimSpace(l[last[1]:])) {
-				out[i] = strings.TrimSpace(l[:last[0]])
+// languageOf tells German from English by the small words.
+func languageOf(l Layout) string {
+	de, en := 0, 0
+	for _, line := range l.Lines {
+		for _, w := range strings.Fields(strings.ToLower(line.String())) {
+			switch strings.Trim(w, ".,:;()") {
+			case "und", "der", "die", "das", "von", "für", "mit", "im", "bei", "zur", "zum", "seit", "heute", "bis", "kenntnisse", "sprachen", "ausbildung", "berufserfahrung", "deutsch", "englisch", "eines", "einer":
+				de++
+			case "and", "the", "of", "for", "with", "at", "to", "from", "by", "on", "present", "skills", "languages", "education", "experience", "english", "german", "a", "that":
+				en++
 			}
 		}
 	}
-	return out
+	if de > en {
+		return "de"
+	}
+	return "en"
 }
 
-var dateOnlyRx = regexp.MustCompile(`(?i)^(?:` + dateTok + `)(?:\s*(?:-|\x{2013}|\x{2014})\s*(?:` + dateTok + `|present|heute))?$`)
-
-// split groups the lines under the section headings they follow.
-func split(lines []string) map[string][]string {
-	out := map[string][]string{}
-	cur := ""
-	for _, l := range lines {
-		if h := heading(l); h != "" {
-			cur = h
+func paragraph(ls []textLine, whole bool) string {
+	out := ""
+	for _, l := range ls {
+		if contactLike(l.text) {
 			continue
 		}
-		if cur != "" && strings.TrimSpace(l) != "" {
-			out[cur] = append(out[cur], strings.TrimSpace(l))
+		switch {
+		case out == "":
+			out = l.text
+		case whole:
+			out += " " + l.text
+		default:
+			out = joinText(out, l.text)
 		}
 	}
-	return out
+	return cut(strings.Join(strings.Fields(out), " "), 1500)
 }
 
-// items splits lines into short entries (by bullets, commas, pipes, semicolons).
-func items(lines []string, maxLen, maxCount int) []string {
-	return parseItems(lines, maxLen, maxCount, false)
+// sinceRx is a station told as a sentence: "Seit 1. Oktober 2015 arbeite ich als X bei der Y in Z."
+var sinceRx = regexp.MustCompile(`(?i)^(?:arbeite ich|bin ich|i have (?:been )?work(?:ed|ing)|i(?: am|'m)? work(?:ing)?|i have been|i am)\s+(?:(?:beschäftigt|tätig|angestellt|employed)\s+)?(?:als|as)?\s*(?:an?\s+)?(.+?)\s+(?:beim?(?:\s+(?:der|dem|den))?|at|for|with)\s+(.+?)(?:\s+in\s+(\p{L}[\p{L} ]+?))?(?:\s+(?:tätig|beschäftigt|angestellt))?\.?$`)
+
+func (r *reader) work(ls []textLine, whole bool) {
+	entries := splitEntries(ls, false, false)
+	r.stations(entries, whole)
 }
 
-func skillItems(lines []string, maxLen, maxCount int) []string {
-	return parseItems(lines, maxLen, maxCount, true)
-}
-
-func parseItems(lines []string, maxLen, maxCount int, stripCategory bool) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, l := range lines {
-		l = bulletRx.ReplaceAllString(l, "")
-		if left, rest, ok := strings.Cut(l, ":"); ok && !strings.HasPrefix(rest, "//") && strings.TrimSpace(rest) != "" {
-			if (stripCategory && utf8.RuneCountInString(strings.TrimSpace(left)) <= 45 && !strings.ContainsAny(left, ",|;")) ||
-				utf8.RuneCountInString(l) > 30 {
-				l = rest // "Category: Go, Python" style
-			}
+// stations makes work stations of entries; those that name a degree go to the education.
+func (r *reader) stations(entries []entry, whole bool) {
+	var study []entry
+	entries = slices.DeleteFunc(entries, func(e entry) bool {
+		if e.isEducation() {
+			study = append(study, e)
+			return true
 		}
-		for _, it := range strings.FieldsFunc(l, func(r rune) bool { return r == ',' || r == '|' || r == ';' || r == '•' || r == '·' }) {
-			it = strings.Join(strings.Fields(it), " ")
-			if it == "" || utf8.RuneCountInString(it) > maxLen || seen[strings.ToLower(it)] {
-				continue
-			}
-			seen[strings.ToLower(it)] = true
-			out = append(out, it)
-			if len(out) >= maxCount {
-				return out
+		return false
+	})
+	for i := range entries {
+		e := &entries[i]
+		if len(e.head) > 0 && e.date.current {
+			if m := sinceRx.FindStringSubmatch(strings.Trim(e.head[0].text, dateTrim+"\x00")); m != nil {
+				e.labels["title"], e.labels["org"], e.labels["place"] = m[1], m[2], m[3]
+				e.head = e.head[1:]
+				e.makePieces()
 			}
 		}
 	}
-	return out
-}
-
-var levelRx = regexp.MustCompile(`(?i)\b(native|muttersprache|fluent|fließend|verhandlungssicher|business|advanced|intermediate|basic|grundkenntnisse|gut|sehr gut|[abc][12])\b`)
-
-func languages(lines []string) []profile.Language {
-	var out []profile.Language
-	for _, l := range items(lines, 60, 20) {
-		name, level := l, ""
-		if m := levelRx.FindStringIndex(l); m != nil {
-			name, level = l[:m[0]], l[m[0]:]
-		}
-		name = strings.Trim(name, " :-()"+enDash+emDash)
-		level = strings.Trim(level, " :-()"+enDash+emDash)
-		if name == "" || strings.ContainsAny(name, "0123456789") || utf8.RuneCountInString(name) > 30 {
+	assign(entries, workScore)
+	var group *entry // a company with its whole time, roles below it
+	prevLead, prevOrg, prevPlace, prevSure := 0, "", "", false
+	for i := range entries {
+		e := &entries[i]
+		title, org, place := e.got[labelTitle], e.got[labelOrg], e.got[labelPlace]
+		if len(e.body) == 0 && org != "" && roleScore(title) < 3 && i+1 < len(entries) && within(entries[i+1].date, e.date) &&
+			(entries[i+1].got[labelOrg] == "" || !entries[i+1].sure[labelOrg]) && roleScore(entries[i+1].headText()) >= 3 {
+			group = e
 			continue
 		}
-		out = append(out, profile.Language{Name: name, Level: level})
+		orgSure := e.sure[labelOrg]
+		if group != nil && !within(e.date, group.date) {
+			group = nil
+		}
+		switch {
+		case group != nil && (org == "" || !orgSure):
+			if org != "" && place == "" && placeScore(org) < 1 && title != "" {
+				title += ", " + org // a department
+			}
+			org, orgSure = group.got[labelOrg], group.sure[labelOrg]
+			if place == "" {
+				place = group.got[labelPlace]
+			}
+		case org == "" && prevOrg != "" && e.lead < prevLead:
+			org, orgSure = prevOrg, prevSure
+			if place == "" {
+				place = prevPlace
+			}
+		default:
+			prevLead, prevOrg, prevPlace, prevSure = e.lead, org, place, orgSure
+		}
+		r.addWork(e, title, org, place, orgSure, whole)
 	}
-	return out
+	if len(study) > 0 {
+		r.educationOf(study)
+	}
 }
 
-func isOngoing(s string) bool {
-	switch strings.ToLower(s) {
-	case "present", "current", "now", "today", "heute", "jetzt", "aktuell":
+func (e *entry) headText() string {
+	parts := make([]string, len(e.head))
+	for i, l := range e.head {
+		parts[i] = l.text
+	}
+	return strings.Join(parts, " ")
+}
+
+func (e *entry) isEducation() bool {
+	degree, school, role := false, false, false
+	for _, p := range e.pieces {
+		d := degreeScore(p.text)
+		degree = degree || d >= 5
+		school = school || schoolRx.MatchString(p.text)
+		role = role || roleScore(p.text) >= 3 && d < 3
+	}
+	return degree && (school || !role)
+}
+
+// within reports whether a lies in the time of b.
+func within(a, b dateExpr) bool {
+	if a.start == "" || b.start == "" || a.start < b.start && !strings.HasPrefix(a.start, b.start) && !strings.HasPrefix(b.start, a.start) {
+		return false
+	}
+	if b.current {
 		return true
 	}
-	return false
+	return !a.current && (a.end <= b.end || strings.HasPrefix(a.end, b.end))
 }
 
-func titleCompany(s string) (title, company string) {
-	s = strings.Join(strings.Fields(s), " ")
-	for _, sep := range []string{" at ", " bei ", " @ ", " | ", ", ", " " + enDash + " ", " - "} {
-		if t, c, ok := strings.Cut(s, sep); ok {
-			return cut(t, 200), cut(c, 200)
+func (r *reader) addWork(e *entry, title, org, place string, orgSure, whole bool) {
+	title, org = cut(tidyCaps(title), 200), cut(tidyCaps(org), 200)
+	workplace := ""
+	head := e.headText() + " " + place
+	switch {
+	case remoteRx.MatchString(head):
+		workplace = profile.WorkplaceRemote
+	case hybridRx.MatchString(head):
+		workplace = profile.WorkplaceHybrid
+	case onsiteRx.MatchString(head):
+		workplace = profile.WorkplaceOnsite
+	}
+	clean := func(s string) string {
+		return strings.Trim(genderRx.ReplaceAllString(workplaceRx.ReplaceAllString(s, ""), ""), " ,;|")
+	}
+	title, org, place = clean(title), clean(org), clean(place)
+	if standortRx.MatchString(place) && remoteRx.MatchString(place) {
+		place = ""
+	}
+	if title == "" && org == "" || len(r.out.Experiences) >= profile.MaxStations {
+		return
+	}
+	items, tech := e.texts(whole)
+	n := len(r.out.Experiences)
+	w := profile.WorkExperience{Company: org, Title: title, Location: cut(place, 200), WorkplaceType: workplace, StartDate: e.date.start, EndDate: e.date.end,
+		IsCurrent: e.date.current, DescriptionBullets: items[:min(len(items), 50)], SortOrder: n}
+	r.out.Experiences = append(r.out.Experiences, w)
+	key := fmt.Sprintf("experience.%d.", n)
+	r.workFields = append(r.workFields, stateOf(key+"title", title, e.sure[labelTitle], ReasonGuessed), stateOf(key+"company", org, orgSure, ReasonGuessed), dateState(key+"dates", e.date))
+	evidence := func(name string) {
+		r.addSkill(name, func(s *Skill) {
+			if !slices.Contains(s.Stations, n) {
+				s.Stations = append(s.Stations, n)
+			}
+		})
+	}
+	for _, t := range tech {
+		for _, it := range skillsIn(t) {
+			evidence(it.name)
 		}
 	}
-	return cut(s, 200), ""
+	for _, s := range append([]string{title}, items...) {
+		for _, t := range techIn(s) {
+			evidence(t)
+		}
+	}
+}
+
+func stateOf(key, value string, sure bool, reason string) Field {
+	switch {
+	case value == "":
+		return Field{key, Missing, ReasonNotFound}
+	case !sure:
+		return Field{key, Unsure, reason}
+	}
+	return Field{Key: key, State: Sure}
+}
+
+func dateState(key string, d dateExpr) Field {
+	switch {
+	case d.start == "" && d.end == "":
+		return Field{key, Missing, ReasonNoDate}
+	case d.end == "" && !d.open:
+		return Field{key, Unsure, ReasonNoEnd}
+	}
+	return Field{Key: key, State: Sure}
+}
+
+func (r *reader) addEducation(s profile.EducationStation, degreeSure, schoolSure bool) {
+	n := len(r.out.Educations)
+	if n >= profile.MaxStations {
+		return
+	}
+	s.SortOrder = n
+	r.out.Educations = append(r.out.Educations, s)
+	key := fmt.Sprintf("education.%d.", n)
+	r.eduFields = append(r.eduFields, stateOf(key+"degree", s.Degree, degreeSure, ReasonGuessed), stateOf(key+"institution", s.Institution, schoolSure, ReasonGuessed),
+		dateState(key+"dates", dateExpr{start: s.StartDate, end: s.EndDate, current: s.IsCurrent, open: s.IsCurrent}))
+}
+
+// projects adds the projects of a freelancer as stations: with a role and a time that no employment covers.
+func (r *reader) projects(ls []textLine, whole bool) {
+	entries := splitEntries(ls, false, false)
+	employed := slices.Clone(r.out.Experiences)
+	entries = slices.DeleteFunc(entries, func(e entry) bool {
+		if e.date.single || e.labels["title"] == "" && roleScore(e.headText()) < 3 {
+			return true
+		}
+		return slices.ContainsFunc(employed, func(w profile.WorkExperience) bool {
+			return within(e.date, dateExpr{start: w.StartDate, end: w.EndDate, current: w.IsCurrent})
+		})
+	})
+	before := len(r.out.Experiences)
+	r.stations(entries, whole)
+	if added := len(r.out.Experiences) - before; added > 0 && before > 0 {
+		r.sortStations()
+	}
+}
+
+// sortStations puts the latest first, with their fields and the evidence of the skills.
+func (r *reader) sortStations() {
+	order := make([]int, len(r.out.Experiences))
+	for i := range order {
+		order[i] = i
+	}
+	old, fields := r.out.Experiences, r.workFields
+	slices.SortStableFunc(order, func(a, b int) int { return strings.Compare(old[b].StartDate, old[a].StartDate) })
+	place := make([]int, len(order))
+	r.out.Experiences, r.workFields = make([]profile.WorkExperience, 0, len(order)), make([]Field, 0, len(fields))
+	for to, from := range order {
+		place[from] = to
+		w := old[from]
+		w.SortOrder = to
+		r.out.Experiences = append(r.out.Experiences, w)
+		for _, f := range fields[3*from : 3*from+3] {
+			f.Key = strings.Replace(f.Key, fmt.Sprintf(".%d.", from), fmt.Sprintf(".%d.", to), 1)
+			r.workFields = append(r.workFields, f)
+		}
+	}
+	for i := range r.out.Skills {
+		for j, n := range r.out.Skills[i].Stations {
+			r.out.Skills[i].Stations[j] = place[n]
+		}
+	}
+}
+
+// mixed reads a CV without headings: what a line is shows its content.
+func (r *reader) mixed(ls []textLine, whole bool) {
+	var rest []textLine
+	var intro []textLine
+	dated := false
+	for _, l := range ls {
+		_, _, ok := anchorDate(l)
+		dated = dated || ok
+		switch {
+		case ok && !bornRx.MatchString(l.text):
+			rest = append(rest, l)
+		case driverRx.MatchString(l.text):
+		case languageLine(l.text):
+			r.languageText(l.text)
+		case techListOf(l.text, certRx) && !sentence(l.text):
+			for _, it := range splitItems(l.text) {
+				r.certificate(it)
+			}
+		case !l.Bullet && techList(l.text) && (l.Gap > 0.3 || !dated):
+			r.skillLine("", l.text)
+		case !dated && sentence(l.text) && !contactLike(l.text):
+			intro = append(intro, l)
+		default:
+			rest = append(rest, l)
+		}
+	}
+	if r.out.Profile.Summary == "" {
+		r.out.Profile.Summary = paragraph(intro, whole)
+	}
+	r.stations(splitEntries(rest, true, false), whole)
+}
+
+// finish derives what follows from the parts.
+func (r *reader) finish() {
+	p := &r.out.Profile
+	// What the user lists comes first, then what most stations name.
+	slices.SortStableFunc(r.out.Skills, func(a, b Skill) int {
+		switch {
+		case a.Listed && b.Listed:
+			return 0
+		case a.Listed:
+			return -1
+		case b.Listed:
+			return 1
+		}
+		return len(b.Stations) - len(a.Stations)
+	})
+	for _, s := range r.out.Skills {
+		p.Skills = append(p.Skills, s.Name)
+	}
+	current := -1
+	for i, w := range r.out.Experiences {
+		if w.IsCurrent && (current < 0 || w.StartDate > r.out.Experiences[current].StartDate) {
+			current = i
+		}
+	}
+	if current >= 0 {
+		p.Work.CurrentTitle, p.Work.CurrentEmployer = r.out.Experiences[current].Title, r.out.Experiences[current].Company
+	}
+	var dated []profile.WorkExperience
+	for _, w := range r.out.Experiences {
+		if w.StartDate != "" && (w.IsCurrent || w.EndDate > w.StartDate || w.EndDate == w.StartDate && len(w.EndDate) > 4) {
+			dated = append(dated, w)
+		}
+	}
+	p.Work.YearsTotal = profile.YearsOfExperience(dated, r.now)
+	r.states()
+}
+
+// states writes down how sure each part is.
+func (r *reader) states() {
+	p, w := r.out.Profile.Personal, r.out.Profile.Work
+	add := func(key, value string, sure bool, reason string) {
+		r.out.Fields = append(r.out.Fields, stateOf(key, value, sure, reason))
+	}
+	add("first_name", p.FirstName, r.nameSure, ReasonNameSplit)
+	add("last_name", p.LastName, r.nameSure, ReasonNameSplit)
+	for _, f := range [][2]string{{"email", p.Email}, {"phone", p.Phone}, {"street", p.Street}, {"postal_code", p.PostalCode}} {
+		add(f[0], f[1], true, "")
+	}
+	add("city", p.City, r.placeSure || p.Country != "" || placeScore(p.City) >= 4, ReasonGuessed)
+	for _, f := range [][2]string{{"country", p.Country}, {"linkedin", p.LinkedIn}, {"github", p.GitHub}, {"website", p.Website}, {"birth_date", p.BirthDate},
+		{"nationality", p.Nationality}, {"summary", r.out.Profile.Summary}} {
+		add(f[0], f[1], true, "")
+	}
+	add("experience", strings.Repeat("x", min(len(r.out.Experiences), 1)), true, "")
+	r.out.Fields = append(r.out.Fields, r.workFields...)
+	add("education", strings.Repeat("x", min(len(r.out.Educations), 1)), true, "")
+	r.out.Fields = append(r.out.Fields, r.eduFields...)
+	complete := !slices.ContainsFunc(r.workFields, func(f Field) bool { return strings.HasSuffix(f.Key, ".dates") && f.State != Sure })
+	add("years_total", w.YearsTotal, complete, ReasonPartial)
+	if last := &r.out.Fields[len(r.out.Fields)-1]; w.YearsTotal == "" && complete && len(r.out.Experiences) > 0 {
+		last.Reason = ReasonShort
+	}
+	add("current_title", w.CurrentTitle, true, "")
+	add("skills", strings.Repeat("x", min(len(r.out.Skills), 1)), true, "")
+	add("languages", strings.Repeat("x", min(len(r.out.Profile.Languages), 1)), true, "")
+	for i, l := range r.out.Profile.Languages {
+		f := stateOf(fmt.Sprintf("languages.%d.level", i), l.Level, r.languageSure[i], ReasonWording)
+		if l.Level == "" {
+			f.Reason = ReasonNoLevel
+		}
+		r.out.Fields = append(r.out.Fields, f)
+	}
+	add("certifications", strings.Repeat("x", min(len(r.out.Profile.Certifications), 1)), true, "")
+}
+
+// smallWords stay small in titles and names that were written in capitals.
+var smallWords = set(`of|in|and|for|the|at|to|und|für|der|die|das|im|von|zur|zum|de|da|do|du|mit|with|a|an|&`)
+
+// capsWords stay large in them.
+var capsWords = set(`it|sap|qa|ux|ui|ux/ui|ui/ux|bi|sql|php|api|erp|edv|hr|pr|ml|ai|ki|etl|cad|cms|crm|seo|aws|gcp|ios|sre|sps|tv|usa|uk|eu`)
+
+// tidyCaps turns text in capitals into normal writing; short words are abbreviations and stay.
+func tidyCaps(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if !isCaps(s) || !strings.Contains(s, " ") && utf8.RuneCountInString(s) <= 5 {
+		return s
+	}
+	words := strings.Fields(s)
+	for i, w := range words {
+		low := strings.ToLower(w)
+		switch {
+		case i > 0 && smallWords[low]:
+			words[i] = low
+		case low == "gmbh":
+			words[i] = "GmbH"
+		case utf8.RuneCountInString(strings.TrimFunc(w, func(r rune) bool { return !unicode.IsLetter(r) })) <= 3 || legalRx.MatchString(w) || strings.ContainsFunc(w, unicode.IsDigit):
+		default:
+			parts := strings.Split(w, "-")
+			for j, p := range parts {
+				if !capsWords[strings.ToLower(p)] {
+					parts[j] = capitalized(p)
+				}
+			}
+			words[i] = strings.Join(parts, "-")
+		}
+	}
+	return strings.Join(words, " ")
 }
 
 func cut(s string, n int) string {
 	s = strings.TrimSpace(s)
 	if r := []rune(s); len(r) > n {
-		return string(r[:n])
+		return strings.TrimSpace(string(r[:n]))
 	}
 	return s
-}
-
-// ExtractedStations contains structured career stations extracted from a CV.
-type ExtractedStations struct {
-	Experiences []profile.WorkExperience
-	Educations  []profile.EducationStation
-}
-
-// ParsedCV bundles the flat profile with the structured career stations.
-type ParsedCV struct {
-	Profile     profile.Profile
-	Experiences []profile.WorkExperience
-	Educations  []profile.EducationStation
-}
-
-// ParseAll extracts both profile details and structured career stations from CV text.
-func ParseAll(text string) ParsedCV {
-	p := Parse(text)
-	exps, edus := ExtractStations(text)
-	if len(exps) > 0 && exps[0].IsCurrent {
-		p.Work.CurrentTitle, p.Work.CurrentEmployer = exps[0].Title, exps[0].Company
-	}
-	return ParsedCV{
-		Profile:     p,
-		Experiences: exps,
-		Educations:  edus,
-	}
-}
-
-// ExtractStations extracts structured work experiences and educations from CV text.
-func ExtractStations(text string) ([]profile.WorkExperience, []profile.EducationStation) {
-	lines := strings.Split(text, "\n")
-	parts := split(lines)
-	exps := extractWorkExperiences(parts["experience"])
-	edus := extractEducations(parts["education"])
-	return exps, edus
-}
-
-var (
-	remoteRx = regexp.MustCompile(`(?i)\b(?:remote|vollständig\s+remote|home\s*office)\b`)
-	hybridRx = regexp.MustCompile(`(?i)\b(?:hybrid|teilweise\s+remote)\b`)
-	onsiteRx = regexp.MustCompile(`(?i)\b(?:onsite|on-site|vor\s+ort|präsenz)\b`)
-	gradeRx  = regexp.MustCompile(`(?i)\b(?:grade|gpa|note|bewertung|schnitt|abschlussschnitt)[:\s]+([0-9.,]+(?:\s*/\s*[0-9.,]+)?|\bmit\s+auszeichnung\b|\bsumma\s+cum\s+laude\b)`)
-)
-
-func extractWorkplaceType(s string) (string, string) {
-	wp := ""
-	switch {
-	case remoteRx.MatchString(s):
-		wp = profile.WorkplaceRemote
-	case hybridRx.MatchString(s):
-		wp = profile.WorkplaceHybrid
-	case onsiteRx.MatchString(s):
-		wp = profile.WorkplaceOnsite
-	}
-	s = regexp.MustCompile(`(?i)\s*[\(\[]\s*(?:remote|hybrid|onsite|on-site|vor\s+ort|präsenz)\s*[\)\]]`).ReplaceAllString(s, "")
-	return strings.TrimSpace(s), wp
-}
-
-var companySuffixes = map[string]bool{
-	"gmbh": true, "ag": true, "se": true, "kgaa": true, "kg": true, "ug": true, "ohg": true, "mbh": true,
-	"inc": true, "ltd": true, "llc": true, "corp": true, "gbr": true, "partg": true, "ev": true,
-	"stiftung": true, "university": true, "universität": true, "hochschule": true,
-}
-
-func looksLikeCompany(s string) bool {
-	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		if companySuffixes[w] {
-			return true
-		}
-	}
-	return false
-}
-
-func chooseRoleAndCompany(a, b string) (title, company string) {
-	if (looksLikeCompany(a) && !looksLikeCompany(b)) || (!vocab.IsKnownRole(a) && vocab.IsKnownRole(b)) {
-		return cut(b, 200), cut(a, 200)
-	}
-	return cut(a, 200), cut(b, 200)
-}
-
-var colGapRx = regexp.MustCompile(`(?:\t| {2,})`)
-
-func parseTitleCompanyLocation(raw string) (title, company, location string) {
-	locCol := ""
-	if locs := colGapRx.FindAllStringIndex(strings.TrimSpace(raw), -1); len(locs) > 0 {
-		trimmed := strings.TrimSpace(raw)
-		last := locs[len(locs)-1]
-		left := strings.TrimSpace(trimmed[:last[0]])
-		right := strings.Join(strings.Fields(trimmed[last[1]:]), " ")
-		if right != "" && utf8.RuneCountInString(right) <= 60 && !strings.ContainsAny(right, "·|") &&
-			!strings.Contains(right, " at ") && !strings.Contains(right, " bei ") &&
-			!vocab.IsKnownRole(right) && !looksLikeCompany(right) &&
-			(strings.ContainsAny(left, "·|,-:"+enDash) || strings.Contains(left, " at ") || strings.Contains(left, " bei ")) {
-			locCol = cut(right, 200)
-			raw = left
-		}
-	}
-
-	s := strings.Join(strings.Fields(raw), " ")
-	for _, sep := range []string{" at ", " bei ", " @ "} {
-		if t, c, ok := strings.Cut(s, sep); ok {
-			title = cut(t, 200)
-			if locCol != "" {
-				return title, cut(c, 200), locCol
-			}
-			for _, locSep := range []string{" · ", " | ", ", ", " - ", " " + enDash + " "} {
-				if comp, loc, ok := strings.Cut(c, locSep); ok {
-					return title, cut(comp, 200), cut(loc, 200)
-				}
-			}
-			return title, cut(c, 200), ""
-		}
-	}
-	for _, sep := range []string{" · ", " | ", " " + enDash + " ", " - ", ", "} {
-		parts := strings.Split(s, sep)
-		if len(parts) >= 2 {
-			title, company = chooseRoleAndCompany(parts[0], parts[1])
-			if locCol != "" {
-				return title, company, locCol
-			}
-			if len(parts) >= 3 {
-				return title, company, cut(strings.Join(parts[2:], ", "), 200)
-			}
-			return title, company, ""
-		}
-	}
-	return cut(s, 200), "", locCol
-}
-
-var knownDegrees = []string{
-	"bachelor of science", "master of science", "bachelor of arts", "master of arts",
-	"bachelor of engineering", "master of engineering",
-	"b.sc.", "b.sc", "m.sc.", "m.sc", "b.a.", "b.a", "m.a.", "m.a",
-	"b.eng.", "b.eng", "m.eng.", "m.eng",
-	"bachelor", "master", "ph.d.", "ph.d", "phd", "doctorate", "dr.", "promotion", "diplom", "dipl.-ing.",
-	"abitur", "fachabitur", "matura", "high school diploma",
-	"berufsausbildung", "ausbildung", "apprenticeship",
-}
-
-func parseDegreeAndField(raw string) (degree, field string) {
-	raw = strings.TrimSpace(raw)
-	low := strings.ToLower(raw)
-	for _, kd := range knownDegrees {
-		if strings.HasPrefix(low, kd) {
-			degLen := len(kd)
-			degree = strings.TrimSpace(raw[:degLen])
-			rest := strings.TrimSpace(raw[degLen:])
-			rest = strings.TrimPrefix(rest, "in ")
-			rest = strings.TrimPrefix(rest, "In ")
-			rest = strings.Trim(rest, " -:,|()")
-			field = cut(rest, 200)
-			return cut(degree, 100), field
-		}
-	}
-	if d, f, ok := strings.Cut(raw, " in "); ok {
-		return cut(d, 100), cut(f, 200)
-	}
-	return cut(raw, 100), ""
-}
-
-func extractGrade(s string) string {
-	if m := gradeRx.FindStringSubmatch(s); len(m) > 1 {
-		return strings.TrimSpace(m[1])
-	}
-	return ""
-}
-
-func findDateRange(s string) []int {
-	for _, m := range rangeRx.FindAllStringSubmatchIndex(s, -1) {
-		if m[0] > 0 {
-			prev, _ := utf8.DecodeLastRuneInString(s[:m[0]])
-			if unicode.IsDigit(prev) {
-				continue
-			}
-		}
-		if m[1] < len(s) {
-			next, _ := utf8.DecodeRuneInString(s[m[1]:])
-			if unicode.IsDigit(next) || unicode.IsLetter(next) {
-				continue
-			}
-		}
-		return m
-	}
-	return nil
-}
-
-func appendBullet(we *profile.WorkExperience, bullet string, forceJoin bool) {
-	if bullet == "" {
-		return
-	}
-	if n := len(we.DescriptionBullets); n > 0 {
-		prev := we.DescriptionBullets[n-1]
-		last, _ := utf8.DecodeLastRuneInString(prev)
-		first, _ := utf8.DecodeRuneInString(bullet)
-		endsSentence := strings.ContainsRune(".!?;:", last)
-		if !endsSentence && unicode.IsLower(first) && (forceJoin || len(prev) < 600) {
-			if strings.HasSuffix(prev, "-") && !strings.HasSuffix(prev, " -") {
-				we.DescriptionBullets[n-1] = strings.TrimSuffix(prev, "-") + bullet
-			} else {
-				we.DescriptionBullets[n-1] = prev + " " + bullet
-			}
-			return
-		}
-		if forceJoin {
-			we.DescriptionBullets[n-1] = prev + " " + bullet
-			return
-		}
-	}
-	if len(we.DescriptionBullets) < 20 {
-		we.DescriptionBullets = append(we.DescriptionBullets, bullet)
-	}
-}
-
-func extractWorkExperiences(lines []string) []profile.WorkExperience {
-	var out []profile.WorkExperience
-	skipCompanyLine, usedLine := -1, -1
-	for i, l := range lines {
-		if len(out) > 0 && bulletRx.MatchString(l) {
-			bullet := strings.TrimSpace(bulletRx.ReplaceAllString(l, ""))
-			appendBullet(&out[len(out)-1], bullet, false)
-			continue
-		}
-		m := findDateRange(l)
-		if m == nil {
-			if i == skipCompanyLine {
-				continue
-			}
-			if n := len(out); n > 0 && len(out[n-1].DescriptionBullets) > 0 &&
-				(i+1 >= len(lines) || findDateRange(lines[i+1]) == nil) {
-				if cont := strings.TrimSpace(l); cont != "" {
-					appendBullet(&out[n-1], cont, true)
-				}
-			}
-			continue
-		}
-		we := profile.WorkExperience{
-			StartDate: profile.MonthDate(l[m[2]:m[3]]),
-			EndDate:   profile.MonthDate(l[m[4]:m[5]]),
-			SortOrder: len(out),
-		}
-		if isOngoing(we.EndDate) {
-			we.IsCurrent = true
-			we.EndDate = ""
-		}
-		left := strings.TrimRight(l[:m[0]], " |,-:"+enDash+emDash)
-		right := strings.Trim(l[m[1]:], " |,-:"+enDash+emDash)
-		rest := left
-		if rest != "" && right != "" {
-			rest += "  " + right
-		} else if rest == "" {
-			rest = right
-		}
-		if rest == "" && i > 0 {
-			rest = lines[i-1]
-		}
-		rest, we.WorkplaceType = extractWorkplaceType(rest)
-		we.Title, we.Company, we.Location = parseTitleCompanyLocation(rest)
-		if we.Company == "" {
-			if j := pairLine(lines, i, usedLine); j >= 0 {
-				name, loc := columns(lines[j])
-				we.Title, we.Company = chooseRoleAndCompany(we.Title, name)
-				if we.Location == "" {
-					we.Location = loc
-				}
-				usedLine = j
-				if j > i {
-					skipCompanyLine = j
-				}
-			}
-		}
-		out = append(out, we)
-		if len(out) >= profile.MaxStations {
-			break
-		}
-	}
-	return out
-}
-
-func extractEducations(lines []string) []profile.EducationStation {
-	var out []profile.EducationStation
-	usedLine := -1
-	for i, l := range lines {
-		m := findDateRange(l)
-		if m == nil {
-			continue
-		}
-		ed := profile.EducationStation{
-			StartDate: profile.MonthDate(l[m[2]:m[3]]),
-			EndDate:   profile.MonthDate(l[m[4]:m[5]]),
-			SortOrder: len(out),
-		}
-		if isOngoing(ed.EndDate) {
-			ed.IsCurrent = true
-			ed.EndDate = ""
-		}
-		rest := strings.Trim(l[:m[0]]+" "+l[m[1]:], " |,-:"+enDash+emDash)
-		if rest == "" && i > 0 {
-			rest = lines[i-1]
-		}
-		rawDegree, inst := titleCompany(rest)
-		if left, _ := columns(rest); inst == "" && left != rest {
-			rawDegree = left // "M.Sc. Computer Science  Musterstadt" keeps only the degree
-		}
-		if inst == "" {
-			if j := institutionLine(lines, i, usedLine); j >= 0 {
-				inst, _ = columns(lines[j])
-				usedLine = j
-			}
-		}
-		ed.Institution = inst
-		ed.Degree, ed.FieldOfStudy = parseDegreeAndField(rawDegree)
-		ed.Grade = extractGrade(rest)
-		if ed.Grade == "" && i+1 < len(lines) && findDateRange(lines[i+1]) == nil {
-			ed.Grade = extractGrade(lines[i+1])
-		}
-		out = append(out, ed)
-		if len(out) >= profile.MaxStations {
-			break
-		}
-	}
-	return out
-}
-
-// columns splits a line of a two-column layout ("Musterfirma GmbH  Hamburg, Germany") into its left text and its
-// right column; a line without a column gap is all left.
-func columns(l string) (left, right string) {
-	l = strings.TrimSpace(l)
-	locs := colGapRx.FindAllStringIndex(l, -1)
-	if len(locs) == 0 {
-		return cut(l, 200), ""
-	}
-	last := locs[len(locs)-1]
-	return cut(strings.TrimSpace(l[:last[0]]), 200), cut(strings.Join(strings.Fields(l[last[1]:]), " "), 200)
-}
-
-// plainLine reports whether line j can hold a station's company or institution: no date range, no bullet, not
-// taken by another station.
-func plainLine(lines []string, j, used int) bool {
-	return j >= 0 && j < len(lines) && j != used && findDateRange(lines[j]) == nil && !bulletRx.MatchString(lines[j]) &&
-		strings.TrimSpace(lines[j]) != ""
-}
-
-// pairLine finds the line that completes the dated line i: below it (title above, company below), else above it
-// (company above, title below). A line above only counts when the line before it is not a plain text line, so a
-// wrapped bullet is never taken for a company.
-func pairLine(lines []string, i, used int) int {
-	if plainLine(lines, i+1, used) {
-		return i + 1
-	}
-	if plainLine(lines, i-1, used) && (i-2 < 0 || !plainLine(lines, i-2, used) || bulletRx.MatchString(lines[i-2])) {
-		return i - 1
-	}
-	return -1
-}
-
-var institutionRx = regexp.MustCompile(`(?i)universit|hochschule|college|school|schule|institut|academy|akademie|polytechnic|\btu\b|\bfh\b`)
-
-// institutionLine finds the institution next to the dated degree line i: the line that names an institution, else
-// the line above when it has a column gap (Jake's template), else the line below.
-func institutionLine(lines []string, i, used int) int {
-	for _, j := range []int{i - 1, i + 1} {
-		if plainLine(lines, j, used) && institutionRx.MatchString(lines[j]) {
-			return j
-		}
-	}
-	if plainLine(lines, i-1, used) && colGapRx.MatchString(strings.TrimSpace(lines[i-1])) {
-		return i - 1
-	}
-	if plainLine(lines, i+1, used) {
-		return i + 1
-	}
-	return -1
 }
 
 // Merge fills empty fields of cur with found; lists only when cur has none. Nothing the user entered is replaced.
@@ -692,7 +608,8 @@ func Merge(cur, found profile.Profile) profile.Profile {
 	}{
 		{&pe.FirstName, fp.FirstName}, {&pe.LastName, fp.LastName}, {&pe.Email, fp.Email}, {&pe.Phone, fp.Phone},
 		{&pe.PostalCode, fp.PostalCode}, {&pe.City, fp.City}, {&pe.LinkedIn, fp.LinkedIn}, {&pe.GitHub, fp.GitHub},
-		{&pe.Website, fp.Website}, {&cur.Work.CurrentTitle, found.Work.CurrentTitle},
+		{&pe.Website, fp.Website}, {&pe.Street, fp.Street}, {&pe.Country, fp.Country}, {&pe.BirthDate, fp.BirthDate},
+		{&pe.Nationality, fp.Nationality}, {&cur.Work.CurrentTitle, found.Work.CurrentTitle},
 		{&cur.Work.CurrentEmployer, found.Work.CurrentEmployer}, {&cur.Work.YearsTotal, found.Work.YearsTotal},
 		{&cur.Summary, found.Summary},
 	} {

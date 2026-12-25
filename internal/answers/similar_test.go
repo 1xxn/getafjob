@@ -119,7 +119,7 @@ func TestSameLeavesJobQuestionsToTheFacts(t *testing.T) {
 	solvers := []Solver{Same{}, Derived{}}
 	for _, c := range []struct{ job, want, basis string }{
 		{"Austin, TX, United States", "Yes", "fact:work.work_countries;job:location"},
-		{"Remote", "No", "saved:Do you require visa sponsorship?"}, // no fact settles it: what the user said counts
+		{"Moonbase", "No", "saved:Do you require visa sponsorship?"}, // no fact settles it: what the user said counts
 	} {
 		k.Job.Location = c.job
 		got, _ := Solve(context.Background(), solvers, k, []Question{q})

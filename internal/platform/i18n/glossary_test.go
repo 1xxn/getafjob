@@ -12,7 +12,7 @@ var retired = map[Locale][]string{
 	EN: {"inbox", "run", "runs", "queue", "queued", "parked", "runner", "runners", "crawl", "crawled", "crawling",
 		"token", "tokens", "approve", "approval", "approvals", "approved", "match", "matches", "score", "pipeline",
 		"tracker", "autonomous", "getafjob", "blocklist", "vapid"},
-	DE: {"stelle", "stellen", "treffer", "match", "matches", "score", "punktzahl", "bewertung", "eingang",
+	DE: {"treffer", "match", "matches", "score", "punktzahl", "bewertung", "eingang",
 		"rückfrage", "rückfragen", "freigabe", "freigaben", "freigeben", "freigegeben", "lauf", "läufe", "laufs",
 		"warteschlange", "geparkt", "parken", "runner", "crawlen", "gecrawlt", "synchronisiert", "token", "tracker",
 		"pipeline", "antwortbank", "autonom", "getafjob", "blockliste", "sperrliste", "übersprungen", "vapid"},
@@ -20,8 +20,8 @@ var retired = map[Locale][]string{
 
 // Operator and developer pages keep their technical words; public pages and mails may name the product.
 var (
-	glossaryExempt = []string{"admin.", "maintenance.", "styleguide."}
-	nameAllowed    = []string{"privacy.", "mail.", "login.", "invite.", "notify.", "public.", "signup.", "legal."}
+	glossaryExempt = []string{"admin.", "maintenance.", "legal."} // legal texts keep the words of the law
+	nameAllowed    = []string{"privacy.", "mail.", "login.", "invite.", "notify.", "public.", "signup.", "billing."}
 	letters        = regexp.MustCompile(`\p{L}+`)
 )
 
@@ -71,7 +71,7 @@ func TestRetiredWords(t *testing.T) {
 		msg  string
 		want []string
 	}{
-		{"jobs.lead", DE, "Neue Stellen für dich", []string{"stellen"}},
+		{"jobs.lead", DE, "Neue Treffer für dich", []string{"treffer"}},
 		{"jobs.lead", DE, "Die Bewerbung läuft", nil},
 		{"apps.next", EN, "The run is parked", []string{"run", "parked"}},
 		{"apps.next", EN, "Running checks", nil},

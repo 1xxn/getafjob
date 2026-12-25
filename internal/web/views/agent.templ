@@ -1,0 +1,583 @@
+package views
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// Link is a text that leads somewhere.
+type Link struct{ Text, Href string }
+
+// AgentData fills the first page: what happened, what needs the user, what is being done and what comes next.
+type AgentData struct {
+	Name      string
+	Headline  string
+	News      *Link // the most important news, behind the headline
+	Calm      string
+	Card      *AgentCard   // the one thing that needs the user; nil: nothing does
+	More      int          // other things that wait
+	Now       *Work        // the application being worked on
+	Others    int          // others being worked on beside it
+	Idle      string       // why nothing is being worked on, and when it goes on
+	First     *FirstSearch // the first search, while it runs
+	Next      []PlanRow
+	NextTitle string
+	Fits      int // jobs that fit
+	Ready     int // of these, how many the agent can send without asking
+	Log       []LogRow
+	LogTitle  string
+	LogNote   string // nothing yet: when I look again
+	Out       []OutRow
+	OutAll    int // jobs left out because their form says they are not for the user
+	Search    string
+	Tell      *TellData // nil: wishes cannot be said in a sentence
+	Told      []Told
+}
+
+// AgentCard is the one thing that needs the user.
+type AgentCard struct {
+	Kind string // question, code, round, invite, review, unclear, setup, start, plan, widen, push or passkey
+	App  AppRef
+	N    int // how many of the kind wait
+	Min  int // minutes they take
+	Text string
+	Q    OpenQuestion
+	Mail MailAsk
+}
+
+// Work is an application being worked on, with its steps.
+type Work struct {
+	AppRef
+	Place string
+	Steps []WorkStep
+	Form  []SentField // what stands in the form already, the last few
+}
+
+// WorkStep is a step of an application: done, now or still to come.
+type WorkStep struct {
+	Text      string
+	Done, Now bool
+}
+
+// FirstSearch is how far the first search is.
+type FirstSearch struct{ Read, Sources int }
+
+// OutRow is a job the agent leaves out, with the reason.
+type OutRow struct{ Title, Company, Text, Href string }
+
+// PlanRow is an application that comes next.
+type PlanRow struct {
+	JobID          int64
+	Title, Company string
+	Why, When      string
+	Left           bool   // the user said no
+	AppID          string // of a planned application, "" for a job
+}
+
+// LogRow is one thing that happened.
+type LogRow struct {
+	At   time.Time
+	Text string
+	Href string
+	Good bool
+	Day  bool // shows the date, not the time of day
+}
+
+// Told is a wish the user said in a sentence, with what came of it.
+type Told struct {
+	ID, Text string
+	Done     []string // what changed
+	Already  []string // understood, but it was so before
+	Unknown  []string // the parts nobody understood, as written
+	Undone   bool
+}
+
+// TellData is the input for wishes: what was typed and what was just understood.
+type TellData struct {
+	Text  string
+	Reply *Told
+}
+
+templ AgentPage(d AgentData) {
+	@Layout(Page{Title: T(ctx, "nav.agent"), UserName: d.Name}) {
+		@AgentBody(d)
+		if d.Tell != nil {
+			@Tell(*d.Tell)
+		}
+	}
+}
+
+// AgentBody follows live changes. It waits with that while the user types or has something open (data-live).
+templ AgentBody(d AgentData) {
+	<div id="agent" data-live { HX(ctx, "hx-get", "/", "hx-trigger", "getafjob:app from:body delay:700ms, getafjob:jobs from:body delay:900ms, every 60s", "hx-swap", "outerMorph transition:false")... }>
+		<header class="say">
+			<h1>
+				{ d.Headline }
+				if d.News != nil {
+					<a href={ templ.URL(d.News.Href) }>{ d.News.Text }</a>
+				}
+			</h1>
+			if d.Calm != "" {
+				<p>{ d.Calm }</p>
+			}
+		</header>
+		<div class="cols">
+			<div>
+				if d.Card != nil {
+					@agentCard(*d.Card, d.More)
+				}
+				@agentNow(d)
+				if len(d.Next) > 0 {
+					<section class="card" aria-labelledby="next-title">
+						<h2 id="next-title">{ d.NextTitle }</h2>
+						<ul class="plan">
+							for _, p := range d.Next {
+								@PlanItem(p)
+							}
+						</ul>
+						if d.Fits > 0 {
+							<p class="card-foot">
+								<a href="/jobs">{ T(ctx, "agent.all_jobs", "n", Amount(ctx, itoa(d.Fits))) }</a>
+								if d.Ready > 0 {
+									<span>{ T(ctx, "agent.ready", "n", Amount(ctx, itoa(d.Ready)), "count", d.Ready) }</span>
+								}
+							</p>
+						}
+					</section>
+				}
+			</div>
+			<div>
+				<section class="card" aria-labelledby="log-title">
+					<h2 id="log-title">{ d.LogTitle }</h2>
+					if len(d.Log) > 0 {
+						<ul class="log">
+							for _, l := range d.Log {
+								@logRow(l)
+							}
+						</ul>
+					}
+					if d.LogNote != "" {
+						<p class="card-note">{ d.LogNote }</p>
+					}
+					if len(d.Out) > 0 {
+						<details class="told" data-left-out>
+							<summary>{ T(ctx, "agent.out", "n", d.OutAll) }</summary>
+							<ul>
+								for _, o := range d.Out {
+									<li>
+										<span>
+											<a href={ templ.URL(o.Href) }>{ o.Title }</a>
+											<small>{ joinDot(o.Company, o.Text) }</small>
+										</span>
+									</li>
+								}
+							</ul>
+						</details>
+					}
+				</section>
+				<section class="card" aria-labelledby="search-title">
+					<h2 id="search-title">{ T(ctx, "agent.search") }</h2>
+					<p class="card-note">{ d.Search }</p>
+					if len(d.Told) > 0 {
+						<details class="told">
+							<summary>{ T(ctx, "agent.told") }</summary>
+							<ul>
+								for _, t := range d.Told {
+									@toldRow(t)
+								}
+							</ul>
+						</details>
+					}
+					<p class="card-foot"><a href="/me">{ T(ctx, "agent.search_change") }</a></p>
+				</section>
+			</div>
+		</div>
+	</div>
+}
+
+func (p PlanRow) url() string {
+	if p.AppID != "" && !p.Left {
+		return "/applications/" + p.AppID
+	}
+	return "/jobs/" + i64(p.JobID)
+}
+
+// PlanItem is one job that comes next; "do not apply" and its undo swap only this row.
+templ PlanItem(p PlanRow) {
+	<li class={ templ.KV("plan-left", p.Left) } data-job={ i64(p.JobID) }>
+		<div>
+			<a href={ templ.URL(p.url()) }>{ p.Title }</a>
+			<span>{ p.Company }</span>
+			if p.Left {
+				<span>{ T(ctx, "agent.left_out") }</span>
+			} else {
+				if p.Why != "" {
+					<span>{ p.Why }</span>
+				}
+				if p.When != "" {
+					<span class="plan-when">{ p.When }</span>
+				}
+			}
+		</div>
+		<form
+			method="post"
+			action={ templ.URL("/jobs/" + i64(p.JobID) + "/leave") }
+			{ HX(ctx, "hx-post", "/jobs/"+i64(p.JobID)+"/leave", "hx-target", "closest li", "hx-swap", "outerHTML transition:false")... }
+		>
+			if p.Left {
+				<button type="submit" name="undo" value="1" class="ui-btn ui-btn-link">{ T(ctx, "agent.do_apply") }<span class="ui-sr">: { p.Title }</span></button>
+			} else {
+				<button type="submit" class="ui-btn ui-btn-link">{ T(ctx, "agent.do_not_apply") }<span class="ui-sr">: { p.Title }</span></button>
+			}
+		</form>
+	</li>
+}
+
+templ logRow(l LogRow) {
+	<li class={ templ.KV("log-good", l.Good) }>
+		<time datetime={ l.At.UTC().Format(time.RFC3339) }>
+			if l.Day {
+				{ dayLabel(ctx, l.At) }
+			} else {
+				{ l.At.In(Zone(ctx)).Format("15:04") }
+			}
+		</time>
+		if l.Href != "" {
+			<a href={ templ.URL(l.Href) }>{ l.Text }</a>
+		} else {
+			<span>{ l.Text }</span>
+		}
+	</li>
+}
+
+templ toldRow(t Told) {
+	<li>
+		<span>
+			{ t.Text }
+			if len(t.Done) > 0 {
+				<small>{ strings.Join(t.Done, ", ") }</small>
+			}
+		</span>
+		if t.Undone {
+			<small>{ T(ctx, "agent.told_undone") }</small>
+		} else if len(t.Done) > 0 {
+			<form method="post" action={ templ.URL("/tell/" + t.ID + "/undo") }>
+				<button type="submit" class="ui-btn ui-btn-link">{ T(ctx, "word.undo") }<span class="ui-sr">: { t.Text }</span></button>
+			</form>
+		}
+	</li>
+}
+
+// agentNow is what the agent works on, or why it does not.
+templ agentNow(d AgentData) {
+	<section class="card" aria-labelledby="now-title" data-now>
+		<h2 id="now-title">{ T(ctx, "agent.now") }</h2>
+		if w := d.Now; w != nil {
+			<div class="work">
+				<div>
+					<h3><a href={ templ.URL("/applications/" + w.ID) }>{ or(w.Title, T(ctx, "apps.untitled")) }</a></h3>
+					<p class="card-note">{ joinDot(w.Company, w.Place) }</p>
+					<ol class="steps">
+						for _, s := range w.Steps {
+							<li class={ templ.KV("step-done", s.Done), templ.KV("step-now", s.Now) }>
+								<span>{ s.Text }</span>
+								if s.Done {
+									<span class="ui-sr">{ T(ctx, "agent.step_done") }</span>
+								}
+							</li>
+						}
+					</ol>
+					if d.Others > 0 {
+						<p class="card-note">{ T(ctx, "agent.others", "n", d.Others) }</p>
+					}
+				</div>
+				@formPicture(*w)
+			</div>
+		} else {
+			if f := d.First; f != nil && f.Sources > 0 {
+				@ui.ProgressBar(ui.ProgressProps{ID: "first-search", Label: T(ctx, "agent.first"), Value: f.Read, Max: f.Sources, ValueText: T(ctx, "agent.first_sites", "n", Amount(ctx, itoa(f.Read)), "total", Amount(ctx, itoa(f.Sources)))})
+			}
+			<p class="card-note">{ d.Idle }</p>
+		}
+	</section>
+}
+
+// formPicture is a small picture of the form as it fills up; the live picture of the browser covers it once it comes.
+templ formPicture(w Work) {
+	<a class="shot" href={ templ.URL("/applications/" + w.ID) } aria-label={ T(ctx, "agent.watch") } data-live-view data-app={ w.ID } data-mini>
+		<span class="shot-bar" aria-hidden="true">{ w.Company }</span>
+		<span class="shot-form" aria-hidden="true">
+			for _, f := range w.Form {
+				<span>
+					{ questionText(f.Label) }
+					<b>{ f.Shown(ctx) }</b>
+				</span>
+			}
+			for range max(0, 4-len(w.Form)) {
+				<span class="shot-empty"><b></b></span>
+			}
+		</span>
+		<canvas data-screen width="1280" height="800" aria-hidden="true" hidden></canvas>
+	</a>
+}
+
+// agentCard asks the one thing that matters most.
+templ agentCard(c AgentCard, more int) {
+	<section class={ "card", "ask", "ask-" + c.Kind } aria-labelledby="ask-title" data-card={ c.Kind }>
+		switch c.Kind {
+			case "question":
+				@askQuestion(c.Q)
+			case "code":
+				@askHead(T(ctx, "ask.code.who"), T(ctx, "ask.code.title", "company", c.App.Company))
+				<p>{ T(ctx, "ask.code.text") }</p>
+				@codeForm(c.App.ID, "/")
+			case "round":
+				@askHead(T(ctx, "ask.round.who"), T(ctx, "ask.round.title", "n", c.N, "min", c.Min))
+				<p>{ T(ctx, "ask.round.text") }</p>
+				@askGo(T(ctx, "ask.round.go"), "/round")
+			case "invite":
+				@askHead(T(ctx, "ask.invite.who"), T(ctx, "ask.invite.title", "company", c.App.Company))
+				if c.Text != "" {
+					<p class="ask-quote">{ c.Text }</p>
+				}
+				@askGo(T(ctx, "ask.invite.go"), "/applications/"+c.App.ID)
+			case "mail":
+				@askHead(T(ctx, "ask.mail.who"), mailTitle(ctx, c.Mail))
+				@MailQuestion(c.Mail, "/")
+			case "silent":
+				@askHead(T(ctx, "ask.silent.who"), T(ctx, "ask.silent.title", "company", c.App.Company))
+				<p>{ T(ctx, "ask.silent.text") }</p>
+				<form method="post" action="/later" class="actions">
+					<input type="hidden" name="key" value={ "silent-" + c.App.ID[:8] }/>
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.silent.go"), Href: "/applications/" + c.App.ID, Variant: "primary", Size: "sm"})
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.later"), Type: "submit", Variant: "link"})
+				</form>
+			case "account":
+				@askHead(T(ctx, "ask.account.who"), T(ctx, "ask.account.title", "n", c.N, "company", c.App.Company))
+				<p>{ T(ctx, "ask.account.text") }</p>
+				<div class="actions">
+					@allowAccounts("/")
+					<form method="post" action="/later">
+						<input type="hidden" name="key" value="accounts"/>
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.later"), Type: "submit", Variant: "link"})
+					</form>
+				</div>
+			case "review":
+				@askHead(T(ctx, "ask.review.who"), reviewTitle(ctx, c))
+				<p>{ T(ctx, "ask.review.text") }</p>
+				@askGo(T(ctx, "ask.review.go"), "/applications/"+c.App.ID)
+			case "unclear":
+				@askHead(T(ctx, "ask.unclear.who"), T(ctx, "ask.unclear.title", "company", c.App.Company))
+				<p>{ T(ctx, "ask.unclear.text") }</p>
+				@unclearButtons(c.App.ID, "/")
+			case "setup":
+				@askHead(T(ctx, "ask.setup.who"), T(ctx, "ask.setup.title"))
+				<p>{ T(ctx, "ask.setup.text") }</p>
+				@askGo(T(ctx, "ask.setup.go"), "/setup")
+			case "start":
+				@askHead(T(ctx, "ask.start.who"), T(ctx, "ask.start.title"))
+				<p>{ T(ctx, "ask.start.text") }</p>
+				@askGo(T(ctx, "ask.start.go"), "/setup/apply")
+			case "plan":
+				@askHead(T(ctx, "ask.plan.who"), T(ctx, "ask.plan.title"))
+				<p>{ c.Text }</p>
+				if BillingOn(ctx) {
+					<div class="actions">
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.plan.go"), Href: "/plans", Variant: "primary", Attrs: HX(ctx, "hx-boost", "false")})
+					</div>
+				}
+			case "widen":
+				@askHead(T(ctx, "ask.widen.who"), T(ctx, "ask.widen.title"))
+				<p>{ c.Text }</p>
+				<form method="post" action="/later" class="actions">
+					<input type="hidden" name="key" value="widen"/>
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.widen.titles"), Href: "/me?edit=look", Variant: "primary", Size: "sm"})
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.widen.places"), Href: "/me?edit=place", Size: "sm"})
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.later"), Type: "submit", Variant: "link"})
+				</form>
+			case "push":
+				@askHead(T(ctx, "ask.push.who"), T(ctx, "ask.push.title"))
+				<p>{ T(ctx, "ask.push.text") }</p>
+				<div class="actions">
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.push.go"), Variant: "primary", Size: "sm", Attrs: templ.Attributes{"data-push": "", "data-done": T(ctx, "settings.push_on")}})
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.later"), Variant: "link", Attrs: templ.Attributes{"data-push-later": ""}})
+				</div>
+			case "passkey":
+				@askHead(T(ctx, "ask.passkey.who"), T(ctx, "ask.passkey.title"))
+				<p>{ T(ctx, "ask.passkey.text") }</p>
+				<form method="post" action="/later" class="actions">
+					<input type="hidden" name="key" value="passkey"/>
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.passkey.go"), Href: "/settings#sign-in", Variant: "primary", Size: "sm"})
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.later"), Type: "submit", Variant: "link"})
+				</form>
+		}
+		if more > 0 {
+			<p class="card-foot"><a href="/applications">{ T(ctx, "ask.more", "n", more) }</a></p>
+		}
+	</section>
+}
+
+// allowAccounts is the yes to accounts at employers.
+templ allowAccounts(back string) {
+	<form method="post" action="/settings/accounts/allow">
+		<input type="hidden" name="back" value={ back }/>
+		@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.account.yes"), Type: "submit", Variant: "primary"})
+	</form>
+}
+
+func reviewTitle(ctx context.Context, c AgentCard) string {
+	if c.N > 1 {
+		return T(ctx, "ask.review.title_n", "n", c.N)
+	}
+	return T(ctx, "ask.review.title", "company", c.App.Company)
+}
+
+templ askHead(who, title string) {
+	<p class="ask-who">{ who }</p>
+	<h2 id="ask-title">{ title }</h2>
+}
+
+templ askGo(label, href string) {
+	<div class="actions">
+		@ui.Button(ui.ButtonProps{Label: label, Href: href, Variant: "primary"})
+	</div>
+}
+
+// askQuestion asks once for every employer. A suggestion is taken with one tap; without one the field is open.
+templ askQuestion(q OpenQuestion) {
+	@askHead(askWho(ctx, q), questionText(q.Label))
+	if q.Draft != "" {
+		<form method="post" action="/answers">
+			<input type="hidden" name="back" value="/"/>
+			@questionHidden(0, q)
+			<input type="hidden" name="answer-0" value={ q.Draft }/>
+			<p class="ask-suggestion">
+				<small>{ suggestedBy(ctx, q) }</small>
+				{ q.shown(ctx) }
+			</p>
+			<div class="actions">
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.right"), Type: "submit", Variant: "primary", Size: "sm", Attrs: templ.Attributes{"data-ask-yes": ""}})
+				<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-link" formaction="/later" name="key" value={ q.Key }>{ T(ctx, "ask.later") }</button>
+			</div>
+		</form>
+		<details class="ask-change">
+			<summary>{ T(ctx, "ask.change") }</summary>
+			@askFields(q)
+		</details>
+	} else {
+		@askFields(q)
+	}
+	<p class="card-foot">{ T(ctx, "ask.question.note", "n", q.Waits()) }</p>
+}
+
+templ askFields(q OpenQuestion) {
+	<form method="post" action="/answers" data-answer-form>
+		<input type="hidden" name="back" value="/"/>
+		@questionControl(0, q, true)
+		<div class="actions">
+			if q.Input != "file" {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.save"), Type: "submit", Variant: "primary", Size: "sm"})
+			}
+			if q.Draft == "" {
+				<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-link" formaction="/later" formnovalidate name="key" value={ q.Key }>{ T(ctx, "ask.later") }</button>
+			}
+		</div>
+	</form>
+}
+
+// shown is a suggestion as the user reads it.
+func (q OpenQuestion) shown(ctx context.Context) string {
+	switch q.Draft {
+	case "Yes":
+		return T(ctx, "word.yes")
+	case "No":
+		return T(ctx, "word.no")
+	}
+	return q.Draft
+}
+
+func askWho(ctx context.Context, q OpenQuestion) string {
+	if q.Everywhere || len(q.Apps) == 0 {
+		return T(ctx, "ask.question.who")
+	}
+	return T(ctx, "ask.question.who_one", "company", q.Apps[0].Company)
+}
+
+// Tell takes a sentence about what should be different and says what was understood, with an undo.
+templ Tell(d TellData) {
+	<div id="tell" class="tell">
+		<div role="status">
+			if r := d.Reply; r != nil {
+				<div class="tell-out">
+					if r.Undone {
+						<p>{ T(ctx, "tell.undone") }</p>
+					} else if len(r.Done)+len(r.Already) == 0 {
+						<p>{ T(ctx, "tell.unclear") }</p>
+						<ul>
+							for _, k := range []string{"1", "2", "3"} {
+								<li>{ T(ctx, "tell.example."+k) }</li>
+							}
+						</ul>
+					} else {
+						<p>{ toldWords(ctx, *r) }</p>
+						if len(r.Done) > 0 {
+							<form method="post" action={ templ.URL("/tell/" + r.ID + "/undo") } { HX(ctx, "hx-post", "/tell/"+r.ID+"/undo", "hx-target", "#tell", "hx-swap", "outerHTML transition:false")... }>
+								<button type="submit" class="ui-btn ui-btn-link">{ T(ctx, "word.undo") }</button>
+							</form>
+						}
+					}
+				</div>
+			}
+		</div>
+		<form method="post" action="/tell" class="tell-form" { HX(ctx, "hx-post", "/tell", "hx-target", "#tell", "hx-swap", "outerHTML transition:false")... }>
+			<label class="ui-sr" for="tell-text">{ T(ctx, "tell.label") }</label>
+			<input id="tell-text" name="text" type="text" required maxlength="500" autocomplete="off" value={ d.Text } placeholder={ T(ctx, "tell.placeholder") }/>
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "tell.send"), Type: "submit", Variant: "primary", Size: "sm"})
+		</form>
+	</div>
+}
+
+// toldWords says what a sentence changed, what was so before and what nobody understood.
+func toldWords(ctx context.Context, t Told) string {
+	var out []string
+	if len(t.Done) > 0 {
+		out = append(out, T(ctx, "tell.done", "what", UpperFirst(strings.Join(t.Done, ", "))))
+	}
+	if len(t.Already) > 0 {
+		out = append(out, T(ctx, "tell.already", "what", strings.Join(t.Already, ", ")))
+	}
+	if len(t.Unknown) > 0 {
+		out = append(out, T(ctx, "tell.unknown", "what", strings.Join(t.Unknown, `", "`)))
+	}
+	return strings.Join(out, " ")
+}
+
+// SentenceList joins phrases for running text: a, b and c.
+func SentenceList(ctx context.Context, vs []string) string {
+	if len(vs) == 0 {
+		return ""
+	}
+	out := vs[0]
+	for i, v := range vs[1:] {
+		if i == len(vs)-2 {
+			out += " " + T(ctx, "word.and") + " " + v
+		} else {
+			out += ", " + v
+		}
+	}
+	return out
+}
+
+func joinDot(vs ...string) string {
+	out := ""
+	for _, v := range nonEmpty(vs...) {
+		if out != "" {
+			out += " · "
+		}
+		out += v
+	}
+	return out
+}

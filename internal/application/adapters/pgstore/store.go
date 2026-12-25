@@ -287,7 +287,7 @@ func (s *Store) Apply(ctx context.Context, userID uuid.UUID, a application.App, 
 	return s.user(ctx, userID, func(qs *q.Queries) error {
 		n, err := qs.SetState(ctx, q.SetStateParams{ToState: string(c.To), At: c.At, ID: a.ID, UserID: userID,
 			FromState: string(c.From), Version: a.Version, HandoffUntil: c.HandoffUntil, Urgent: c.Urgent,
-			Retries: int16(min(max(c.Retries, 0), 100)), RetryAt: c.RetryAt, WantedAt: c.Wanted})
+			Retries: int16(min(max(c.Retries, 0), 100)), RetryAt: c.RetryAt, WantedAt: c.Wanted, StartAt: c.StartAt})
 		if err != nil {
 			return err
 		}
@@ -688,9 +688,13 @@ func (s *Store) Settings(ctx context.Context, userID uuid.UUID) (st application.
 			EasyApplyEnabled:         r.EasyApplyEnabled,
 			EasyApplyTermsAcceptedAt: r.EasyApplyTermsAcceptedAt,
 			Mandate:                  r.MandateAt,
-			Paused:                   r.PausedAt,
 			Assist:                   r.AssistAt,
+			Accounts:                 r.Accounts,
+			FirstLook:                int(r.FirstLook),
 			Saved:                    true,
+		}
+		if r.PausedAt != nil && !r.PauseOver {
+			st.Paused, st.PausedUntil = r.PausedAt, r.PausedUntil
 		}
 		return nil
 	})
@@ -714,6 +718,9 @@ func (s *Store) SaveSettings(ctx context.Context, userID uuid.UUID, st applicati
 	}
 	minScore := int16(st.MinScore)
 	dailyLimit := int16(st.DailyLimit)
+	if st.Paused == nil {
+		st.PausedUntil = nil
+	}
 	return s.user(ctx, userID, func(qs *q.Queries) error {
 		return qs.SaveSettings(ctx, q.SaveSettingsParams{
 			UserID:                   userID,
@@ -725,10 +732,18 @@ func (s *Store) SaveSettings(ctx context.Context, userID uuid.UUID, st applicati
 			EasyApplyTermsAcceptedAt: st.EasyApplyTermsAcceptedAt,
 			MandateAt:                st.Mandate,
 			PausedAt:                 st.Paused,
+			PausedUntil:              st.PausedUntil,
 			AssistAt:                 st.Assist,
+			Accounts:                 st.Accounts,
+			FirstLook:                int16(st.FirstLook), //nolint:gosec // Validate bounds it
 			UpdatedAt:                at,
 		})
 	})
+}
+
+// LookedAt counts one of the first applications the user wanted to see.
+func (s *Store) LookedAt(ctx context.Context, userID uuid.UUID) error {
+	return s.user(ctx, userID, func(qs *q.Queries) error { return qs.LookedAt(ctx, userID) })
 }
 
 // SaveHomeRunnerToken stores the home runner token hash for the user.
@@ -974,24 +989,45 @@ func (s *Store) ActiveApplicationsCount(ctx context.Context, userID uuid.UUID) (
 	return n, err
 }
 
-// PlannerCandidates returns open matching jobs for the user ordered by match score descending.
-func (s *Store) PlannerCandidates(ctx context.Context, userID uuid.UUID, minScore int) (out []application.PlannerCandidate, err error) {
-	if minScore < 0 || minScore > 100 {
+// PlannerPace returns what the autopilot did and planned for the user.
+func (s *Store) PlannerPace(ctx context.Context, userID uuid.UUID) (st application.PaceState, err error) {
+	err = s.user(ctx, userID, func(qs *q.Queries) error {
+		r, err := qs.PlannerPace(ctx, userID)
+		st = application.PaceState{Sent: int(r.Sent), Planned: int(r.Planned), Last: r.LastStart}
+		return err
+	})
+	return st, err
+}
+
+// PlannerCandidates returns the jobs the autopilot may choose, in the order it should.
+func (s *Store) PlannerCandidates(ctx context.Context, userID uuid.UUID, c application.Choice) (out []application.PlannerCandidate, err error) {
+	if c.MinScore < 0 || c.MinScore > 100 || c.StrongScore < 0 || c.StrongScore > 100 {
 		return nil, fmt.Errorf("%w: min_score out of range", application.ErrInvalidSettings)
 	}
-	score := int16(minScore)
+	params := q.PlannerCandidatesParams{UserID: userID, MinScore: int16(c.MinScore), StrongScore: int16(c.StrongScore), Accounts: c.Accounts, Portals: applymode.Portals()}
 	err = s.user(ctx, userID, func(qs *q.Queries) error {
-		rows, err := qs.PlannerCandidates(ctx, q.PlannerCandidatesParams{UserID: userID, MinScore: score, Portals: applymode.Portals()})
+		rows, err := qs.PlannerCandidates(ctx, params)
 		if err != nil {
 			return err
 		}
 		out = make([]application.PlannerCandidate, len(rows))
 		for i, r := range rows {
-			out[i] = application.PlannerCandidate{JobID: r.ID, Score: int(r.Score)}
+			out[i] = application.PlannerCandidate{JobID: r.JobID, Score: int(r.Score), Standing: r.Standing}
 		}
 		return nil
 	})
 	return out, err
+}
+
+// PutBackPlanned drops planned applications whose jobs c does not allow any more.
+func (s *Store) PutBackPlanned(ctx context.Context, userID uuid.UUID, c application.Choice, now time.Time) error {
+	if c.MinScore < 0 || c.MinScore > 100 || c.StrongScore < 0 || c.StrongScore > 100 {
+		return fmt.Errorf("%w: min_score out of range", application.ErrInvalidSettings)
+	}
+	return s.user(ctx, userID, func(qs *q.Queries) error {
+		_, err := qs.PutBackPlanned(ctx, q.PutBackPlannedParams{UserID: userID, MinScore: int16(c.MinScore), StrongScore: int16(c.StrongScore), Accounts: c.Accounts, Now: now}) //nolint:gosec // 0 to 100, checked above
+		return err
+	})
 }
 
 // PlannerReach counts the open matching jobs the planner could choose from at minScore.
@@ -1002,6 +1038,16 @@ func (s *Store) PlannerReach(ctx context.Context, userID uuid.UUID, minScore int
 	score := int16(minScore)
 	err = s.user(ctx, userID, func(qs *q.Queries) error {
 		c, err := qs.PlannerReach(ctx, q.PlannerReachParams{UserID: userID, MinScore: score, Portals: applymode.Portals()})
+		n = int(c)
+		return err
+	})
+	return n, err
+}
+
+// SentSince counts the applications that went out since a time, and the submits begun after underWay without a result.
+func (s *Store) SentSince(ctx context.Context, userID uuid.UUID, since, underWay time.Time) (n int, err error) {
+	err = s.user(ctx, userID, func(qs *q.Queries) error {
+		c, err := qs.SentSince(ctx, q.SentSinceParams{UserID: userID, Since: since, UnderWay: underWay})
 		n = int(c)
 		return err
 	})
@@ -1186,6 +1232,7 @@ func (s *Store) PipelineApplications(ctx context.Context, userID uuid.UUID) (out
 				HandoffUntil:    r.HandoffUntil,
 				Wanted:          r.WantedAt,
 				RetryAt:         r.RetryAt,
+				StartAt:         r.StartAt,
 				Company:         r.Company,
 				Title:           r.Title,
 				Location:        r.Location,
@@ -1284,7 +1331,7 @@ func (s *Store) QueueItems(ctx context.Context, userID uuid.UUID) ([]application
 		rows, err := qs.QueuedApplications(ctx, userID)
 		for _, r := range rows {
 			out = append(out, application.QueueItem{ID: r.ID, JobID: r.JobID, Title: r.Title, Company: r.Company,
-				Paused: r.QueuePaused})
+				Paused: r.QueuePaused, StartAt: r.StartAt})
 		}
 		return err
 	})

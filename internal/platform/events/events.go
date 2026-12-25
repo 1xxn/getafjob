@@ -22,9 +22,9 @@ const replay = 50
 
 // Topics of events besides application changes (Topic empty).
 const (
-	TopicCrawl      = "crawl"      // a crawl started or finished; for every user
-	TopicMatches    = "matches"    // the user's jobs (no user: everyone's) were rated again
-	TopicSuggestion = "suggestion" // the mailbox suggested a status for one of the user's applications
+	TopicCrawl   = "crawl"   // a crawl started or finished; for every user
+	TopicMatches = "matches" // the user's jobs (no user: everyone's) were rated again
+	TopicMail    = "mail"    // a mail came for one of the user's applications
 )
 
 // Event is one change; it carries ids, states and a topic only. An event without a user goes to every user.

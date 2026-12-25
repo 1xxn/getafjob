@@ -1,0 +1,11 @@
+{"held_out": true, "language": "en", "kind": "export of a network profile: side bar left, company, title, date, place on lines of their own",
+ "first_name": "Agnieszka", "last_name": "Nowak", "email": "agnieszka.nowak@example.org", "phone": "+48 512 040 690", "city": "Kraków", "country": "Poland",
+ "linkedin": "https://www.linkedin.com/in/agnieszka-nowak-dev", "current_title": "Senior Python Developer",
+ "stations": [
+  {"title": "Senior Python Developer", "company": "Wawel Software House", "location": "Kraków, Poland", "start": "2021-04", "current": true, "bullets": ["Lead developer of a booking platform for clinics. Moved the monolith to Django 4 and introduced Celery for background jobs."]},
+  {"title": "Python Developer", "company": "Vistula Data", "location": "Warsaw, Poland", "start": "2017-09", "end": "2021-03", "bullets": ["Wrote import pipelines and REST APIs with Flask and PostgreSQL."]},
+  {"title": "Junior Developer", "company": "Baltic Bytes", "start": "2015-07", "end": "2017-08", "bullets": ["Maintained customer sites in PHP."]}],
+ "education": [{"degree": "Master of Science", "field": "Computer Science", "school": "Jagielski University of Technology", "start": "2010", "end": "2015"}],
+ "skills": ["Python", "Django", "PostgreSQL", "Celery", "Flask", "PHP"], "optional_skills": ["REST"],
+ "languages": [{"name": "Polish", "level": "native"}, {"name": "English", "level": "C1"}, {"name": "German", "level": "A2"}],
+ "certificates": ["AWS Certified Developer - Associate"]}

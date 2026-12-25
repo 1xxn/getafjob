@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- onlyfy with the older Prescreen form: steps whose button lies outside the form and stays off until the step is complete. -->
+<html lang="de"><head><meta charset="utf-8"><title>Muster Bank</title><script src="apply.js"></script>
+<style>label{display:block}section{display:none}section.on{display:block}</style></head><body>
+<nav><button type="button">Initiativ bewerben</button></nav><h1>Backend Developer (m/w/d)</h1>
+<form id="f" onsubmit="return false"><section class="on"><h2>IHRE BEWERBUNG</h2>
+<label>E-MAIL ADRESSE *<input name="email" placeholder="E-Mail-Adresse eingeben..." data-needed></label>
+<label>VORNAME *<input name="first_name" placeholder="Vorname" data-needed></label><label>NACHNAME *<input name="last_name" placeholder="Nachname" data-needed></label>
+<label>TEL. NR.<input name="phone" placeholder="Telefonnummer"></label>
+<label><input type="checkbox" name="privacy" data-needed> Mit Klick auf den Button WEITER erklären Sie, dass Sie die Datenschutzbestimmungen gelesen haben *</label></section>
+<section><h2>LEBENSLAUF</h2><label>Lebenslauf *<input type="file" name="cv" data-needed></label></section></form>
+<div id="login" style="display:none"><h3>Login für bestehende Nutzer</h3></div>
+<div><button type="submit" id="go" disabled>WEITER</button></div>
+<script>
+const steps = [...document.querySelectorAll("section")], go = document.getElementById("go"), f = document.getElementById("f");
+const now = () => steps.findIndex((s) => s.classList.contains("on"));
+const check = () => { go.disabled = missing(steps[now()]).length > 0; };
+f.addEventListener("input", check); f.addEventListener("change", check);
+go.onclick = () => {
+  const i = now();
+  if (i === steps.length - 1) return send(f, "Vielen Dank für Ihre Bewerbung");
+  steps[i].classList.remove("on"); steps[i + 1].classList.add("on"); go.textContent = "BEWERBUNG ABSENDEN"; check();
+};
+</script></body></html>

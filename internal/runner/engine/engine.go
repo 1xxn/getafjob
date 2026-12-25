@@ -32,6 +32,7 @@ const (
 	StepExecute Step = "execute"
 	StepVerify  Step = "verify"
 	StepSubmit  Step = "submit"
+	StepAccount Step = "account" // the account page before the form, filled in
 )
 
 // Checkpoint is what the server keeps of a step: the page as data and a screenshot.
@@ -50,7 +51,7 @@ type Checkpoint struct {
 
 // Question is something only the user can answer (an unknown field, a CAPTCHA, a code).
 type Question struct {
-	Kind    string `json:"kind"` // field, captcha
+	Kind    string `json:"kind"` // field, captcha, security_code, confirm_link
 	FieldID string `json:"field_id,omitempty"`
 	Label   string `json:"label"`
 	// Input is the field kind (checkbox, radio, select, date, file, text, ...) and Options its choices, so the user
@@ -156,8 +157,26 @@ var (
 // queues the application again.
 const ParkApproval = "waiting for your approval"
 
-// ParkSignIn starts the park reason of a run that would need an account; the host follows.
-const ParkSignIn = "sign-in: an account is needed on "
+// ParkAccount starts the park reason of a run that needs an account the user has not allowed or the site did not take;
+// the host follows.
+const ParkAccount = "account: an account is needed on "
+
+// FormState says what a run found of the application form.
+type FormState string
+
+// Form states, as the server keeps them for the job.
+const (
+	FormRead    FormState = "read"    // the fields are known
+	FormNone    FormState = "none"    // no form was found
+	FormBlocked FormState = "blocked" // a check for humans stands in front of it or inside
+	FormAccount FormState = "account" // only people with an account get to it
+)
+
+// FormReporter is optionally implemented by coordinators that keep what a form asks for later. Fields are all fields
+// seen so far, without values.
+type FormReporter interface {
+	FormSeen(ctx context.Context, state FormState, page string, fields []browser.Field) error
+}
 
 func hostOf(st *browser.State) string {
 	if len(st.Frames) == 0 {
@@ -187,17 +206,31 @@ type Engine struct {
 	// complete form (#196). Off for ATS that keep drafts of what is typed (candidate accounts), so a parked
 	// application leaves no data with the employer.
 	FillBeforeAsk bool
-	now           func() time.Time
-	page          int                         // form page of the last Run; Run continues there after the user answers
-	asked         string                      // kind of the question the last Run ended with; the user may have moved the page on
-	bounces       int                         // submits the form refused
-	stops         int                         // times a page did not go on to the next
-	refused       map[string]bool             // fields whose value the form refused in the last submit, by fieldKey
-	bad           map[string][]string         // values fields did not take, by fieldKey
-	options       map[string][]browser.Option // what lists offered once they were open, by fieldKey
-	shown         map[string]string           // what fields showed after filling, by fieldKey
-	handed        bool                        // the user had the page: what stands in a field may be theirs
+	// OnArrival is called with the first page the run fills: the form or the account page in front of it.
+	OnArrival func(*browser.State)
+	// Alive is called whenever the run gets on, so that its caller can tell a slow page from one that hangs.
+	Alive     func()
+	now       func() time.Time
+	page      int                         // form page of the last Run; Run continues there after the user answers
+	asked     string                      // kind of the question the last Run ended with; the user may have moved the page on
+	bounces   int                         // submits the form refused
+	stops     int                         // times a page did not go on to the next
+	refused   map[string]bool             // fields whose value the form refused in the last submit, by fieldKey
+	bad       map[string][]string         // values fields did not take, by fieldKey
+	options   map[string][]browser.Option // what lists offered once they were open, by fieldKey
+	shown     map[string]string           // what fields showed after filling, by fieldKey
+	handed    bool                        // the user had the page: what stands in a field may be theirs
+	current   *rod.Page                   // the page the run is on; it changes with new tabs
+	start     string                      // address Prepare began at
+	again     bool                        // begin at start once more: the account works now
+	login     *Login                      // the account with the site, once it was needed
+	refusedIn bool                        // the site refused the sign-in once
+	walls     int                         // steps through account pages
+	form      []browser.Field             // fields seen so far, without values
 }
+
+// Page is the page the run is on.
+func (e *Engine) Page() *rod.Page { return e.current }
 
 // errBounced sends the loop back to the page after the form refused the submit.
 var errBounced = errors.New("the form refused the submit")
@@ -220,8 +253,8 @@ func parkReasonCode(reason string) string {
 		return "approval"
 	case strings.HasPrefix(reason, "fill:"):
 		return "fill"
-	case strings.HasPrefix(reason, "sign-in"):
-		return "sign_in"
+	case strings.HasPrefix(reason, ParkAccount):
+		return "account"
 	case strings.HasPrefix(reason, "next page:"):
 		return "next_page"
 	case strings.HasPrefix(reason, "submit:") || strings.HasPrefix(reason, "submit had no effect") || strings.HasPrefix(reason, "the form rejected"):
@@ -251,7 +284,7 @@ func (e *Engine) clock() time.Time {
 
 // finalRx names a button that sends the application, nextRx one that moves to the next form page. A form button
 // that matches neither parks the run: a click whose effect is unclear must never bypass the submit register.
-var finalRx = regexp.MustCompile(`(?i)\b(submit|send|apply|senden|bewerben)\b|absenden|abschicken|einreichen`)
+var finalRx = regexp.MustCompile(`(?i)\b(submit|send|apply|senden|bewerben|versturen|verzenden|solliciteren|envoyer|postuler|soumettre|enviar|invia|skicka|indsend|wyślij)\b|absenden|abschicken|einreichen`)
 
 // confirmRx recognizes a confirmation page. "was not submitted" does not match: nothing may stand in between.
 var confirmRx = regexp.MustCompile(`(?i)thank(s| you)( (so|very) much)? for (submitting )?(your )?appl(ying|ication)|` +
@@ -264,13 +297,25 @@ var confirmRx = regexp.MustCompile(`(?i)thank(s| you)( (so|very) much)? for (sub
 // Run fills the application on page p (already at the employer's form) and submits it.
 func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
 	p = p.Context(ctx) // every browser call below runs under ctx
+	e.current = p
+	if e.again {
+		var err error
+		if p, err = e.behindTheWall(ctx, p); err != nil {
+			return ended(err)
+		}
+	}
 	dialogs := browser.GuardDialogs(p)
-	defer dialogs.Stop()
+	defer func() { dialogs.Stop() }()
 	for page := max(e.page, 1); page <= maxPages; page++ {
 		e.page = page
 		st, err := browser.Extract(p)
 		if err != nil {
 			return err
+		}
+		if e.dismissCookies(ctx, st) {
+			if st, err = browser.Extract(p); err != nil {
+				return err
+			}
 		}
 		if se, ok := e.Planner.(StationExpander); ok {
 			for range 10 {
@@ -303,10 +348,21 @@ func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
 			}
 		}
 		if qs := captcha(st); len(qs) > 0 && len(st.Fields()) == 0 { // a check in front of the form
-			return e.ask(ctx, qs)
+			return e.askCheck(ctx, qs)
 		}
-		if hasPassword(st) && !hasForm(st) {
-			return e.park(ctx, p, ParkSignIn+hostOf(st))
+		if accountWall(st) {
+			err := e.enter(ctx, p, st)
+			if err == nil {
+				dialogs.Stop()
+				if p, err = e.behindTheWall(ctx, p); err == nil {
+					dialogs = browser.GuardDialogs(p)
+					page--
+					continue
+				}
+			} else if errors.Is(err, ErrSignIn) {
+				err = e.parkAccount(ctx, p, st)
+			}
+			return ended(err)
 		}
 		st, plan, qs, err := e.fillPage(ctx, p, page, st, dialogs)
 		if err != nil {
@@ -315,9 +371,14 @@ func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
 		if len(qs) > 0 {
 			return e.ask(ctx, qs)
 		}
+		if st, err = e.passwordInForm(ctx, st, plan); errors.Is(err, ErrSignIn) {
+			return e.parkAccount(ctx, p, st)
+		} else if err != nil {
+			return err
+		}
 		// The CAPTCHA comes last: everything else is filled in, and its token is only good for a short time.
 		if qs := e.humanCheck(p, st); len(qs) > 0 {
-			return e.ask(ctx, qs)
+			return e.askCheck(ctx, qs)
 		}
 		btn, final, err := formButton(st, plan)
 		if err != nil {
@@ -334,11 +395,12 @@ func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
 		if err != nil {
 			return err
 		}
-		if e.stuck(p, st, btn, eff) {
+		stuck, moved := e.stuck(p, st, btn, eff)
+		if stuck {
 			page-- // the same page again: the form wants a field it did not mark
 			continue
 		}
-		if !eff.Any() || len(eff.Invalid) > 0 {
+		if !moved || len(eff.Invalid) > 0 {
 			return e.park(ctx, p, fmt.Sprintf("next page: %q did not move on (invalid %v)", btn.Text, eff.Invalid))
 		}
 		if err := e.checkpoint(ctx, p, page, StepVerify, st, nil, &eff, dialogs); err != nil {
@@ -350,22 +412,57 @@ func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
 	return e.park(ctx, p, fmt.Sprintf("more than %d form pages", maxPages))
 }
 
-// stuck reports whether a form page stayed after its next button and named fields it misses; they are asked for then.
-func (e *Engine) stuck(p *rod.Page, before *browser.State, btn browser.Button, eff browser.Effect) bool {
-	if eff.Navigated || e.stops >= maxBounces {
-		return false
+// behindTheWall looks for the form again after an account page; without one the run stops there.
+func (e *Engine) behindTheWall(ctx context.Context, p *rod.Page) (*rod.Page, error) {
+	p, err := e.Prepare(ctx, p)
+	switch {
+	case errors.Is(err, ErrSignIn), errors.Is(err, ErrNoForm), errors.Is(err, ErrEmailApply):
+		return p, e.park(ctx, p, ParkAccount+hostOfPage(p))
 	}
-	time.Sleep(300 * time.Millisecond) // the page shows its messages or its next step
-	after, err := browser.Extract(p)
-	if err != nil || newFields(before, after) || len(after.Fields()) < len(before.Fields()) {
-		return false
+	return p, err
+}
+
+// ended is what a run reports: an application that went out with the sign-up is sent.
+func ended(err error) error {
+	if errors.Is(err, ErrSent) {
+		return nil
 	}
-	e.refusal(before, after, btn, stoppedFields(before, eff))
-	if len(e.refused) == 0 {
-		return false
+	return err
+}
+
+func hostOfPage(p *rod.Page) string {
+	if info, err := p.Info(); err == nil {
+		if u, err := url.Parse(info.URL); err == nil && u.Hostname() != "" {
+			return u.Hostname()
+		}
 	}
-	e.stops++
-	return true
+	return "the site"
+}
+
+// stuck waits for what follows a next button: another step, or what the page misses. It reports whether the page stayed
+// and names fields, which are asked for then; moved is false when nothing happened at all.
+func (e *Engine) stuck(p *rod.Page, before *browser.State, btn browser.Button, eff browser.Effect) (stuck, moved bool) {
+	if eff.Navigated {
+		return false, true
+	}
+	for deadline := e.clock().Add(e.wait()); e.clock().Before(deadline); {
+		time.Sleep(lookEvery)
+		after, err := browser.Extract(p)
+		if err != nil {
+			continue // on its way
+		}
+		if pageOf(after) != pageOf(before) || newFields(before, after) || newFields(after, before) || !formThere(after, btn) {
+			return false, true
+		}
+		if e.refusal(before, after, btn, stoppedFields(before, eff)); len(e.refused) > 0 {
+			if e.stops++; e.stops > maxBounces {
+				e.refused = nil
+				return false, false
+			}
+			return true, false
+		}
+	}
+	return false, false
 }
 
 // stoppedFields are the fields the browser's own validation rejected, by fieldKey.
@@ -393,6 +490,9 @@ func (e *Engine) fillPage(ctx context.Context, p *rod.Page, page int, st *browse
 ) {
 	for round := 1; ; round++ {
 		e.addOptions(st)
+		if hasForm(st) {
+			e.seen(ctx, FormRead, st)
+		}
 		plan, qs, err := e.plan(ctx, st)
 		if err != nil {
 			return st, plan, nil, err
@@ -409,6 +509,7 @@ func (e *Engine) fillPage(ctx context.Context, p *rod.Page, page int, st *browse
 		if err := e.checkpoint(ctx, p, page, StepPlan, st, nil, nil, dialogs); err != nil {
 			return st, plan, nil, err
 		}
+		e.Exec.Alive = e.alive
 		next, filled, err := e.Exec.Fill(st, plan)
 		var failed executor.Failures
 		if err != nil && !errors.As(err, &failed) {
@@ -558,6 +659,9 @@ func (e *Engine) plan(ctx context.Context, st *browser.State) (executor.Plan, []
 		if err != nil {
 			return plan, qs, err
 		}
+		human := func(id string) bool { f, ok := st.Field(id); return ok && isCheckField(f) } // asked last, as a check
+		plan.Values = slices.DeleteFunc(plan.Values, func(v executor.Value) bool { return human(v.FieldID) })
+		qs = slices.DeleteFunc(qs, func(q Question) bool { return human(q.FieldID) })
 		has := map[string]bool{}
 		plan.Values = slices.DeleteFunc(plan.Values, func(v executor.Value) bool {
 			f, ok := st.Field(v.FieldID)
@@ -671,6 +775,9 @@ func formButton(st *browser.State, plan executor.Plan) (browser.Button, bool, er
 			candidates = append(candidates, b)
 		}
 	}
+	if b, ok := buttonBelow(st, form); ok && len(candidates) == 0 {
+		candidates = append(candidates, b)
+	}
 	if len(candidates) == 0 {
 		return browser.Button{}, false, errors.New("no submit or next button inside the form")
 	}
@@ -687,7 +794,28 @@ func formButton(st *browser.State, plan executor.Plan) (browser.Button, bool, er
 	return browser.Button{}, false, fmt.Errorf("unclear form button %q: neither send nor next", candidates[0].Text)
 }
 
-var nextRx = regexp.MustCompile(`(?i)\b(next|continue|review)\b|weiter|fortfahren|überprüfen|ueberpruefen|vorschau`)
+// buttonBelow is the button that takes a form further from outside its <form> (Prescreen puts it below): the last one of
+// the frame that belongs to no form and says so, if the form has no submit button of its own. It may still be disabled.
+func buttonBelow(st *browser.State, form string) (below browser.Button, ok bool) {
+	if form == "" {
+		return below, false
+	}
+	frame, _, _ := strings.Cut(form, ":")
+	for _, b := range st.Buttons() {
+		if b.Cookie || b.Autofill || b.Kind == "link" {
+			continue
+		}
+		if b.Form == form && b.Kind == "submit" {
+			return browser.Button{}, false
+		}
+		if b.Form == "" && strings.HasPrefix(b.ID, frame+"-") && !notApplyRx.MatchString(b.Text) && (finalRx.MatchString(b.Text) || nextRx.MatchString(b.Text)) {
+			below, ok = b, true
+		}
+	}
+	return below, ok
+}
+
+var nextRx = regexp.MustCompile(`(?i)\b(next|continue|review|proceed|volgende|suivant|siguiente|avanti|dalej)\b|\bweiter( |$|\W)|fortfahren|überprüfen|ueberpruefen|vorschau|nächste[rn]? (schritt|seite)|nästa|næste`)
 
 // submit is the only path to the final click: register first, then click, then report.
 func (e *Engine) submit(ctx context.Context, p *rod.Page, page int, st *browser.State, btn browser.Button,
@@ -918,6 +1046,11 @@ func (e *Engine) humanCheck(p *rod.Page, st *browser.State) []Question {
 // captcha returns a CAPTCHA that shows the user something to solve and has no token yet. A script that only watches
 // in the background is none: it says after the submit whether it wants more.
 func captcha(st *browser.State) []Question {
+	for _, f := range st.Fields() {
+		if isCheckField(f) && strings.TrimSpace(f.Value) == "" {
+			return []Question{{Kind: "captcha", FieldID: f.ID, Label: PlainLabel(f.Label)}}
+		}
+	}
 	for _, f := range st.Frames {
 		if f.CaptchaToken {
 			return nil
@@ -930,7 +1063,26 @@ func captcha(st *browser.State) []Question {
 			}
 		}
 	}
+	if gate(st) {
+		return []Question{{Kind: "captcha", Label: "captcha"}}
+	}
 	return nil
+}
+
+var gateRx = regexp.MustCompile(`(?i)(confirm|verify|make sure|check)(ing)? (that )?(you are|you're|if you are) (a )?(not a (ro)?bot|human)|verify(ing)? you are human|checking your browser|(ob|dass) sie (ein mensch|kein (ro)?bot) sind`)
+
+// gate reports a page that lets only people through and shows nothing of the site yet.
+func gate(st *browser.State) bool {
+	top := st.Frames[0]
+	return len(top.Text) < 1500 && len(st.Fields()) <= 1 && gateRx.MatchString(strings.Join(append(top.Headings, top.Title), " | "))
+}
+
+// checkFieldRx names a field for the letters of a picture.
+var checkFieldRx = regexp.MustCompile(`(?i)captcha|abgebildete[nr]?\b.{0,20}(zeichen|buchstaben|code|text)|(zeichen|buchstaben|code|text) (aus|in|auf) dem bild|(characters|letters|text|code) (shown |you see )?(in|from) the (image|picture)`)
+
+// isCheckField reports a text field that proves a human typed it.
+func isCheckField(f browser.Field) bool {
+	return f.Kind == "text" && checkFieldRx.MatchString(f.Label+" "+f.Name+" "+f.HTMLID)
 }
 
 var securityCodeRx = regexp.MustCompile(`(?i)security[_ -]?code|verification[_ -]?code|confirmation[_ -]?code|` +
@@ -959,6 +1111,48 @@ func securityCode(st *browser.State) []Question {
 	return qs
 }
 
+func (e *Engine) alive() {
+	if e.Alive != nil {
+		e.Alive()
+	}
+}
+
+// seen tells the server what the form asks, whenever there is something new. What was typed never leaves with it.
+func (e *Engine) seen(ctx context.Context, state FormState, st *browser.State) {
+	r, ok := e.Coord.(FormReporter)
+	if !ok {
+		return
+	}
+	page, added := "", state != FormRead
+	if st != nil {
+		page = pageOf(st)
+		for _, f := range st.Fields() {
+			k := fieldKey(f)
+			if f.Kind == "password" || isCheckField(f) || IsSecurityCode(f) || slices.ContainsFunc(e.form, func(o browser.Field) bool { return fieldKey(o) == k }) {
+				continue
+			}
+			f.Value, f.Error, f.Invalid = "", "", false
+			f.Options = slices.Clone(f.Options)
+			for i := range f.Options {
+				f.Options[i].Checked = false
+			}
+			e.form, added = append(e.form, f), true
+		}
+	}
+	if !added {
+		return
+	}
+	if err := r.FormSeen(ctx, state, page, e.form); err != nil {
+		e.log().WarnContext(ctx, "form not reported", "err", err)
+	}
+}
+
+// askCheck hands a check for humans to the user.
+func (e *Engine) askCheck(ctx context.Context, qs []Question) error {
+	e.seen(ctx, FormBlocked, nil)
+	return e.ask(ctx, qs)
+}
+
 func (e *Engine) ask(ctx context.Context, qs []Question) error {
 	e.log().InfoContext(ctx, "run step", "step", "ask", "questions", len(qs))
 	if err := e.Coord.Ask(ctx, qs); err != nil {
@@ -974,7 +1168,7 @@ func (e *Engine) ask(ctx context.Context, qs []Question) error {
 func (e *Engine) park(ctx context.Context, p *rod.Page, reason string) error {
 	var shot []byte
 	if p != nil {
-		shot, _ = p.Screenshot(false, nil)
+		shot = browser.Shot(p)
 	}
 	e.log().InfoContext(ctx, "run parked", "step", "park", "reason_code", parkReasonCode(reason))
 	if err := e.Coord.Park(ctx, reason, shot); err != nil {
@@ -986,6 +1180,7 @@ func (e *Engine) park(ctx context.Context, p *rod.Page, reason string) error {
 func (e *Engine) checkpoint(ctx context.Context, p *rod.Page, page int, step Step, st *browser.State,
 	filled []executor.Filled, eff *browser.Effect, dialogs *browser.Dialogs,
 ) error {
+	e.alive()
 	c := Checkpoint{Page: page, Step: step, Filled: filled, Effect: eff, Dialogs: dialogs.Seen(), At: e.clock()}
 	if st != nil {
 		c.Fields = st.Fields()
@@ -994,6 +1189,6 @@ func (e *Engine) checkpoint(ctx context.Context, p *rod.Page, page int, step Ste
 		}
 		c.URL = st.Frames[0].URL
 	}
-	c.Screenshot, _ = p.Screenshot(false, nil)
+	c.Screenshot = browser.Shot(p)
 	return e.Coord.Checkpoint(ctx, c)
 }

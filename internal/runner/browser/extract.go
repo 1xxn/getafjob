@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
@@ -115,7 +116,8 @@ type iframeRef interface {
 
 type rodIframe struct{ el *rod.Element }
 
-func (r rodIframe) offset(pt point) (float64, float64, error) {
+func (r rodIframe) offset(pt point) (x, y float64, err error) {
+	defer caught(&err)
 	v, err := r.el.Eval(offsetJS, pt)
 	if err != nil {
 		return 0, 0, err
@@ -196,22 +198,42 @@ func call(fn string, arg any) string {
 	return "(" + fn + ")(" + string(b) + ")"
 }
 
-// evalExtract runs the extraction script; a panic inside go-rod (seen with unusual frames) becomes an error.
-func evalExtract(p *rod.Page, sess *session, idx int) (res *proto.RuntimeRemoteObject, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("eval frame %d: %v", idx, r)
-		}
-	}()
-	if sess != nil {
-		return sess.eval(call(extractJS, idx), true)
+// How long reading a frame may take. A frame inside the page (an advert, a chat) that hangs is left out.
+const (
+	topTimeout   = 30 * time.Second
+	frameTimeout = 5 * time.Second
+)
+
+// caught turns a panic of go-rod into an error: it does not expect a frame to go away while it is read.
+func caught(err *error) {
+	if r := recover(); r != nil {
+		*err = fmt.Errorf("the frame went away: %v", r)
 	}
+}
+
+// evalExtract runs the extraction script.
+func evalExtract(p *rod.Page, sess *session, idx int) (res *proto.RuntimeRemoteObject, err error) {
+	defer caught(&err)
+	limit := frameTimeout
+	if idx == 0 {
+		limit = topTimeout
+	}
+	if sess != nil {
+		ctx, cancel := context.WithTimeout(sess.ctx, limit)
+		defer cancel()
+		timed := *sess
+		timed.ctx = ctx
+		return timed.eval(call(extractJS, idx), true)
+	}
+	p = p.Timeout(limit)
+	defer p.CancelTimeout()
 	return p.Eval(extractJS, idx)
 }
 
 // childFrame opens an iframe: in-process frames as rod pages, out-of-process iframes (other site, site
 // isolation) as CDP sessions on their own target, whose ID equals the frame ID.
-func childFrame(p *rod.Page, el *rod.Element) (*rod.Page, *session, error) {
+func childFrame(p *rod.Page, el *rod.Element) (_ *rod.Page, _ *session, err error) {
+	defer caught(&err)
 	node, err := el.Describe(1, false)
 	if err != nil {
 		return nil, nil, err
@@ -234,6 +256,11 @@ func childFrame(p *rod.Page, el *rod.Element) (*rod.Page, *session, error) {
 	return fp, nil, err
 }
 
+func iframesOf(p *rod.Page) (els rod.Elements, err error) {
+	defer caught(&err)
+	return p.Elements("iframe")
+}
+
 func (s *State) extract(p *rod.Page, sess *session, parent *Frame, iframe iframeRef, depth int) error {
 	idx := len(s.Frames)
 	res, err := evalExtract(p, sess, idx)
@@ -254,7 +281,7 @@ func (s *State) extract(p *rod.Page, sess *session, parent *Frame, iframe iframe
 	if sess != nil {
 		return s.extractSessionChildren(f, sess, depth)
 	}
-	iframes, _ := p.Elements("iframe") // a frame that navigates away mid-read has none to follow
+	iframes, _ := iframesOf(p) // a frame that navigates away mid-read has none to follow
 	for _, el := range iframes {
 		if len(s.Frames) >= maxFrames {
 			return nil
@@ -372,7 +399,8 @@ func (s *State) FrameOf(id string) (*Frame, error) {
 var ErrOutOfProcess = errors.New("element is in an out-of-process iframe")
 
 // Element resolves an element ID from the extraction, also inside shadow roots (in-process frames only).
-func (s *State) Element(id string) (*rod.Element, error) {
+func (s *State) Element(id string) (_ *rod.Element, err error) {
+	defer caught(&err)
 	f, err := s.FrameOf(id)
 	if err != nil {
 		return nil, err

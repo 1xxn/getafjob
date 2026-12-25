@@ -1,0 +1,8 @@
+{"held_out": true, "language": "de", "kind": "side bar left with labels above their values, title and company in one bold line below the dates",
+ "first_name": "Ivana", "last_name": "Horvat", "email": "ivana.horvat@example.org", "phone": "+49 941 040698", "street": "Donaulände 3", "postal_code": "93047", "city": "Regensburg", "birth_date": "1990-02-22", "nationality": "kroatisch", "current_title": "Senior Java-Entwicklerin",
+ "stations": [
+  {"title": "Senior Java-Entwicklerin", "company": "Steinerne Brücke Software GmbH", "location": "Regensburg", "start": "2020-05", "current": true, "bullets": ["Entwicklung einer Integrationsplattform für Stadtwerke mit Quarkus und Kafka, über die täglich zwei Millionen Nachrichten laufen", "Betreuung von zwei Werkstudierenden"]},
+  {"title": "Java-Entwicklerin", "company": "Naabtal Systemhaus AG", "location": "Schwandorf", "start": "2016-01", "end": "2020-04", "bullets": ["Pflege eines Dokumentenarchivs auf Basis von Java EE", "Ablösung von SVN durch Git"]}],
+ "education": [{"degree": "Diplom-Ingenieurin", "field": "Informatik", "school": "Technische Universität Slawonien", "start": "2010", "end": "2015"}],
+ "skills": ["Java", "Spring Boot", "Quarkus", "Kafka", "PostgreSQL", "OpenShift", "Java EE", "SVN", "Git"],
+ "languages": [{"name": "Kroatisch", "level": "native"}, {"name": "Deutsch", "level": "C1"}, {"name": "Englisch", "level": "B2"}], "certificates": ["Oracle Certified Professional Java SE 17 Developer"]}

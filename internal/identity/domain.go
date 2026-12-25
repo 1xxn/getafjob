@@ -36,6 +36,7 @@ const (
 	MethodInvitation Method = "invitation"
 	MethodMagicLink  Method = "magic_link"
 	MethodPasskey    Method = "passkey"
+	MethodGoogle     Method = "google"
 )
 
 // Policy durations.

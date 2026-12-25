@@ -94,6 +94,8 @@ type Filled struct {
 type Executor struct {
 	Docs *browser.Documents
 	Wait time.Duration // per click and upload; 0: 3 s
+	// Alive is called before every field (nil: not needed).
+	Alive func()
 }
 
 // Fill checks the whole plan first (provenance, origins), then fills and verifies field by field. A field that does not
@@ -111,6 +113,9 @@ func (x *Executor) Fill(st *browser.State, p Plan) (*browser.State, []Filled, er
 	var done []Filled
 	var failed Failures
 	for _, v := range p.Values {
+		if x.Alive != nil {
+			x.Alive()
+		}
 		next, err := x.fill(st, p, v)
 		if err != nil {
 			fail := Failure{Value: v, Err: err}

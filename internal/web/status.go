@@ -7,29 +7,28 @@ import (
 
 	"github.com/1xxn/getafjob/internal/application"
 	"github.com/1xxn/getafjob/internal/web/views"
-	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
 
-// Phases of an application: the filters of the list, in their order.
+// The parts of the list of applications.
 const (
-	phaseNeeds      = "needs_you"
-	phaseWorking    = "working"
-	phaseSent       = "sent"
-	phaseInterview  = "interview"
-	phaseOffer      = "offer"
-	phaseUnfinished = "unfinished"
-	phaseClosed     = "closed"
+	groupYou     = "you"     // something waits for the user
+	groupTalk    = "talk"    // an interview with a date
+	groupWaiting = "waiting" // the company has it
+	groupHand    = "hand"    // the user can send it by hand
+	groupWork    = "work"    // planned or in progress
+	groupOver    = "over"
 )
 
-var phases = []string{phaseNeeds, phaseWorking, phaseSent, phaseInterview, phaseOffer, phaseUnfinished, phaseClosed}
+var groups = []string{groupYou, groupTalk, groupHand, groupWork, groupWaiting, groupOver}
 
 // stand is what the status of an application depends on.
 type stand struct {
-	State   application.State
-	Reason  string // of the last stop
-	Review  bool   // waits for the user to look at it and send it
-	RetryAt *time.Time
-	Paused  bool // planned, but held back by the user (earlier versions)
+	State     application.State
+	Reason    string // of the last stop
+	Review    bool   // waits for the user to look at it and send it
+	RetryAt   *time.Time
+	Paused    bool // planned, but held back by the user (earlier versions)
+	Interview *time.Time
 }
 
 func (s stand) stop() application.Stop {
@@ -40,62 +39,78 @@ func (s stand) stop() application.Stop {
 	return stop
 }
 
-// status says where an application stands: its phase, its key ("apps.is.<key>") and its color. It is the only place
-// that turns states and stops into words; "Needs you" follows application.NavCounts, so the badge and the lists agree.
-func (s stand) status() (phase, key string, tone ui.Tone) {
+// status says where an application stands: its part of the list and its key ("apps.is.<key>"). It is the only place
+// that turns states and stops into words; what waits for the user follows application.NavCounts, and invitations and
+// offers with it.
+func (s stand) status() (group, key string) {
 	switch s.State {
 	case application.Queued:
 		if s.Paused {
-			return phaseWorking, "held", ui.Neutral
+			return groupWork, "held"
 		}
-		return phaseWorking, "planned", ui.Neutral
+		return groupWork, "planned"
 	case application.Running, application.Submitting:
-		return phaseWorking, string(s.State), ui.Accent
+		return groupWork, string(s.State)
 	case application.SubmitUnknown:
-		return phaseNeeds, "unclear", ui.Warning
+		return groupYou, "unclear"
 	case application.Submitted, application.Confirmed:
-		return phaseSent, string(s.State), ui.Success
+		return groupWaiting, string(s.State)
 	case application.Interview:
-		return phaseInterview, "interview", ui.Success
+		if s.Interview != nil && s.Interview.Before(time.Now().Add(-time.Hour)) {
+			return groupWaiting, "interview_over"
+		}
+		if s.Interview != nil {
+			return groupTalk, "interview"
+		}
+		return groupYou, "interview"
 	case application.Offer:
-		return phaseOffer, "offer", ui.Success
+		return groupYou, "offer"
 	case application.Rejected, application.Withdrawn, application.Skipped:
-		return phaseClosed, string(s.State), ui.Neutral
+		return groupOver, string(s.State)
 	case application.NeedsInput, application.Parked, application.Failed:
 		return s.stopped()
-	default: // saved jobs belong to Jobs
-		return "", "", ui.Neutral
+	default: // saved jobs belong to the jobs
+		return "", ""
 	}
 }
 
-func (s stand) stopped() (phase, key string, tone ui.Tone) {
+func (s stand) stopped() (group, key string) {
 	switch stop := s.stop(); {
 	case s.Review:
-		return phaseNeeds, "review", ui.Warning
+		return groupYou, "review"
 	case s.State == application.NeedsInput:
-		return phaseNeeds, "waiting", ui.Warning
+		return groupYou, "waiting"
 	case s.RetryAt != nil:
-		return phaseWorking, "retry", ui.Neutral
+		return groupWork, "retry"
 	case stop == application.StopAnswers:
-		return phaseNeeds, "answers", ui.Warning
+		return groupYou, "answers"
 	case stop == application.StopCheck:
-		return phaseNeeds, "check", ui.Warning
+		return groupYou, "check"
+	case stop == application.StopAccount:
+		return groupYou, "account"
 	case stop == application.StopUser:
-		return phaseClosed, "stopped", ui.Neutral
+		return groupOver, "stopped"
 	case stop == application.StopGuard:
-		return phaseClosed, "left_out", ui.Neutral
+		return groupOver, "left_out"
 	case stop == application.StopExternal:
-		return phaseUnfinished, "by_hand", ui.Neutral
+		return groupHand, "by_hand"
 	default:
-		return phaseUnfinished, "unfinished", ui.Neutral
+		return groupHand, "unfinished"
 	}
 }
 
 // words is the status as the user reads it.
 func (s stand) words(ctx context.Context) string {
-	_, key, _ := s.status()
-	if key == "retry" {
+	_, key := s.status()
+	switch {
+	case key == "retry":
 		return T(ctx, "apps.is.retry", "when", views.Clock(ctx, *s.RetryAt))
+	case key == "interview" && s.Interview != nil:
+		return T(ctx, "apps.is.interview_at", "when", views.DateTime(ctx, *s.Interview))
+	case key == "left_out":
+		return T(ctx, "apps.is.left_out", "why", s.why(ctx))
+	case key == "unfinished", key == "by_hand":
+		return s.why(ctx)
 	}
 	return T(ctx, "apps.is."+key)
 }

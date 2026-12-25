@@ -16,10 +16,14 @@ tool (
 )
 
 require (
+	blitiri.com.ar/go/spf v1.6.0
 	connectrpc.com/connect/v2 v2.2.0
 	github.com/a-h/templ v0.3.1118
 	github.com/anthropics/anthropic-sdk-go/v2 v2.24.0
 	github.com/coder/websocket v1.8.16
+	github.com/emersion/go-message v0.18.2
+	github.com/emersion/go-msgauth v0.7.2
+	github.com/emersion/go-smtp v0.26.0
 	github.com/evanw/esbuild v0.28.2
 	github.com/fxamacker/cbor/v2 v2.10.0
 	github.com/go-rod/rod v0.116.2
@@ -164,6 +168,7 @@ require (
 	github.com/elastic/go-sysinfo v1.15.5 // indirect
 	github.com/elastic/go-windows v1.0.2 // indirect
 	github.com/elliotchance/orderedmap/v3 v3.2.0 // indirect
+	github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6 // indirect
 	github.com/envoyproxy/go-control-plane/envoy v1.40.0 // indirect
 	github.com/envoyproxy/protoc-gen-validate v1.3.3 // indirect
 	github.com/evilmartians/lefthook/v2 v2.3.3 // indirect

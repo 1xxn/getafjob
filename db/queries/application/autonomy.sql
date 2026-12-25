@@ -1,11 +1,13 @@
 -- name: GetSettings :one
-SELECT level, min_score, daily_limit, runner_choice, easy_apply_enabled, easy_apply_terms_accepted_at, mandate_at, paused_at, assist_at
+-- A pause whose end is reached is over.
+SELECT level, min_score, daily_limit, runner_choice, easy_apply_enabled, easy_apply_terms_accepted_at, mandate_at, assist_at, accounts, first_look,
+  paused_at, paused_until, coalesce(paused_until <= now(), false)::boolean AS pause_over
 FROM autonomy_settings WHERE user_id = $1;
 
 -- name: SaveSettings :exec
 INSERT INTO autonomy_settings (user_id, level, min_score, daily_limit, runner_choice, easy_apply_enabled,
-  easy_apply_terms_accepted_at, mandate_at, paused_at, assist_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+  easy_apply_terms_accepted_at, mandate_at, paused_at, paused_until, assist_at, accounts, updated_at, first_look)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (user_id) DO UPDATE SET
   level = EXCLUDED.level,
   min_score = EXCLUDED.min_score,
@@ -15,8 +17,15 @@ ON CONFLICT (user_id) DO UPDATE SET
   easy_apply_terms_accepted_at = EXCLUDED.easy_apply_terms_accepted_at,
   mandate_at = EXCLUDED.mandate_at,
   paused_at = EXCLUDED.paused_at,
+  paused_until = EXCLUDED.paused_until,
   assist_at = EXCLUDED.assist_at,
+  accounts = EXCLUDED.accounts,
+  first_look = EXCLUDED.first_look,
   updated_at = EXCLUDED.updated_at;
+
+-- name: LookedAt :exec
+-- The user has looked at one of the first applications.
+UPDATE autonomy_settings SET first_look = first_look - 1 WHERE user_id = $1 AND first_look > 0;
 
 -- name: SaveHomeRunnerToken :exec
 UPDATE autonomy_settings SET home_runner_token_hash = $2, updated_at = $3 WHERE user_id = $1;
@@ -53,6 +62,12 @@ SELECT step, page, url, data FROM run_checkpoints WHERE run_id = $1 AND user_id 
 -- name: SubmitsSince :one
 SELECT count(*) FROM submit_attempts WHERE user_id = $1 AND started_at >= $2 AND outcome IS DISTINCT FROM 'void';
 
+-- name: SentSince :one
+-- Applications that count against a plan: the form took them. One on its way counts for the hour it may take, so that
+-- a plan cannot be overdrawn; one that failed, is unclear or was undone never counts.
+SELECT count(*) FROM submit_attempts WHERE user_id = $1 AND started_at >= sqlc.arg(since)
+  AND (outcome = 'submitted' OR (outcome IS NULL AND started_at > sqlc.arg(under_way)));
+
 -- name: RunAdapter :one
 SELECT adapter FROM runs WHERE id = $1 AND user_id = $2;
 
@@ -79,4 +94,5 @@ SELECT a.state, (a.approval_asked_at IS NOT NULL AND a.approved_at IS NULL)::boo
   COALESCE(CASE WHEN a.state IN ('parked', 'failed') THEN (SELECT coalesce(e.detail->>'reason', e.detail->>'guard')
     FROM application_events e WHERE e.application_id = a.id AND e.to_state = a.state ORDER BY e.id DESC LIMIT 1) END, '')::text AS reason
 FROM applications a
-WHERE a.user_id = $1 AND a.state IN ('needs_input', 'parked', 'failed', 'submit_unknown', 'running', 'submitting');
+WHERE a.user_id = $1 AND (a.state IN ('needs_input', 'parked', 'failed', 'submit_unknown', 'running', 'submitting', 'offer')
+  OR a.state = 'interview' AND NOT EXISTS (SELECT FROM application_notes n WHERE n.application_id = a.id AND n.interview_at IS NOT NULL));

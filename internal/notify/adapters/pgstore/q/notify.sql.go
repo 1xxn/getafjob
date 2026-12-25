@@ -23,11 +23,13 @@ SELECT x.id, x.kind, x.state, x.application_id, x.title, x.company, x.at FROM (
     -- A park that only waits for the approval (asked right before), that the user did or that requeues an answer at once is no news.
     AND NOT (e.to_state = 'parked' AND coalesce(e.detail->>'reason', '') IN ('waiting for your approval', 'parked by user', 'answered without active session'))
   UNION ALL
-  SELECT s.id::text, 'suggestion'::text, s.suggested_state, s.application_id, j.title, j.company, s.created_at
-  FROM tracking_suggestions s
+  -- What a mail did to the application is a state change already; the others are news of their own.
+  SELECT s.id::text, 'mail'::text, s.kind, s.application_id, j.title, j.company, s.at
+  FROM mail_messages s
   JOIN applications a ON a.id = s.application_id
   JOIN jobs j ON j.id = a.job_id
-  WHERE s.user_id = $1 AND s.created_at < $3
+  WHERE s.user_id = $1 AND s.at < $3 AND NOT s.outgoing AND s.is_read AND s.folder = 'inbox'
+    AND s.state = '' AND s.kind IN ('received', 'rejection', 'invitation', 'question', 'offer')
 ) x
 ORDER BY x.at DESC, x.id DESC
 LIMIT $4
@@ -84,10 +86,10 @@ func (q *Queries) Activity(ctx context.Context, arg ActivityParams) ([]ActivityR
 }
 
 const categoryCountsSince = `-- name: CategoryCountsSince :many
-SELECT category, count(*)::bigint AS count
-FROM tracking_suggestions
-WHERE user_id = $1 AND created_at >= $2
-GROUP BY category
+SELECT kind AS category, count(*)::bigint AS count
+FROM mail_messages
+WHERE user_id = $1 AND created_at >= $2 AND NOT outgoing AND is_read AND folder = 'inbox' AND application_id IS NOT NULL
+GROUP BY kind
 `
 
 type CategoryCountsSinceParams struct {
@@ -152,7 +154,9 @@ SELECT ((SELECT count(*) FROM application_events e
          WHERE e.user_id = $1 AND e.to_state = ANY($2::text[]) AND e.from_state <> e.to_state
            AND e.at > $3
            AND NOT (e.to_state = 'parked' AND coalesce(e.detail->>'reason', '') IN ('waiting for your approval', 'parked by user', 'answered without active session')))
-      + (SELECT count(*) FROM tracking_suggestions s WHERE s.user_id = $1 AND s.created_at > $3))::bigint
+      + (SELECT count(*) FROM mail_messages s WHERE s.user_id = $1 AND s.at > $3 AND NOT s.outgoing
+           AND s.is_read AND s.folder = 'inbox' AND s.application_id IS NOT NULL AND s.state = ''
+           AND s.kind IN ('received', 'rejection', 'invitation', 'question', 'offer')))::bigint
 `
 
 type CountActivitySinceParams struct {
@@ -173,7 +177,7 @@ SELECT count(*)::bigint
 FROM applications a
 WHERE a.user_id = $1 AND NOT (a.approval_asked_at IS NOT NULL AND a.approved_at IS NULL) AND (a.state = 'needs_input'
   OR a.state = 'parked' AND (SELECT e.detail->>'reason' FROM application_events e
-    WHERE e.application_id = a.id AND e.to_state = 'parked' ORDER BY e.id DESC LIMIT 1) ~ '^(waiting for your answers|handoff window closed)')
+    WHERE e.application_id = a.id AND e.to_state = 'parked' ORDER BY e.id DESC LIMIT 1) ~ '^(waiting for your answers|check:|account:|handoff window closed)')
 `
 
 // Applications with an open question, a check or a sign-in, also after the browser has closed.
@@ -203,6 +207,21 @@ func (q *Queries) CountNewFitsSince(ctx context.Context, arg CountNewFitsSincePa
 	return column_1, err
 }
 
+const countOpenMails = `-- name: CountOpenMails :one
+SELECT count(*)::bigint
+FROM mail_messages
+WHERE user_id = $1 AND NOT outgoing AND is_read AND folder = 'inbox' AND kind <> 'other'
+  AND (unsure OR application_id IS NULL AND NOT code_waits AND kind <> 'code')
+`
+
+// Mails that wait for a word of the user: which application they belong to, or whether they mean what they seem to.
+func (q *Queries) CountOpenMails(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countOpenMails, userID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countPendingApprovals = `-- name: CountPendingApprovals :one
 SELECT count(*)::bigint
 FROM applications
@@ -211,19 +230,6 @@ WHERE user_id = $1 AND approval_asked_at IS NOT NULL AND approved_at IS NULL AND
 
 func (q *Queries) CountPendingApprovals(ctx context.Context, userID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countPendingApprovals, userID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
-const countPendingSuggestions = `-- name: CountPendingSuggestions :one
-SELECT count(*)::bigint
-FROM tracking_suggestions
-WHERE user_id = $1 AND status = 'pending'
-`
-
-func (q *Queries) CountPendingSuggestions(ctx context.Context, userID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countPendingSuggestions, userID)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -290,7 +296,7 @@ func (q *Queries) EnqueuePendingEmail(ctx context.Context, arg EnqueuePendingEma
 }
 
 const getPreferences = `-- name: GetPreferences :one
-SELECT user_id, email_enabled, email_address, webpush_enabled, ntfy_enabled, ntfy_url, ntfy_topic, ntfy_token, daily_summary_enabled, daily_summary_time, last_summary_at, quiet_hours_enabled, quiet_hours_start, quiet_hours_end, created_at, updated_at, email_needs_input, email_approvals, email_search_alerts, email_daily_summary, new_jobs, email_new_jobs FROM notify_preferences
+SELECT user_id, email_enabled, email_address, webpush_enabled, ntfy_enabled, ntfy_url, ntfy_topic, ntfy_token, daily_summary_enabled, daily_summary_time, last_summary_at, quiet_hours_enabled, quiet_hours_start, quiet_hours_end, created_at, updated_at, email_needs_input, email_approvals, email_search_alerts, email_daily_summary, new_jobs, email_new_jobs, email_weekly FROM notify_preferences
 WHERE user_id = $1
 `
 
@@ -320,6 +326,7 @@ func (q *Queries) GetPreferences(ctx context.Context, userID uuid.UUID) (NotifyP
 		&i.EmailDailySummary,
 		&i.NewJobs,
 		&i.EmailNewJobs,
+		&i.EmailWeekly,
 	)
 	return i, err
 }
@@ -401,7 +408,7 @@ func (q *Queries) ListDueEmailPending(ctx context.Context, readyBefore time.Time
 }
 
 const listEnabledDailySummaryUsers = `-- name: ListEnabledDailySummaryUsers :many
-SELECT np.user_id, np.email_enabled, np.email_address, np.webpush_enabled, np.ntfy_enabled, np.ntfy_url, np.ntfy_topic, np.ntfy_token, np.daily_summary_enabled, np.daily_summary_time, np.last_summary_at, np.quiet_hours_enabled, np.quiet_hours_start, np.quiet_hours_end, np.created_at, np.updated_at, np.email_needs_input, np.email_approvals, np.email_search_alerts, np.email_daily_summary, np.new_jobs, np.email_new_jobs, u.email AS user_email
+SELECT np.user_id, np.email_enabled, np.email_address, np.webpush_enabled, np.ntfy_enabled, np.ntfy_url, np.ntfy_topic, np.ntfy_token, np.daily_summary_enabled, np.daily_summary_time, np.last_summary_at, np.quiet_hours_enabled, np.quiet_hours_start, np.quiet_hours_end, np.created_at, np.updated_at, np.email_needs_input, np.email_approvals, np.email_search_alerts, np.email_daily_summary, np.new_jobs, np.email_new_jobs, np.email_weekly, u.email AS user_email
 FROM notify_preferences np
 JOIN users u ON u.id = np.user_id
 WHERE np.daily_summary_enabled = true OR np.email_daily_summary = true
@@ -430,6 +437,7 @@ type ListEnabledDailySummaryUsersRow struct {
 	EmailDailySummary   bool
 	NewJobs             bool
 	EmailNewJobs        bool
+	EmailWeekly         bool
 	UserEmail           string
 }
 
@@ -465,6 +473,7 @@ func (q *Queries) ListEnabledDailySummaryUsers(ctx context.Context) ([]ListEnabl
 			&i.EmailDailySummary,
 			&i.NewJobs,
 			&i.EmailNewJobs,
+			&i.EmailWeekly,
 			&i.UserEmail,
 		); err != nil {
 			return nil, err
@@ -560,7 +569,7 @@ INSERT INTO notify_preferences (
     ntfy_enabled, ntfy_url, ntfy_topic, ntfy_token,
     daily_summary_enabled, daily_summary_time,
     quiet_hours_enabled, quiet_hours_start, quiet_hours_end,
-    new_jobs, email_new_jobs,
+    new_jobs, email_new_jobs, email_weekly,
     created_at, updated_at
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
@@ -568,7 +577,7 @@ INSERT INTO notify_preferences (
     $9, $10, $11, $12,
     $13, $14,
     $15, $16, $17,
-    $19, $20,
+    $19, $20, $21,
     $18, $18
 )
 ON CONFLICT (user_id) DO UPDATE SET
@@ -590,6 +599,7 @@ ON CONFLICT (user_id) DO UPDATE SET
     quiet_hours_end = EXCLUDED.quiet_hours_end,
     new_jobs = EXCLUDED.new_jobs,
     email_new_jobs = EXCLUDED.email_new_jobs,
+    email_weekly = EXCLUDED.email_weekly,
     updated_at = EXCLUDED.updated_at
 `
 
@@ -614,6 +624,7 @@ type UpsertPreferencesParams struct {
 	CreatedAt           time.Time
 	NewJobs             bool
 	EmailNewJobs        bool
+	EmailWeekly         bool
 }
 
 func (q *Queries) UpsertPreferences(ctx context.Context, arg UpsertPreferencesParams) error {
@@ -638,6 +649,72 @@ func (q *Queries) UpsertPreferences(ctx context.Context, arg UpsertPreferencesPa
 		arg.CreatedAt,
 		arg.NewJobs,
 		arg.EmailNewJobs,
+		arg.EmailWeekly,
 	)
 	return err
+}
+
+const weekStats = `-- name: WeekStats :one
+SELECT
+  (SELECT count(*) FROM submit_attempts t WHERE t.user_id = $1 AND t.started_at >= $2 AND t.outcome = 'submitted')::bigint AS sent,
+  (SELECT count(DISTINCT e.application_id) FROM application_events e WHERE e.user_id = $1 AND e.at >= $2
+    AND e.from_state <> e.to_state AND e.to_state = 'confirmed')::bigint AS confirmed,
+  (SELECT count(DISTINCT e.application_id) FROM application_events e WHERE e.user_id = $1 AND e.at >= $2
+    AND e.from_state <> e.to_state AND e.to_state = 'interview')::bigint AS invited,
+  (SELECT count(DISTINCT e.application_id) FROM application_events e WHERE e.user_id = $1 AND e.at >= $2
+    AND e.from_state <> e.to_state AND e.to_state = 'rejected')::bigint AS declined
+`
+
+type WeekStatsParams struct {
+	UserID uuid.UUID
+	Since  time.Time
+}
+
+type WeekStatsRow struct {
+	Sent      int64
+	Confirmed int64
+	Invited   int64
+	Declined  int64
+}
+
+func (q *Queries) WeekStats(ctx context.Context, arg WeekStatsParams) (WeekStatsRow, error) {
+	row := q.db.QueryRow(ctx, weekStats, arg.UserID, arg.Since)
+	var i WeekStatsRow
+	err := row.Scan(
+		&i.Sent,
+		&i.Confirmed,
+		&i.Invited,
+		&i.Declined,
+	)
+	return i, err
+}
+
+const weeklyUsers = `-- name: WeeklyUsers :many
+SELECT u.id FROM users u
+LEFT JOIN notify_preferences p ON p.user_id = u.id
+LEFT JOIN notify_email_sent s ON s.user_id = u.id AND s.kind = 'weekly'
+WHERE u.disabled_at IS NULL AND coalesce(p.email_weekly, true) AND (s.sent_at IS NULL OR s.sent_at <= $1::timestamptz)
+  AND (EXISTS (SELECT 1 FROM autonomy_settings a WHERE a.user_id = u.id AND a.level <> 'suggest' AND a.paused_at IS NULL)
+    OR EXISTS (SELECT 1 FROM submit_attempts t WHERE t.user_id = u.id AND t.started_at >= $1::timestamptz))
+`
+
+// Without settings of their own users get the report.
+func (q *Queries) WeeklyUsers(ctx context.Context, since time.Time) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, weeklyUsers, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

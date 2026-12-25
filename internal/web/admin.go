@@ -325,7 +325,7 @@ func (s *Server) adminSystem(w http.ResponseWriter, r *http.Request, u *identity
 		backup, backupTone := views.T(ctx, "admin.system.backup_none"), ui.Warning
 		if !f.LastBackup.IsZero() {
 			backup = views.T(ctx, "admin.system.backup_at", "when", views.When(ctx, f.LastBackup),
-				"size", views.Size(int(f.LastBackupBytes)))
+				"size", views.Size(ctx, int(f.LastBackupBytes)))
 			if backupTone = ui.Success; time.Since(f.LastBackup) > backupMaxAge {
 				backupTone = ui.Warning
 			}

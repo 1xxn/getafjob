@@ -14,7 +14,7 @@ const permitNoun = `(sponsor\w*|visas?|visum|(work |working |residence )?permits
 var (
 	// noNeedRx is a need the option denies, with all its nouns: "don't need a visa nor a work permit".
 	noNeedRx = regexp.MustCompile(`\b(do not|don t|does not|will not|won t|never|not|nor|neither|nicht)( \w+){0,4}? (need|needing|require|requiring|benoetig\w*|brauch\w*)( \w+){0,8}? ` + permitNoun + `( (nor|or|and|oder|noch|und) (a |an |any |eine? )?(\w+ )?` + permitNoun + `)*\b|` +
-		`\b(no|without|ohne|kein\w*) (need (for|of|to have) |further |any |additional |a |an |visa |company |employer |immigration |eine? )*` + permitNoun + `\b|\bneed (no|neither) (\w+ )?` + permitNoun + `\b|\b(benoetige|brauche) keine? \w+|` +
+		`\b(no|without|ohne|kein\w*) (the |need (for|of|to have) |further |any |additional |a |an |visa |company |employer |immigration |eine? )*` + permitNoun + `\b|\bneed (no|neither) (\w+ )?` + permitNoun + `\b|\b(benoetige|brauche) keine? \w+|` +
 		`\b(no|without( any)?|ohne|keine?) (restrictions?|limitations?|einschraenkung\w*)\b|\b(unrestricted|uneingeschraenkt\w*|unlimited)\b`)
 	needOptRx     = regexp.MustCompile(`\b(need|needs|require|requires|requiring|seeking|benoetig\w*|brauch\w*)\b( \w+){0,8}? ` + permitNoun + `\b|\b` + permitNoun + ` (is )?(required|needed|erforderlich)\b|\b(sponsor me|be sponsored|with (visa )?sponsorship|sponsored by)\b`)
 	laterOptRx    = regexp.MustCompile(`\b(future|later|at some point|down the line|zukunft|spaeter|eventually|renew\w*|exten\w+|expir\w*|if i|if you|once i|until|bis zum|when my)\b`)
@@ -192,6 +192,9 @@ func (p *person) situationOf(r *reading, i int, o string) (claims int, truth tri
 	spots, areas := spotsIn(raw, false), areasIn(raw)
 	if len(spots) == 0 && len(areas) == 0 {
 		spots, areas, _ = p.target(r)
+		if len(spots) == 0 && len(areas) == 0 && p.worksFromHome() {
+			areas = []area{{code: p.home.code}} // "the country where I plan to work from"
+		}
 	}
 	if wishRx.MatchString(o) {
 		return 1, no // what they would like is theirs to say; it is never picked
@@ -224,6 +227,8 @@ func (p *person) situationOf(r *reading, i int, o string) (claims int, truth tri
 	switch s := readPermit(o, 0); {
 	case s.needs:
 		claim(may.not())
+	case s.citizen && p.nationalityOf() != nil:
+		claim(triOf(p.citizenIn(where)))
 	case s.none:
 		claim(may.not())
 	case s.free:

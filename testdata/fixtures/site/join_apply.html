@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- JOIN: the first step asks only for the address; the button wakes up once it is valid. The next step is the form. -->
+<html lang="en"><head><meta charset="utf-8"><title>Backend Developer</title><script src="apply.js"></script></head><body>
+<h1>Backend Developer</h1><form id="f" onsubmit="return false"></form>
+<script>
+const f = document.getElementById("f");
+f.innerHTML = `<label for="email">Email</label><input type="email" id="email" name="email" placeholder="Your email address">
+<button type="button" id="go" disabled>Continue</button><p>or</p><button type="button" onclick="document.title='google'">Continue with Google</button>`;
+const mail = f.querySelector("#email"), go = f.querySelector("#go");
+mail.oninput = () => { go.disabled = !/^\S+@\S+\.\S+$/.test(mail.value); };
+go.onclick = () => setTimeout(() => {
+  const email = mail.value;
+  history.pushState({}, "", "join_apply.html?step=personal-information");
+  f.innerHTML = `<h2>Personal information</h2><label>First name *<input name="firstName" data-needed></label><label>Last name *<input name="lastName" data-needed></label>
+  <label>Phone number<input type="tel" name="phone"></label><label>CV *<input type="file" name="cv" data-needed></label>
+  <label><input type="checkbox" name="consent" data-needed> I agree to the privacy policy *</label><button type="button" id="done">Submit application</button>`;
+  f.querySelector("#done").onclick = () => send(f, "Thank you for your application", { email });
+}, 600);
+</script></body></html>

@@ -11,6 +11,9 @@ import (
 // PlanWindow is the time a plan counts applications over.
 const PlanWindow = 30 * 24 * time.Hour
 
+// submitTime is how long a submit may be on its way; it counts against the plan for that long.
+const submitTime = time.Hour
+
 // ErrPlan reports a user who has sent as many applications as their plan allows.
 var ErrPlan = errors.New("the plan's applications are used up")
 
@@ -20,7 +23,8 @@ type Plan struct {
 	Until    *time.Time // the plan ends then
 }
 
-// Usage is what a user has sent, against their own daily limit and their plan.
+// Usage is what a user has sent, against their own daily limit and their plan. Month counts only what the form took:
+// failed, unclear and undone applications never cost anything.
 type Usage struct {
 	Today, DailyLimit int
 	Month, PerMonth   int // PerMonth 0: no limit
@@ -55,7 +59,7 @@ func (s *Service) Usage(ctx context.Context, userID uuid.UUID) (Usage, error) {
 	if u.Today, err = s.store.SubmitsSince(ctx, userID, now.Add(-QuotaWindow)); err != nil {
 		return Usage{}, err
 	}
-	u.Month, err = s.store.SubmitsSince(ctx, userID, now.Add(-PlanWindow))
+	u.Month, err = s.store.SentSince(ctx, userID, now.Add(-PlanWindow), now.Add(-submitTime))
 	return u, err
 }
 

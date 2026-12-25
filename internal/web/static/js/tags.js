@@ -7,6 +7,7 @@ function enhance(area) {
   for (const x of split(area.value)) {
     if (!items.some((y) => y.toLowerCase() === x.toLowerCase())) items.push(x);
   }
+  const focused = document.activeElement === area;
   const box = document.createElement("div");
   box.className = "ui-tags";
   box.dataset.tagsBox = area.name;
@@ -110,6 +111,7 @@ function enhance(area) {
   const source = area.dataset.tagsSuggest;
   if (source) suggest(input, source, add);
   render();
+  if (focused) input.focus();
 }
 function suggest(input, source, add) {
   const options = document.createElement("datalist");

@@ -25,6 +25,7 @@ const (
 	ConsentTerms   Consent = "terms"   // terms of use of the form or career site
 	ConsentTruth   Consent = "truth"   // the data is true and complete
 	ConsentNotice  Consent = "notice"  // an information to take note of, without any promise
+	ConsentRules   Consent = "rules"   // a promise to follow the rules of the interviews: no AI tools, no recording
 	ConsentLater   Consent = "later"   // keeping the data for later jobs, or writing about them
 	ConsentBeyond  Consent = "beyond"  // more than this application needs
 )
@@ -41,7 +42,7 @@ var (
 		`background (check|screening|investigation)|credit (check|report)|drug (test|screen\w*)|criminal|vorstrafe\w*|fuhrungszeugnis|` +
 		`record(ing|ings|ed|s)? (of|the|this|my|our|interview\w*)|interview recording|be recorded|aufzeichnung\w*|note ?takers?|transcri(be|bes|bed|ption|ptions|bing)|arbitration|waive\w*|non ?compete|non ?disclosure|nda|confidential information|wettbewerbsverbot|` +
 		`electronic signature|electronically sign|undersigned|e ?signature|sign(ed|ature)? electronically|type your (full )?name|typing your|unterschrift|third parties|dritte weiter\w*|` +
-		`sms|text messag\w*|whatsapp|photo|foto|bild(er|material)|video)\b`)
+		`sms|texts|text messag\w*|whatsapp|photo|foto|bild(er|material)|video)\b`)
 	laterAskRx = regexp.MustCompile(`\b(keep|retain\w*|store|storing|contact\w*|e ?mail me|consider\w*|notify|inform\w*|updates?|stay|touch|hear about|aufnehmen|aufgenommen|speicher\w*|gespeichert|kontakt\w*|interessant|pool\w*|processing|berucksichtig\w*)\b`)
 	truthRx    = regexp.MustCompile(`\b(true|truthful\w*|accurate|correct|complete and|honest\w*|misleading|false (or|and) \w+ (statements?|information)|falsche\w* angaben|wahrheitsgem\w*|wahrheitsgetreu\w*|correctness|accuracy|truthfulness|richtig(keit)?|vollstandig(keit)?|korrekt)\b`)
 	// affirmRx: the sentence states something the applicant confirms.
@@ -60,13 +61,30 @@ var (
 	// noticeRxs: a box under a plain information about what happens next.
 	noticeRxs = regexp.MustCompile(`\b(confirmation (message|e ?mail)|(check|look (at|in)) your (spam|junk)|spam (filter|folder|ordner)|next steps|you will (hear|receive)|we will (contact|get back|reply|respond)|you may be asked)\b`)
 	// noteOptRx is an option that only takes note; purposeRx a text that only says what questions are for.
-	noteOptRx = regexp.MustCompile(`^(acknowledged?|understood|noted|got it|ok(ay)?|i understand|i acknowledge|verstanden|zur kenntnis genommen|i (acknowledge|confirm)( that)? i have (read|received)\b.*)$`)
+	noteOptRx = regexp.MustCompile(`^(acknowledged?( confirm)?|understood|noted|got it|ok(ay)?|i understand|i acknowledge|verstanden|zur kenntnis genommen|i (acknowledge|confirm)( that)? i have (read|received)\b.*)$`)
 	purposeRx = regexp.MustCompile(`\b(these|the following|following) (questions?|information) (\w+ )?(is|are|will be) (intended|used|asked|collected)\b`)
 	ageRx16   = regexp.MustCompile(`\b(lebensjahr|years of age|years old|volljahrig)\b`)
 	notDoneRx = regexp.MustCompile(`^i (have not|haven t|do not|don t|am not|will not) (read|agree|accept|consent|acknowledge)|^ich (habe|stimme|akzeptiere) .*\bnicht\b`)
-	pastRx16  = regexp.MustCompile(`^(do you have|are there|gibt es|hast du) .*\b(concerns?|questions?|objections?|worries|fragen|bedenken)\b|^(have you|did you|do you have (any )?(\w+ )?experience|are you familiar|hast du|haben sie)\b.*\b(implement\w*|work\w*|built|build|design\w*|manag\w*|handl\w*|experience|familiar|used|gearbeitet|erfahrung)\b`)
+	// factRx16 asks whether something is so, askedRx16 whether the applicant agrees.
+	factRx16 = regexp.MustCompile(`^(do|does|did|have|has|are|is|were|was) (you|there|any|your|a)\b`)
+	// selfRx states something about the applicant that no mandate covers, whatever consent stands beside it.
+	selfRx = regexp.MustCompile(`\b(confirm|acknowledge|agree|certify) (that )?you (are|have|did|do|will) (not|never)\b|\bi (am|m|will be) (at least|over|not|currently|legally|fully|eligible|authori[sz]ed|able|based|located|a |an |the )|\bi (possess|hold|meet|reside|live|speak|have (never|no|at least|the right|a valid|\d))\b|\bich (bin (mindestens|nicht|derzeit)|wohne|besitze|verfuege|erfuelle|habe (kein|noch nie))\w*\b`)
+	// inquiresRx lets the employer ask others about the applicant, which the statement on checks covers.
+	inquiresRx = regexp.MustCompile(`\bauthori[sz]e\w*\b.{0,120}\b(verify|verification|obtain|contact|investigat\w*|references?|inquir\w*|release)\b`)
+	askedRx16  = regexp.MustCompile(`\b(agree\w*|consent\w*|accept\w*|acknowledge\w*|understand|confirm|read|okay|ok|happy|comfortable|willing|allow|permit|permission|authori[sz]e|give|grant|interested|want|wish|like|aware|fine|open)\b`)
+	pastRx16   = regexp.MustCompile(`^(do you have|are there|gibt es|hast du) .*\b(concerns?|questions?|objections?|worries|fragen|bedenken)\b|^(have you|did you|do you have (any )?(\w+ )?experience|are you familiar|hast du|haben sie)\b.*\b(implement\w*|work\w*|built|build|design\w*|manag\w*|handl\w*|experience|familiar|used|gearbeitet|erfahrung)\b`)
 	// notSharedRx: a promise not to pass data on asks for nothing more.
 	notSharedRx = regexp.MustCompile(`\b(nicht an (unbefugte )?dritte weiter\w*|not (be )?(shared|disclosed|passed on|sold) (with|to) (any )?third parties)\b`)
+	// machineRx: the employer reads the application with the help of AI, which is one way to process it.
+	machineRx = regexp.MustCompile(`\b(ai|artificial intelligence|automated)\b.{0,120}\b(review\w*|evaluat\w*|screen\w*|summari\w*|assess\w*|reading)\b.{0,60}\b(applications?|candidacy|candidates?|resumes?|profiles?)\b`)
+	// ruleRx is a rule for the interviews, ownWorkRx a statement on how the application itself was made: only the
+	// applicant can give that one.
+	ruleRx    = regexp.MustCompile(`\b(policy|rules|guidelines?|do not use|not (use|record)|prohibit\w*|forbid\w*|do not have permission|without permission)\b`)
+	talkRx    = regexp.MustCompile(`\b(interviews?|recruitment process|recruiting process|selection process|hiring process)\b`)
+	ownWorkRx = regexp.MustCompile(`\b(own (work|words)|written (by|without)|submit\w*|attest\w*|personally (completed|written|answered)|policy for applications?|materials?|my answers|cover letter|resume)\b`)
+	bindingRx = regexp.MustCompile(`\b(marketing|promotion\w*|arbitration|waive\w*|non ?disclosure|nda|signature|electronically|undersigned|type your|sms|text messag\w*|whatsapp|photo|background|credit|drug|criminal|third parties|train\w*|deepfake)\b`)
+	// offerRx are messages nobody needs for an application. Without the user's word the answer is no.
+	offerRx = regexp.MustCompile(`\b(marketing|promotion\w*|newsletters?|sms|texts|text messag\w*|whatsapp|werbung|werbe\w*)\b`)
 	// refuseRx marks an option that says no, yesRx one that says yes to a consent.
 	refuseRx = regexp.MustCompile(`\b(no|not|don t|do not|decline|disagree|refuse|nein|nicht|ablehn\w*|kein\w*)\b`)
 	yesRx    = regexp.MustCompile(`^(yes|ja|ok|i (agree|accept|consent|acknowledge|confirm|understand|have read)|agree\w*|accept\w*|acknowledge\w*|confirm\w*|ich (stimme|akzeptiere|bestatige|willige|habe|bin)|einverstanden|zugestimmt|akzeptier\w*|bestatig\w*|gelesen)\b`)
@@ -92,7 +110,7 @@ func ClassifyConsent(q Question) Consent {
 	options := slices.DeleteFunc(slices.Clone(q.Options), func(o string) bool { return folded(o) == "" })
 	box := q.Input == "checkbox" || q.Input == "aria_checkbox" || q.Input == "aria_radio"
 	text := notSharedRx.ReplaceAllString(folded(q.Label+" "+q.Hint), "")
-	if ageRx16.MatchString(text) || pastRx16.MatchString(folded(q.Label)) {
+	if own := folded(asking(q.Label)); ageRx16.MatchString(text) || pastRx16.MatchString(own) || factRx16.MatchString(own) && !askedRx16.MatchString(own) {
 		return ConsentNone // a statement about the person, or a question about what they have done
 	}
 	if !box && (len(options) == 0 || len(options) > 4) {
@@ -110,12 +128,25 @@ func ClassifyConsent(q Question) Consent {
 	if notDoneRx.MatchString(folded(q.Label)) || has(text, `\b(matters|is (very )?important|is key)\b`) && !box || strings.HasSuffix(strings.TrimSpace(q.Label), "?") && !agreeRx.MatchString(text) && !agreeRx.MatchString(offered) && !laterRx.MatchString(text) && len(options) != 1 && !box {
 		return ConsentNone // "I have not read it", "Do you know our privacy policy by heart?"
 	}
+	if len(options) == 1 && noteOptRx.MatchString(folded(options[0])) && privacyRx.MatchString(folded(q.Label)) && len(strings.Fields(q.Label)) <= 6 {
+		return ConsentPrivacy // taking note of a notice, whatever it goes on to say below
+	}
 	privacy, terms := privacyRx.MatchString(text), termsRx.MatchString(text)
 	truth := truthRx.MatchString(text) && affirmRx.MatchString(text)
-	agree := agreeRx.MatchString(text) || agreeRx.MatchString(offered)
+	agree := agreeRx.MatchString(match(`\bconfirmation (message|e ?mail|mail)\b|\breceive (this|the|a) confirmation\b`).ReplaceAllString(text, "")) || agreeRx.MatchString(offered)
 	// What an option offers counts too: "Yes, keep me posted about future jobs".
 	consent := agree || privacy || terms || truth
 	later := laterRx.MatchString(offered) || laterRx.MatchString(text) && (consent || laterAskRx.MatchString(text))
+	if agree && !laterRx.MatchString(text) && !bindingRx.MatchString(text) && !ownWorkRx.MatchString(text) {
+		switch {
+		case machineRx.MatchString(text) && !has(text, `\b(interviews?|record\w*|transcri\w*)\b`):
+			if !has(folded(q.Label+" "+offered), `\bconsent\w*\b`) {
+				return ConsentNotice // that they do so; agreeing to a verdict by a machine is another matter
+			}
+		case !privacy && ruleRx.MatchString(text) && talkRx.MatchString(text) && !has(text, `\b(we|our team|us) (\w+ )?(record|transcribe)|notetaker|consent to\b`):
+			return ConsentRules
+		}
+	}
 	gone := goneRx.MatchString(offered) || goneRx.MatchString(text) && (consent || later)
 	switch {
 	case gone:
@@ -142,6 +173,16 @@ func ClassifyConsent(q Question) Consent {
 // statedRx starts a statement of the applicant.
 var statedRx = regexp.MustCompile(`^(ich (habe|stimme|akzeptiere|willige)|hiermit|i (have|agree|accept|consent|acknowledge))\b`)
 
+// asking is the sentence of a label that asks, or the label.
+func asking(label string) string {
+	for _, s := range slices.Backward(sentences(label)) {
+		if strings.Contains(s, "?") {
+			return s
+		}
+	}
+	return label
+}
+
 // Mandate accepts the required consents the user's mandate covers.
 type Mandate struct{}
 
@@ -153,18 +194,45 @@ func (Mandate) Solve(_ context.Context, k Knowledge, qs []Question) ([]*Answer, 
 	}
 	for i, q := range qs {
 		c := ClassifyConsent(q)
+		if q.Required && c == ConsentBeyond && offerRx.MatchString(folded(q.Label)) {
+			if v, ok := refuse(q); ok {
+				out[i] = &Answer{Value: v, Method: MethodConsent, Basis: "consent:none"}
+			}
+			continue
+		}
+		if strings.HasSuffix(strings.TrimSpace(q.Label), "?") && stated(words(q.Label)) {
+			continue // a matter the user has or has not settled themselves, such as recorded interviews
+		}
+		if c == ConsentRules && k.Facts["statement.interview_rules"] != "agree" {
+			continue // the mandate promises nothing about how the user behaves
+		}
+		if said := folded(q.Label); selfRx.MatchString(said) || inquiresRx.MatchString(said) && k.Facts["statement.checks"] != "agree" {
+			continue
+		}
 		if !q.Required || c == ConsentNone || c == ConsentBeyond || c == ConsentLater && k.Facts["preferences.talent_pool"] != "true" {
 			continue
 		}
 		if v, ok := accept(q); ok {
 			basis := "consent:" + string(c)
-			if c == ConsentLater {
+			switch c {
+			case ConsentRules:
+				basis = "fact:statement.interview_rules"
+			case ConsentLater:
 				basis = Basis(basis, "fact:preferences.talent_pool")
+			default:
 			}
 			out[i] = &Answer{Value: v, Method: MethodConsent, Basis: basis}
 		}
 	}
 	return out, nil
+}
+
+// refuse is the plain no of a yes/no question.
+func refuse(q Question) (string, bool) {
+	if len(q.Options) != 2 || !slices.ContainsFunc(q.Options, func(o string) bool { return stance(words(o)) > 0 }) {
+		return "", false
+	}
+	return read(q, "").only(func(_ int, o string) bool { return has(o, `^(no|nein)$`) })
 }
 
 // accept is the value that says yes to a consent: the only option that does.

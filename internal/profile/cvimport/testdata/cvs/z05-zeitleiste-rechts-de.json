@@ -1,0 +1,9 @@
+{"held_out": true, "language": "de", "kind": "time line with dots, place behind the dates, name on two lines, bars",
+ "first_name": "Franziska", "last_name": "von Hohenfels", "email": "f.vonhohenfels@example.org", "phone": "0170 0406 923", "street": "Weinsteige 9", "postal_code": "70180", "city": "Stuttgart", "linkedin": "https://linkedin.com/in/fvonhohenfels", "current_title": "Senior Produktmanagerin",
+ "stations": [
+  {"title": "Senior Produktmanagerin", "company": "Neckartal Mobility AG", "location": "Stuttgart", "start": "2021-04", "current": true, "bullets": ["Verantwortung für die Ladeplattform mit 300.000 aktiven Kundinnen und Kunden in vier Ländern", "Führung von drei Product Ownern"]},
+  {"title": "Produktmanagerin", "company": "Fächerstadt Software GmbH", "location": "Karlsruhe", "start": "2016-07", "end": "2021-03", "bullets": ["Produktstrategie für eine Buchhaltungssoftware", "Auswertung von Nutzungsdaten mit SQL"]},
+  {"title": "Trainee Produktmanagement", "company": "Fächerstadt Software GmbH", "location": "Karlsruhe", "start": "2014-09", "end": "2016-06"}],
+ "education": [{"degree": "Master of Science", "field": "Wirtschaftsingenieurwesen", "school": "Hochschule Turmberg", "start": "2012", "end": "2014", "grade": "1,5"}, {"degree": "Bachelor of Science", "field": "Wirtschaftsingenieurwesen", "school": "Hochschule Turmberg", "start": "2009", "end": "2012"}],
+ "skills": ["Scrum", "OKR", "Design Thinking", "Jira", "Productboard", "SQL"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Englisch", "level": "C1"}, {"name": "Italienisch", "level": "A2"}], "certificates": []}

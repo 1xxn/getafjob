@@ -18,7 +18,6 @@ import (
 	"github.com/1xxn/getafjob/internal/gateway"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/profile"
-	"github.com/1xxn/getafjob/internal/tracking"
 	"github.com/1xxn/getafjob/internal/web/views"
 )
 
@@ -63,7 +62,7 @@ func TestApplicationPage(t *testing.T) {
 
 	rec := getPage(srv.applicationPage, u, "/applications/"+appID.String(), id)
 	body := rec.Body.String()
-	for _, want := range []string{`data-state="confirmed"`, "Sent on Nov 8, 11:59 and confirmed by the company.", "From your profile", "Your answer", "Allowed by you", "Derived from your profile",
+	for _, want := range []string{`data-state="confirmed"`, "They confirmed that it arrived.", "From your profile", "Your answer", "Allowed by you", "Follows from your profile",
 		"/screenshots/10", "/screenshots/11", "https://jobs.example.org/apply/thanks", "Picture of page 1", "Confirmed by the company", `value="interview"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -75,9 +74,9 @@ func TestApplicationPage(t *testing.T) {
 			t.Errorf("page shows %q", no)
 		}
 	}
-	interview := time.Date(2026, 11, 25, 14, 0, 0, 0, time.UTC)
+	interview := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Hour)
 	st.notes, st.app.State = &application.NoteData{InterviewAt: &interview}, application.Interview
-	if body := getPage(srv.applicationPage, u, "/", id).Body.String(); !strings.Contains(body, "Your interview is on Nov 25, 14:00.") || !strings.Contains(body, "/interview.ics") {
+	if body := getPage(srv.applicationPage, u, "/", id).Body.String(); !strings.Contains(body, "The interview is on "+views.DateTime(t.Context(), interview)) || !strings.Contains(body, "/interview.ics") {
 		t.Error("the interview is not on the page")
 	}
 
@@ -100,7 +99,7 @@ func TestStoppedApplicationOffersAWayOn(t *testing.T) {
 	u := &identity.User{ID: uuid.New()}
 	for _, attempted := range []bool{false, true} {
 		var b strings.Builder
-		d := views.AppDetail{ID: "a1", JobID: 7, Key: "unfinished", Phase: phaseUnfinished, ApplyURL: "https://jobs.example.org/7", CanRetry: !attempted, Attempted: attempted, Name: u.DisplayName}
+		d := views.AppDetail{ID: "a1", JobID: 7, Key: "unfinished", ApplyURL: "https://jobs.example.org/7", CanRetry: !attempted, Name: u.DisplayName, Kit: &views.Kit{}}
 		if err := views.AppBody(d).Render(t.Context(), &b); err != nil {
 			t.Fatal(err)
 		}
@@ -141,25 +140,28 @@ func TestApplicationsList(t *testing.T) {
 	if wait, sent := strings.Index(body, "Waiting Job"), strings.Index(body, "Cloud Architect"); wait < 0 || wait > sent {
 		t.Error("what needs the user does not come first")
 	}
-	for _, want := range []string{`data-phase="sent"`, `data-phase="unfinished"`, "Could not be completed", "Not completed", `/move"`} {
+	for _, want := range []string{`data-group="waiting"`, `data-group="hand"`, "I could not fill in the form to the end.", "Your turn"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("list lacks %q", want)
 		}
 	}
-	// The earlier list called this phase "in_progress".
-	for query, want := range map[string]string{"?phase=interview": "Staff Engineer", "?q=architect": "Cloud Architect", "?phase=needs_you": "Waiting Job"} {
+	// Addresses of the earlier list still work.
+	for query, want := range map[string]string{"?phase=sent": "Cloud Architect", "?q=architect": "Cloud Architect", "?group=hand": "Failed Job"} {
 		if body := getPage(srv.applicationsPage, u, "/applications"+query, nil).Body.String(); strings.Count(body, "data-app=") != 1 || !strings.Contains(body, want) {
 			t.Errorf("%s: %s", query, body)
 		}
 	}
-	if q := parseAppsQuery(url.Values{"phase": {"in_progress"}}); q.Phase != phaseWorking {
-		t.Errorf("old filter = %q", q.Phase)
+	if q := parseAppsQuery(url.Values{"phase": {"closed"}}); q.Group != groupOver {
+		t.Errorf("old filter = %q", q.Group)
 	}
 	for range appsPageSize {
 		add(application.Submitted, "Another Job", "")
 	}
-	if body := getPage(srv.applicationsPage, u, "/applications", nil).Body.String(); !strings.Contains(body, "page=2") || strings.Count(body, "data-app=") != appsPageSize {
-		t.Error("the list is not cut into pages")
+	if body := getPage(srv.applicationsPage, u, "/applications", nil).Body.String(); !strings.Contains(body, "/applications?group=waiting") || strings.Count(body, "data-app=") != groupShown[groupWaiting]+3 {
+		t.Error("a long part is not cut")
+	}
+	if body := getPage(srv.applicationsPage, u, "/applications?group=waiting", nil).Body.String(); !strings.Contains(body, "page=2") || strings.Count(body, "data-app=") != appsPageSize {
+		t.Error("the whole part is not cut into pages")
 	}
 }
 
@@ -220,10 +222,9 @@ func TestApplicationNotes(t *testing.T) {
 		}
 	}
 	id := map[string]string{"id": st.app.ID.String()}
-	postForm(inBerlin(srv.appDo(srv.appNotes, "flash.saved")), u, url.Values{"notes": {" Round 1 passed. "}, "salary": {"90.000 €"}, "interview": {"2026-11-15T14:30"}, "follow_up": {"2026-11-16"}}, id)
+	postForm(inBerlin(srv.appDo(srv.appNotes, "flash.saved")), u, url.Values{"notes": {" Round 1 passed. "}, "salary": {"90.000 €"}, "interview": {"2026-11-15T14:30"}}, id)
 	// The form time is Berlin local time: 14:30 CET is 13:30 UTC, and the form shows 14:30 again.
-	if n := st.notes; n == nil || n.Notes != "Round 1 passed." || n.SalaryDiscussed != "90.000 €" || n.InterviewAt.UTC().Format("2006-01-02T15:04") != "2026-11-15T13:30" ||
-		n.FollowUpAt.Format(time.DateOnly) != "2026-11-16" {
+	if n := st.notes; n == nil || n.Notes != "Round 1 passed." || n.SalaryDiscussed != "90.000 €" || n.InterviewAt.UTC().Format("2006-01-02T15:04") != "2026-11-15T13:30" {
 		t.Fatalf("notes = %+v", n)
 	}
 	body := getPage(inBerlin(srv.applicationPage), u, "/", id).Body.String()
@@ -231,17 +232,6 @@ func TestApplicationNotes(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
-	}
-}
-
-func TestMailSuggestsAStatus(t *testing.T) {
-	u := &identity.User{ID: uuid.New()}
-	st := &fakeAppStore{userID: u.ID, app: application.App{ID: uuid.New(), State: application.Submitted}}
-	sug := tracking.StatusSuggestion{ID: uuid.New(), Status: tracking.SuggestionPending, Category: tracking.CategoryInvitation, SuggestedState: "interview", MessageFrom: "jobs@example.org", MessageSubject: "Invitation"}
-	srv := &Server{Apps: application.NewService(st), Logger: slog.Default(), Tracking: &fakeTrackingSvc{suggestions: map[uuid.UUID][]tracking.StatusSuggestion{st.app.ID: {sug}}}}
-	body := getPage(srv.applicationPage, u, "/", map[string]string{"id": st.app.ID.String()}).Body.String()
-	if !strings.Contains(body, "A mail reads like: Interview") || !strings.Contains(body, "/mail/"+sug.ID.String()) {
-		t.Errorf("no suggestion: %s", body)
 	}
 }
 
@@ -282,10 +272,7 @@ func TestReviewChangesTheSource(t *testing.T) {
 	srv := &Server{Apps: application.NewService(st), Profile: profiles, Items: items, Logger: slog.Default()}
 	id := map[string]string{"id": appID.String()}
 
-	// Today lists it with its two steps; its page shows every value, the changed one as the profile has it by now.
-	if home := getPage(srv.home, u, "/", nil).Body.String(); !strings.Contains(home, `data-need="review" data-app="`+appID.String()) || !strings.Contains(home, "/send") {
-		t.Error("Today lacks the application to look at")
-	}
+	// Its page shows every value, the changed one as the profile has it by now.
 	body := getPage(srv.applicationPage, u, "/", id).Body.String()
 	for _, want := range []string{`data-action="send"`, `value="Hamburg"`, `value="3 months"`, "Muster GmbH", "A form page is on a site the job does not name"} {
 		if !strings.Contains(body, want) {
@@ -305,7 +292,7 @@ func TestReviewChangesTheSource(t *testing.T) {
 		}, u, url.Values{"source": {source}, "value": {value}}, id)
 	}
 	// The same value again changes nothing and leaves the run alone.
-	if rec := post(answer, "3 months", true); rec.Code != http.StatusOK || len(st.changes) != 0 || !strings.Contains(rec.Body.String(), "Changed, used when you send it") {
+	if rec := post(answer, "3 months", true); rec.Code != http.StatusOK || len(st.changes) != 0 || !strings.Contains(rec.Body.String(), "Changed. I use it from now on.") {
 		t.Fatalf("same value: %d, changes %v", rec.Code, st.changes)
 	}
 	if rec := post("profile.personal.city", " München ", true); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `value="München"`) {
@@ -330,7 +317,7 @@ func TestReviewChangesTheSource(t *testing.T) {
 		t.Errorf("bank = %+v", bank)
 	}
 	// The profile's own checks still apply, and only the review's own sources can be changed.
-	if rec := post("profile.personal.city", strings.Repeat("x", 300), true); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "Not saved:") {
+	if rec := post("profile.personal.city", strings.Repeat("x", 300), true); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "Not changed:") {
 		t.Errorf("too long: %d", rec.Code)
 	}
 	for _, source := range []string{"profile.personal.email", "profile.work_experience.0.company", "answer#" + uuid.NewString()} {
@@ -360,7 +347,7 @@ func TestSendRecordsTheYes(t *testing.T) {
 // Every source of a value has words; the raw one stays internal.
 func TestSourceKey(t *testing.T) {
 	for in, want := range map[string]string{"profile.personal.city": "profile", "answer#01ab": "answer", "document#x": "document", "textblock#x": "answer", "": "input", "user": "input", "resolved#x": "derived"} {
-		if got := sourceKey(in, ""); got != "apps.from."+want || T(t.Context(), got) == got {
+		if got := sourceKey(in, ""); got != "app.from."+want || T(t.Context(), got) == got {
 			t.Errorf("sourceKey(%q) = %q, want %s", in, got, want)
 		}
 	}

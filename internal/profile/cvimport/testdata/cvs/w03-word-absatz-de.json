@@ -1,0 +1,9 @@
+{"held_out": true, "language": "de", "kind": "Word, the title of each station as a heading of its own",
+ "first_name": "Sven", "last_name": "Matthiesen", "email": "sven.matthiesen@example.org", "phone": "0160 04069331", "street": "Dorfstraße 27a", "postal_code": "18055", "city": "Rostock", "birth_date": "1977-06-05", "current_title": "Leiter IT-Betrieb",
+ "stations": [
+  {"title": "Leiter IT-Betrieb", "company": "Küstenlogistik Warnow GmbH", "location": "Rostock", "start": "2015-02", "current": true, "bullets": ["Führung von acht Mitarbeitern", "Einführung von ITIL-Prozessen und Jira Service Management"]},
+  {"title": "Systemadministrator", "company": "Klinikum Hansetor", "location": "Rostock", "start": "2007-05", "end": "2015-01", "bullets": ["Betrieb von Citrix und Exchange für 2.400 Anwender"]},
+  {"title": "Fachinformatiker", "company": "Datenstube Güstrow", "location": "Güstrow", "start": "2001-08", "end": "2007-04"}],
+ "education": [{"degree": "Ausbildung", "field": "Fachinformatiker Systemintegration", "school": "Datenstube Güstrow", "start": "1998-08", "end": "2001-07"}],
+ "skills": ["Citrix", "Exchange", "Windows Server", "Veeam", "Budgetplanung", "Dienstleistersteuerung", "Jira Service Management"], "optional_skills": ["ITIL", "Jira"],
+ "languages": [{"name": "Deutsch", "level": "native"}, {"name": "Englisch", "level": "B2"}], "certificates": ["ITIL 4 Managing Professional", "Ausbildereignung nach AEVO"]}

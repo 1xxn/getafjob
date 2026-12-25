@@ -1,0 +1,8 @@
+{"held_out": true, "language": "de", "kind": "Word with tabs and line breaks, oldest first",
+ "first_name": "Kemal", "last_name": "Aydın", "email": "kemal.aydin@example.org", "phone": "0203 / 04 06 911", "street": "Heerstraße 40", "postal_code": "47053", "city": "Duisburg", "birth_date": "1991-11-09", "current_title": "IT-Systemadministrator",
+ "stations": [
+  {"title": "IT-Administrator", "company": "Hafenlogistik Ruhrort GmbH", "location": "Duisburg", "start": "2014-07", "end": "2018-09", "bullets": ["Windows-Server, Active Directory, Backup"]},
+  {"title": "IT-Systemadministrator", "company": "Stadtwerke Homberg", "location": "Duisburg", "start": "2018-10", "current": true, "bullets": ["Betreuung der VMware-Umgebung", "Einführung von Microsoft Intune"]}],
+ "education": [{"degree": "Allgemeine Hochschulreife", "school": "Gesamtschule Rheinhafen", "start": "2002-08", "end": "2011-06", "grade": "2,5"}, {"degree": "Ausbildung", "field": "Fachinformatiker für Systemintegration", "school": "Hafenlogistik Ruhrort GmbH", "start": "2011-09", "end": "2014-06"}],
+ "skills": ["Windows Server", "Active Directory", "VMware", "Intune", "PowerShell"], "optional_skills": ["Backup", "Microsoft Intune"],
+ "languages": [{"name": "Deutsch", "level": "C1"}, {"name": "Türkisch", "level": "C1"}, {"name": "Englisch", "level": "B1"}], "certificates": []}

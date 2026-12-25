@@ -3,6 +3,7 @@ package cvimport
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -12,7 +13,7 @@ import (
 	"github.com/1xxn/getafjob/internal/profile"
 )
 
-// ChildCommand is the hidden command of the binary that extracts text in the child process.
+// ChildCommand is the hidden command of the binary that reads a file in the child process.
 const ChildCommand = "extract-text"
 
 // Exit codes of the child.
@@ -21,10 +22,11 @@ const (
 	exitNoText   = 3
 	exitFileType = 4
 	exitTooLarge = 5
+	exitLocked   = 6
 	exitUsage    = 2
 )
 
-// Extractor runs Text in a child process of the same binary: no environment (no secrets), limited memory, CPU
+// Extractor runs Read in a child process of the same binary: no environment (no secrets), limited memory, CPU
 // time and output, no file writes (Linux), and a timeout. A hostile file can crash or stall only that process.
 type Extractor struct {
 	exe     string
@@ -58,40 +60,49 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Text extracts the text of a PDF or DOCX in the child process.
-func (e *Extractor) Text(ctx context.Context, mime string, data []byte) (string, error) {
+// maxOutput bounds what the child may answer: the text with its places as JSON.
+const maxOutput = 16 * MaxText
+
+// Read reads the lines of a PDF or DOCX in the child process.
+func (e *Extractor) Read(ctx context.Context, mime string, data []byte) (Layout, error) {
 	if len(data) > profile.MaxDocument {
-		return "", profile.ErrFileTooLarge
+		return Layout{}, profile.ErrFileTooLarge
 	}
 	ctx, cancel := context.WithTimeout(ctx, e.timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, e.exe, ChildCommand, mime) //nolint:gosec // our own binary, fixed arguments
 	cmd.Env = []string{"GOMEMLIMIT=512MiB", "GOMAXPROCS=1"}
 	cmd.Stdin = bytes.NewReader(data)
-	out := &boundedBuffer{max: 4 * MaxText}
+	out := &boundedBuffer{max: maxOutput}
 	cmd.Stdout, cmd.Stderr = out, io.Discard
 	err := cmd.Run()
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
-		return out.buf.String(), nil
+		var l Layout
+		if json.Unmarshal(out.buf.Bytes(), &l) != nil { // cut off: too much for a CV
+			return Layout{}, profile.ErrFileType
+		}
+		return l, nil
 	case ctx.Err() != nil:
-		return "", profile.ErrFileType // took too long: treat as unreadable
+		return Layout{}, profile.ErrFileType // took too long: treat as unreadable
 	case errors.As(err, &exit):
 		switch exit.ExitCode() {
 		case exitNoText:
-			return "", ErrNoText
+			return Layout{}, ErrNoText
 		case exitTooLarge:
-			return "", profile.ErrFileTooLarge
+			return Layout{}, profile.ErrFileTooLarge
+		case exitLocked:
+			return Layout{}, ErrLocked
 		default: // exitFileType, a crash or a limit
-			return "", profile.ErrFileType
+			return Layout{}, profile.ErrFileType
 		}
 	default:
-		return "", err
+		return Layout{}, err
 	}
 }
 
-// RunChild is the child process: it limits itself, reads the file from stdin and writes the text to stdout.
+// RunChild is the child process: it limits itself, reads the file from stdin and writes its lines to stdout.
 func RunChild(args []string, stdin io.Reader, stdout io.Writer) int {
 	if len(args) != 1 || (args[0] != profile.MimePDF && args[0] != profile.MimeDOCX) {
 		return exitUsage
@@ -106,16 +117,18 @@ func RunChild(args []string, stdin io.Reader, stdout io.Writer) int {
 	if len(data) > profile.MaxDocument {
 		return exitTooLarge
 	}
-	text, err := Text(args[0], data)
+	layout, err := Read(args[0], data)
 	switch {
 	case errors.Is(err, ErrNoText):
 		return exitNoText
 	case errors.Is(err, profile.ErrFileTooLarge):
 		return exitTooLarge
+	case errors.Is(err, ErrLocked):
+		return exitLocked
 	case err != nil:
 		return exitFileType
 	}
-	if _, err := io.WriteString(stdout, text); err != nil {
+	if err := json.NewEncoder(stdout).Encode(layout); err != nil {
 		return exitFileType
 	}
 	return exitOK

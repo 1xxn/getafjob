@@ -3,11 +3,13 @@ package dbtest
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
@@ -34,6 +36,9 @@ func Start(t *testing.T) config.Secret {
 	if os.Getenv("GETAFJOB_SKIP_DOCKER") == "1" {
 		t.Skip("GETAFJOB_SKIP_DOCKER=1")
 	}
+	if server := os.Getenv("GETAFJOB_TEST_POSTGRES"); server != "" {
+		return database(t, server)
+	}
 	ctx := t.Context()
 	c, err := tcpostgres.Run(ctx, Image,
 		tcpostgres.WithDatabase("getafjob"),
@@ -50,6 +55,27 @@ func Start(t *testing.T) config.Secret {
 		t.Fatal(err)
 	}
 	return config.Secret(dsn)
+}
+
+// database creates a database of its own for the test on a running server (GETAFJOB_TEST_POSTGRES, the owner's
+// connection URL with the password of this package): much faster than a container per test.
+func database(t *testing.T, server string) config.Secret {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	name := "test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if _, err := pool.Exec(t.Context(), "CREATE DATABASE "+name); err != nil {
+		t.Fatalf("create database: %v", err)
+	}
+	u, err := url.Parse(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/" + name
+	return config.Secret(u.String())
 }
 
 // AppURL migrates a fresh database (schema and queue) as owner and returns the application role's URL and password.

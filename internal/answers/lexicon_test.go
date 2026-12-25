@@ -70,7 +70,7 @@ func TestDemands(t *testing.T) {
 		{"This role is full time and in our Berlin office three days a week. Is that fine for you?", yn, "Yes", full},
 		{"This role is full time and in our Berlin office five days a week. Is that fine for you?", yn, "No", full},
 		{"This role is full time and in our Berlin office three days a week. Is that fine for you?", yn, "", nil}, // no statement
-		{"This role is full time and based in London (in-person). Are you comfortable with that?", yn, "", append([]string{"job=London"}, full...)},
+		{"This role is full time and based in London (in-person). Are you comfortable with that?", yn, "No", append([]string{"job=London"}, full...)},
 		{"Can you work full time, including every second weekend?", yn, "", full},
 		{"Can you work full time and wear a uniform while serving guests?", yn, "", full},
 		{"This is a contractor role. Are you interested and eligible to work as a contractor?", yn, "No", full},

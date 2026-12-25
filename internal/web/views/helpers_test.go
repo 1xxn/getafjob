@@ -80,8 +80,8 @@ func TestShortTimesUseTheInstanceZone(t *testing.T) {
 	}
 	ctx := WithZone(WithLocale(t.Context(), i18n.Locale("de")), berlin)
 	at := time.Date(2026, 11, 13, 22, 23, 0, 0, time.UTC)
-	if got := shortWhen(ctx, at, at.Add(time.Minute)); got != "23:23" {
-		t.Errorf("shortWhen = %q, want 23:23", got)
+	if got := DateTime(ctx, at); !strings.HasSuffix(got, "23:23") {
+		t.Errorf("DateTime = %q, want 23:23 at the end", got)
 	}
 	if got := dayLabel(ctx, time.Date(2026, 11, 13, 23, 30, 0, 0, time.UTC)); got != "14.11." {
 		t.Errorf("dayLabel = %q, want 14.11.", got)
@@ -143,16 +143,39 @@ func TestFormactionButtonsHaveNonce(t *testing.T) {
 // A filled checkbox reads as yes or no, not as the browser's "checked"; a changed value reads as it will be sent.
 func TestSentValueInWords(t *testing.T) {
 	de := WithLocale(t.Context(), i18n.Locale("de"))
-	for row, want := range map[SentField]string{
-		{Kind: "checkbox", Value: "checked"}:                 "Ja",
-		{Kind: "checkbox", Value: ""}:                        "Nein",
-		{Kind: "text", Value: "checked"}:                     "checked",
-		{Value: "Max"}:                                       "Max",
-		{Value: "Berlin", Current: "Hamburg", Changed: true}: "Hamburg",
-		{Kind: "checkbox", Value: "checked", Edit: "yesno", Current: "false", Changed: true}: "Nein",
+	for _, c := range []struct {
+		row  SentField
+		want string
+	}{
+		{SentField{Kind: "checkbox", Value: "checked"}, "Ja"},
+		{SentField{Kind: "checkbox", Value: ""}, "Nein"},
+		{SentField{Kind: "text", Value: "checked"}, "checked"},
+		{SentField{Value: "Max"}, "Max"},
+		{SentField{Value: "Berlin", Current: "Hamburg", Changed: true}, "Hamburg"},
+		{SentField{Kind: "checkbox", Value: "checked", Edit: "yesno", Current: "false", Changed: true}, "Nein"},
 	} {
-		if got := row.Shown(de); got != want {
-			t.Errorf("%+v: %q, want %q", row, got, want)
+		if got := c.row.Shown(de); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.row, got, c.want)
+		}
+	}
+}
+
+// Any limit has words and stays selected in the form, also one the usual choices do not name.
+func TestTravelLimit(t *testing.T) {
+	en := WithLocale(t.Context(), i18n.Locale("en"))
+	for _, c := range []struct {
+		have, words string
+		options     int
+	}{{"", "", 5}, {"0", "none", 5}, {"25", "up to 25 percent", 5}, {"30", "up to 30 percent", 6}, {"99", "up to 99 percent", 6}, {"100", "any amount", 5}} {
+		p := Form{Values: map[string]string{"travel": c.have}}.travel(en)
+		var chosen []string
+		for _, o := range p.Options {
+			if o.Selected {
+				chosen = append(chosen, o.Value+": "+o.Label)
+			}
+		}
+		if want := c.have + ": " + c.words; len(p.Options) != c.options || c.have != "" && (len(chosen) != 1 || chosen[0] != want) || c.have == "" && len(chosen) > 0 {
+			t.Errorf("%q: %d options, chosen %v", c.have, len(p.Options), chosen)
 		}
 	}
 }

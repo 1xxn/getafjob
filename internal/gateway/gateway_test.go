@@ -255,17 +255,16 @@ func TestGatewayAskQuestionsSurviveRestartAndStreamHandoff(t *testing.T) {
 		t.Fatalf("questions after restart = %+v, %v", qs, err)
 	}
 
-	// ActiveRuns is initially empty.
-	if active := srv.ActiveRuns(u); len(active) != 0 {
-		t.Fatalf("active sessions before handoff = %v, want empty", active)
+	if _, ok := srv.SessionFor(appID); ok {
+		t.Fatal("a live view before the first handoff call")
 	}
 
 	// Handoff stays authorized while in needs_input.
 	if _, err := c.Handoff(with(ctx, tok), &runnerv1.HandoffRequest{Frame: []byte{0xff, 0xd8, 0xff, 0xd9}}); err != nil {
 		t.Fatalf("handoff frame: %v", err)
 	}
-	if active := srv.ActiveRuns(u); len(active) != 1 || active[0] != appID {
-		t.Fatalf("active sessions after handoff frame = %v, want [%s]", active, appID)
+	if _, ok := srv.SessionFor(appID); !ok {
+		t.Fatal("no live view after a frame")
 	}
 
 	// Viewer input waits for the runner's wait call; frame calls never take it.
@@ -284,8 +283,8 @@ func TestGatewayAskQuestionsSurviveRestartAndStreamHandoff(t *testing.T) {
 	if _, err := c.Handoff(with(ctx, tok), &runnerv1.HandoffRequest{Done: true}); err != nil {
 		t.Fatalf("handoff done: %v", err)
 	}
-	if active := srv.ActiveRuns(u); len(active) != 0 {
-		t.Fatalf("active sessions after handoff done = %v, want empty", active)
+	if _, ok := srv.SessionFor(appID); ok {
+		t.Fatal("the live view stays after the end")
 	}
 }
 
@@ -475,7 +474,11 @@ func TestDoneAfterParkClosesTheLiveSession(t *testing.T) {
 	if _, err := c.Handoff(with(ctx, tok), &runnerv1.HandoffRequest{}); err != nil {
 		t.Fatal(err)
 	}
-	if len(srv.ActiveRuns(u)) != 1 {
+	var appID uuid.UUID
+	_ = db.InUserTx(ctx, pool, u, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "SELECT id FROM applications").Scan(&appID)
+	})
+	if _, ok := srv.SessionFor(appID); !ok {
 		t.Fatal("session missing")
 	}
 	if _, err := c.Park(with(ctx, tok), &runnerv1.ParkRequest{Reason: "test"}); err != nil {
@@ -484,8 +487,8 @@ func TestDoneAfterParkClosesTheLiveSession(t *testing.T) {
 	if _, err := c.Handoff(with(ctx, tok), &runnerv1.HandoffRequest{Done: true}); err != nil {
 		t.Fatalf("done after park: %v", err)
 	}
-	if active := srv.ActiveRuns(u); len(active) != 0 {
-		t.Fatalf("live sessions after the run ended: %v", active)
+	if _, ok := srv.SessionFor(appID); ok {
+		t.Fatal("the live session stays after the run ended")
 	}
 }
 

@@ -1,6 +1,7 @@
 package answers
 
 import (
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,7 +32,7 @@ var tongues = func() map[string]string {
 }()
 
 // languageFiller are words around a language that ask for nothing else than speaking it.
-var languageFiller = regexp.MustCompile(`\b(conduct\w*|business|languages?|spoken|written|writ(e|ing)|read(ing)?|verbal(ly)?|oral(ly)?|effective(ly)?|communicat\w*|confident(ly)?|professional\w*|levels?|minimum|environments?|international|multicultural|teams?|daily|basis|clear(ly)?|understand\w*|conversations?|hold|working|knowledge|advanced|excellent|strong|english speaking|present(ing)?|presentations?|interviews?|meetings?|emails?|muendlich\w*|schriftlich\w*|wort|schrift|sprache\w*|mondeling|schriftelijk|zowel|taal|mindestens|auf|einem|\w*niveau\w*|stufe|gut\w*|sicher\w*|sehr)\b`)
+var languageFiller = regexp.MustCompile(`\b(conduct\w*|verhandlungssicher\w*|sicher|business|languages?|spoken|written|writ(e|ing)|read(ing)?|verbal(ly)?|oral(ly)?|effective(ly)?|communicat\w*|confident(ly)?|professional\w*|levels?|minimum|environments?|international|multicultural|teams?|daily|basis|clear(ly)?|understand\w*|conversations?|hold|working|knowledge|advanced|excellent|strong|english speaking|present(ing)?|presentations?|interviews?|meetings?|emails?|muendlich\w*|schriftlich\w*|wort|schrift|sprache\w*|mondeling|schriftelijk|zowel|taal|mindestens|auf|einem|\w*niveau\w*|stufe|gut\w*|sicher\w*|sehr)\b`)
 
 // languagesIn returns the languages a normalized text names.
 func languagesIn(text string) []string {
@@ -45,9 +46,9 @@ func languagesIn(text string) []string {
 }
 
 var (
-	speakRx = regexp.MustCompile(`\b(level\w*|proficien\w*|fluen\w*|skills?|speak\w*|spoken|\w*kenntnis\w*|\w*niveau\w*|sprachlevel|sprich\w*|sprech\w*|communicat\w*|conversation|bilingual|native|rate|languages?|\w*sprach\w*|fliessend\w*|comfortable|professional(ly)?|c[12]|b[12]|spreek|wie gut|how (good|well)|good enough|sufficient|livello|conoscenza|nivel|niveau)\b`)
+	speakRx = regexp.MustCompile(`\b(level\w*|proficien\w*|fluen\w*|skills?|speak\w*|spoken|\w*kenntnis\w*|\w*niveau\w*|sprachlevel|sprich\w*|sprech\w*|verhandlungssicher\w*|communicat\w*|conversation|bilingual|native|rate|languages?|\w*sprach\w*|fliessend\w*|comfortable|professional(ly)?|c[12]|b[12]|spreek|wie gut|how (good|well)|good enough|sufficient|livello|conoscenza|nivel|niveau|oral(ly)?|verbal(ly)?|written|excellent)\b`)
 	// notSpeakRx: an adjective that is about the country, or a language of programs.
-	notSpeakRx    = regexp.MustCompile(`\b(citizen\w*|permit|visa|passport|authori[sz]\w*|arbeitsmarkt|tax|law|programming|program|code|coding|dialects?|teach\w*|market|salary|holiday|scale of|from 1|1 (to|bis) 10|1 10)\b`)
+	notSpeakRx    = regexp.MustCompile(`\b(citizen\w*|permit|visa|passport|authori[sz]\w*|arbeitsmarkt|tax|law|programming|program|code|coding|dialects?|teach\w*|market|salary|holiday|scale of [^1])\b`)
 	otherTongueRx = regexp.MustCompile(`\b(other|additional|further|weitere\w*|andere\w*|besides|in addition to|neben)\b`)
 	cefrRx        = regexp.MustCompile(`\b([abc][12])\b`)
 	pairedRx      = regexp.MustCompile(`\b([abc])1 2\b`)
@@ -163,6 +164,16 @@ func spokenLanguage(p *person, r *reading) (*Answer, bool) {
 	if len(langs) == 0 || has(r.ask, `\b(in|of|at) (your|deine\w*|the|our) (current |last |previous |aktuell\w* )?(team|company|job|role|office|project|thesis|firma)\b|\b(improve|learn|teach|dream|(want|like|prefer\w*) to)\b`) || !speakRx.MatchString(r.label) || notSpeakRx.MatchString(r.label) {
 		return nil, false
 	}
+	if scaleRx.MatchString(r.label) && len(langs) == 1 && r.free() {
+		l, lo, hi, ok := p.speaks(langs[0])
+		if !ok || has(r.label, `\b1 (being|is) (the )?(highest|best)\b`) || strings.Contains(r.label, " 5") {
+			return nil, true
+		}
+		if hi == rankNative {
+			lo = rankC2
+		}
+		return derived(whole(math.Round(lo/rankC2*10)), true, "language:"+l.Name) // C2 is the top of ten
+	}
 	if otherTongueRx.MatchString(r.ask) || r.q.Input == "date" {
 		return nil, true
 	}
@@ -181,7 +192,11 @@ func spokenLanguage(p *person, r *reading) (*Answer, bool) {
 					floor, sure = 4, 5
 				}
 			}
-			out = both(out, p.reaches(k, floor, sure))
+			if len(langs) > 1 && k != langs[0] && has(r.ask, `\b(or|oder)\b`) && !has(r.ask, `\b(and|und)\b`) {
+				out = either(out, p.reaches(k, floor, sure)) // one of them will do
+			} else {
+				out = both(out, p.reaches(k, floor, sure))
+			}
 			if l, _, _, ok := p.speaks(k); ok {
 				bs = append(bs, "language:"+l.Name)
 			}
@@ -204,10 +219,21 @@ func spokenLanguage(p *person, r *reading) (*Answer, bool) {
 		return nil, true
 	}
 	l, lo, hi, ok := p.speaks(langs[0])
-	if !ok {
+	basis := "language:" + l.Name
+	switch {
+	case ok:
+	case p.k.Settled && len(p.k.Languages) > 0 && !p.listed(langs[0]): // the user listed the ones they speak
+		basis = "languages"
+		if r.q.Choice() {
+			v, ok := r.only(func(_ int, o string) bool {
+				return noneOptRx.MatchString(o) || has(o, `^(don t|do not) speak\b|^([ab][12]|basic) or (below|lower|less)$`)
+			})
+			return derived(v, ok, basis)
+		}
+		return derived(r.say("I do not speak it", "Spreche ich nicht"), r.free() && r.q.Input != "number", basis)
+	default:
 		return nil, true
 	}
-	basis := "language:" + l.Name
 	if !r.q.Choice() {
 		if !r.free() {
 			return nil, true
@@ -267,7 +293,7 @@ func (r *reading) levelAsked() (floor, sure float64) {
 		return rankC2, rankC2
 	case has(text, `\b(native|bilingual|muttersprach\w*)\b`) && !strings.Contains(text, "fluent"):
 		return rankC2, rankNative
-	case has(text, `\b(fluen\w*|fliessend\w*|vloeiend|professional\w*|business\w*|verhandlungssicher\w*|bilingual|conduct business|effectively)\b`):
+	case has(text, `\b(excellent|fluen\w*|fliessend\w*|vloeiend|professional\w*|business\w*|verhandlungssicher\w*|bilingual|conduct business|effectively)\b`):
 		return 4, 5
 	case has(text, `\b(comfortable|conversation|communicate|work in)\b`):
 		return 3, 4
@@ -296,6 +322,8 @@ func (p *person) reaches(key string, floor, sure float64) tri {
 		return unknown
 	case p.listed(key):
 		return unknown
+	case p.k.Settled && len(p.k.Languages) > 0:
+		return no
 	case floor >= 4 && len(p.k.Languages) >= 2 && key != "en" && !p.homeSpeaks(key):
 		return no
 	}
@@ -327,7 +355,7 @@ func (r *reading) pickLevel(lo, hi float64) (string, bool) {
 		if cefrRx.MatchString(pairedRx.ReplaceAllString(o, "${1}1 ${1}2")) {
 			codes++
 		} else {
-			advanced = advanced || a == 5 && b == 5
+			advanced = advanced || a == 5 && b == 5 && !has(o, `\bfluent\w*\b`)
 			fluent = fluent || has(o, `\b(fluent\w*|fliessend\w*)\b`)
 			full = full || strings.Contains(o, "full professional") || strings.Contains(o, "fully professional")
 		}
@@ -374,13 +402,17 @@ func (r *reading) pickLevel(lo, hi float64) (string, bool) {
 	if hi == rankNative {
 		level = rankNative
 		if v, ok := r.only(func(_ int, o string) bool {
-			return has(o, `\b(native|\w*muttersprach\w*|mother tongue|first language)\b`) && !has(o, `\b(near|nahezu|annaehernd|like)\b`)
+			return has(o, `\b(native|\w*muttersprach\w*|mother tongue|first language)\b`) && !has(o, `\b(near|nahezu|annaehernd|like)\b|\bmuttersprach\w*niveau\b`)
 		}); ok {
 			return v, true
 		}
 	}
+	exact := codes > 0 && slices.ContainsFunc(all, func(a at) bool { return a.lo == level && a.hi == level })
 	found := -1
 	for _, a := range all {
+		if exact && a.lo != a.hi {
+			continue // "B2/C1" beside "C1"
+		}
 		if level < a.lo || level > a.hi {
 			continue
 		}
@@ -400,7 +432,7 @@ func (r *reading) pickLevel(lo, hi float64) (string, bool) {
 
 // whichLanguages ticks the languages the user speaks.
 func (p *person) whichLanguages(r *reading) (*Answer, bool) {
-	if !r.q.Choice() || !has(r.label, `\b(languages?|sprachen?)\b`) || notSpeakRx.MatchString(r.label) {
+	if !r.q.Choice() || !has(r.label, `\b(languages?|sprachen?|proficienc(y|ies))\b`) || notSpeakRx.MatchString(r.label) {
 		return nil, false
 	}
 	named, all := 0, map[string]bool{}

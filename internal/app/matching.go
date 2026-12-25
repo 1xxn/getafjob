@@ -90,6 +90,7 @@ func (w *matchWorker) Work(ctx context.Context, job *river.Job[MatchArgs]) error
 		"match", st.Decisions[matching.Match], "maybe", st.Decisions[matching.Maybe], "skip", st.Decisions[matching.Skip])
 	if c, err := river.ClientFromContextSafely[pgx.Tx](ctx); err == nil {
 		_, _ = c.Insert(ctx, PlanArgs{UserID: job.Args.UserID}, nil) // one user's plan waits until this job has ended
+		_, _ = c.Insert(ctx, FormsArgs{}, nil)
 	}
 	return nil
 }
@@ -110,7 +111,7 @@ func (p profileCriteria) Criteria(ctx context.Context, userID uuid.UUID) (matchi
 		return matching.Criteria{}, err
 	}
 	pr, pf := snap.Preferences, snap.Profile
-	c := matching.Criteria{Titles: pr.Titles, ExcludeTitles: pr.ExcludeTitles, Locations: pr.Locations,
+	c := matching.Criteria{Titles: pr.Titles, ExcludeTitles: pr.ExcludeTitles, ExcludeKinds: pr.NotKinds, Language: pr.Language, Settled: pf.Settled, Locations: pr.Locations,
 		Remote: pr.Remote, RemoteRegions: snap.Regions(), MinSalary: pr.MinSalary, Skills: pf.Skills,
 		YearsTotal: pf.Work.YearsTotal}
 	for _, l := range pf.Languages {

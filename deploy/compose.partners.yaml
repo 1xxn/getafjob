@@ -1,0 +1,38 @@
+# Development only: plans and sign-in with Google against stand-ins (internal/devpartners). Never use it in production.
+#
+#   docker compose -f deploy/compose.yaml -f deploy/compose.dev.yaml -f deploy/compose.partners.yaml --profile dev up -d --build --wait
+#
+# The keys are invented and open nothing. http://localhost:8070/test/advance?days=31 lets a month pass,
+# /test/decline?on=1 makes every card fail, /test/retry charges open bills again.
+x-partners: &partners
+  GETAFJOB_STRIPE_KEY: sk_test_standin
+  GETAFJOB_STRIPE_WEBHOOK_SECRET: whsec_standin
+  GETAFJOB_STRIPE_URL: http://partners:8070
+  GETAFJOB_OPERATOR_NAME: Max Mustermann
+  GETAFJOB_OPERATOR_ADDRESS: Musterweg 1; 12345 Musterstadt
+  GETAFJOB_OPERATOR_EMAIL: kontakt@example.org
+
+services:
+  partners:
+    image: getafjob-partners:dev
+    build: { context: .., target: partners }
+    command: ["-webhook=http://serve:8080/billing/webhook", "-issuer=http://partners:8071"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8070:8070"
+      - "127.0.0.1:8071:8071"
+    networks: [backend, devtools]
+
+  serve:
+    environment:
+      <<: *partners
+      GETAFJOB_GOOGLE_CLIENT_ID: standin
+      GETAFJOB_GOOGLE_CLIENT_SECRET: standin
+      GETAFJOB_GOOGLE_ISSUER: http://partners:8071
+
+  worker:
+    environment:
+      <<: *partners

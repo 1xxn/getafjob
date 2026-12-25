@@ -1,0 +1,10 @@
+{"language": "de", "kind": "one column, company first, full dates, academic title, double name",
+ "first_name": "Jürgen", "last_name": "Groß-Hellmann", "email": "juergen.gross-hellmann@example.org", "phone": "0152 28817386", "street": "Zeppelinallee 77", "postal_code": "60487", "city": "Frankfurt am Main", "birth_date": "1975-11-23", "nationality": "deutsch",
+ "current_title": "IT-Architekt",
+ "stations": [{"title": "IT-Architekt", "company": "Mainufer Bank AG", "location": "Frankfurt am Main", "start": "2021-03", "current": true, "bullets": ["Zielarchitektur für die Ablösung des Kernbanksystems", "Abstimmung mit Revision und Aufsicht, Vorbereitung der Unterlagen für jährliche Prüfungen durch externe Stellen"]},
+  {"title": "Leiter Softwareentwicklung", "company": "Taunus Systemhaus GmbH", "location": "Bad Homburg", "start": "2012-07", "end": "2021-02", "bullets": ["Führung von 18 Mitarbeitenden", "Umstieg von Subversion auf Git und Einführung von Code-Reviews"]},
+  {"title": "Softwareentwickler", "company": "Taunus Systemhaus GmbH", "location": "Bad Homburg", "start": "2002-10", "end": "2012-06", "bullets": ["Entwicklung in C++ und später Java"]}],
+ "education": [{"degree": "Diplom-Ingenieur", "field": "Elektrotechnik", "school": "Technische Hochschule Lahntal", "start": "1996-10", "end": "2002-09", "grade": "2,0"}],
+ "skills": ["Java", "C++", "Oracle", "Enterprise Architect", "UML", "ArchiMate", "Kafka", "Git"], "optional_skills": ["Subversion", "TOGAF"],
+ "languages": [{"name": "Englisch", "level": "C1"}, {"name": "Französisch", "level": "A2"}],
+ "certificates": ["TOGAF 9 Certified", "iSAQB Certified Professional for Software Architecture, Foundation Level"]}

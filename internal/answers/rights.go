@@ -13,7 +13,7 @@ var (
 	rightsRx = regexp.MustCompile(`\b(sponsor\w*|visa|visums?|work (permit|authori[sz]ation\w*|autorisation)|working (permit|rights)|permit to work|permission to work|right to work|right of work|legal(ly)? .{0,40}work|authori[sz](ed|ation) .{0,40}work|eligible to (legally )?(work|be employed)|eligibility to work|(employment|work) eligibility|eligibility .{0,20}permit|entitled to work|allowed to work|permitted to work|able to legally work|immigration|` +
 		`arbeitserlaubnis|arbeitsgenehmigung|arbeitsberechtigung|aufenthalts\w*|(berechtigt|befugt) .{0,60}(arbeiten|arbeit)|darf\w* (du |sie |ich )?.{0,50}\b(arbeiten|arbeit)|arbeitsbewilligung|arbeiten .{0,20}berechtigt|zugang zum .{0,20}arbeitsmarkt|(eu|deutsche) staats(buerger|angehoerig)\w*|work auth\w*|(eu|eea|efta) (passport|citizen\w*|work permit))\b`)
 	// needsRx: the question asks whether they need help; everything else asks whether they may work.
-	needsRx = regexp.MustCompile(`\b((require|need|requires?|needing|benoetig\w*|brauch\w*) .{0,140}\b(sponsor\w*|visa|visums?|immigration|work permit|permit|work authori[sz]ation|assistance|support|unterstuetzung|arbeitserlaubnis)|sponsor you|(visa|sponsorship|work permit) requirement|special work authori[sz]ation|commence .{0,30}immigration|on a visa|(sponsorship|visa) (required|needed))\b`)
+	needsRx = regexp.MustCompile(`\b((require|need|requires?|needing|benoetig\w*|brauch\w*) .{0,140}\b(sponsor\w*|visa|visums?|immigration|work permit|permit|work authori[sz]ation|authori[sz]ation to work|assistance|support|unterstuetzung|arbeitserlaubnis)|sponsor you|(visa|sponsorship|work permit) requirement|special work authori[sz]ation|commence .{0,30}immigration|on a visa|(sponsorship|visa) (required|needed))\b`)
 	// mayRx: words that ask for the right itself.
 	mayRx = regexp.MustCompile(`\b(authori[sz]ed|authori[sz]ation to work|legally|legal right|right to work|eligible|eligibility|entitled|allowed to work|permitted|permission|able to .{0,10}work|valid .{0,20}(permit|visa)|have .{0,20}(work|working) (permit|authori[sz]ation\w*|rights)|working permit|berechtigt|befugt|darf\w* (du |sie )?.{0,50}arbeiten|arbeitsbewilligung|aufenthalts\w*|arbeitserlaubnis|arbeitsberechtigung|arbeitsgenehmigung|zugang zum|staats(buerger|angehoerig)\w*|passport|citizen\w*)\b`)
 	// withoutRx: "authorized to work without sponsorship" and "and do not require a visa" still ask for the right.
@@ -123,6 +123,9 @@ func (p *person) jobCountries() []area {
 	if len(out) == 0 {
 		out = p.jobAreas // "Remote, Europe"
 	}
+	if len(out) == 0 && p.worksFromHome() && !p.tiedAbroad() {
+		return []area{{code: p.home.code}} // "Remote": they work from where they live
+	}
 	if p.home != nil {
 		if own := (area{code: p.home.code}); slices.Contains(out, own) || len(out) == 1 && out[0].code == "" && out[0].holds(p.home) {
 			return []area{own}
@@ -205,7 +208,7 @@ func workRights(p *person, r *reading) (*Answer, bool) {
 			return nil, true
 		}
 		areas, basis = []area{{code: p.home.code}}, []string{"fact:personal.country"}
-	case choseRx.MatchString(ask) && len(p.jobCountries()) != 1:
+	case choseRx.MatchString(ask) && len(p.jobCountries()) != 1, has(ask, `\bh 1b\b`) && p.worksFromHome() && len(p.jobAreas) == 0:
 		return nil, true
 	default:
 		areas, basis = p.jobCountries(), []string{"job:location"}
@@ -239,7 +242,7 @@ func workRights(p *person, r *reading) (*Answer, bool) {
 	if r.free() && r.asks == 0 && len(strings.Fields(ask)) > 3 && !has(ask, `^(do|are|will|would|have|can|bist|sind|hast|haben)\b`) {
 		return nil, true
 	}
-	if has(ask, `\b(permanent|indefinite|unlimited|dauerhaft\w*|unbefristet\w*)\b`) && !p.citizenIn(areas) {
+	if has(strings.ReplaceAll(ask, "permanent resident", ""), `\b(permanent|indefinite|unlimited|dauerhaft\w*|unbefristet\w*)\b`) && !p.citizenIn(areas) {
 		return nil, true // the user said that they may work there, not for how long
 	}
 	needs := needsRx.MatchString(ask) && (!withoutRx.MatchString(ask) || !mayRx.MatchString(ask))
@@ -348,17 +351,40 @@ func (p *person) citizenIn(areas []area) bool {
 
 var (
 	workFromRx     = regexp.MustCompile(`\b(country|location|place) (where|in which|from which|you) .{0,12}(intend|plan\w*|want|will|would)\b`)
-	rightsStatusRx = regexp.MustCompile(`\b(work authori[sz]ation|right to work|visa|immigration|work permit|residency) status\b|\bstatus of your (work permit|visa|right to work)\b|\b(type|kind) of (a )?(work|working|residence) (permit|authori[sz]ation)\b|\bbasis .{0,30}\b(right to work|authori[sz]ed)\b`)
+	rightsStatusRx = regexp.MustCompile(`^((please )?(specify|state|describe|what is) )?(your )?(work eligibility|eligibility to work)\b|\b(work authori[sz]ation|right to work|visa|immigration|work permit|residency) status\b|\bstatus of your (work permit|visa|right to work)\b|\b(type|kind) of (a )?(work|working|residence) (permit|authori[sz]ation)\b|\bbasis .{0,30}\b(right to work|authori[sz]ed)\b`)
 )
+
+// tiedAbroad reports a posting or a form that wants people in places the user does not live in.
+func (p *person) tiedAbroad() bool {
+	if match(`\b(amer|americas?|latam|latin america|north america|apac|asia)\b`).MatchString(p.jobWords) {
+		return true
+	}
+	if slices.ContainsFunc(p.page, func(q Question) bool { return p.offersOnlyElsewhere(read(q, p.k.Job.Language)) }) {
+		return true
+	}
+	for _, s := range sentences(p.k.Job.Title + "\n" + p.k.Job.Description) {
+		if !match(`(?i)\b(only|must|need to|required to|eligible|authori[sz]ed|based in|reside|located in|within|nur|muss|wohnhaft)\b`).MatchString(s) {
+			continue
+		}
+		if areas := areasIn(s); len(areas) > 0 && !slices.ContainsFunc(areas, func(a area) bool { return a.holds(p.home) }) {
+			return true
+		}
+	}
+	return false
+}
 
 // worksFromHome reports a remote job that names no town: the user would do it from where they live.
 func (p *person) worksFromHome() bool {
-	return remoteRx.MatchString(p.jobWords) && len(p.jobSpots) == 0 && p.home != nil
+	return remoteRx.MatchString(p.jobWords) && len(p.jobSpots) == 0 && p.home != nil &&
+		(len(p.jobAreas) > 0 || strings.TrimSpace(anywhereWords.ReplaceAllString(p.jobWords, "")) == "")
 }
+
+// anywhereWords name no place; what else stands in "Maryland Remote" does.
+var anywhereWords = regexp.MustCompile(`\b(fully|100|hybrid|remote\w*|anywhere|home|office|homeoffice|telearbeit|telework|or|oder|and|und|work|from|in|within|the|global|globally|worldwide|weltweit|other|eligible|locations?|standort|standorte|position|only|moeglich|possible|bundesweit|deutschlandweit)\b`)
 
 // rightsInWords describes the right to work where a form wants the status in words. Only a citizen's needs no papers.
 func (p *person) rightsInWords(r *reading) (string, []string, bool) {
-	if !r.free() || r.q.Input == "date" || !rightsStatusRx.MatchString(r.label) || has(r.label, `\b(expir\w*|proof|number|valid until)\b`) {
+	if !r.free() || r.q.Input == "date" || !rightsStatusRx.MatchString(r.label) || has(r.label, `\b(proof|number)\b`) {
 		return "", nil, false
 	}
 	areas := areasIn(r.q.Label)

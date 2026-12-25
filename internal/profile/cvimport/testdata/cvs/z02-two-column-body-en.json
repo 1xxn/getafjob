@@ -1,0 +1,7 @@
+{"held_out": true, "language": "en", "kind": "contact line over two columns, education left, experience right",
+ "first_name": "Oluwaseun", "last_name": "Adeyemi", "email": "oluwaseun.adeyemi@example.com", "phone": "+44 7700 900 612", "postal_code": "M4 5AD", "city": "Manchester", "country": "UK", "current_title": "Data Scientist",
+ "stations": [
+  {"title": "Data Scientist", "company": "Canal Street Insurance", "start": "2021-06", "current": true, "bullets": ["Price models for home insurance in Python, checked with the actuaries every quarter and deployed as a service", "Churn forecast that the retention team uses each week"]},
+  {"title": "Data Analyst", "company": "Northern Rail Data", "start": "2018-10", "end": "2021-05", "bullets": ["Reports on delays in SQL and Tableau", "Survey analysis in R"]}],
+ "education": [{"degree": "MSc", "field": "Statistics", "school": "Pennine University", "start": "2017", "end": "2018", "grade": "Distinction"}, {"degree": "BSc", "field": "Mathematics", "school": "University of Ibadan East", "start": "2012", "end": "2016"}],
+ "skills": ["Python", "R", "SQL", "scikit-learn", "PyTorch", "pandas", "Snowflake", "dbt", "Airflow", "Tableau"], "languages": [], "certificates": ["SnowPro Core"]}

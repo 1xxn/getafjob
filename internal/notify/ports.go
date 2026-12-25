@@ -14,9 +14,15 @@ type NtfyClient interface {
 	SendNtfy(ctx context.Context, serverURL, topic, token string, n Notification) error
 }
 
+// Email is a mail to a user. Off is the link that switches mails of its kind off; empty: they cannot be.
+type Email struct {
+	To, Subject, Body, Off string
+	Locale                 i18n.Locale
+}
+
 // EmailClient sends email notifications.
 type EmailClient interface {
-	SendEmail(ctx context.Context, to, subject, body string) error
+	SendEmail(ctx context.Context, m Email) error
 }
 
 // WebPushClient sends Web Push notifications.
@@ -62,5 +68,8 @@ type Store interface {
 	// SeenAt is when the user last marked the feed read (zero: never); MarkSeen moves it forward only.
 	SeenAt(ctx context.Context, userID uuid.UUID) (time.Time, error)
 	MarkSeen(ctx context.Context, userID uuid.UUID, at time.Time) error
+	// WeeklyUsers want the weekly report, did not get one since a time and have an agent that is on or was then.
+	WeeklyUsers(ctx context.Context, since time.Time) ([]uuid.UUID, error)
+	WeekStats(ctx context.Context, userID uuid.UUID, since time.Time) (WeekStats, error)
 	DailyStats(ctx context.Context, userID uuid.UUID, since time.Time) (DailyStats, error)
 }

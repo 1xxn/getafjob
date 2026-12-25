@@ -19,7 +19,7 @@ import (
 const mod = "github.com/1xxn/getafjob/"
 
 // modules are the business modules; each owns internal/<name>/...
-var modules = []string{"identity", "discovery", "profile", "matching", "application", "tracking", "notify", "assist", "portals", "answers"}
+var modules = []string{"identity", "discovery", "profile", "matching", "application", "tracking", "notify", "assist", "portals", "answers", "wishes", "foresight", "documents", "billing"}
 
 type pkg struct {
 	ImportPath string
@@ -119,7 +119,7 @@ func TestAdaptersOnlyWiredByApp(t *testing.T) {
 			if m == "" || !strings.Contains(d, "/adapters/") {
 				continue
 			}
-			if !under(p.ImportPath, "internal/app") && moduleOf(p.ImportPath) != m {
+			if !under(p.ImportPath, "internal/app") && !under(p.ImportPath, "internal/devpartners") && moduleOf(p.ImportPath) != m {
 				t.Errorf("%s imports adapter %s; only internal/app wires adapters", p.ImportPath, d)
 			}
 		}
@@ -151,6 +151,10 @@ func TestModuleCoreHasNoIO(t *testing.T) {
 	}
 }
 
+// sharedRules is the one module core the runner shares with the server: pure rules about questions, whose own I/O is
+// ruled out by TestModuleCoreHasNoIO. Its adapters stay out of reach.
+const sharedRules = "internal/answers"
+
 func TestRunnerHasNoDatabase(t *testing.T) {
 	n := 0
 	for _, p := range load(t) {
@@ -160,7 +164,7 @@ func TestRunnerHasNoDatabase(t *testing.T) {
 		n++
 		for _, d := range p.Deps {
 			if under(d, "github.com/jackc/pgx") || under(d, "internal/platform/db") || under(d, "github.com/riverqueue/river") ||
-				moduleOf(d) != "" || under(d, "internal/gateway") {
+				moduleOf(d) != "" && d != sharedRules || under(d, "internal/gateway") {
 				t.Errorf("%s depends on %s; the runner has no database or queue access and knows the server only through the protocol (ADR 0007)", p.ImportPath, d)
 			}
 		}

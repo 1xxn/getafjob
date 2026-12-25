@@ -18,7 +18,7 @@ type demand struct {
 }
 
 const (
-	freelanceWords = `(freelanc\w*|(independent )?contractors?|b2b|self employed|contract (role|position|basis|work|assignment|job)|contracting|freiberuf\w*|selbststaendig\w*|freie\w* mitarbeit\w*)`
+	freelanceWords = `(freelanc\w*|1099|(independent )?contractors?|b2b|self employed|contract (role|position|basis|work|assignment|job)|contracting|freiberuf\w*|selbststaendig\w*|freie\w* mitarbeit\w*)`
 	permanentWords = `(permanent( (employment|contract|position|role|job))?|permanently employed|employment contract|(on|via|through) (our|the|a) (local )?payroll|arbeitsvertrag|festanstellung|unbefristet\w*|direct employment|employee contract)`
 )
 
@@ -41,7 +41,7 @@ var (
 			func(*person, *reading) (tri, string) { return unknown, "" }},
 	}
 	// consentRx: the question wants to know whether something suits the user.
-	consentRx = regexp.MustCompile(`\b(comfortable|willing|able|available|availability|ok|okay|open to|interested|happy|agree|accept\w*|acceptable|suits?|suitable|works? for you|fine|confirm|can you|could you|would you|will you|looking|seek|seeking|ready|prepared|possible|feasible|meet|commit|eligible|passt|moeglich|bereit|kannst|koennen|koenntest|einverstanden|suchst|waere|in ordnung|vorstellen|arrangement|alright|good with|desired|what you (want|need|are after)|interessier\w*|moechtest|moechten sie|willst|wuerdest|infrage|in frage|denkbar|vorstellbar)\b`)
+	consentRx = regexp.MustCompile(`\b(comfortable|amenable|willing|able|available|availability|ok|okay|open to|interested|happy|agree|accept\w*|acceptable|suits?|suitable|works? for you|fine|confirm|can you|could you|would you|will you|looking|seek|seeking|ready|prepared|possible|feasible|meet|commit|eligible|passt|moeglich|bereit|kannst|koennen|koenntest|einverstanden|suchst|waere|in ordnung|vorstellen|arrangement|alright|good with|desired|what you (want|need|are after)|interessier\w*|moechtest|moechten sie|willst|wuerdest|infrage|in frage|denkbar|vorstellbar)\b`)
 	// insteadRx: what the job is not.
 	insteadRx = regexp.MustCompile(`\b(instead of|rather than|statt|anstatt|not|no|nicht|keine?) ((a|an|as|considering|accepting|offering|looking|for|open|to|candidates|applicants|any|eine?r?|als) )*` + freelanceWords + `( \w+)?\b`)
 	// aboutPast: a question about what somebody has done.
@@ -62,7 +62,8 @@ var laterOnRx = regexp.MustCompile(`\b(later( on)?|at some point|in the long run
 func hoursHold(p *person, r *reading) (tri, string) {
 	said, basis := p.fact("statement.working_time"), "fact:statement.working_time"
 	full, part := said == "full_time" || said == "either", said == "part_time" || said == "either"
-	m := match(`\b(at least |min\w* (of )?|mindestens )?(\d{1,2}) ?(h|hrs|hours?|stunden)\b`).FindStringSubmatch(r.label)
+	label := match(`\b(for|within|in|after|fuer|innerhalb von|nach) \d{1,2} (hours|stunden)\b( (and|of|or|und|after|then|to)\b|$)`).ReplaceAllString(r.label, " ") // "kept for 24 hours"
+	m := match(`\b(at least |min\w* (of )?|mindestens )?(\d{1,2}) ?(h|hrs|hours?|stunden)\b`).FindStringSubmatch(label)
 	f, h := fullRx.MatchString(r.label), partRx.MatchString(r.label)
 	switch {
 	case said == "" || f && h || laterOnRx.MatchString(r.label):
@@ -152,7 +153,7 @@ func presenceHolds(p *person, r *reading) (tri, string) {
 	}
 	basis := "fact:personal.city"
 	place := p.atHome(spots, areas, true)
-	if place != yes && !has(r.label, `\b(are|do) you (currently |already |now )*(based|located|living|live|residing|reside|resident)\b`) {
+	if place != yes && (relocateRx.MatchString(r.label) || !has(r.label, `\b(are|do) you (currently |already |now )*(based|located|living|live|residing|reside|resident)\b`)) {
 		move := p.wouldMove()
 		place = either(place, move)
 		basis += "\nfact:work.willing_to_relocate"
@@ -165,13 +166,10 @@ func presenceHolds(p *person, r *reading) (tri, string) {
 	return both(place, days), basis
 }
 
-// demanded answers a yes/no question about what a job asks for.
-func demanded(p *person, r *reading) (*Answer, bool) {
-	if !r.q.Choice() && (!r.free() || r.asks == 0) || r.q.Choice() && !r.simplePolar() || !consentRx.MatchString(r.label) || aboutPast.MatchString(r.ask) || needsRx.MatchString(r.label) || helpRx.MatchString(r.label) {
-		return nil, false
-	}
+// demandsOf finds what a yes/no question says the job asks for; claimed is false when a rule for one matter alone knows
+// it better.
+func (r *reading) demandsOf() (found []demand, claimed bool) {
 	label := insteadRx.ReplaceAllString(r.label, " ")
-	var found []demand
 	for _, d := range demands {
 		if d.rx.MatchString(label) {
 			found = append(found, d)
@@ -185,23 +183,44 @@ func demanded(p *person, r *reading) (*Answer, bool) {
 		found = slices.DeleteFunc(found, func(d demand) bool { return d.name == "remote" })
 	}
 	if names("rights") && !names("contract") && !names("hours") || len(found) < 2 && !names("hours") && !names("contract") {
-		return nil, false // one matter for the rule that knows it
+		return found, false
 	}
-	if fullRx.MatchString(label) && partRx.MatchString(label) || has(label, `\b`+freelanceWords+`\b.*\bor\b.*\b`+permanentWords+`\b|\b`+permanentWords+`\b.*\bor\b.*\b`+freelanceWords+`\b`) {
-		return nil, false // which of the two
+	either := fullRx.MatchString(label) && partRx.MatchString(label) || has(label, `\b`+freelanceWords+`\b.*\bor\b.*\b`+permanentWords+`\b|\b`+permanentWords+`\b.*\bor\b.*\b`+freelanceWords+`\b`)
+	return found, !either // which of the two
+}
+
+// refused is the first demand the user does not meet.
+func (p *person) refused(r *reading, found []demand) (name, basis string) {
+	for _, d := range found {
+		if t, b := d.holds(p, r.clauseOf(d, len(found) > 1)); t == no {
+			return d.name, b
+		}
 	}
-	out := yes
+	return "", ""
+}
+
+// demanded answers a yes/no question about what a job asks for.
+func demanded(p *person, r *reading) (*Answer, bool) {
+	if !r.q.Choice() && (!r.free() || r.asks == 0) || r.q.Choice() && !r.simplePolar() || !consentRx.MatchString(r.label) || aboutPast.MatchString(r.ask) || needsRx.MatchString(r.label) || helpRx.MatchString(r.label) {
+		return nil, false
+	}
+	found, claimed := r.demandsOf()
+	if !claimed {
+		return nil, false
+	}
+	if name, basis := p.refused(r, found); name != "" { // one no is enough; its reason is all that counts
+		v, ok := r.yesNo(false, false)
+		return derived(v, ok, basis)
+	}
 	var bs []string
 	for _, d := range found {
 		t, b := d.holds(p, r.clauseOf(d, len(found) > 1))
-		if t == no { // one no is enough; its reason is all that counts
-			v, ok := r.yesNo(false, false)
-			return derived(v, ok, b)
+		if t != yes {
+			return nil, true
 		}
-		out = both(out, t)
 		bs = append(bs, b)
 	}
-	if out != yes || p.unread(r, label) > 0 {
+	if p.unread(r, insteadRx.ReplaceAllString(r.label, " ")) > 0 {
 		return nil, true
 	}
 	v, ok := r.yesNo(true, false)

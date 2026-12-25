@@ -129,7 +129,8 @@ type point struct {
 }
 
 // run evaluates a JS function with one argument in the frame and returns the value.
-func (f *Frame) run(fn string, arg any) (gson.JSON, error) {
+func (f *Frame) run(fn string, arg any) (_ gson.JSON, err error) {
+	defer caught(&err)
 	if f.sess != nil {
 		res, err := f.sess.eval(call(fn, arg), true)
 		if err != nil {
@@ -230,8 +231,53 @@ func (s *State) Choose(id string, on bool, wait time.Duration) error {
 			break
 		}
 	}
-	_, err = f.run(`(id) => { const el = (`+findJS+`)(id); if (el) el.click(); return !!el; }`, id)
-	return err
+	if err := s.Press(id); !errors.Is(err, ErrUnknownID) {
+		return err
+	}
+	return nil // the page changed; the caller verifies the field
+}
+
+// Press activates an element as the keyboard would, wherever it is and whatever lies over it.
+func (s *State) Press(id string) error {
+	f, err := s.FrameOf(id)
+	if err != nil {
+		return err
+	}
+	v, err := f.run(`(id) => { const el = (`+findJS+`)(id); if (el) el.click(); return !!el; }`, id)
+	if err != nil {
+		return err
+	}
+	if !v.Bool() {
+		return fmt.Errorf("%w: %q", ErrUnknownID, id)
+	}
+	return nil
+}
+
+// goneJS reports whether an element has left the page or fades out of it.
+var goneJS = `(id) => {
+  const el = (` + findJS + `)(id);
+  if (!el || !el.isConnected) return true;
+  const r = el.getBoundingClientRect();
+  if (r.width < 1 || r.height < 1 || getComputedStyle(el).visibility === "hidden") return true;
+  for (let e = el; e && e.nodeType === 1; e = e.parentElement) if (parseFloat(getComputedStyle(e).opacity) < 0.05) return true;
+  return false;
+}`
+
+// WaitGone waits until an element is no longer shown and reports whether that happened.
+func (s *State) WaitGone(id string, wait time.Duration) bool {
+	f, err := s.FrameOf(id)
+	if err != nil {
+		return true
+	}
+	for deadline := time.Now().Add(wait); ; time.Sleep(pollEvery) {
+		v, err := f.run(goneJS, id)
+		if err != nil || v.Bool() {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+	}
 }
 
 // pollEvery is how often a click's effect is checked.

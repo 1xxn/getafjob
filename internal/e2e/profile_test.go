@@ -9,145 +9,129 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/input"
 
 	"github.com/1xxn/getafjob/internal/demo"
 )
 
-const profileSaved = "document.getElementById('save-profile')?.dataset.saveState === 'saved'"
-
-// saveFact types a value into the profile, which saves itself.
-func saveFact(tab *Tab, name, value string) {
+// addTag enters one entry into a list field.
+func (tab *Tab) addTag(field, value string) {
 	tab.t.Helper()
-	tab.Go("/profile")
-	if tab.Text("return document.getElementById('f-"+name+"').value") == value {
-		return
-	}
-	tab.Type("#f-"+name, value)
-	tab.WaitFor(profileSaved)
+	in := tab.El(`[data-tags-input="` + field + `"]`)
+	must(tab.t, in.Input(value))
+	must(tab.t, in.Type(input.Enter))
+	tab.WaitFor(`document.querySelector('textarea[name="` + field + `"]').value.split('\n').includes('` + value + `')`)
 }
 
-// The facts save themselves and are there after leaving the page; a list field takes one entry at a time.
-func TestProfileSavesItself(t *testing.T) {
-	tab := OpenIn(t, Demo(t), 1440, 900, "light")
-	tab.Go("/profile")
-	before := tab.Text("return document.getElementById('f-city').value")
-	city := "Berlin " + strconv.FormatInt(time.Now().Unix()%1000, 10)
-	saveFact(tab, "city", city)
-	tab.Shot("saved")
-	tab.Go("/jobs")
-	tab.Go("/profile")
-	if got := tab.Text("return document.getElementById('f-city').value"); got != city {
-		t.Fatalf("city after leaving: %q, want %q", got, city)
-	}
-	saveFact(tab, "city", before)
+// editFact opens a statement on "About me", fills its form and saves it where it stands.
+func editFact(tab *Tab, key string, fill func(fact string)) {
+	tab.t.Helper()
+	fact := `[data-fact="` + key + `"]`
+	tab.Go("/me")
+	tab.Mark()
+	tab.Click(fact + ` .value`)
+	tab.WaitFor("document.querySelector('" + fact + " form') && !document.querySelector('.htmx-request')")
+	fill(fact)
+	tab.Click(fact + ` form button[type="submit"]`)
+	tab.WaitFor("!document.querySelector('" + fact + " form') && document.querySelector('" + fact + " .fact-saved')")
+	tab.Same("saving a statement")
+}
 
-	tab.Go("/profile")
-	box, skill := `[data-tags-box="skills"]`, "Zig"+strconv.FormatInt(time.Now().UnixNano()%100000, 10)
-	stored := `document.querySelector('textarea[name="skills"]').value.split('\n').includes('` + skill + `')`
-	field := tab.El(`[data-tags-input="skills"]`)
-	must(t, field.Input(skill))
-	must(t, field.Type(input.Enter))
-	tab.WaitFor(stored + " && " + profileSaved)
-	tab.Axe("/profile")
-	tab.Click(box + ` .ui-tag[data-tag="` + skill + `"] .ui-tag-remove`)
-	tab.WaitFor("!" + stored)
-	tab.Go("/jobs") // leaving stores what was just changed
-	tab.Go("/profile")
-	if tab.Eval("return "+stored) == "true" {
-		t.Error("the removed skill is back")
+// A statement is changed where it stands and is there after leaving the page; the search finds it.
+func TestAboutMe(t *testing.T) {
+	tab := OpenIn(t, Demo(t), 1440, 900, "light")
+	tab.Go("/me")
+	tab.Axe("/me")
+	tab.FullShot("me")
+	city := "Berlin " + strconv.FormatInt(time.Now().Unix()%1000, 10)
+	set := func(v string) func(string) {
+		return func(fact string) {
+			tab.Axe("a statement with its form")
+			tab.Type(fact+` input[name="city"]`, v)
+		}
 	}
+	editFact(tab, "contact", func(fact string) {
+		before := tab.Text("return document.querySelector('" + fact + " input[name=\"city\"]').value")
+		t.Cleanup(func() { editFact(tab, "contact", set(before)) })
+		set(city)(fact)
+	})
+	tab.Shot("saved")
+	tab.Go("/me")
+	tab.Type(`#me-q`, city)
+	tab.WaitFor("location.search.includes('q=') && !document.querySelector('.htmx-request') && document.querySelectorAll('[data-fact]').length === 1")
+	if got := tab.Text("return document.querySelector('[data-fact]').dataset.fact"); got != "contact" {
+		t.Errorf("the search for the city finds %q", got)
+	}
+
+	// A skill with its years is added and removed.
+	skill := "Zig" + strconv.FormatInt(time.Now().UnixNano()%100000, 10)
+	edit := func() {
+		tab.Go("/me")
+		tab.Click(`#skills .card-foot a`)
+		tab.WaitFor("document.querySelector('#skills form') && !document.querySelector('.htmx-request')")
+	}
+	named := "[...document.querySelectorAll('#skills .chips li')].some(e => e.innerText.includes('" + skill + "'))"
+	edit()
+	tab.addTag("new_skills", skill)
+	tab.Click(`#skills button[type="submit"]`)
+	tab.WaitFor("!document.querySelector('#skills form') && " + named)
+	edit()
+	tab.Click(`#skills li:has(input[value="` + skill + `"]) .skill-out input`)
+	tab.Click(`#skills button[type="submit"]`)
+	tab.WaitFor("!document.querySelector('#skills form') && !(" + named + ")")
 
 	phone := OpenIn(t, Demo(t), 375, 812, "dark")
-	phone.Go("/profile")
-	phone.NoOverflow("/profile")
-	phone.Axe("/profile on a phone")
+	for _, p := range []string{"/me", "/me?edit=place", "/me?edit=skills"} {
+		phone.Go(p)
+		phone.NoOverflow(p)
+		phone.Axe(p + " on a phone")
+	}
 	phone.FullShot("phone")
 }
 
-// Positions are added, moved and removed; a file is uploaded, downloaded and removed.
-func TestProfilePositionsAndDocuments(t *testing.T) {
+// Positions are added and removed on the CV; a file is uploaded, downloaded and removed.
+func TestStationsAndDocuments(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 1440, 900, "light")
 	run := strconv.FormatInt(time.Now().UnixNano(), 36)
-	mine := "[...document.querySelectorAll('#stations [data-station]')].filter(e => e.querySelector('summary').textContent.includes('" + run + "'))"
-	names := mine + ".map(e => e.querySelector('.ui-row-title').textContent.split(' ')[0]).join()"
-	add := `#stations .folds-add`
-	for _, title := range []string{"Junior", "Senior"} {
-		tab.Go("/profile")
-		tab.Click(add + ` > summary`)
-		must(t, tab.El(add+` input[name="title"]`).Input(title+" "+run))
-		must(t, tab.El(add+` input[name="company"]`).Input("Muster GmbH"))
-		tab.Click(add + ` button[type="submit"]`)
-		tab.WaitFor("document.querySelector('.ui-toast') && (" + names + ").includes('" + title + "')")
+	mine := "[...document.querySelectorAll('#cv [data-station]')].find(e => e.innerText.includes('" + run + "'))"
+	tab.Go("/me")
+	tab.Click(`#cv [data-station="new"] a`) // the first one adds a position, the second a degree
+	tab.WaitFor("document.querySelector('#title-new')")
+	tab.Type(`#title-new`, "Engineer "+run)
+	tab.Type(`#company-new`, "Muster GmbH")
+	tab.Type(`#start_date-new`, "03/2015")
+	tab.Type(`#end_date-new`, "04/2016")
+	tab.Axe("a new position")
+	tab.Click(`#cv li:has(#title-new) form button.ui-btn-primary`)
+	tab.WaitWithin(15*time.Second, mine)
+	tab.Shot("position")
+	station := `[data-station="` + tab.Text("return "+mine+".dataset.station") + `"]`
+	tab.Go("/me")
+	tab.Click(`#cv ` + station + ` a`)
+	tab.WaitFor("document.querySelector('" + station + " form')")
+	if got := tab.Text("return document.querySelector('" + station + " input[name=\"start_date\"]').value"); got != "03/2015" {
+		t.Errorf("start of the position: %q", got)
 	}
-	step := func(i, name string) {
-		tab.Go("/profile")
-		station := `[data-station="` + tab.Text("return "+mine+".at("+i+").dataset.station") + `"]`
-		tab.Click(station + ` summary`)
-		tab.Shot("position-" + name)
-		tab.Click(station + ` button[formaction$="/` + name + `"]`)
-	}
-	before := tab.Text("return " + names)
-	step("-1", "up")
-	tab.WaitFor("(" + names + ").length === " + strconv.Itoa(len(before)) + " && (" + names + ") !== '" + before + "'")
-	for _, left := range []string{"1", "0"} {
-		step("0", "delete")
-		tab.WaitFor("document.getElementById('confirm-dialog').open")
-		tab.Click("[data-confirm-ok]")
-		tab.WaitFor(mine + ".length === " + left)
-	}
+	tab.Click(station + ` button[data-confirm]`)
+	tab.WaitFor("document.getElementById('confirm-dialog').open")
+	tab.Click("[data-confirm-ok]")
+	tab.WaitFor("!(" + mine + ")")
 
 	file := filepath.Join(t.TempDir(), "Certificate_"+run+".pdf")
 	must(t, os.WriteFile(file, demo.CV(demo.People()[0]), 0o600))
-	tab.Go("/profile")
-	must(t, tab.El(`#f-kind`).Select([]string{`[value="certificate"]`}, true, rod.SelectorTypeCSSSector))
-	must(t, tab.El(`.doc-upload input[type="file"]`).SetFiles([]string{file}))
-	uploaded := "[...document.querySelectorAll('#documents [data-doc]')].find(e => e.textContent.includes('" + run + "'))"
-	tab.WaitWithin(20*time.Second, "document.querySelector('.ui-toast') && "+uploaded+"?.dataset.kind === 'certificate'")
+	tab.Go("/me")
+	must(t, tab.El(`.upload:has(input[name="kind"][value="certificate"]) input[type="file"]`).SetFiles([]string{file}))
+	uploaded := "[...document.querySelectorAll('#documents [data-doc]')].find(e => e.innerText.includes('" + run + "'))"
+	tab.WaitWithin(20*time.Second, "document.querySelector('.ui-toast') && "+uploaded)
 	tab.Shot("document")
-	if got := tab.EvalAsync("const r = await fetch(" + uploaded + ".querySelector('a').href); return r.status + ' ' + r.headers.get('Content-Type')"); got != `"200 application/pdf"` {
+	if got := tab.EvalAsync("const r = await fetch('/documents/' + " + uploaded + ".dataset.doc); return r.status + ' ' + r.headers.get('Content-Type')"); got != `"200 application/pdf"` {
 		t.Errorf("download: %s", got)
 	}
 	doc := `[data-doc="` + tab.Text("return "+uploaded+".dataset.doc") + `"]`
+	tab.Click(doc + ` > summary`)
 	tab.Click(doc + ` form[action$="/delete"] button`)
 	tab.WaitFor("document.getElementById('confirm-dialog').open")
+	tab.Axe("the question before deleting")
 	tab.Click("[data-confirm-ok]")
 	tab.WaitFor("document.querySelector('.ui-toast') && !document.querySelector('" + doc + "')")
-}
-
-// An answer is added in the dialog, edited and removed; leaving with unsaved changes asks first.
-func TestProfileAnswers(t *testing.T) {
-	tab := OpenIn(t, Demo(t), 1440, 900, "light")
-	tab.Go("/profile")
-	question := "E2E question " + strconv.FormatInt(time.Now().UnixNano(), 36)
-	tab.Click(`#answers button[commandfor="dlg-answer"]`)
-	tab.WaitFor("document.getElementById('dlg-answer').open")
-	tab.Axe("answer dialog")
-	must(t, tab.El(`#dlg-answer input[name="question"]`).Input(question))
-	must(t, tab.El(`#dlg-answer textarea[name="answer"]`).Input("Yes"))
-	tab.Click(`#dlg-answer button[type="submit"]`)
-	find := "[...document.querySelectorAll('#answers [data-answer]')].find(e => e.querySelector('summary').textContent.includes('" + question + "'))"
-	tab.WaitFor("!document.getElementById('dlg-answer').open && " + find)
-	item := `[data-answer="` + tab.Text("return "+find+".dataset.answer") + `"]`
-	unfold := "const more = document.querySelector('" + item + "').closest('.answers-more'); if (more) more.open = true; return true"
-
-	tab.Eval(unfold)
-	tab.Click(item + ` summary`)
-	must(t, tab.El(item+` textarea[name="answer"]`).Input(" and more"))
-	tab.Click(`.shell-side a[href="/jobs"]`)
-	tab.WaitFor("document.getElementById('confirm-dialog').open")
-	tab.Click(`#confirm-dialog [command="close"]`)
-	tab.WaitFor("!document.getElementById('confirm-dialog').open")
-	if got := tab.Text("return location.pathname"); got != "/profile" {
-		t.Fatalf("left for %s with unsaved changes without asking", got)
-	}
-	tab.Click(item + ` button[type="submit"]:not([formaction])`)
-	tab.WaitFor("document.querySelector('.ui-toast') && document.querySelector('" + item + " .answer-preview')?.textContent.includes('and more')")
-	tab.Eval(unfold)
-	tab.Click(item + ` summary`)
-	tab.Click(item + ` button[formaction$="/delete"]`)
-	tab.WaitFor("document.getElementById('confirm-dialog').open")
-	tab.Click("[data-confirm-ok]")
-	tab.WaitFor("!document.querySelector('" + item + "')")
 }

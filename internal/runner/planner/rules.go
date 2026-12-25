@@ -46,16 +46,16 @@ const (
 var rules = []rule{
 	// documents
 	r("cover_letter", "file", `cover ?letter|anschreiben|motivation\w*|bewerbungsschreiben|`+letterWords),
-	r("certificates", "file", `certificat|zeugnis|zertifikat|transcript|diplom|urkunde|abschluss|reference letter|empfehlungsschreiben`),
-	r("cv", "file", `resume|\bcv\b|lebenslauf|curriculum|vitae`),
+	r("certificates", "file", `certificat|zeugnis|zertifikat|transcript|diplom|urkunde|abschluss|(reference|employment) letter|empfehlungsschreiben`),
+	r("cv", "file", `resume|\bcv\b|lebenslauf|curriculum|vitae|bewerbungsdossier|bewerbungsmappe|vollstaendige bewerbungsunterlagen|complete application`),
 	r("other", "file", `^(other|others|andere|anderes|sonstige\w*|weitere\w*|additional|further|zusaetzliche\w*|attachments?|anhaenge?|anlagen?|documents?|dokumente?|unterlagen|bewerbungsunterlagen)\b`),
 
-	r("preferences.talent_pool", "optin", `talent ?pool|future (\w+ )?(openings|opportunities|positions)|zukuenftige (stellen|positionen|vakanzen)`).upTo(80).anywhere().except(`e ?mail me|newsletter|job ?alert|receive updates`),
+	r("preferences.talent_pool", "optin", `talent ?pool|future (\w+ )?(openings|opportunities|positions)|zukuenftige (stellen|positionen|vakanzen)`).upTo(80).anywhere().except(`e ?mail me|newsletter|job ?alert|receive updates|\b(texts|sms|text messages?|whatsapp)\b`),
 	r("preferences.diversity", "diversity", `\b(gender|geschlecht|ethnic\w*|race|veteran|veteranstatus|transgender|disabilit\w*|behinderung|schwerbehinderung|hispanic|latino|latina|latinx|sexual orientation)\b`).upTo(80).anywhere().
 		except(`race condition|equality|gender pay|accommodat|pronoun`),
 
 	// text blocks
-	r("cover_letter", "text", `cover ?letter|anschreiben|bewerbungsschreiben|motivationsschreiben|`+letterWords+`|^(your |deine |ihre )?motivation( letter)?$|why (do you want|are you interested|would you like)|warum (moechtest|moechten|willst|wollen|bewirbst|bewerben)`).
+	r("cover_letter", "text", `cover ?letter|anschreiben|bewerbungsschreiben|motivationsschreiben|`+letterWords+`|^(your |deine |ihre )?motivation( letter)?$|^(your |deine |ihre |personal )?(message|nachricht)( (to|an|for) (us|uns))?$|why (do you want|are you interested|would you like)|warum (moechtest|moechten|willst|wollen|bewirbst|bewerben)`).
 		upTo(24).except(`gerne weg|not (required|needed)|instead of`),
 
 	// name and contact
@@ -63,16 +63,16 @@ var rules = []rule{
 		upTo(8).with((*Planner).name),
 	r("personal.first_name", "", ask+`((legal|preferred|bevorzugter) )*(first|given|fore) ?(given )?names?( as .*)?$|`+ask+`(preferred name|vornamen?|rufname)$|^(first|nombre|nome|prenom|voornaam|fornavn|foernamn|etunimi|primeiro nome)$|^add your preferred name`).upTo(14),
 	r("personal.last_name", "", ask+`((legal|preferred) )*(last|family|sur) ?names?( surname)?( as .*)?$|`+ask+`(nachnamen?|familiennamen?)$|^(last|apellidos?|cognome|sobrenome|nom de famille|achternaam|etternavn|efternamn|efternavn|sukunimi)$`).upTo(8),
-	r("personal.email", "typed", `\be ?mail\w*\b|^e post\w*$|correo electronico|saehkoeposti`).upTo(9).except(`\b(newsletter|job alerts?|share|send)\b`),
+	r("personal.email", "typed", `\be ?mail\w*\b|^e post\w*$|correo electronico|saehkoeposti`).upTo(9).except(`\b(newsletter|job alerts?|share (this|my|with|by)|send)\b`),
 	r("personal.phone", "typed", `\b(phone|telephone|cellphone|telefon\w*|telefoon\w*|telefone|handy\w*|mobil(e|nummer|telefon|funknummer)?|whatsapp|puhelin|celular|telemovel|contact number|numero de contacto)\b`).upTo(10).
 		except(`\b(interview|screen\w*|apps?|develop\w*|platforms?|experience|ios|android|type|extension|(phone|mobile|telephone) country code|landesvorwahl|time|preferred (method|channel)|test\w*|erfahrung)\b`),
 	r("personal.linkedin", "typed", `linkedin`).upTo(40).anywhere().except(`\b(hear|heard|find|found|aufmerksam|erfahren|gefunden|review|how|bewerben|apply with)\b`),
 	r("personal.github", "typed", `\bgit ?(hub|lab)\b`).upTo(40).anywhere().except(`\b(how|often|copilot|actions|experience|proud|sentences?|contributions?|review|hear|heard|find|found|describe|tools?|worked|consulted|employ\w*)\b`),
 	r("personal.website", "typed", `\b(website|portfolio\w*|homepage|webseite|webpage|personal (web)?site|blog)\b`).upTo(20).anywhere().
-		except(`\b(how|hear|heard|find|found|aufmerksam|tool|tools|built|build|describe|relevant links|password$|review|company website|unsere\w*)\b`),
+		except(`\b(how|hear|heard|find|found|aufmerksam|tool|tools|built|build|describe|relevant links|password$|review|company website|unsere\w*|featuring|showreel|showing|demonstrat\w*)\b`),
 	r("personal.pronouns", "", `\b(pronouns?|pronomen)\b`).upTo(60).anywhere().except(`not listed`),
 	r("personal.postal_code", "", ask+`((zip|zipcode|postal|post|postcode|postleitzahl|plz|code|codice postale|cep|cap|or) ?)+((city|ort)|of (your |primary |current )*residence)?$`).upTo(10).except(`00000`),
-	r("personal.street", "", ask+`((full|home|current|street|private|postal|mailing|residential|vollstaendige\w*|aktuelle\w*) )*(address|street|adresse|anschrift|wohnadresse|strasse|street name|house number|hausnummer|hausnr|house no|address line 1|address 1|indirizzo|direccion|adres|addres)( (line 1|1|name|and (house )?number|und hausnummer|hausnummer|und nummer|und hausnr|nr|hausnr))?$|^what is the first line of your address$`).
+	r("personal.street", "", ask+`((full|home|current|street|private|postal|mailing|residential|vollstaendige\w*|aktuelle\w*) )*(address|street|adress|adresse|anschrift|wohnadresse|strasse|street name|house number|hausnummer|hausnr|house no|address line 1|address 1|indirizzo|direccion|adres|addres)( (line 1|1|name|and (house )?number|und hausnummer|hausnummer|und nummer|und hausnr|nr|hausnr))?$|^what is the first line of your address$`).
 		upTo(9).with((*Planner).street),
 
 	// where the applicant lives

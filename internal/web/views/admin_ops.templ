@@ -38,7 +38,7 @@ type AdminSourcesData struct {
 	Name, Query, State, Back, Notice string
 	Total                            int
 	Sources                          []AdminSourceRow
-	Running, Queued                  bool   // the search over all sources
+	Running, Queued                  bool // the search over all sources
 	LastRun                          string
 	Coverage                         *AdminCoverage   // nil: no coverage data
 	JobSystems                       *AdminJobSystems // nil: no URL index read yet
@@ -80,19 +80,19 @@ type AdminCrawlJob struct {
 // AdminCrawlLane is a Workday data center (#802): its boards with IT jobs, how long ago the longest unread of them was
 // read (empty: never), its requests in the last 10 minutes, bot checks in the last hour and the end of a rest.
 type AdminCrawlLane struct {
-	Lane, Oldest, RestUntil   string
+	Lane, Oldest, RestUntil  string
 	Boards, Requests, Checks int
 	Browser                  int // requests the reader answered after a bot check (ADR 0041)
 }
 
 // AdminCrawlRun is the progress of a crawl, watch pass or backlog read under way.
 type AdminCrawlRun struct {
-	ID, Kind, Phase                        string
-	Sources, Read, Failed, Listed, Stored  int
-	New, Details, DetailsTodo              int
-	Active                                 []string
-	Started, Updated                       string
-	Stalled                                bool // no update for minutes: the worker may have stopped
+	ID, Kind, Phase                       string
+	Sources, Read, Failed, Listed, Stored int
+	New, Details, DetailsTodo             int
+	Active                                []string
+	Started, Updated                      string
+	Stalled                               bool // no update for minutes: the worker may have stopped
 }
 
 // AdminLag is how long after publication getafjob found new jobs, per job system and for the slowest boards (#718).
@@ -207,7 +207,7 @@ templ AdminRunnersPage(d AdminRunnersData) {
 			</div>
 		}
 		if len(d.Runners) == 0 {
-			@ui.EmptyState(ui.EmptyProps{Icon: "monitor", Title: T(ctx, "admin.runners.none"), Text: T(ctx, "admin.runners.none_text")})
+			@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "admin.runners.none"), Text: T(ctx, "admin.runners.none_text")})
 		} else {
 			<ul class="adm-list">
 				for _, r := range d.Runners {
@@ -294,7 +294,7 @@ templ AdminSourcesPage(d AdminSourcesData) {
 			@adminSourceCounts(*d.Counts, d.State)
 		}
 		if len(d.Sources) == 0 {
-			@ui.EmptyState(ui.EmptyProps{Icon: "database", Title: T(ctx, "admin.sources.none"), Text: T(ctx, "admin.sources.none_text")})
+			@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "admin.sources.none"), Text: T(ctx, "admin.sources.none_text")})
 		} else {
 			<ul class="adm-list">
 				for _, s := range d.Sources {
@@ -318,14 +318,14 @@ templ AdminSourcesPage(d AdminSourcesData) {
 							}
 						</span>
 						if s.ITState != "gone" || !s.Enabled {
-						<form method="post" action={ templ.SafeURL("/admin/sources/" + s.ID + "/" + switchAction(s.Enabled)) }>
-							<input type="hidden" name="back" value={ d.Back }/>
-							if s.Enabled {
-								@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.sources.disable"), Type: "submit", Size: "sm", Icon: "pause"})
-							} else {
-								@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.sources.enable"), Type: "submit", Size: "sm", Icon: "play"})
-							}
-						</form>
+							<form method="post" action={ templ.SafeURL("/admin/sources/" + s.ID + "/" + switchAction(s.Enabled)) }>
+								<input type="hidden" name="back" value={ d.Back }/>
+								if s.Enabled {
+									@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.sources.disable"), Type: "submit", Size: "sm", Icon: "pause"})
+								} else {
+									@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.sources.enable"), Type: "submit", Size: "sm", Icon: "play"})
+								}
+							</form>
 						}
 					</li>
 				}
@@ -620,7 +620,7 @@ templ adminFixedSources(rows []AdminFixedRow) {
 							<td class="num">{ strconv.Itoa(r.Open) }</td>
 							<td>{ r.LastSeen }</td>
 							<td>
-								switch {
+								switch  {
 									case r.Error != "":
 										@ui.Badge(r.Error, ui.Danger)
 									case r.Open == 0:
@@ -652,9 +652,14 @@ templ adminSourceCounts(c AdminSourceCounts, state string) {
 }
 
 templ sourceCount(view, key string, n int, state string) {
-	<a href={ templ.SafeURL("/admin/sources?state=" + view) } data-count={ view } if view == state {
-	aria-current="page"
-} class="adm-count">
+	<a
+		href={ templ.SafeURL("/admin/sources?state=" + view) }
+		data-count={ view }
+		if view == state {
+			aria-current="page"
+		}
+		class="adm-count"
+	>
 		<span>{ T(ctx, key) }</span>
 		<strong>{ Amount(ctx, strconv.Itoa(n)) }</strong>
 	</a>

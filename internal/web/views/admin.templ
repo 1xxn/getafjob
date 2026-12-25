@@ -72,7 +72,7 @@ type AdminMaintenance struct {
 }
 
 var adminSections = []struct{ Key, Href string }{
-	{"admin.users", "/admin/users"}, {"admin.runners", "/admin/runners"},
+	{"admin.users", "/admin/users"}, {"admin.business", "/admin/business"}, {"admin.runners", "/admin/runners"},
 	{"admin.sources", "/admin/sources"}, {"admin.queue", "/admin/queue"},
 	{"admin.system", "/admin/system"},
 }
@@ -152,7 +152,7 @@ templ AdminUsersPage(d AdminUsersData) {
 								<span class="adm-meta">{ T(ctx, "admin.role." + i.Role) } · { T(ctx, "admin.invite.expires", "time", i.Expires) }</span>
 							</span>
 							<form method="post" action={ templ.SafeURL("/admin/invites/" + i.ID + "/revoke") } data-confirm={ T(ctx, "admin.invite.revoke_confirm", "email", i.Email) }>
-								@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.invite.revoke"), Type: "submit", Size: "sm", Variant: "ghost", Icon: "x"})
+								@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.invite.revoke"), Type: "submit", Size: "sm", Variant: "link", Icon: "x"})
 							</form>
 						</li>
 					}

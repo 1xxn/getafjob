@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- A posting whose cookie banner fades out after the click and lies over the apply link until it is gone. -->
+<html lang="en"><head><meta charset="utf-8"><title>Backend Developer - Musterwerk</title>
+<style>
+.cc-window{position:fixed;inset:0;background:#fffc;display:flex;align-items:end;gap:8px;padding:16px;transition:opacity .9s ease}
+.cc-invisible{opacity:0}
+</style></head><body>
+<h1>Backend Developer</h1>
+<p>Musterwerk is looking for a developer in Berlin.</p>
+<a class="postings-btn" href="softgarden_classic.html">Apply for this job</a>
+<h2>More jobs</h2>
+<ul><li><a href="clicks.html?job=77001">Apply for this job</a></li><li><a href="clicks.html?job=77002">Apply for this job</a></li></ul>
+<div class="cc-window" role="dialog" aria-label="cookieconsent"><span>We use cookies.</span>
+<button class="cc-btn cc-deny">Deny</button><button class="cc-btn cc-allow">Accept</button></div>
+<script>
+let denied = 0;
+document.querySelector(".cc-deny").onclick = () => { denied++; document.title = "denied " + denied;
+  const w = document.querySelector(".cc-window"); w.classList.add("cc-invisible"); setTimeout(() => { w.style.display = "none"; }, 1000); };
+</script></body></html>

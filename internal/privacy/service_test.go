@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/1xxn/getafjob/internal/application"
+	"github.com/1xxn/getafjob/internal/documents"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/matching"
 	"github.com/1xxn/getafjob/internal/notify"
@@ -82,6 +83,17 @@ func (f *fakeStations) Educations(_ context.Context, _ uuid.UUID) ([]profile.Edu
 
 type fakeExtras struct{ appID uuid.UUID }
 
+func (f fakeExtras) Sent(_ context.Context, _, appID uuid.UUID) (documents.Sent, error) {
+	if appID != f.appID {
+		return documents.Sent{}, documents.ErrNotFound
+	}
+	return documents.Sent{Letter: &documents.Letter{Language: "en", Subject: "Application", Body: "Dear hiring team"}}, nil
+}
+
+func (f fakeExtras) Edits(context.Context, uuid.UUID) (map[int64]documents.Letter, error) {
+	return map[int64]documents.Letter{7: {Language: "en", Body: "My own words"}}, nil
+}
+
 func (f fakeExtras) GetNotes(_ context.Context, _, appID uuid.UUID) (application.NoteData, error) {
 	if appID != f.appID {
 		return application.NoteData{}, application.ErrNotFound
@@ -106,9 +118,15 @@ func (fakeExtras) GetMailbox(context.Context, uuid.UUID) (tracking.MailboxAccoun
 		EncryptedPassword: []byte("sealed-password"), Enabled: true}, nil
 }
 
-func (fakeExtras) Suggestions(context.Context, uuid.UUID, string) ([]tracking.StatusSuggestion, error) {
-	return []tracking.StatusSuggestion{{MessageFrom: "hr@acme.example.org", MessageSubject: "Interview", SuggestedState: "interview"}}, nil
+func (fakeExtras) Messages(context.Context, uuid.UUID) ([]tracking.Message, error) {
+	return []tracking.Message{{From: "hr@acme.example.org", Subject: "Interview", Kind: tracking.CategoryInvitation}}, nil
 }
+
+func (fakeExtras) ExportAddress(context.Context, uuid.UUID) (string, error) {
+	return "max.mustermann.k7qp@post.example", nil
+}
+
+func (fakeExtras) PurgeFiles(context.Context, uuid.UUID) error { return nil }
 
 type fakeItems struct {
 	answers []profile.Answer
@@ -268,7 +286,7 @@ func TestExportGeneratesValidZip(t *testing.T) {
 	fStations := &fakeStations{works: []profile.WorkExperience{{Company: "Musterfirma GmbH", Title: "Lead Engineer"}}}
 	extras := fakeExtras{appID: fApps.apps[0].ID}
 	svc := privacy.NewService(fIds, fProf, fItems, fDocs, fApps, fMatch, fKeys, fBlobs).WithStations(fStations).
-		WithExtras(privacy.Extras{Notes: extras, Searches: extras, Blocklist: extras, Notify: extras, Mailbox: extras}).
+		WithExtras(privacy.Extras{Notes: extras, Made: extras, Searches: extras, Blocklist: extras, Notify: extras, Mailbox: extras}).
 		WithClock(func() time.Time { return now })
 
 	var buf bytes.Buffer
@@ -314,7 +332,7 @@ func TestExportGeneratesValidZip(t *testing.T) {
 		t.Errorf("profile.json missing work history or education: %s", entries["profile.json"])
 	}
 	all := entries["profile.json"] + entries["applications.json"] + entries["settings.json"]
-	for _, want := range []string{"Call back on Friday", "Kubernetes remote", "Spamcorp", "max-jobs", "imap.example.org", "hr@acme.example.org"} {
+	for _, want := range []string{"Call back on Friday", "Dear hiring team", "My own words", "Kubernetes remote", "Spamcorp", "max-jobs", "imap.example.org", "hr@acme.example.org"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("export misses %q", want)
 		}

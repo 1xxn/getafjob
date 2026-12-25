@@ -211,7 +211,7 @@ type Arbeitsagentur struct {
 
 // ITFields are the occupational fields of the IT occupations (KldB 43). Together they list about 14,000 jobs of the
 // last 28 days; the API serves at most 10,000 results per search.
-var ITFields = []string{"Informatik", "IT-Netzwerktechnik, -Administration, -Organisation", //nolint:misspell // the agency's German names
+var ITFields = []string{"Informatik", "IT-Netzwerktechnik, -Administration, -Organisation",
 	"IT-Systemanalyse, -Anwendungsberatung und -Vertrieb", "Softwareentwicklung und Programmierung"}
 
 // NewArbeitsagentur returns the Arbeitsagentur source.

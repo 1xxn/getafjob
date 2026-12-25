@@ -581,6 +581,28 @@ func (q *Queries) JoinWaitlist(ctx context.Context, arg JoinWaitlistParams) erro
 	return err
 }
 
+const linkIdentity = `-- name: LinkIdentity :exec
+INSERT INTO user_identities (provider, subject, user_id, created_at) VALUES ($1, $2, $3, $4)
+ON CONFLICT (provider, subject) DO NOTHING
+`
+
+type LinkIdentityParams struct {
+	Provider  string
+	Subject   string
+	UserID    uuid.UUID
+	CreatedAt time.Time
+}
+
+func (q *Queries) LinkIdentity(ctx context.Context, arg LinkIdentityParams) error {
+	_, err := q.db.Exec(ctx, linkIdentity,
+		arg.Provider,
+		arg.Subject,
+		arg.UserID,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const listUsers = `-- name: ListUsers :many
 SELECT u.id, u.email, u.display_name, u.role, u.locale, u.created_at, u.disabled_at,
   COALESCE(u.last_seen_at, u.created_at)::timestamptz AS last_seen,
@@ -1014,6 +1036,39 @@ func (q *Queries) UserAuditEvents(ctx context.Context, userID *uuid.UUID) ([]Use
 		return nil, err
 	}
 	return items, nil
+}
+
+const userByIdentity = `-- name: UserByIdentity :one
+SELECT u.id, u.email, u.display_name, u.role, u.locale, u.disabled_at
+FROM user_identities i JOIN users u ON u.id = i.user_id WHERE i.provider = $1 AND i.subject = $2
+`
+
+type UserByIdentityParams struct {
+	Provider string
+	Subject  string
+}
+
+type UserByIdentityRow struct {
+	ID          uuid.UUID
+	Email       string
+	DisplayName string
+	Role        string
+	Locale      string
+	DisabledAt  *time.Time
+}
+
+func (q *Queries) UserByIdentity(ctx context.Context, arg UserByIdentityParams) (UserByIdentityRow, error) {
+	row := q.db.QueryRow(ctx, userByIdentity, arg.Provider, arg.Subject)
+	var i UserByIdentityRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.DisplayName,
+		&i.Role,
+		&i.Locale,
+		&i.DisabledAt,
+	)
+	return i, err
 }
 
 const userPasskeys = `-- name: UserPasskeys :many

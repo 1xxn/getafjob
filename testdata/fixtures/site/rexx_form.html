@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- rexx: hidden selects with a drawn list (jQuery UI), a file box in front that only reads a CV, and a link as the send button. -->
+<html lang="de"><head><meta charset="utf-8"><title>Backend Developer bei Musterwerk</title><script src="apply.js"></script>
+<style>.ui-selectmenu-button{display:inline-block;width:220px;border:1px solid #999}label{display:block}</style></head><body>
+<h1>Backend Developer (m/w/d)</h1>
+<form id="f" onsubmit="return false">
+<a href="javascript:void(0);" onclick="document.title='import'">Mit musterjobs-Profil bewerben</a>
+<h2>Stammdaten</h2>
+<div class="input_box"><span id="gender_caption">Anrede</span><select id="gender" name="bewerbung_form[gender]" aria-labelledby="gender_caption" style="display:none"><option value="">---</option><option value="1">Herr</option><option value="2">Frau</option></select>
+<span tabindex="0" id="gender-button" role="combobox" aria-expanded="false" aria-haspopup="true" class="ui-selectmenu-button"><span class="ui-selectmenu-text">---</span></span></div>
+<label>Vorname *<input name="bewerbung_form[vorname]" data-needed></label><label>Nachname *<input name="bewerbung_form[nachname]" data-needed></label>
+<label>PLZ *<input name="bewerbung_form[plz]" data-needed></label><label>Ort *<input name="bewerbung_form[ort]" data-needed></label>
+<div class="input_box"><span id="country_caption">Land *</span><select id="country" name="bewerbung_form[country]" aria-labelledby="country_caption" data-needed style="display:none"><option value="">---</option><option value="DE">Deutschland</option><option value="AT">Österreich</option><option value="CH">Schweiz</option></select>
+<span tabindex="0" id="country-button" role="combobox" aria-expanded="false" aria-haspopup="true" class="ui-selectmenu-button"><span class="ui-selectmenu-text">---</span></span></div>
+<label>Telefon *<input name="bewerbung_form[telefon]" data-needed></label><label>E-Mail *<input name="bewerbung_form[mail]" data-needed></label>
+<h2>Sonstiges</h2><label>Frühester Eintritt (TT.MM.JJJJ) *<input name="bewerbung_form[eintrittsdatum]" data-needed></label>
+<label>Lebenslauf *<input type="file" name="lebenslauf" data-needed></label>
+<label><input type="checkbox" name="agbs_check" data-needed> Ich akzeptiere die elektronische Speicherung meiner Daten gemäß der Datenschutzrichtlinien. *</label>
+<a href="#" onclick="send(document.getElementById('f'), 'Vielen Dank für Ihre Bewerbung'); return false">Senden</a></form></body></html>

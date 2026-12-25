@@ -1,9 +1,12 @@
 package matching
 
 import (
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
+	"github.com/1xxn/getafjob/internal/platform/jobkind"
 	"github.com/1xxn/getafjob/internal/platform/places"
 	"github.com/1xxn/getafjob/internal/platform/vocab"
 )
@@ -21,10 +24,14 @@ type Prepared struct {
 	text      string // normalized title and description
 	preferred string // normalized sentences that name nice-to-have skills
 	skills    jobSkills
-	lang      string
+	main      [][]int               // what the job is mainly about: one of each set is enough (mainTech)
+	kinds     func() []jobkind.Kind // worked out once, when a user first leaves kinds out: it costs more than all the rest
+	written   string                // the language of the posting
+	lang      string                // the language of the work
 	salaryTop int
 	level     level
-	years     int // years of experience asked, 0 when not named
+	titled    bool // the title names the level, not the years asked
+	years     int  // years of experience asked, 0 when not named
 	vec       []float32
 	places    [][]places.Place // the places the location names (places.In)
 }
@@ -35,7 +42,12 @@ func Prepare(j Job, emb Embedder) *Prepared {
 	p.text = p.title + normalize(j.Description)
 	p.preferred = preferredText(j.Description)
 	p.skills = findSkills(p.text, p.preferred)
-	p.lang = detect(p.text)
+	p.main = mainTech(p.title, p.skills)
+	p.kinds = sync.OnceValue(func() []jobkind.Kind {
+		return jobkind.Of(jobkind.Posting{Company: j.Company, Title: j.Title, Text: j.Description})
+	})
+	p.written = detect(p.text)
+	p.lang = p.written
 	if englishWelcome(p.text) {
 		p.lang = "en"
 	}
@@ -45,6 +57,7 @@ func Prepare(j Job, emb Embedder) *Prepared {
 	}
 	p.years = yearsAsked(p.text)
 	p.level = levelOf(p.title)
+	p.titled = p.level != levelUnknown
 	if p.level == levelUnknown && p.years > 0 {
 		p.level = levelForYears(strconv.Itoa(p.years))
 	}
@@ -52,6 +65,19 @@ func Prepare(j Job, emb Embedder) *Prepared {
 		p.vec, _ = emb.Embed(embedText(j, p.skills))
 	}
 	return p
+}
+
+// kindIn returns the first of kinds the posting is of.
+func (p *Prepared) kindIn(kinds []string) (string, bool) {
+	if len(kinds) == 0 {
+		return "", false
+	}
+	for _, k := range p.kinds() {
+		if slices.Contains(kinds, string(k)) {
+			return string(k), true
+		}
+	}
+	return "", false
 }
 
 // embedHead is how much of the description goes into a job's vector.

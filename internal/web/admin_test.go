@@ -118,7 +118,7 @@ func TestAdminConsole(t *testing.T) {
 	if r := post("/admin/users/"+maxUser.ID.String()+"/disable", nil); r.Header.Get("Location") != "/admin/users?done=disabled" {
 		t.Fatalf("disable %d", r.StatusCode)
 	}
-	if rec := a.do(http.MethodGet, "/profile", nil, user, nil); rec.Code != http.StatusSeeOther {
+	if rec := a.do(http.MethodGet, "/me", nil, user, nil); rec.Code != http.StatusSeeOther {
 		t.Errorf("disabled session still valid: %d", rec.Code)
 	}
 	if page := a.do(http.MethodGet, "/admin/users", nil, admin, nil).Body.String(); !strings.Contains(page, "data-enable") || !strings.Contains(page, "max.mustermann@example.com disabled") {
@@ -135,7 +135,7 @@ func TestAdminConsole(t *testing.T) {
 	if r := post("/admin/users/"+maxUser.ID.String()+"/sign-out", nil); r.Header.Get("Location") != "/admin/users?done=signed_out" {
 		t.Fatalf("sign out %d", r.StatusCode)
 	}
-	if rec := a.do(http.MethodGet, "/profile", nil, user, nil); rec.Code != http.StatusSeeOther {
+	if rec := a.do(http.MethodGet, "/me", nil, user, nil); rec.Code != http.StatusSeeOther {
 		t.Errorf("session still valid: %d", rec.Code)
 	}
 	if r := post("/admin/users/"+maxUser.ID.String()+"/delete", nil); r.Header.Get("Location") != "/admin/users?done=deleted" {

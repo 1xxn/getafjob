@@ -23,6 +23,11 @@ services:
       GETAFJOB_PUBLIC_URL: ${GETAFJOB_PUBLIC_URL:-https://${GETAFJOB_DOMAIN:?set GETAFJOB_DOMAIN}}
     deploy:
       resources: { limits: { memory: 1g } }
+  mail:
+    image: ${GETAFJOB_APP_IMAGE:-ghcr.io/1xxn/getafjob}:${GETAFJOB_VERSION:?set GETAFJOB_VERSION}
+    pull_policy: missing
+    deploy:
+      resources: { limits: { memory: 512m } }
   runner:
     image: ${GETAFJOB_RUNNER_IMAGE:-ghcr.io/1xxn/getafjob-runner}:${GETAFJOB_VERSION:?set GETAFJOB_VERSION}
     build: !reset null

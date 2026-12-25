@@ -8,13 +8,12 @@ templ Icon(name string) {
 // ButtonProps describe a button or a link that looks like one.
 type ButtonProps struct {
 	Label    string
-	Variant  string // primary, secondary (default), ghost, danger
-	Size     string // md (default), sm
-	Type     string // button (default), submit, reset; ignored for links
+	Variant  string // primary, secondary (default), link, danger, danger-quiet
+	Size     string // md (default), sm, lg
+	Type     string // button (default), submit; ignored for links
 	Href     string // renders a link instead of a button
 	Icon     string // leading icon
 	Disabled bool
-	Loading  bool // shows a spinner and sets aria-busy; htmx requests do the same through .htmx-request
 	Attrs    templ.Attributes
 }
 
@@ -23,8 +22,8 @@ func btnClass(variant, size string) []string {
 		variant = "secondary"
 	}
 	c := []string{"ui-btn", "ui-btn-" + variant}
-	if size == "sm" {
-		c = append(c, "ui-btn-sm")
+	if size != "" {
+		c = append(c, "ui-btn-"+size)
 	}
 	return c
 }
@@ -38,70 +37,18 @@ func btnType(t string) string {
 
 templ Button(p ButtonProps) {
 	if p.Href != "" {
-		<a
-			href={ templ.URL(p.Href) }
-			class={ btnClass(p.Variant, p.Size) }
-			if p.Loading {
-				aria-busy="true"
-			}
-			{ p.Attrs... }
-		>
+		<a href={ templ.URL(p.Href) } class={ btnClass(p.Variant, p.Size) } { p.Attrs... }>
 			if p.Icon != "" {
 				@Icon(p.Icon)
 			}
 			<span>{ p.Label }</span>
 		</a>
 	} else {
-		<button
-			type={ btnType(p.Type) }
-			class={ btnClass(p.Variant, p.Size) }
-			disabled?={ p.Disabled }
-			if p.Loading {
-				aria-busy="true"
-			}
-			{ p.Attrs... }
-		>
+		<button type={ btnType(p.Type) } class={ btnClass(p.Variant, p.Size) } disabled?={ p.Disabled } { p.Attrs... }>
 			if p.Icon != "" {
 				@Icon(p.Icon)
 			}
 			<span>{ p.Label }</span>
-		</button>
-	}
-}
-
-// IconButtonProps describe a button that shows only an icon; Label is its accessible name and tooltip.
-type IconButtonProps struct {
-	Icon     string
-	Label    string
-	Variant  string // ghost (default), secondary, primary, danger
-	Type     string
-	Href     string
-	Disabled bool
-	Attrs    templ.Attributes
-}
-
-func iconBtnVariant(v string) string {
-	if v == "" {
-		return "ghost"
-	}
-	return v
-}
-
-templ IconButton(p IconButtonProps) {
-	if p.Href != "" {
-		<a href={ templ.URL(p.Href) } class={ btnClass(iconBtnVariant(p.Variant), ""), "ui-btn-icon" } aria-label={ p.Label } title={ p.Label } { p.Attrs... }>
-			@Icon(p.Icon)
-		</a>
-	} else {
-		<button
-			type={ btnType(p.Type) }
-			class={ btnClass(iconBtnVariant(p.Variant), ""), "ui-btn-icon" }
-			aria-label={ p.Label }
-			title={ p.Label }
-			disabled?={ p.Disabled }
-			{ p.Attrs... }
-		>
-			@Icon(p.Icon)
 		</button>
 	}
 }
@@ -114,7 +61,7 @@ type FieldProps struct {
 	Hint      string
 	Error     string
 	Required  bool
-	HideLabel bool // label only for screen readers (search boxes with a visible icon)
+	HideLabel bool // label only for screen readers (the text above says the same)
 }
 
 func (f FieldProps) id() string {
@@ -137,12 +84,7 @@ func (f FieldProps) describedBy() string {
 
 templ field(f FieldProps) {
 	<div class={ "ui-field", templ.KV("ui-field-invalid", f.Error != "") }>
-		<label for={ f.id() } class={ "ui-label", templ.KV("ui-sr", f.HideLabel) }>
-			{ f.Label }
-			if f.Required {
-				<span class="ui-req" aria-hidden="true">*</span>
-			}
-		</label>
+		<label for={ f.id() } class={ "ui-label", templ.KV("ui-sr", f.HideLabel) }>{ f.Label }</label>
 		{ children... }
 		@fieldNotes(f)
 	</div>
@@ -153,22 +95,19 @@ templ fieldNotes(f FieldProps) {
 		<p class="ui-hint" id={ f.id() + "-hint" }>{ f.Hint }</p>
 	}
 	if f.Error != "" {
-		<p class="ui-error" id={ f.id() + "-error" }>
-			@Icon("alert")
-			<span>{ f.Error }</span>
-		</p>
+		<p class="ui-error" id={ f.id() + "-error" } role="alert">{ f.Error }</p>
 	}
 }
 
-// InputProps describe a single line input.
+// InputProps describe a single line input; Unit stands behind the value (EUR, days).
 type InputProps struct {
 	FieldProps
 	Type         string // text (default), email, url, search, date, number, tel
 	Value        string
 	Placeholder  string
 	Autocomplete string
+	Unit         string
 	MaxLength    int
-	Disabled     bool
 	Attrs        templ.Attributes
 }
 
@@ -181,52 +120,22 @@ func inputType(t string) string {
 
 templ Input(p InputProps) {
 	@field(p.FieldProps) {
-		<input
-			class="ui-input"
-			id={ p.id() }
-			name={ p.Name }
-			type={ inputType(p.Type) }
-			value={ p.Value }
-			if p.Placeholder != "" {
-				placeholder={ p.Placeholder }
-			}
-			if p.Autocomplete != "" {
-				autocomplete={ p.Autocomplete }
-			}
-			if p.MaxLength > 0 {
-				maxlength={ itoa(p.MaxLength) }
-			}
-			required?={ p.Required }
-			disabled?={ p.Disabled }
-			if p.describedBy() != "" {
-				aria-describedby={ p.describedBy() }
-			}
-			if p.Error != "" {
-				aria-invalid="true"
-			}
-			{ p.Attrs... }
-		/>
-	}
-}
-
-// FileProps describe a file picker. The native input lies transparent over a button and the chosen name, so the
-// browser's own "Choose file" text never shows and keyboard and screen readers still reach the real control.
-type FileProps struct {
-	FieldProps
-	Accept string
-	Choose string // button text, from the catalog
-	Empty  string // shown until a file is chosen
-}
-
-templ FileInput(p FileProps) {
-	@field(p.FieldProps) {
-		<div class="ui-file">
+		<span class={ "ui-box", templ.KV("ui-box-unit", p.Unit != "") }>
 			<input
-				class="ui-file-input"
+				class="ui-input"
 				id={ p.id() }
 				name={ p.Name }
-				type="file"
-				accept={ p.Accept }
+				type={ inputType(p.Type) }
+				value={ p.Value }
+				if p.Placeholder != "" {
+					placeholder={ p.Placeholder }
+				}
+				if p.Autocomplete != "" {
+					autocomplete={ p.Autocomplete }
+				}
+				if p.MaxLength > 0 {
+					maxlength={ itoa(p.MaxLength) }
+				}
 				required?={ p.Required }
 				if p.describedBy() != "" {
 					aria-describedby={ p.describedBy() }
@@ -234,13 +143,12 @@ templ FileInput(p FileProps) {
 				if p.Error != "" {
 					aria-invalid="true"
 				}
+				{ p.Attrs... }
 			/>
-			<span class="ui-file-button" aria-hidden="true">
-				@Icon("upload")
-				{ p.Choose }
-			</span>
-			<span class="ui-file-name" aria-hidden="true" data-file-name>{ p.Empty }</span>
-		</div>
+			if p.Unit != "" {
+				<span class="ui-unit" aria-hidden="true">{ p.Unit }</span>
+			}
+		</span>
 	}
 }
 
@@ -250,7 +158,6 @@ type TextareaProps struct {
 	Value     string
 	Rows      int // default 4
 	MaxLength int
-	Disabled  bool
 	Attrs     templ.Attributes
 }
 
@@ -272,7 +179,6 @@ templ Textarea(p TextareaProps) {
 				maxlength={ itoa(p.MaxLength) }
 			}
 			required?={ p.Required }
-			disabled?={ p.Disabled }
 			if p.describedBy() != "" {
 				aria-describedby={ p.describedBy() }
 			}
@@ -284,21 +190,19 @@ templ Textarea(p TextareaProps) {
 	}
 }
 
-// Option is one choice of a select or radio group.
+// Option is one choice of a select or of picks.
 type Option struct {
 	Value    string
 	Label    string
-	Hint     string // radio groups only
+	Hint     string // picks only
 	Selected bool
-	Disabled bool
 }
 
-// SelectProps describe a native select.
+// SelectProps describe a native select, for long lists of choices.
 type SelectProps struct {
 	FieldProps
-	Options  []Option
-	Disabled bool
-	Attrs    templ.Attributes
+	Options []Option
+	Attrs   templ.Attributes
 }
 
 templ Select(p SelectProps) {
@@ -309,7 +213,6 @@ templ Select(p SelectProps) {
 				id={ p.id() }
 				name={ p.Name }
 				required?={ p.Required }
-				disabled?={ p.Disabled }
 				if p.describedBy() != "" {
 					aria-describedby={ p.describedBy() }
 				}
@@ -319,7 +222,7 @@ templ Select(p SelectProps) {
 				{ p.Attrs... }
 			>
 				for _, o := range p.Options {
-					<option value={ o.Value } selected?={ o.Selected } disabled?={ o.Disabled }>{ o.Label }</option>
+					<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
 				}
 			</select>
 			@Icon("chevron-down")
@@ -329,22 +232,19 @@ templ Select(p SelectProps) {
 
 // CheckProps describe a checkbox or, with Switch, an on/off switch.
 type CheckProps struct {
-	ID       string // empty: f-<Name>
-	Name     string
-	Value    string // default "on"
-	Label    string
-	Hint     string
-	Checked  bool
-	Disabled bool
-	Switch   bool
-	Attrs    templ.Attributes
+	ID      string // empty: f-<Name>
+	Name    string
+	Value   string // default "on"
+	Label   string
+	Hint    string
+	Error   string
+	Checked bool
+	Switch  bool
+	Attrs   templ.Attributes
 }
 
-func (c CheckProps) id() string {
-	if c.ID != "" {
-		return c.ID
-	}
-	return "f-" + c.Name
+func (c CheckProps) field() FieldProps {
+	return FieldProps{ID: c.ID, Name: c.Name, Hint: c.Hint, Error: c.Error}
 }
 
 func checkValue(v string) string {
@@ -358,75 +258,80 @@ templ Checkbox(p CheckProps) {
 	<div class={ "ui-check", templ.KV("ui-switch", p.Switch) }>
 		<input
 			type="checkbox"
-			id={ p.id() }
+			id={ p.field().id() }
 			name={ p.Name }
 			value={ checkValue(p.Value) }
 			checked?={ p.Checked }
-			disabled?={ p.Disabled }
 			if p.Switch {
 				role="switch"
 			}
-			if p.Hint != "" {
-				aria-describedby={ p.id() + "-hint" }
+			if p.field().describedBy() != "" {
+				aria-describedby={ p.field().describedBy() }
+			}
+			if p.Error != "" {
+				aria-invalid="true"
 			}
 			{ p.Attrs... }
 		/>
-		<label for={ p.id() }>{ p.Label }</label>
-		if p.Hint != "" {
-			<p class="ui-hint" id={ p.id() + "-hint" }>{ p.Hint }</p>
-		}
+		<label for={ p.field().id() }>{ p.Label }</label>
+		@fieldNotes(p.field())
 	</div>
 }
 
-// RadioGroupProps describe a set of radio buttons in a fieldset.
-type RadioGroupProps struct {
-	Name     string
-	Legend   string
-	Hint     string
-	Error    string
-	Required bool
-	Options  []Option
-	Inline   bool
-	// HideLegend keeps the legend for screen readers only (a heading above says the same).
-	HideLegend bool
+// PicksProps are choices to tap: one of them, or any number with Many. Stack puts them below each other, for choices
+// with an explanation.
+type PicksProps struct {
+	ID         string // empty: f-<Name>
+	Name       string
+	Legend     string
+	HideLegend bool // for screen readers only (the heading above says the same)
+	Hint       string
+	Error      string
+	Many       bool
+	Stack      bool
+	Options    []Option
+	Attrs      templ.Attributes // of every input
 }
 
-func (p RadioGroupProps) field() FieldProps {
-	return FieldProps{ID: "f-" + p.Name, Name: p.Name, Hint: p.Hint, Error: p.Error}
+func (p PicksProps) field() FieldProps {
+	return FieldProps{ID: p.ID, Name: p.Name, Hint: p.Hint, Error: p.Error}
 }
 
-templ RadioGroup(p RadioGroupProps) {
+func pickType(many bool) string {
+	if many {
+		return "checkbox"
+	}
+	return "radio"
+}
+
+templ Picks(p PicksProps) {
 	<fieldset
-		class={ "ui-fieldset", templ.KV("ui-field-invalid", p.Error != ""), templ.KV("ui-inline", p.Inline) }
+		class={ "ui-picks", templ.KV("ui-picks-stack", p.Stack) }
 		if p.field().describedBy() != "" {
 			aria-describedby={ p.field().describedBy() }
 		}
 	>
-		<legend class={ "ui-label", templ.KV("ui-sr", p.HideLegend) }>
-			{ p.Legend }
-			if p.Required {
-				<span class="ui-req" aria-hidden="true">*</span>
-			}
-		</legend>
-		<div class="ui-options">
+		<legend class={ "ui-label", templ.KV("ui-sr", p.HideLegend) }>{ p.Legend }</legend>
+		<div class="ui-picks-row">
 			for i, o := range p.Options {
-				<div class="ui-check ui-radio">
+				<div class="ui-pick">
 					<input
-						type="radio"
-						id={ "f-" + p.Name + "-" + itoa(i) }
+						type={ pickType(p.Many) }
+						id={ p.field().id() + "-" + itoa(i) }
 						name={ p.Name }
 						value={ o.Value }
 						checked?={ o.Selected }
-						disabled?={ o.Disabled }
-						required?={ p.Required }
 						if o.Hint != "" {
-							aria-describedby={ "f-" + p.Name + "-" + itoa(i) + "-hint" }
+							aria-describedby={ p.field().id() + "-" + itoa(i) + "-hint" }
 						}
+						{ p.Attrs... }
 					/>
-					<label for={ "f-" + p.Name + "-" + itoa(i) }>{ o.Label }</label>
-					if o.Hint != "" {
-						<p class="ui-hint" id={ "f-" + p.Name + "-" + itoa(i) + "-hint" }>{ o.Hint }</p>
-					}
+					<label for={ p.field().id() + "-" + itoa(i) }>
+						<span>{ o.Label }</span>
+						if o.Hint != "" {
+							<small id={ p.field().id() + "-" + itoa(i) + "-hint" }>{ o.Hint }</small>
+						}
+					</label>
 				</div>
 			}
 		</div>

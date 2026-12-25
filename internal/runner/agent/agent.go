@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -38,13 +39,14 @@ type Agent struct {
 	Browser     browser.Options
 	Logger      *slog.Logger
 	Kind        runnerv1.RunnerKind // server or home runner
-	Poll        time.Duration       // between leases when there is nothing to do; 0: 15 s
+	Poll        time.Duration       // between leases when there is nothing to do; 0: 5 s
 	Wait        time.Duration       // per click; 0: the engine's default
 	HandoffHold time.Duration       // how long a handoff keeps the browser open; 0: 15 min
 	// QuestionHold is the hold when every question can be answered in the form (no captcha, code or sign-in); the
 	// browser is then closed to free the runner and the answer starts a new run (#201). 0: 2 min.
 	QuestionHold time.Duration
-	Parallel     int // runs that work at the same time; runs waiting for the user do not count; 0: 1
+	Stall        time.Duration // how long a page may do nothing before the run is stopped and tried again later; 0: 2 min
+	Parallel     int           // runs that work at the same time; runs waiting for the user do not count; 0: 1
 }
 
 func (a *Agent) log() *slog.Logger {
@@ -108,7 +110,7 @@ func auth(ctx context.Context, token string) context.Context {
 func (a *Agent) Run(ctx context.Context) error {
 	poll := a.Poll
 	if poll == 0 {
-		poll = 15 * time.Second
+		poll = 5 * time.Second
 	}
 	kind := a.Kind
 	if kind == runnerv1.RunnerKind_RUNNER_KIND_UNSPECIFIED {
@@ -178,7 +180,7 @@ func (a *Agent) RunOne(ctx context.Context, run *runnerv1.Run) error {
 	ctx, cancel := context.WithDeadline(ctx, run.GetExpiresAt().AsTime())
 	defer cancel()
 	tok := run.GetToken()
-	c := &coordinator{client: a.Client, token: tok}
+	c := &coordinator{client: a.Client, token: tok, personal: personal(run.GetProfile())}
 
 	// Register handoff session with gateway immediately so screencast can be viewed at any time (#157).
 	_, _ = a.Client.Handoff(auth(ctx, tok), &runnerv1.HandoffRequest{})
@@ -191,7 +193,7 @@ func (a *Agent) RunOne(ctx context.Context, run *runnerv1.Run) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	k, err := a.knowledge(ctx, run, dir)
+	k, pages, err := a.knowledge(ctx, run, dir)
 	if err != nil {
 		return c.Park(ctx, "documents: "+err.Error(), nil)
 	}
@@ -204,6 +206,15 @@ func (a *Agent) RunOne(ctx context.Context, run *runnerv1.Run) error {
 		return c.Park(ctx, "browser: "+err.Error(), nil)
 	}
 	defer func() { _ = b.Close(context.WithoutCancel(ctx)) }()
+	for name, page := range pages {
+		pdf, err := b.PagePDF(string(page))
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, name), pdf, 0o600)
+		}
+		if err != nil {
+			return c.Park(ctx, "documents: "+err.Error(), nil)
+		}
+	}
 	if t, ok := k.LetterText(); ok {
 		if name, err := writeLetter(b, dir, k, t); err != nil {
 			a.log().WarnContext(ctx, "cover letter file not made", "run_id", run.GetRunId(), "err", err)
@@ -227,166 +238,202 @@ func (a *Agent) RunOne(ctx context.Context, run *runnerv1.Run) error {
 	}
 	ad := ats.For("", append([]string{run.GetStartUrl()}, run.GetOrigins()...)...)
 	runLog := a.log().With("run_id", run.GetRunId(), "ats", ad.Name)
-	e := ad.NewEngine(&executor.Executor{Docs: docs}, &planner.Planner{K: k}, c, a.Wait)
-	e.Logger = runLog
-	startTime := time.Now()
-	endState := "error"
-	defer func() {
-		lvl := slog.LevelInfo
-		if endState == "error" || endState == "submit_unknown" {
-			lvl = slog.LevelWarn
-		}
-		runLog.Log(ctx, lvl, "run ended", "state", endState, "duration_ms", time.Since(startTime).Milliseconds())
-	}()
-	runLog.InfoContext(ctx, "run started")
-	if !webAddress(run.GetStartUrl()) { // never file:, data: or browser pages, whatever a source delivered
-		endState = "parked"
-		return c.Park(ctx, "open the posting: not a web address", nil)
-	}
-	if err := p.Context(ctx).Navigate(run.GetStartUrl()); err != nil {
-		endState = "parked"
-		return c.Park(ctx, "open the posting: "+err.Error(), nil)
-	}
-	_ = p.Context(ctx).WaitLoad()
-	if info, err := p.Info(); err == nil && (ats.IsPortal(ad.Name) || run.GetPortal() != "") {
-		html, _ := p.HTML()
-		if ats.IsSessionExpired(run.GetPortal(), info.URL, html) {
-			runLog.WarnContext(ctx, "portal session expired, requesting handoff", "portal", run.GetPortal())
-			if err := c.Ask(ctx, []engine.Question{{
-				Kind:  "session_expired",
-				Label: fmt.Sprintf("Portal session expired for %s. Please sign in again in the remote browser.", run.GetPortal()),
-			}}); err != nil {
-				return err
-			}
-			_, ok, herr := a.handoff(ctx, p, c, run)
-			if herr != nil {
-				return herr
-			}
-			if !ok {
-				endState = "stopped"
-				return nil
-			}
-			if res, err := (proto.NetworkGetCookies{}).Call(p); err == nil && len(res.Cookies) > 0 {
-				params := proto.CookiesToParams(res.Cookies)
-				if updatedJSON, err := json.Marshal(params); err == nil {
-					cp := engine.Checkpoint{Page: 1, Step: engine.StepPrepare}
-					if info, err := p.Info(); err == nil {
-						cp.URL = info.URL
-					}
-					_ = c.CheckpointWithCookies(ctx, cp, updatedJSON)
-				}
-			}
-			if err := p.Context(ctx).Navigate(run.GetStartUrl()); err != nil {
-				endState = "parked"
-				return c.Park(ctx, "open posting after sign in: "+err.Error(), nil)
-			}
-			_ = p.Context(ctx).WaitLoad()
-		}
-	}
-	form, err := e.Prepare(ctx, p)
-	for errors.Is(err, engine.ErrAsked) { // a check for humans in front of the form
-		if form != nil && form != p {
-			stopStream()
-			p, stopStream = form, a.startLiveScreencast(ctx, form, tok)
-		}
-		_, ok, herr := a.handoff(ctx, p, c, run)
-		if herr != nil {
-			return herr
-		}
-		if !ok {
-			endState = "stopped"
-			return nil
-		}
-		form, err = e.Prepare(ctx, p)
-	}
-	if err != nil {
-		endState = "parked"
-		reasonCode := "no_form"
-		switch {
-		case errors.Is(err, engine.ErrEmailApply):
-			reasonCode = "email_apply"
-		case errors.Is(err, engine.ErrSignIn):
-			reasonCode = "sign_in"
-		}
-		runLog.WarnContext(ctx, "run prepare failed", "step", engine.StepPrepare, "reason_code", reasonCode)
-		lastPage := p
-		if form != nil {
-			lastPage = form
-		}
-		lastURL := run.GetStartUrl()
-		if info, infoErr := lastPage.Info(); infoErr == nil && info.URL != "" {
-			lastURL = info.URL
-		}
-		shot, _ := lastPage.Screenshot(false, nil)
-		return c.Park(ctx, noFormReason(lastURL, err), shot)
-	}
-	if form != nil {
-		addOrigin := func(o string) {
-			if o != "" && !slices.Contains(k.Origins, o) {
-				k.Origins = append(k.Origins, o)
-			}
-		}
-		if info, infoErr := form.Info(); infoErr == nil {
-			for _, o := range ats.Origins("", info.URL) {
-				addOrigin(o)
-			}
-		}
-		if st, exErr := browser.Extract(form); exErr == nil {
-			for _, fr := range st.Frames {
-				if orig := fr.Origin(); ats.IsKnownOrigin(orig) {
-					addOrigin(orig)
-				}
-			}
-		}
-		e.Planner = &planner.Planner{K: k}
-	}
-	if form != nil && form != p {
+	w := &worker{agent: a, run: run, coord: c, k: k, page: p, show: func(next *rod.Page) {
 		stopStream()
-		stopStream = a.startLiveScreencast(ctx, form, tok)
+		stopStream = a.startLiveScreencast(ctx, next, tok)
+	}}
+	w.engine = ad.NewEngine(&executor.Executor{Docs: docs}, &planner.Planner{K: k}, c, a.Wait)
+	w.engine.Logger, w.engine.OnArrival = runLog, w.arrived
+	c.engine = w.engine
+	startTime := time.Now()
+	runLog.InfoContext(ctx, "run started")
+	work, pulse := watch(ctx, a.stall())
+	defer pulse.stop()
+	c.pulse, w.pulse, w.engine.Alive = pulse, pulse, pulse.beat
+	endState, err := w.do(work)
+	if err != nil && errors.Is(context.Cause(work), errStalled) && ctx.Err() == nil && !c.submitting {
+		endState, err = "stalled", c.Park(ctx, "run: "+errStalled.Error(), nil) // the browser hangs, the server tries again later
 	}
-	for {
-		err = e.Run(ctx, form)
+	lvl := slog.LevelInfo
+	if endState == "error" || endState == "submit_unknown" || endState == "stalled" {
+		lvl = slog.LevelWarn
+	}
+	runLog.Log(ctx, lvl, "run ended", "state", endState, "duration_ms", time.Since(startTime).Milliseconds())
+	return err
+}
+
+// worker carries one run through its browser.
+type worker struct {
+	agent  *Agent
+	run    *runnerv1.Run
+	coord  *coordinator
+	engine *engine.Engine
+	k      planner.Knowledge
+	page   *rod.Page
+	show   func(*rod.Page) // moves the live view to another page
+	pulse  *pulse
+}
+
+// do opens the posting, finds the form and fills it until the application is sent, parked or handed over for good.
+func (w *worker) do(ctx context.Context) (endState string, err error) {
+	c, start := w.coord, w.run.GetStartUrl()
+	if !webAddress(start) { // never file:, data: or browser pages, whatever a source delivered
+		return "parked", c.Park(ctx, "open the posting: not a web address", nil)
+	}
+	if err := w.open(ctx, start); err != nil {
+		return w.parked(ctx, "open the posting: "+err.Error(), nil)
+	}
+	if ended, state, err := w.portalSignIn(ctx); ended {
+		return state, err
+	}
+	for prepared := false; ; {
+		if !prepared {
+			if _, err = w.engine.Prepare(ctx, w.page); err == nil {
+				prepared = true
+			}
+			w.follow()
+		}
+		if prepared {
+			err = w.engine.Run(ctx, w.page)
+			w.follow()
+		}
 		switch {
+		case err == nil, errors.Is(err, engine.ErrSent):
+			return "submitted", nil
 		case errors.Is(err, engine.ErrAsked):
-			ans, ok, herr := a.handoff(ctx, form, c, run)
-			if herr != nil {
-				return herr
+			ans, ok, err := w.handoff(ctx)
+			if err != nil {
+				return "error", err
 			}
 			if !ok {
-				endState = "stopped"
-				return nil
+				return "stopped", nil
 			}
-			// What the user just said wins over everything known before.
-			fresh := make([]planner.Answer, 0, len(ans)+len(k.Answers))
-			code := ""
-			for _, an := range ans {
-				if isCode(c.asked, an.GetQuestion()) { // used once, never kept as an answer
-					code = strings.TrimSpace(an.GetAnswer())
-					continue
-				}
-				fresh = append(fresh, planner.Answer{ID: an.GetId(), Question: an.GetQuestion(), Answer: an.GetAnswer()})
-			}
-			if pl, ok := e.Planner.(*planner.Planner); ok {
-				k = pl.K // with the values found on the pages before
-			}
-			k.Answers, k.Code = append(fresh, k.Answers...), code
-			e.Planner = &planner.Planner{K: k}
-		case err == nil:
-			endState = "submitted"
-			return nil
+			w.learn(ans)
 		case errors.Is(err, engine.ErrParked):
-			endState = "parked"
-			return nil
+			return "parked", nil
 		case c.submitting:
 			// The submit was registered and the click may have gone out: no report; the server turns the run into
 			// submit_unknown, which is reconciled and never retried.
-			endState = "submit_unknown"
-			return err
+			return "submit_unknown", err
+		case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil: // a step took too long: the page hangs
+			return w.parked(ctx, "run: "+errStalled.Error(), nil)
+		case !prepared:
+			url := start
+			if info, infoErr := w.page.Info(); infoErr == nil && info.URL != "" {
+				url = info.URL
+			}
+			return w.parked(ctx, noFormReason(url, err), browser.Shot(w.page))
 		default:
-			shot, _ := form.Screenshot(false, nil)
-			return errors.Join(err, c.Park(ctx, "run: "+err.Error(), shot))
+			state, perr := w.parked(ctx, "run: "+err.Error(), browser.Shot(w.page))
+			return state, errors.Join(err, perr)
 		}
 	}
+}
+
+// parked stops the run, unless its browser hangs: then the whole run is stopped for that.
+func (w *worker) parked(ctx context.Context, reason string, shot []byte) (string, error) {
+	if ctx.Err() != nil {
+		return "error", ctx.Err()
+	}
+	return "parked", w.coord.Park(ctx, reason, shot)
+}
+
+// open loads a page; one that does not finish loading is read as it is.
+func (w *worker) open(ctx context.Context, url string) error {
+	p := w.page.Context(ctx).Timeout(45 * time.Second)
+	defer p.CancelTimeout()
+	if err := p.Navigate(url); err != nil {
+		return err
+	}
+	_ = p.Timeout(15 * time.Second).WaitLoad()
+	return nil
+}
+
+// follow keeps the live view on the page the engine works on.
+func (w *worker) follow() {
+	if p := w.engine.Page(); p != nil && p.TargetID != w.page.TargetID {
+		w.page = p
+		w.show(p)
+	}
+}
+
+// arrived adds the site of the form to those the values may go to: the page the posting led to and the frames of known
+// application systems in it. The server checks the sites again before a submit and before it hands out an account.
+func (w *worker) arrived(st *browser.State) {
+	pl, ok := w.engine.Planner.(*planner.Planner)
+	if !ok || len(st.Frames) == 0 {
+		return
+	}
+	add := func(o string) {
+		if o != "" && !slices.Contains(pl.K.Origins, o) {
+			pl.K.Origins = append(slices.Clone(pl.K.Origins), o)
+		}
+	}
+	for _, o := range ats.Origins("", st.Frames[0].URL) {
+		add(o)
+	}
+	for _, fr := range st.Frames {
+		if o := fr.Origin(); ats.IsKnownOrigin(o) {
+			add(o)
+		}
+	}
+}
+
+// learn gives the planner what the user just said: it wins over everything known before.
+func (w *worker) learn(ans []*runnerv1.Answer) {
+	if pl, ok := w.engine.Planner.(*planner.Planner); ok {
+		w.k = pl.K // with the values found on the pages before
+	}
+	fresh := make([]planner.Answer, 0, len(ans)+len(w.k.Answers))
+	code := ""
+	for _, an := range ans {
+		if isCode(w.coord.asked, an.GetQuestion()) { // used once, never kept as an answer
+			code = strings.TrimSpace(an.GetAnswer())
+			continue
+		}
+		fresh = append(fresh, planner.Answer{ID: an.GetId(), Question: an.GetQuestion(), Answer: an.GetAnswer()})
+	}
+	w.k.Answers, w.k.Code = append(fresh, w.k.Answers...), code
+	w.engine.Planner = &planner.Planner{K: w.k}
+}
+
+// portalSignIn hands an expired portal session to the user before the posting is read.
+func (w *worker) portalSignIn(ctx context.Context) (ended bool, state string, err error) {
+	portal := w.run.GetPortal()
+	info, err := w.page.Info()
+	if err != nil || portal == "" && !ats.IsPortal(ats.Detect("", w.run.GetStartUrl())) {
+		return false, "", nil //nolint:nilerr // the page is read again in a moment
+	}
+	html, _ := w.page.HTML()
+	if !ats.IsSessionExpired(portal, info.URL, html) {
+		return false, "", nil
+	}
+	w.agent.log().WarnContext(ctx, "portal session expired, requesting handoff", "portal", portal)
+	if err := w.coord.Ask(ctx, []engine.Question{{
+		Kind:  "session_expired",
+		Label: fmt.Sprintf("Portal session expired for %s. Please sign in again in the remote browser.", portal),
+	}}); err != nil {
+		return true, "error", err
+	}
+	if _, ok, err := w.handoff(ctx); err != nil {
+		return true, "error", err
+	} else if !ok {
+		return true, "stopped", nil
+	}
+	if res, err := (proto.NetworkGetCookies{}).Call(w.page); err == nil && len(res.Cookies) > 0 {
+		if updated, err := json.Marshal(proto.CookiesToParams(res.Cookies)); err == nil {
+			cp := engine.Checkpoint{Page: 1, Step: engine.StepPrepare}
+			if info, err := w.page.Info(); err == nil {
+				cp.URL = info.URL
+			}
+			_ = w.coord.CheckpointWithCookies(ctx, cp, updated)
+		}
+	}
+	if err := w.open(ctx, w.run.GetStartUrl()); err != nil {
+		state, err = w.parked(ctx, "open the posting: "+err.Error(), nil)
+		return true, state, err
+	}
+	return false, "", nil
 }
 
 // startLiveScreencast streams the page to the gateway for the live view during the whole run. Frames are acked at
@@ -447,10 +494,15 @@ func (a *Agent) startLiveScreencast(ctx context.Context, p *rod.Page, tok string
 	}
 }
 
-// handoff holds the browser session for the user (default 15 min) and dispatches user input back to Chromium
-// without ever logging or storing the input; the run's live stream keeps running meanwhile.
-func (a *Agent) handoff(ctx context.Context, p *rod.Page, c *coordinator, run *runnerv1.Run) ([]*runnerv1.Answer, bool, error) {
-	hold, reason := a.HandoffHold, "handoff window closed"
+// awayGrace is how long a run keeps its browser after the user left: they may only be changing pages.
+var awayGrace = 20 * time.Second
+
+// handoff holds the browser for whoever takes the run's question: the user in the live view or on the answer form, or
+// the user's mail for a code or a link. While nobody is there it ends soon. User input goes to Chromium without ever
+// being logged or stored; the live stream keeps running meanwhile. ok is false when the run ended here.
+func (w *worker) handoff(ctx context.Context) (ans []*runnerv1.Answer, ok bool, err error) {
+	a, c := w.agent, w.coord
+	hold, reason := a.HandoffHold, checkReason(c.asked, w.page)
 	if hold <= 0 {
 		hold = 15 * time.Minute
 	}
@@ -460,38 +512,53 @@ func (a *Agent) handoff(ctx context.Context, p *rod.Page, c *coordinator, run *r
 			hold = 2 * time.Minute
 		}
 	}
+	giveUp := func() ([]*runnerv1.Answer, bool, error) {
+		return nil, false, c.Park(ctx, reason, browser.Shot(w.page))
+	}
+	if c.away {
+		return giveUp()
+	}
 	hctx, cancel := context.WithTimeout(ctx, hold)
 	defer cancel()
 	markWaiting(ctx, true)
 	defer markWaiting(ctx, false)
+	w.pulse.rest(true)
+	defer w.pulse.rest(false)
 
-	tok := run.GetToken()
-	if _, err := a.Client.Handoff(auth(hctx, tok), &runnerv1.HandoffRequest{}); err != nil {
-		if connect.CodeOf(err) == connect.CodeUnimplemented {
-			return nil, false, nil
-		}
-		return nil, false, err
-	}
-
+	tok := w.run.GetToken()
+	var alone time.Time // since when nobody is there
 	for {
 		res, err := a.Client.Handoff(auth(hctx, tok), &runnerv1.HandoffRequest{Wait: true})
 		if err != nil {
 			if connect.CodeOf(err) == connect.CodeUnimplemented {
 				return nil, false, nil
 			}
-			if hctx.Err() != nil {
-				shot, _ := p.Screenshot(false, nil)
-				return nil, false, c.Park(ctx, reason, shot)
+			if hctx.Err() != nil && ctx.Err() == nil {
+				return giveUp()
 			}
 			return nil, false, err
+		}
+		switch {
+		case !res.GetAway():
+			alone = time.Time{}
+		case alone.IsZero():
+			alone = time.Now()
+		case time.Since(alone) >= awayGrace:
+			return giveUp()
 		}
 		for _, ev := range res.GetEvents() {
 			switch {
 			case ev.GetResume():
 				return ev.GetAnswers(), true, nil
+			case ev.GetOpenLink() != "":
+				if info, err := w.page.Info(); err != nil || !ats.SameSite(ev.GetOpenLink(), info.URL) {
+					reason = "check: the link from the mail does not belong to the site of the form"
+					return giveUp()
+				}
+				w.pulse.rest(false)
+				return nil, true, w.engine.OpenConfirmation(ctx, w.page, ev.GetOpenLink())
 			case ev.GetPark():
-				shot, _ := p.Screenshot(false, nil)
-				return nil, false, c.Park(ctx, "parked by user during handoff", shot)
+				return nil, false, c.Park(ctx, "parked by user during handoff", browser.Shot(w.page))
 			case ev.GetMouse() != nil:
 				m := ev.GetMouse()
 				_ = (proto.InputDispatchMouseEvent{
@@ -500,7 +567,7 @@ func (a *Agent) handoff(ctx context.Context, p *rod.Page, c *coordinator, run *r
 					Y:          m.GetY(),
 					Button:     proto.InputMouseButton(m.GetButton()),
 					ClickCount: int(m.GetClickCount()),
-				}).Call(p)
+				}).Call(w.page)
 			case ev.GetKey() != nil:
 				k := ev.GetKey()
 				_ = (proto.InputDispatchKeyEvent{
@@ -509,50 +576,37 @@ func (a *Agent) handoff(ctx context.Context, p *rod.Page, c *coordinator, run *r
 					Key:                   k.GetKey(),
 					Code:                  k.GetCode(),
 					WindowsVirtualKeyCode: int(k.GetWindowsVirtualKeyCode()),
-				}).Call(p)
+				}).Call(w.page)
 			}
 		}
 	}
 }
 
-// knowledge fetches the run's documents into dir and builds the planner's knowledge.
-func (a *Agent) knowledge(ctx context.Context, run *runnerv1.Run, dir string) (planner.Knowledge, error) {
-	k := planner.Knowledge{Profile: run.GetProfile(), CV: run.GetCvDocumentId(), Language: run.GetLanguage(),
-		Origins: run.GetOrigins()}
-	for _, an := range run.GetAnswers() {
-		k.Answers = append(k.Answers, planner.Answer{ID: an.GetId(), Question: an.GetQuestion(), Answer: an.GetAnswer()})
+// checkReason is the park reason of a run that waited for something only a person or their mail can give.
+func checkReason(asked []engine.Question, p *rod.Page) string {
+	host := "the site"
+	if info, err := p.Info(); err == nil {
+		host = cmp.Or(applymode.Host(info.URL), host)
 	}
-	for _, t := range run.GetTexts() {
-		k.Texts = append(k.Texts, planner.Text{ID: t.GetId(), Name: t.GetName(), Language: t.GetLanguage(), Body: t.GetBody()})
+	what := "a check for humans"
+	if len(asked) > 0 {
+		switch asked[0].Kind {
+		case "security_code":
+			what = "a code from your mail"
+		case engine.QuestionLink:
+			what = "a link from your mail"
+		case "session_expired":
+			what = "a sign-in"
+		}
 	}
-	for _, w := range run.GetWorkExperiences() {
-		k.WorkExperiences = append(k.WorkExperiences, planner.WorkExperience{
-			ID:                 w.GetId(),
-			Company:            w.GetCompany(),
-			Title:              w.GetTitle(),
-			Location:           w.GetLocation(),
-			WorkplaceType:      w.GetWorkplaceType(),
-			StartDate:          w.GetStartDate(),
-			EndDate:            w.GetEndDate(),
-			IsCurrent:          w.GetIsCurrent(),
-			DescriptionBullets: w.GetDescriptionBullets(),
-			Description:        strings.Join(w.GetDescriptionBullets(), "\n• "),
-			SortOrder:          int(w.GetSortOrder()),
-		})
-	}
-	for _, e := range run.GetEducations() {
-		k.Educations = append(k.Educations, planner.EducationStation{
-			ID:           e.GetId(),
-			Institution:  e.GetInstitution(),
-			Degree:       e.GetDegree(),
-			FieldOfStudy: e.GetFieldOfStudy(),
-			StartDate:    e.GetStartDate(),
-			EndDate:      e.GetEndDate(),
-			IsCurrent:    e.GetIsCurrent(),
-			Grade:        e.GetGrade(),
-			SortOrder:    int(e.GetSortOrder()),
-		})
-	}
+	return "check: " + what + " on " + host
+}
+
+// knowledge fetches the run's documents into dir and builds the planner's knowledge. Documents that come as pages are returned
+// by file name: the browser has to print them first.
+func (a *Agent) knowledge(ctx context.Context, run *runnerv1.Run, dir string) (planner.Knowledge, map[string][]byte, error) {
+	k, pages := planner.FromRun(run), map[string][]byte{}
+	k.Documents = nil
 	used := map[string]bool{}
 	for _, d := range run.GetDocuments() {
 		name := safeName(d.GetFileName(), d.GetId())
@@ -562,14 +616,16 @@ func (a *Agent) knowledge(ctx context.Context, run *runnerv1.Run, dir string) (p
 		used[name] = true
 		resp, err := a.Client.FetchDocument(auth(ctx, run.GetToken()), &runnerv1.FetchDocumentRequest{DocumentId: d.GetId()})
 		if err != nil {
-			return k, err
+			return k, nil, err
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), resp.GetContent(), 0o600); err != nil {
-			return k, err
+		if browser.IsPage(resp.GetContent()) {
+			pages[name] = resp.GetContent()
+		} else if err := os.WriteFile(filepath.Join(dir, name), resp.GetContent(), 0o600); err != nil {
+			return k, nil, err
 		}
 		k.Documents = append(k.Documents, planner.Document{ID: d.GetId(), File: name, Kind: d.GetKind(), Language: d.GetLanguage()})
 	}
-	return k, nil
+	return k, pages, nil
 }
 
 // writeLetter prints the user's cover letter text into the run's documents and returns the file name.
@@ -606,6 +662,10 @@ type coordinator struct {
 	token      string
 	submitting bool
 	asked      []engine.Question // the last questions, to pick the handoff hold
+	away       bool              // nobody is there to take them
+	engine     *engine.Engine
+	pulse      *pulse
+	personal   []string // the user's own data, which must not leave with a form's texts
 }
 
 // formAnswerable reports whether the user can answer every asked question in the web form, without the browser.
@@ -634,6 +694,9 @@ const maxAsk = 50
 var (
 	_ engine.Coordinator = (*coordinator)(nil)
 	_ engine.Resolver    = (*coordinator)(nil)
+	_ engine.Accounts    = (*coordinator)(nil)
+
+	_ engine.FormReporter = (*coordinator)(nil)
 )
 
 func (c *coordinator) Checkpoint(ctx context.Context, cp engine.Checkpoint) error {
@@ -670,9 +733,75 @@ func (c *coordinator) CheckpointWithCookies(ctx context.Context, cp engine.Check
 
 func (c *coordinator) Ask(ctx context.Context, qs []engine.Question) error {
 	qs = qs[:min(len(qs), maxAsk)]
-	c.asked = qs
-	_, err := c.client.Ask(auth(ctx, c.token), &runnerv1.AskRequest{Questions: questions(qs)})
+	c.asked, c.away = qs, false
+	page := ""
+	if c.engine != nil && c.engine.Page() != nil {
+		if info, err := c.engine.Page().Info(); err == nil {
+			page = info.URL
+		}
+	}
+	res, err := c.client.Ask(auth(ctx, c.token), &runnerv1.AskRequest{Questions: questions(qs), Page: page})
+	c.away = res.GetAway()
 	return err
+}
+
+// Account implements engine.Accounts.
+func (c *coordinator) Account(ctx context.Context, page string) (engine.Login, error) {
+	res, err := c.client.SiteAccount(auth(ctx, c.token), &runnerv1.SiteAccountRequest{Page: page})
+	if code := connect.CodeOf(err); err != nil && (code == connect.CodePermissionDenied || code == connect.CodeUnimplemented) {
+		return engine.Login{}, engine.ErrSignIn
+	}
+	return engine.Login{Name: res.GetLogin(), Password: res.GetPassword(), Known: res.GetKnown()}, err
+}
+
+// AccountWorks implements engine.Accounts.
+func (c *coordinator) AccountWorks(ctx context.Context, page string) error {
+	_, err := c.client.SiteAccount(auth(ctx, c.token), &runnerv1.SiteAccountRequest{Page: page, Works: true})
+	return err
+}
+
+// FormSeen implements engine.FormReporter. The form is kept for everyone, so a text with the user's own data in it
+// ("Welcome back, Max") stays here.
+func (c *coordinator) FormSeen(ctx context.Context, state engine.FormState, _ string, fields []browser.Field) error {
+	req := &runnerv1.ReportFormRequest{State: string(state)}
+	for _, f := range fields {
+		opts := make([]string, 0, len(f.Options))
+		for _, o := range f.Options {
+			opts = append(opts, o.Label)
+		}
+		if len(req.Fields) == maxReport || c.isPersonal(append([]string{f.Label, f.Hint, f.Section}, opts...)) {
+			continue
+		}
+		req.Fields = append(req.Fields, &runnerv1.FormField{Kind: f.Kind, Label: f.Label, Options: opts, Required: f.Required, Hint: f.Hint,
+			Section: f.Section, Name: f.Name, HtmlId: f.HTMLID, InputType: f.InputType, Multiple: f.Multiple,
+			MaxLength: int32(min(max(f.MaxLength, 0), 1<<20))})
+	}
+	_, err := c.client.ReportForm(auth(ctx, c.token), req)
+	if connect.CodeOf(err) == connect.CodeUnimplemented {
+		return nil
+	}
+	return err
+}
+
+// maxReport is how many fields of a form the gateway takes.
+const maxReport = 400
+
+// personal are the values that name the user.
+func personal(profile map[string]string) []string {
+	var out []string
+	for _, k := range []string{"personal.first_name", "personal.last_name", "personal.full_name", "personal.email", "personal.phone"} {
+		if v := strings.ToLower(strings.TrimSpace(profile[k])); len(v) >= 3 {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func (c *coordinator) isPersonal(texts []string) bool {
+	return slices.ContainsFunc(texts, func(t string) bool {
+		t = strings.ToLower(t)
+		return slices.ContainsFunc(c.personal, func(v string) bool { return strings.Contains(t, v) })
+	})
 }
 
 func questions(qs []engine.Question) []*runnerv1.Question {
@@ -747,7 +876,7 @@ func noFormReason(pageURL string, err error) string {
 	case errors.Is(err, engine.ErrEmailApply):
 		return "external: apply by email on " + host
 	case errors.Is(err, engine.ErrSignIn) && !applymode.IsPortal(host):
-		return engine.ParkSignIn + host
+		return engine.ParkAccount + host
 	case (errors.Is(err, engine.ErrNoForm) || errors.Is(err, engine.ErrSignIn)) && applymode.IsPortal(host):
 		return "external: " + host + " shows the posting but no application form; apply there or mark it as applied"
 	case errors.Is(err, engine.ErrNoForm):

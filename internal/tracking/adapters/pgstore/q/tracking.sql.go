@@ -12,45 +12,134 @@ import (
 	"github.com/google/uuid"
 )
 
-const activeApplicationsForTracking = `-- name: ActiveApplicationsForTracking :many
-SELECT a.id, a.user_id, a.job_id, a.state, j.company, j.title, j.match_key, coalesce(nullif(j.apply_url, ''), j.url) AS url
-FROM applications a
-JOIN jobs j ON j.id = a.job_id
-WHERE a.user_id = $1
-  AND a.state IN ('submitting', 'submitted', 'confirmed', 'interview', 'needs_input', 'submit_unknown')
-ORDER BY a.updated_at DESC
+const addMessage = `-- name: AddMessage :execrows
+INSERT INTO mail_messages (id, user_id, application_id, candidates, outgoing, via, folder, kind, unsure, slots, deadline,
+  agreed_at, state, previous_state, hash, sealed, has_file, is_read, code_waits, delivery, at, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+ON CONFLICT DO NOTHING
 `
 
-type ActiveApplicationsForTrackingRow struct {
-	ID       uuid.UUID
-	UserID   uuid.UUID
-	JobID    int64
-	State    string
-	Company  string
-	Title    string
-	MatchKey string
-	Url      string
+type AddMessageParams struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	ApplicationID *uuid.UUID
+	Candidates    []uuid.UUID
+	Outgoing      bool
+	Via           string
+	Folder        string
+	Kind          string
+	Unsure        bool
+	Slots         []time.Time
+	Deadline      *time.Time
+	AgreedAt      *time.Time
+	State         string
+	PreviousState string
+	Hash          []byte
+	Sealed        []byte
+	HasFile       bool
+	IsRead        bool
+	CodeWaits     bool
+	Delivery      string
+	At            time.Time
+	CreatedAt     time.Time
 }
 
-// Return active or submitted applications for matching incoming emails.
-func (q *Queries) ActiveApplicationsForTracking(ctx context.Context, userID uuid.UUID) ([]ActiveApplicationsForTrackingRow, error) {
-	rows, err := q.db.Query(ctx, activeApplicationsForTracking, userID)
+func (q *Queries) AddMessage(ctx context.Context, arg AddMessageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addMessage,
+		arg.ID,
+		arg.UserID,
+		arg.ApplicationID,
+		arg.Candidates,
+		arg.Outgoing,
+		arg.Via,
+		arg.Folder,
+		arg.Kind,
+		arg.Unsure,
+		arg.Slots,
+		arg.Deadline,
+		arg.AgreedAt,
+		arg.State,
+		arg.PreviousState,
+		arg.Hash,
+		arg.Sealed,
+		arg.HasFile,
+		arg.IsRead,
+		arg.CodeWaits,
+		arg.Delivery,
+		arg.At,
+		arg.CreatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const address = `-- name: Address :one
+SELECT user_id, local_part, in_forms, auto_follow_up, created_at FROM mail_addresses WHERE user_id = $1
+`
+
+func (q *Queries) Address(ctx context.Context, userID uuid.UUID) (MailAddress, error) {
+	row := q.db.QueryRow(ctx, address, userID)
+	var i MailAddress
+	err := row.Scan(
+		&i.UserID,
+		&i.LocalPart,
+		&i.InForms,
+		&i.AutoFollowUp,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const addressOwner = `-- name: AddressOwner :one
+SELECT user_id FROM mail_addresses WHERE local_part = $1
+`
+
+// System role: whose address it is.
+func (q *Queries) AddressOwner(ctx context.Context, localPart string) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, addressOwner, localPart)
+	var user_id uuid.UUID
+	err := row.Scan(&user_id)
+	return user_id, err
+}
+
+const applications = `-- name: Applications :many
+SELECT a.id, a.state, j.company, j.title, coalesce(nullif(j.apply_url, ''), j.url) AS url, a.created_at, a.updated_at
+FROM applications a
+JOIN jobs j ON j.id = a.job_id
+WHERE a.user_id = $1 AND a.state NOT IN ('discovered', 'matched', 'queued', 'skipped')
+ORDER BY a.updated_at DESC LIMIT 1000
+`
+
+type ApplicationsRow struct {
+	ID        uuid.UUID
+	State     string
+	Company   string
+	Title     string
+	Url       string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// The applications a mail can belong to.
+func (q *Queries) Applications(ctx context.Context, userID uuid.UUID) ([]ApplicationsRow, error) {
+	rows, err := q.db.Query(ctx, applications, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ActiveApplicationsForTrackingRow{}
+	items := []ApplicationsRow{}
 	for rows.Next() {
-		var i ActiveApplicationsForTrackingRow
+		var i ApplicationsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.UserID,
-			&i.JobID,
 			&i.State,
 			&i.Company,
 			&i.Title,
-			&i.MatchKey,
 			&i.Url,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -62,47 +151,162 @@ func (q *Queries) ActiveApplicationsForTracking(ctx context.Context, userID uuid
 	return items, nil
 }
 
-const createSuggestion = `-- name: CreateSuggestion :exec
-INSERT INTO tracking_suggestions (
-  id, user_id, application_id, message_uid, message_from, message_subject, sealed, message_date, category,
-  suggested_state, reasons, status, created_at, updated_at
-) VALUES ($1, $2, $3, $4, '', '', $5, $6, $7, $8, $9, 'pending', $10, $10)
-ON CONFLICT (user_id, application_id, message_uid) DO NOTHING
+const byHash = `-- name: ByHash :one
+SELECT id, user_id, application_id, candidates, outgoing, via, folder, kind, unsure, slots, deadline, agreed_at, state, previous_state, hash, sealed, has_file, is_read, code_waits, delivery, at, created_at FROM mail_messages WHERE user_id = $1 AND hash = ANY($2::bytea[]) AND application_id IS NOT NULL
+ORDER BY at DESC LIMIT 1
 `
 
-type CreateSuggestionParams struct {
-	ID             uuid.UUID
-	UserID         uuid.UUID
-	ApplicationID  uuid.UUID
-	MessageUid     int64
-	Sealed         []byte
-	MessageDate    time.Time
-	Category       string
-	SuggestedState string
-	Reasons        []byte
-	CreatedAt      time.Time
+type ByHashParams struct {
+	UserID uuid.UUID
+	Hashes [][]byte
 }
 
-// The mail's sender, subject and Message-ID go only into sealed; the plain columns stay empty.
-func (q *Queries) CreateSuggestion(ctx context.Context, arg CreateSuggestionParams) error {
-	_, err := q.db.Exec(ctx, createSuggestion,
-		arg.ID,
-		arg.UserID,
-		arg.ApplicationID,
-		arg.MessageUid,
-		arg.Sealed,
-		arg.MessageDate,
-		arg.Category,
-		arg.SuggestedState,
-		arg.Reasons,
-		arg.CreatedAt,
+func (q *Queries) ByHash(ctx context.Context, arg ByHashParams) (MailMessage, error) {
+	row := q.db.QueryRow(ctx, byHash, arg.UserID, arg.Hashes)
+	var i MailMessage
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.ApplicationID,
+		&i.Candidates,
+		&i.Outgoing,
+		&i.Via,
+		&i.Folder,
+		&i.Kind,
+		&i.Unsure,
+		&i.Slots,
+		&i.Deadline,
+		&i.AgreedAt,
+		&i.State,
+		&i.PreviousState,
+		&i.Hash,
+		&i.Sealed,
+		&i.HasFile,
+		&i.IsRead,
+		&i.CodeWaits,
+		&i.Delivery,
+		&i.At,
+		&i.CreatedAt,
 	)
+	return i, err
+}
+
+const countOpenMessages = `-- name: CountOpenMessages :one
+SELECT count(*) FROM mail_messages WHERE user_id = $1 AND is_read AND NOT outgoing AND folder = 'inbox'
+  AND (application_id IS NULL AND kind NOT IN ('other', 'code') OR application_id IS NOT NULL AND unsure)
+`
+
+// How many OpenMessages finds; the pages show the number on every load.
+func (q *Queries) CountOpenMessages(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countOpenMessages, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countSent = `-- name: CountSent :one
+SELECT count(*)::bigint FROM mail_messages WHERE user_id = $1 AND outgoing AND created_at > $2
+`
+
+type CountSentParams struct {
+	UserID    uuid.UUID
+	CreatedAt time.Time
+}
+
+func (q *Queries) CountSent(ctx context.Context, arg CountSentParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countSent, arg.UserID, arg.CreatedAt)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const createAddress = `-- name: CreateAddress :execrows
+INSERT INTO mail_addresses (user_id, local_part, created_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
+`
+
+type CreateAddressParams struct {
+	UserID    uuid.UUID
+	LocalPart string
+	CreatedAt time.Time
+}
+
+func (q *Queries) CreateAddress(ctx context.Context, arg CreateAddressParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createAddress, arg.UserID, arg.LocalPart, arg.CreatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteMessage = `-- name: DeleteMessage :exec
+DELETE FROM mail_messages WHERE id = $1 AND user_id = $2
+`
+
+type DeleteMessageParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) DeleteMessage(ctx context.Context, arg DeleteMessageParams) error {
+	_, err := q.db.Exec(ctx, deleteMessage, arg.ID, arg.UserID)
 	return err
 }
 
+const enabledMailboxes = `-- name: EnabledMailboxes :many
+SELECT m.user_id FROM tracking_mailboxes m
+WHERE m.enabled AND ($1::timestamptz IS NULL OR EXISTS (
+  SELECT FROM applications a WHERE a.user_id = m.user_id AND a.state = 'needs_input' AND a.updated_at > $1::timestamptz))
+ORDER BY coalesce(m.last_checked_at, to_timestamp(0))
+`
+
+// System role: the mailboxes to check; with a run, only those of users a form may be waiting for a code of.
+func (q *Queries) EnabledMailboxes(ctx context.Context, waitingSince *time.Time) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, enabledMailboxes, waitingSince)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const followUpUsers = `-- name: FollowUpUsers :many
+SELECT user_id FROM mail_addresses WHERE auto_follow_up
+`
+
+// System role: users who let the follow-up go out by itself.
+func (q *Queries) FollowUpUsers(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, followUpUsers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getMailbox = `-- name: GetMailbox :one
-SELECT user_id, host, port, tls, username, encrypted_password, enabled, last_uid, uid_validity, last_checked_at, last_error, created_at, updated_at
-FROM tracking_mailboxes WHERE user_id = $1
+SELECT user_id, host, port, tls, username, encrypted_password, enabled, last_uid, uid_validity, last_checked_at, last_error, created_at, updated_at FROM tracking_mailboxes WHERE user_id = $1
 `
 
 func (q *Queries) GetMailbox(ctx context.Context, userID uuid.UUID) (TrackingMailbox, error) {
@@ -126,35 +330,200 @@ func (q *Queries) GetMailbox(ctx context.Context, userID uuid.UUID) (TrackingMai
 	return i, err
 }
 
-const listEnabledMailboxes = `-- name: ListEnabledMailboxes :many
-SELECT user_id, host, port, tls, username, encrypted_password, enabled, last_uid, uid_validity, last_checked_at, last_error, created_at, updated_at
-FROM tracking_mailboxes WHERE enabled = true ORDER BY coalesce(last_checked_at, to_timestamp(0)) ASC
+const knownHash = `-- name: KnownHash :one
+SELECT EXISTS (SELECT FROM mail_messages WHERE user_id = $1 AND hash = $2 AND id <> $3)
 `
 
-// System role: mailboxes that are enabled for periodic inbox checking.
-func (q *Queries) ListEnabledMailboxes(ctx context.Context) ([]TrackingMailbox, error) {
-	rows, err := q.db.Query(ctx, listEnabledMailboxes)
+type KnownHashParams struct {
+	UserID uuid.UUID
+	Hash   []byte
+	ID     uuid.UUID
+}
+
+func (q *Queries) KnownHash(ctx context.Context, arg KnownHashParams) (bool, error) {
+	row := q.db.QueryRow(ctx, knownHash, arg.UserID, arg.Hash, arg.ID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const message = `-- name: Message :one
+SELECT id, user_id, application_id, candidates, outgoing, via, folder, kind, unsure, slots, deadline, agreed_at, state, previous_state, hash, sealed, has_file, is_read, code_waits, delivery, at, created_at FROM mail_messages WHERE id = $1 AND user_id = $2
+`
+
+type MessageParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) Message(ctx context.Context, arg MessageParams) (MailMessage, error) {
+	row := q.db.QueryRow(ctx, message, arg.ID, arg.UserID)
+	var i MailMessage
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.ApplicationID,
+		&i.Candidates,
+		&i.Outgoing,
+		&i.Via,
+		&i.Folder,
+		&i.Kind,
+		&i.Unsure,
+		&i.Slots,
+		&i.Deadline,
+		&i.AgreedAt,
+		&i.State,
+		&i.PreviousState,
+		&i.Hash,
+		&i.Sealed,
+		&i.HasFile,
+		&i.IsRead,
+		&i.CodeWaits,
+		&i.Delivery,
+		&i.At,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const messageOwner = `-- name: MessageOwner :one
+SELECT user_id FROM mail_messages WHERE id = $1
+`
+
+// System role: whose mail a reply address belongs to.
+func (q *Queries) MessageOwner(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, messageOwner, id)
+	var user_id uuid.UUID
+	err := row.Scan(&user_id)
+	return user_id, err
+}
+
+const messages = `-- name: Messages :many
+SELECT id, user_id, application_id, candidates, outgoing, via, folder, kind, unsure, slots, deadline, agreed_at, state, previous_state, hash, sealed, has_file, is_read, code_waits, delivery, at, created_at FROM mail_messages WHERE user_id = $1 AND is_read ORDER BY at DESC, created_at DESC LIMIT $2
+`
+
+type MessagesParams struct {
+	UserID uuid.UUID
+	Lim    int32
+}
+
+func (q *Queries) Messages(ctx context.Context, arg MessagesParams) ([]MailMessage, error) {
+	rows, err := q.db.Query(ctx, messages, arg.UserID, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []TrackingMailbox{}
+	items := []MailMessage{}
 	for rows.Next() {
-		var i TrackingMailbox
+		var i MailMessage
 		if err := rows.Scan(
+			&i.ID,
 			&i.UserID,
-			&i.Host,
-			&i.Port,
-			&i.Tls,
-			&i.Username,
-			&i.EncryptedPassword,
-			&i.Enabled,
-			&i.LastUid,
-			&i.UidValidity,
-			&i.LastCheckedAt,
-			&i.LastError,
+			&i.ApplicationID,
+			&i.Candidates,
+			&i.Outgoing,
+			&i.Via,
+			&i.Folder,
+			&i.Kind,
+			&i.Unsure,
+			&i.Slots,
+			&i.Deadline,
+			&i.AgreedAt,
+			&i.State,
+			&i.PreviousState,
+			&i.Hash,
+			&i.Sealed,
+			&i.HasFile,
+			&i.IsRead,
+			&i.CodeWaits,
+			&i.Delivery,
+			&i.At,
 			&i.CreatedAt,
-			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const oldFiles = `-- name: OldFiles :many
+SELECT user_id, id FROM mail_messages WHERE has_file AND created_at < $1 AND delivery <> 'pending' ORDER BY created_at LIMIT 500
+`
+
+type OldFilesRow struct {
+	UserID uuid.UUID
+	ID     uuid.UUID
+}
+
+// System role: originals past their time.
+func (q *Queries) OldFiles(ctx context.Context, createdAt time.Time) ([]OldFilesRow, error) {
+	rows, err := q.db.Query(ctx, oldFiles, createdAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OldFilesRow{}
+	for rows.Next() {
+		var i OldFilesRow
+		if err := rows.Scan(&i.UserID, &i.ID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openMessages = `-- name: OpenMessages :many
+SELECT id, user_id, application_id, candidates, outgoing, via, folder, kind, unsure, slots, deadline, agreed_at, state, previous_state, hash, sealed, has_file, is_read, code_waits, delivery, at, created_at FROM mail_messages WHERE user_id = $1 AND is_read AND NOT outgoing AND folder = 'inbox'
+  AND (application_id IS NULL AND kind NOT IN ('other', 'code') OR application_id IS NOT NULL AND unsure)
+ORDER BY at DESC, created_at DESC LIMIT $2
+`
+
+type OpenMessagesParams struct {
+	UserID uuid.UUID
+	Lim    int32
+}
+
+// The mails that wait for a word of the user: which application they belong to, or whether they mean what they seem to.
+func (q *Queries) OpenMessages(ctx context.Context, arg OpenMessagesParams) ([]MailMessage, error) {
+	rows, err := q.db.Query(ctx, openMessages, arg.UserID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailMessage{}
+	for rows.Next() {
+		var i MailMessage
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.ApplicationID,
+			&i.Candidates,
+			&i.Outgoing,
+			&i.Via,
+			&i.Folder,
+			&i.Kind,
+			&i.Unsure,
+			&i.Slots,
+			&i.Deadline,
+			&i.AgreedAt,
+			&i.State,
+			&i.PreviousState,
+			&i.Hash,
+			&i.Sealed,
+			&i.HasFile,
+			&i.IsRead,
+			&i.CodeWaits,
+			&i.Delivery,
+			&i.At,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -204,177 +573,100 @@ func (q *Queries) SaveMailbox(ctx context.Context, arg SaveMailboxParams) error 
 	return err
 }
 
-const sealSuggestion = `-- name: SealSuggestion :execrows
-UPDATE tracking_suggestions SET sealed = $3, message_id = NULL, message_from = '', message_subject = ''
-WHERE id = $1 AND user_id = $2
+const setAddress = `-- name: SetAddress :execrows
+UPDATE mail_addresses SET in_forms = $2, auto_follow_up = $3 WHERE user_id = $1
 `
 
-type SealSuggestionParams struct {
-	ID     uuid.UUID
-	UserID uuid.UUID
-	Sealed []byte
+type SetAddressParams struct {
+	UserID       uuid.UUID
+	InForms      bool
+	AutoFollowUp bool
 }
 
-func (q *Queries) SealSuggestion(ctx context.Context, arg SealSuggestionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, sealSuggestion, arg.ID, arg.UserID, arg.Sealed)
+func (q *Queries) SetAddress(ctx context.Context, arg SetAddressParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setAddress, arg.UserID, arg.InForms, arg.AutoFollowUp)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
-const setSuggestionStatus = `-- name: SetSuggestionStatus :execrows
-UPDATE tracking_suggestions SET status = $3, updated_at = $4
-WHERE id = $1 AND user_id = $2 AND status = 'pending'
+const silentApplications = `-- name: SilentApplications :many
+SELECT a.id FROM applications a
+WHERE a.user_id = $1 AND a.state IN ('submitted', 'confirmed') AND a.updated_at < $2::timestamptz
+  AND NOT EXISTS (SELECT FROM mail_messages m WHERE m.application_id = a.id AND m.at >= $2::timestamptz)
+  AND NOT EXISTS (SELECT FROM mail_messages m WHERE m.application_id = a.id AND m.outgoing AND m.kind = 'follow_up')
+  AND EXISTS (SELECT FROM mail_messages m WHERE m.application_id = a.id AND NOT m.outgoing)
+ORDER BY a.updated_at LIMIT 50
 `
 
-type SetSuggestionStatusParams struct {
-	ID        uuid.UUID
-	UserID    uuid.UUID
-	Status    string
-	UpdatedAt time.Time
-}
-
-func (q *Queries) SetSuggestionStatus(ctx context.Context, arg SetSuggestionStatusParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setSuggestionStatus,
-		arg.ID,
-		arg.UserID,
-		arg.Status,
-		arg.UpdatedAt,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const suggestionByID = `-- name: SuggestionByID :one
-SELECT s.id, s.user_id, s.application_id, s.message_uid, s.message_id, s.message_from,
-  s.message_subject, s.message_date, s.category, s.suggested_state, s.reasons, s.status, s.created_at, s.updated_at,
-  j.company, j.title, a.state AS current_state, s.sealed
-FROM tracking_suggestions s
-JOIN applications a ON a.id = s.application_id
-JOIN jobs j ON j.id = a.job_id
-WHERE s.id = $1 AND s.user_id = $2
-`
-
-type SuggestionByIDParams struct {
-	ID     uuid.UUID
+type SilentApplicationsParams struct {
 	UserID uuid.UUID
+	Before time.Time
 }
 
-type SuggestionByIDRow struct {
-	ID             uuid.UUID
-	UserID         uuid.UUID
-	ApplicationID  uuid.UUID
-	MessageUid     int64
-	MessageID      *string
-	MessageFrom    string
-	MessageSubject string
-	MessageDate    time.Time
-	Category       string
-	SuggestedState string
-	Reasons        []byte
-	Status         string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	Company        string
-	Title          string
-	CurrentState   string
-	Sealed         []byte
+// Applications sent before a day without a word since, not from the company and not from the user, and no follow-up yet.
+func (q *Queries) SilentApplications(ctx context.Context, arg SilentApplicationsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, silentApplications, arg.UserID, arg.Before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-func (q *Queries) SuggestionByID(ctx context.Context, arg SuggestionByIDParams) (SuggestionByIDRow, error) {
-	row := q.db.QueryRow(ctx, suggestionByID, arg.ID, arg.UserID)
-	var i SuggestionByIDRow
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.ApplicationID,
-		&i.MessageUid,
-		&i.MessageID,
-		&i.MessageFrom,
-		&i.MessageSubject,
-		&i.MessageDate,
-		&i.Category,
-		&i.SuggestedState,
-		&i.Reasons,
-		&i.Status,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Company,
-		&i.Title,
-		&i.CurrentState,
-		&i.Sealed,
-	)
-	return i, err
-}
-
-const suggestionsByApplication = `-- name: SuggestionsByApplication :many
-SELECT s.id, s.user_id, s.application_id, s.message_uid, s.message_id, s.message_from,
-  s.message_subject, s.message_date, s.category, s.suggested_state, s.reasons, s.status, s.created_at, s.updated_at,
-  j.company, j.title, a.state AS current_state, s.sealed
-FROM tracking_suggestions s
-JOIN applications a ON a.id = s.application_id
-JOIN jobs j ON j.id = a.job_id
-WHERE s.user_id = $1 AND s.application_id = $2
-ORDER BY s.message_date DESC
+const thread = `-- name: Thread :many
+SELECT id, user_id, application_id, candidates, outgoing, via, folder, kind, unsure, slots, deadline, agreed_at, state, previous_state, hash, sealed, has_file, is_read, code_waits, delivery, at, created_at FROM mail_messages WHERE user_id = $1 AND application_id = $2 AND is_read AND folder = 'inbox' ORDER BY at, created_at
 `
 
-type SuggestionsByApplicationParams struct {
+type ThreadParams struct {
 	UserID        uuid.UUID
-	ApplicationID uuid.UUID
+	ApplicationID *uuid.UUID
 }
 
-type SuggestionsByApplicationRow struct {
-	ID             uuid.UUID
-	UserID         uuid.UUID
-	ApplicationID  uuid.UUID
-	MessageUid     int64
-	MessageID      *string
-	MessageFrom    string
-	MessageSubject string
-	MessageDate    time.Time
-	Category       string
-	SuggestedState string
-	Reasons        []byte
-	Status         string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	Company        string
-	Title          string
-	CurrentState   string
-	Sealed         []byte
-}
-
-func (q *Queries) SuggestionsByApplication(ctx context.Context, arg SuggestionsByApplicationParams) ([]SuggestionsByApplicationRow, error) {
-	rows, err := q.db.Query(ctx, suggestionsByApplication, arg.UserID, arg.ApplicationID)
+func (q *Queries) Thread(ctx context.Context, arg ThreadParams) ([]MailMessage, error) {
+	rows, err := q.db.Query(ctx, thread, arg.UserID, arg.ApplicationID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []SuggestionsByApplicationRow{}
+	items := []MailMessage{}
 	for rows.Next() {
-		var i SuggestionsByApplicationRow
+		var i MailMessage
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
 			&i.ApplicationID,
-			&i.MessageUid,
-			&i.MessageID,
-			&i.MessageFrom,
-			&i.MessageSubject,
-			&i.MessageDate,
-			&i.Category,
-			&i.SuggestedState,
-			&i.Reasons,
-			&i.Status,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Company,
-			&i.Title,
-			&i.CurrentState,
+			&i.Candidates,
+			&i.Outgoing,
+			&i.Via,
+			&i.Folder,
+			&i.Kind,
+			&i.Unsure,
+			&i.Slots,
+			&i.Deadline,
+			&i.AgreedAt,
+			&i.State,
+			&i.PreviousState,
+			&i.Hash,
 			&i.Sealed,
+			&i.HasFile,
+			&i.IsRead,
+			&i.CodeWaits,
+			&i.Delivery,
+			&i.At,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -386,112 +678,27 @@ func (q *Queries) SuggestionsByApplication(ctx context.Context, arg SuggestionsB
 	return items, nil
 }
 
-const suggestionsByUser = `-- name: SuggestionsByUser :many
-SELECT s.id, s.user_id, s.application_id, s.message_uid, s.message_id, s.message_from,
-  s.message_subject, s.message_date, s.category, s.suggested_state, s.reasons, s.status, s.created_at, s.updated_at,
-  j.company, j.title, a.state AS current_state, s.sealed
-FROM tracking_suggestions s
-JOIN applications a ON a.id = s.application_id
-JOIN jobs j ON j.id = a.job_id
-WHERE s.user_id = $1 AND ($2::text IS NULL OR s.status = $2::text)
-ORDER BY s.message_date DESC, s.created_at DESC
+const undone = `-- name: Undone :many
+SELECT user_id, id, is_read FROM mail_messages WHERE (delivery = 'pending' OR NOT is_read) AND created_at < $1 ORDER BY created_at LIMIT 500
 `
 
-type SuggestionsByUserParams struct {
+type UndoneRow struct {
 	UserID uuid.UUID
-	Status *string
+	ID     uuid.UUID
+	IsRead bool
 }
 
-type SuggestionsByUserRow struct {
-	ID             uuid.UUID
-	UserID         uuid.UUID
-	ApplicationID  uuid.UUID
-	MessageUid     int64
-	MessageID      *string
-	MessageFrom    string
-	MessageSubject string
-	MessageDate    time.Time
-	Category       string
-	SuggestedState string
-	Reasons        []byte
-	Status         string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	Company        string
-	Title          string
-	CurrentState   string
-	Sealed         []byte
-}
-
-func (q *Queries) SuggestionsByUser(ctx context.Context, arg SuggestionsByUserParams) ([]SuggestionsByUserRow, error) {
-	rows, err := q.db.Query(ctx, suggestionsByUser, arg.UserID, arg.Status)
+// System role: mails that were stored but not read or not sent on, for a second try.
+func (q *Queries) Undone(ctx context.Context, createdAt time.Time) ([]UndoneRow, error) {
+	rows, err := q.db.Query(ctx, undone, createdAt)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []SuggestionsByUserRow{}
+	items := []UndoneRow{}
 	for rows.Next() {
-		var i SuggestionsByUserRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.ApplicationID,
-			&i.MessageUid,
-			&i.MessageID,
-			&i.MessageFrom,
-			&i.MessageSubject,
-			&i.MessageDate,
-			&i.Category,
-			&i.SuggestedState,
-			&i.Reasons,
-			&i.Status,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Company,
-			&i.Title,
-			&i.CurrentState,
-			&i.Sealed,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const unsealedSuggestions = `-- name: UnsealedSuggestions :many
-SELECT id, user_id, message_id, message_from, message_subject FROM tracking_suggestions
-WHERE sealed IS NULL ORDER BY created_at LIMIT 500
-`
-
-type UnsealedSuggestionsRow struct {
-	ID             uuid.UUID
-	UserID         uuid.UUID
-	MessageID      *string
-	MessageFrom    string
-	MessageSubject string
-}
-
-// Suggestions from before sealing (system context, for the worker).
-func (q *Queries) UnsealedSuggestions(ctx context.Context) ([]UnsealedSuggestionsRow, error) {
-	rows, err := q.db.Query(ctx, unsealedSuggestions)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []UnsealedSuggestionsRow{}
-	for rows.Next() {
-		var i UnsealedSuggestionsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.MessageID,
-			&i.MessageFrom,
-			&i.MessageSubject,
-		); err != nil {
+		var i UndoneRow
+		if err := rows.Scan(&i.UserID, &i.ID, &i.IsRead); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -529,4 +736,131 @@ func (q *Queries) UpdateMailboxCursor(ctx context.Context, arg UpdateMailboxCurs
 		arg.LastError,
 	)
 	return err
+}
+
+const updateMessage = `-- name: UpdateMessage :execrows
+UPDATE mail_messages SET application_id = $3, candidates = $4, folder = $5, kind = $6, unsure = $7, slots = $8, deadline = $9,
+  agreed_at = $10, state = $11, previous_state = $12, hash = $13, sealed = $14, has_file = $15, is_read = $16, code_waits = $17,
+  delivery = $18, at = $19, outgoing = $20
+WHERE id = $1 AND user_id = $2
+`
+
+type UpdateMessageParams struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	ApplicationID *uuid.UUID
+	Candidates    []uuid.UUID
+	Folder        string
+	Kind          string
+	Unsure        bool
+	Slots         []time.Time
+	Deadline      *time.Time
+	AgreedAt      *time.Time
+	State         string
+	PreviousState string
+	Hash          []byte
+	Sealed        []byte
+	HasFile       bool
+	IsRead        bool
+	CodeWaits     bool
+	Delivery      string
+	At            time.Time
+	Outgoing      bool
+}
+
+func (q *Queries) UpdateMessage(ctx context.Context, arg UpdateMessageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateMessage,
+		arg.ID,
+		arg.UserID,
+		arg.ApplicationID,
+		arg.Candidates,
+		arg.Folder,
+		arg.Kind,
+		arg.Unsure,
+		arg.Slots,
+		arg.Deadline,
+		arg.AgreedAt,
+		arg.State,
+		arg.PreviousState,
+		arg.Hash,
+		arg.Sealed,
+		arg.HasFile,
+		arg.IsRead,
+		arg.CodeWaits,
+		arg.Delivery,
+		arg.At,
+		arg.Outgoing,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const useAddress = `-- name: UseAddress :execrows
+INSERT INTO mail_address_hashes (hash) VALUES ($1) ON CONFLICT DO NOTHING
+`
+
+// System role: takes an address for good.
+func (q *Queries) UseAddress(ctx context.Context, hash []byte) (int64, error) {
+	result, err := q.db.Exec(ctx, useAddress, hash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const userFiles = `-- name: UserFiles :many
+SELECT id FROM mail_messages WHERE user_id = $1 AND has_file
+`
+
+func (q *Queries) UserFiles(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, userFiles, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const waitingCodes = `-- name: WaitingCodes :many
+SELECT user_id, id, at FROM mail_messages WHERE code_waits ORDER BY at LIMIT 500
+`
+
+type WaitingCodesRow struct {
+	UserID uuid.UUID
+	ID     uuid.UUID
+	At     time.Time
+}
+
+// System role: codes and links a form may still wait for.
+func (q *Queries) WaitingCodes(ctx context.Context) ([]WaitingCodesRow, error) {
+	rows, err := q.db.Query(ctx, waitingCodes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WaitingCodesRow{}
+	for rows.Next() {
+		var i WaitingCodesRow
+		if err := rows.Scan(&i.UserID, &i.ID, &i.At); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

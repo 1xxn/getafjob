@@ -51,7 +51,7 @@ func adminUserPlan(ctx context.Context, args []string, env Env) int {
 		_, _ = fmt.Fprintln(env.Stderr, "no account with this address")
 		return ExitError
 	}
-	apps := application.NewService(applicationstore.New(pool)).WithPlanLimit(cfg.PerMonth)
+	apps := application.NewService(applicationstore.New(pool)).WithPlanLimit(planLimit(cfg))
 	if *perMonth >= 0 {
 		if err := apps.SetPlan(ctx, u.ID, application.Plan{PerMonth: *perMonth, Until: end}); err != nil {
 			_, _ = fmt.Fprintln(env.Stderr, "plan not saved:", err)

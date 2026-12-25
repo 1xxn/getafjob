@@ -3,14 +3,13 @@
 package cvimport
 
 import (
-	"archive/zip"
 	"bytes"
-	"encoding/xml"
 	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ledongthuc/pdf"
 	"golang.org/x/text/unicode/norm"
@@ -24,152 +23,98 @@ const (
 	maxDocXML   = 20 << 20 // unpacked word/document.xml
 	minUsefulCV = 200      // below this the PDF is most likely a scan
 	maxPDFPages = 30
+	maxLines    = 6000 // lines the parser reads: far more than 30 pages hold
 )
+
+// ErrLocked reports a file that needs a password. It is a profile.ErrFileType, too.
+var ErrLocked = fmt.Errorf("%w: locked with a password", profile.ErrFileType)
 
 // ErrNoText reports a file without a text layer (a scan) or with too little text.
 var ErrNoText = errors.New("cvimport: no text found")
 
-// Text extracts the plain text of a PDF or DOCX (in the limited child process).
+// Text extracts the plain text of a PDF or DOCX.
 func Text(mime string, b []byte) (string, error) {
+	l, err := Read(mime, b)
+	if err != nil {
+		return "", err
+	}
+	return l.Text(), nil
+}
+
+// Read reads the lines of a PDF or DOCX in reading order (in the limited child process).
+func Read(mime string, b []byte) (Layout, error) {
 	var (
-		s   string
+		l   Layout
 		err error
 	)
 	switch mime {
 	case profile.MimeDOCX:
-		s, err = docxText(b)
+		l, err = docxLayout(b)
 	case profile.MimePDF:
-		s, err = pdfText(b)
+		l, err = pdfLayout(b)
 	default:
-		return "", profile.ErrFileType
+		return Layout{}, profile.ErrFileType
 	}
 	if err != nil {
-		return "", err
+		return Layout{}, err
 	}
-	s = Clean(s)
-	if len([]rune(s)) < minUsefulCV {
-		return "", ErrNoText
+	n := 0
+	for i, line := range l.Lines {
+		n += utf8.RuneCountInString(line.String())
+		if n > MaxText || i >= maxLines {
+			l.Lines = l.Lines[:i]
+			break
+		}
 	}
-	if r := []rune(s); len(r) > MaxText {
-		s = string(r[:MaxText])
+	if n < minUsefulCV {
+		return Layout{}, ErrNoText
 	}
-	return s, nil
+	return l, nil
 }
 
-func docxText(b []byte) (string, error) {
-	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
-	if err != nil {
-		return "", profile.ErrFileType
-	}
-	for _, f := range zr.File {
-		if f.Name != "word/document.xml" {
-			continue
-		}
-		if f.UncompressedSize64 > maxDocXML {
-			return "", profile.ErrFileTooLarge
-		}
-		rc, err := f.Open()
-		if err != nil {
-			return "", profile.ErrFileType
-		}
-		defer func() { _ = rc.Close() }()
-		return wordXML(io.LimitReader(rc, maxDocXML))
-	}
-	return "", profile.ErrFileType
-}
-
-// wordXML reads paragraphs (w:p), text runs (w:t), tabs and breaks of a Word document.
-func wordXML(r io.Reader) (string, error) {
-	dec := xml.NewDecoder(r)
-	dec.Strict = false
-	var sb strings.Builder
-	inText := false
-	for {
-		tok, err := dec.Token()
-		if errors.Is(err, io.EOF) {
-			return sb.String(), nil
-		}
-		if err != nil {
-			return "", profile.ErrFileType
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			switch t.Name.Local {
-			case "t":
-				inText = true
-			case "tab":
-				sb.WriteByte('\t')
-			case "br", "cr":
-				sb.WriteByte('\n')
-			}
-		case xml.EndElement:
-			switch t.Name.Local {
-			case "t":
-				inText = false
-			case "p":
-				sb.WriteByte('\n')
-			}
-		case xml.CharData:
-			if inText {
-				sb.Write(t)
-			}
-		}
-		if sb.Len() > 4*MaxText {
-			return sb.String(), nil
-		}
-	}
-}
-
-func pdfText(b []byte) (s string, err error) {
+func pdfLayout(b []byte) (l Layout, err error) {
 	defer func() {
 		if r := recover(); r != nil { // the parser panics on some broken files
-			s, err = "", fmt.Errorf("%w: unreadable pdf", profile.ErrFileType)
+			l, err = Layout{}, fmt.Errorf("%w: unreadable pdf", profile.ErrFileType)
 		}
 	}()
 	r, err := pdf.NewReader(bytes.NewReader(b), int64(len(b)))
+	if errors.Is(err, pdf.ErrInvalidPassword) {
+		return Layout{}, ErrLocked
+	}
 	if err != nil {
-		return "", profile.ErrFileType
+		return Layout{}, profile.ErrFileType
 	}
 	if r.NumPage() > maxPDFPages {
-		return "", profile.ErrFileTooLarge
+		return Layout{}, profile.ErrFileTooLarge
 	}
-	var out strings.Builder
-	for i := 1; i <= r.NumPage() && out.Len() < 4*MaxText; i++ {
-		if p := r.Page(i); !p.V.IsNull() {
-			pageLines(&out, extractPDFPage(p))
-			out.WriteString("\n\n")
+	pages := make([][]seg, 0, r.NumPage())
+	widths := make([]float64, 0, r.NumPage())
+	glyphs := 0
+	for i := 1; i <= r.NumPage() && glyphs < maxPDFGlyphs; i++ {
+		p := r.Page(i)
+		if p.V.IsNull() {
+			continue
 		}
+		g, marks := extractPDFPage(p)
+		glyphs += len(g)
+		segs := segments(g)
+		markBullets(segs, marks)
+		pages = append(pages, segs)
+		widths = append(widths, pageWidth(p))
+		l.Links = pageLinks(p, l.Links)
 	}
-	return out.String(), nil
-}
-
-// pageLines writes the glyphs of one page as lines. Most PDFs place lines with Td or Tm instead of T*, so line
-// breaks come from the positions: a new baseline starts a line, a gap of more than two lines leaves an empty one, and
-// a horizontal gap within a line becomes a space. Glyphs keep the order of the content stream.
-func pageLines(out *strings.Builder, glyphs []pdf.Text) {
-	for i, g := range glyphs {
-		if i > 0 {
-			prev := glyphs[i-1]
-			size := max(g.FontSize, prev.FontSize, 1)
-			switch dy := prev.Y - g.Y; {
-			case dy > 2.2*size || dy < -2.2*size:
-				out.WriteString("\n\n")
-			case dy > size/2 || dy < -size/2:
-				out.WriteByte('\n')
-			case prev.W > 0 && g.X-(prev.X+prev.W) > 1.5*size && prev.S != " " && g.S != " ":
-				out.WriteString("  ")
-			case g.X-(prev.X+prev.W) > size/5 && prev.S != " " && g.S != " ":
-				out.WriteByte(' ')
-			}
-		}
-		out.WriteString(g.S)
+	dropRepeats(pages)
+	for i, p := range pages {
+		x0, x1 := bounds(p)
+		l.Lines = append(l.Lines, pageLayout(p, false, max(x1, widths[i]-x0))...)
 	}
+	return l, nil
 }
 
 var (
 	umlautRx = regexp.MustCompile(`¨\s*([aouAOUei])`)
-	spaceRx  = regexp.MustCompile(`[ \t\x{00a0}]{3,}`)
-	blankRx  = regexp.MustCompile(`\n{3,}`)
+	colGapRx = regexp.MustCompile(`\t|\s{2,}`)
 	umlauts  = map[string]string{"a": "ä", "o": "ö", "u": "ü", "A": "Ä", "O": "Ö", "U": "Ü", "e": "ë", "i": "ï"}
 	symRepl  = strings.NewReplacer(
 		"\u2297", "•", // CMSY bullet ⊗
@@ -184,18 +129,25 @@ var (
 	)
 )
 
-// Clean smooths typical PDF artifacts: split umlauts, ligatures, symbol bullets, PUA icons, control chars, column gaps, empty lines.
-func Clean(s string) string {
+// cleanRun smooths typical artifacts of a piece of text: split umlauts, ligatures, symbol bullets, icons, control
+// characters, runs of spaces. A space at its beginning or end stays.
+func cleanRun(s string) string {
 	s = strings.ToValidUTF8(s, "")
 	s = symRepl.Replace(s)
 	s = cleanRunes(s)
 	s = umlautRx.ReplaceAllStringFunc(s, func(m string) string { return umlauts[m[len(m)-1:]] })
 	s = norm.NFKC.String(s)
-	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
-	for i, l := range lines {
-		lines[i] = spaceRx.ReplaceAllString(strings.TrimSpace(l), "  ")
+	out := strings.Join(strings.Fields(s), " ")
+	if out == "" {
+		return ""
 	}
-	return strings.TrimSpace(blankRx.ReplaceAllString(strings.Join(lines, "\n"), "\n\n"))
+	if first, _ := utf8.DecodeRuneInString(s); unicode.IsSpace(first) {
+		out = " " + out
+	}
+	if last, _ := utf8.DecodeLastRuneInString(s); unicode.IsSpace(last) {
+		out += " "
+	}
+	return out
 }
 
 func cleanRunes(s string) string {
@@ -203,7 +155,7 @@ func cleanRunes(s string) string {
 	b.Grow(len(s))
 	for _, r := range s {
 		switch {
-		case r == '\uFFFD':
+		case r == '\uFFFD', r == '\u00AD', r == '\u200B', r == '\uFEFF':
 			continue
 		case r >= 0xE000 && r <= 0xF8FF:
 			// FontAwesome and other icon fonts live in BMP Private Use Area.

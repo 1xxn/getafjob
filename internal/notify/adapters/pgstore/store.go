@@ -72,6 +72,7 @@ func (s *Store) GetPreferences(ctx context.Context, userID uuid.UUID) (notify.Pr
 			QuietHoursEnd:       r.QuietHoursEnd,
 			NewJobs:             r.NewJobs,
 			EmailNewJobs:        r.EmailNewJobs,
+			EmailWeekly:         r.EmailWeekly,
 			CreatedAt:           r.CreatedAt,
 			UpdatedAt:           r.UpdatedAt,
 		}
@@ -109,6 +110,7 @@ func (s *Store) SavePreferences(ctx context.Context, p notify.Preferences) error
 			QuietHoursEnd:       p.QuietHoursEnd,
 			NewJobs:             p.NewJobs,
 			EmailNewJobs:        p.EmailNewJobs,
+			EmailWeekly:         p.EmailWeekly,
 			CreatedAt:           p.CreatedAt,
 		})
 	})
@@ -145,6 +147,7 @@ func (s *Store) ListDailySummaryCandidates(ctx context.Context) ([]notify.Prefer
 				QuietHoursEnd:       r.QuietHoursEnd,
 				NewJobs:             r.NewJobs,
 				EmailNewJobs:        r.EmailNewJobs,
+				EmailWeekly:         r.EmailWeekly,
 				CreatedAt:           r.CreatedAt,
 				UpdatedAt:           r.UpdatedAt,
 			}
@@ -209,11 +212,11 @@ func (s *Store) DailyStats(ctx context.Context, userID uuid.UUID, since time.Tim
 		}
 		stats.PendingApprovals = apprCount
 
-		sugCount, err := qs.CountPendingSuggestions(ctx, userID)
+		sugCount, err := qs.CountOpenMails(ctx, userID)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		stats.PendingSuggestions = sugCount
+		stats.OpenMails = sugCount
 
 		catCounts, err := qs.CategoryCountsSince(ctx, q.CategoryCountsSinceParams{
 			UserID:    userID,
@@ -382,4 +385,32 @@ func (s *Store) SaveNewJobsThrough(ctx context.Context, userID uuid.UUID, throug
 	return s.user(ctx, userID, func(qs *q.Queries) error {
 		return qs.SaveNewJobsThrough(ctx, q.SaveNewJobsThroughParams{UserID: userID, Through: through})
 	})
+}
+
+// WeeklyUsers want the weekly report and are due for one.
+func (s *Store) WeeklyUsers(ctx context.Context, since time.Time) (ids []uuid.UUID, err error) {
+	err = s.system(ctx, func(qs *q.Queries) error { ids, err = qs.WeeklyUsers(ctx, since); return err })
+	return ids, err
+}
+
+// WeekStats counts what the user's agent did since a time.
+func (s *Store) WeekStats(ctx context.Context, userID uuid.UUID, since time.Time) (w notify.WeekStats, err error) {
+	err = s.user(ctx, userID, func(qs *q.Queries) error {
+		r, err := qs.WeekStats(ctx, q.WeekStatsParams{UserID: userID, Since: since})
+		if err != nil {
+			return err
+		}
+		found, err := qs.CountNewFitsSince(ctx, q.CountNewFitsSinceParams{UserID: userID, Since: since})
+		if err != nil {
+			return err
+		}
+		asks, err := qs.CountNeedsInputApplications(ctx, userID)
+		if err != nil {
+			return err
+		}
+		looks, err := qs.CountPendingApprovals(ctx, userID)
+		w = notify.WeekStats{Found: int(found), Sent: int(r.Sent), Confirmed: int(r.Confirmed), Invited: int(r.Invited), Declined: int(r.Declined), Waiting: int(asks + looks)}
+		return err
+	})
+	return w, err
 }
