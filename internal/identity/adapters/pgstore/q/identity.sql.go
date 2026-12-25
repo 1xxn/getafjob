@@ -119,7 +119,7 @@ func (q *Queries) CreateChallenge(ctx context.Context, arg CreateChallengeParams
 }
 
 const createInvitation = `-- name: CreateInvitation :exec
-INSERT INTO invitations (email, role, token_hash, created_by, expires_at) VALUES ($1, $2, $3, $4, $5)
+INSERT INTO invitations (email, role, token_hash, created_by, expires_at, cv) VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type CreateInvitationParams struct {
@@ -128,6 +128,7 @@ type CreateInvitationParams struct {
 	TokenHash []byte
 	CreatedBy *uuid.UUID
 	ExpiresAt time.Time
+	Cv        []byte
 }
 
 func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationParams) error {
@@ -137,6 +138,7 @@ func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationPara
 		arg.TokenHash,
 		arg.CreatedBy,
 		arg.ExpiresAt,
+		arg.Cv,
 	)
 	return err
 }
@@ -357,7 +359,7 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, userID uuid.UUID) (int
 }
 
 const getInvitationByHash = `-- name: GetInvitationByHash :one
-SELECT id, email, role, expires_at, accepted_at FROM invitations WHERE token_hash = $1
+SELECT id, email, role, expires_at, accepted_at, cv FROM invitations WHERE token_hash = $1
 `
 
 type GetInvitationByHashRow struct {
@@ -366,6 +368,7 @@ type GetInvitationByHashRow struct {
 	Role       string
 	ExpiresAt  time.Time
 	AcceptedAt *time.Time
+	Cv         []byte
 }
 
 func (q *Queries) GetInvitationByHash(ctx context.Context, tokenHash []byte) (GetInvitationByHashRow, error) {
@@ -377,6 +380,7 @@ func (q *Queries) GetInvitationByHash(ctx context.Context, tokenHash []byte) (Ge
 		&i.Role,
 		&i.ExpiresAt,
 		&i.AcceptedAt,
+		&i.Cv,
 	)
 	return i, err
 }

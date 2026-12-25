@@ -57,6 +57,9 @@ func corpusForms(t *testing.T) (jobs []foresight.Job, fields [][]foresight.Field
 func TestFitOfKnownForms(t *testing.T) {
 	a := aheadOf(setUp())
 	jobs, fields := corpusForms(t)
+	if raceEnabled {
+		jobs = jobs[:len(jobs)/8] // the race detector slows it down many times; all of them run in task test:budget
+	}
 	var ready, misfit atomic.Int32
 	var wg sync.WaitGroup
 	slots, start := make(chan struct{}, 4), time.Now()

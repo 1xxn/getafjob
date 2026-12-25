@@ -67,6 +67,7 @@ type Server struct {
 	prices    []*price
 	subs      map[string]*sub
 	sessions  map[string]*session
+	portals   map[string]string // where the portal leads back to, by customer
 	invoices  []*invoice
 	refunds   []Refund
 	once      map[string][]byte // answers by idempotency key
@@ -76,7 +77,7 @@ type Server struct {
 // New returns an empty account.
 func New(key, secret, public string) *Server {
 	return &Server{Key: key, Secret: secret, Public: strings.TrimRight(public, "/"), Now: time.Now, declines: map[string]bool{},
-		customers: map[string]url.Values{}, subs: map[string]*sub{}, sessions: map[string]*session{}, once: map[string][]byte{}}
+		customers: map[string]url.Values{}, subs: map[string]*sub{}, sessions: map[string]*session{}, portals: map[string]string{}, once: map[string][]byte{}}
 }
 
 func id(prefix string) string {
@@ -319,7 +320,8 @@ func (s *Server) answer(r *http.Request) (out any, status int, code string) {
 		s.refunds = append(s.refunds, Refund{Intent: f.Get("payment_intent"), Cents: n})
 		return map[string]any{"id": id("re")}, ok, ""
 	case route == "billing_portal" && post:
-		return map[string]any{"url": s.Public + "/portal?customer=" + url.QueryEscape(f.Get("customer")) + "&back=" + url.QueryEscape(f.Get("return_url"))}, ok, ""
+		s.portals[f.Get("customer")] = f.Get("return_url")
+		return map[string]any{"url": s.Public + "/portal?customer=" + url.QueryEscape(f.Get("customer"))}, ok, ""
 	}
 	return missing()
 }
@@ -413,13 +415,16 @@ func (s *Server) pages(w http.ResponseWriter, r *http.Request) {
 		page(w, "Pay", fmt.Sprintf(`<p>%d.%02d EUR a month. Nothing is charged, this is a stand-in for Stripe.</p><form method="post"><button>Pay</button></form><p><a href="%s">Back</a></p>`,
 			s.price(x.Price).Amount/100, s.price(x.Price).Amount%100, html.EscapeString(x.Cancel)))
 	case "portal":
-		back, c := r.URL.Query().Get("back"), r.URL.Query().Get("customer")
+		c := r.URL.Query().Get("customer")
+		s.mu.Lock()
+		back := s.portals[c]
+		s.mu.Unlock()
 		if r.Method == http.MethodPost {
 			s.mu.Lock()
 			s.declines[c] = r.FormValue("card") == "bad"
 			s.mu.Unlock()
 			s.Retry()
-			http.Redirect(w, r, back, http.StatusSeeOther) //nolint:gosec // G710: the address the shop gave, in a stand-in
+			http.Redirect(w, r, back, http.StatusSeeOther)
 			return
 		}
 		page(w, "Payment method", `<form method="post"><button name="card" value="good">A card that works</button> <button name="card" value="bad">A card that is declined</button></form>`)

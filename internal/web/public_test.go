@@ -149,13 +149,15 @@ func TestVisitorBringsTheirCV(t *testing.T) {
 
 	// A mistyped address must not get the key to the CV.
 	want(t, v.post("/signup", url.Values{"email": {"somebody@example.org"}}), http.StatusOK, "within the hour")
-	if strings.Contains(a.mail.last.Text, "cv=") {
-		t.Fatal("the link to another address holds the key to the CV")
+	stranger := a.visitor()
+	want(t, stranger.get(a.signUpLink()), http.StatusOK, "somebody@example.org")
+	if _, ok := stranger.cookies["__Host-gaj_cv"]; ok {
+		t.Fatal("the link to another address opens the CV")
 	}
 	want(t, v.post("/signup", url.Values{"email": {email[1]}}), http.StatusOK)
 	link := a.signUpLink()
-	if !strings.Contains(link, "?cv=") {
-		t.Fatalf("link %s", link)
+	if strings.Contains(link, "?") {
+		t.Fatalf("the link carries more than the invitation: %s", link)
 	}
 	phone := a.visitor() // the mail is opened on another device
 	form := want(t, phone.get(link), http.StatusOK, email[1], `href="/terms"`, `href="/privacy"`)
@@ -163,8 +165,7 @@ func TestVisitorBringsTheirCV(t *testing.T) {
 	if name == nil {
 		t.Fatalf("the name of the CV is not suggested: %s", form)
 	}
-	path, _, _ := strings.Cut(link, "?")
-	goes(t, phone.post(path, url.Values{"name": {name[1]}}), "/setup/found") // the CV is not asked for again
+	goes(t, phone.post(link, url.Values{"name": {name[1]}}), "/setup/found") // the CV is not asked for again
 	want(t, phone.get("/setup/found"), http.StatusOK, "Frankenwerk Digital GmbH")
 	if _, ok := phone.cookies["__Host-gaj_cv"]; ok {
 		t.Error("the key to the preview is kept")

@@ -36,7 +36,9 @@ type grant struct {
 type Server struct {
 	Issuer, Public   string
 	ClientID, Secret string
-	Now              func() time.Time
+	// Redirect is the registered address of the application; the page for a browser leads nowhere else.
+	Redirect string
+	Now      func() time.Time
 	// Change alters the claims of the next tokens (tests).
 	Change func(claims map[string]any)
 
@@ -68,19 +70,19 @@ func (s *Server) Choose(rawURL string, a Account) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return s.choose(u.Query(), a)
+	return s.choose(u.Query(), u.Query().Get("redirect_uri"), a)
 }
 
-func (s *Server) choose(q url.Values, a Account) (string, error) {
-	back, err := url.Parse(q.Get("redirect_uri"))
-	if err != nil || q.Get("client_id") != s.ClientID || q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" {
+func (s *Server) choose(q url.Values, redirect string, a Account) (string, error) {
+	back, err := url.Parse(redirect)
+	if err != nil || q.Get("redirect_uri") != redirect || q.Get("client_id") != s.ClientID || q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" {
 		return "", fmt.Errorf("fakeoidc: bad request %v", q)
 	}
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	code := hex.EncodeToString(b)
 	s.mu.Lock()
-	s.codes[code] = grant{account: a, redirect: q.Get("redirect_uri"), nonce: q.Get("nonce"), challenge: q.Get("code_challenge")}
+	s.codes[code] = grant{account: a, redirect: redirect, nonce: q.Get("nonce"), challenge: q.Get("code_challenge")}
 	s.mu.Unlock()
 	back.RawQuery = url.Values{"code": {code}, "state": {q.Get("state")}}.Encode()
 	return back.String(), nil
@@ -100,12 +102,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if email := r.FormValue("email"); r.Method == http.MethodPost && email != "" {
 			sum := sha256.Sum256([]byte(email))
 			_, domain, _ := strings.Cut(email, "@")
-			next, err := s.choose(r.URL.Query(), Account{Subject: hex.EncodeToString(sum[:8]), Email: email, Name: r.FormValue("name"), Domain: domain})
+			next, err := s.choose(r.URL.Query(), s.Redirect, Account{Subject: hex.EncodeToString(sum[:8]), Email: email, Name: r.FormValue("name"), Domain: domain})
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			http.Redirect(w, r, next, http.StatusSeeOther) //nolint:gosec // G710: the address the application gave, in a stand-in
+			http.Redirect(w, r, next, http.StatusSeeOther)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

@@ -16,6 +16,7 @@ type Invitation struct {
 	Role      Role
 	ExpiresAt time.Time
 	Accepted  bool
+	CV        []byte // see NewInvitation
 }
 
 // NewInvitation is stored by Invite.
@@ -25,6 +26,7 @@ type NewInvitation struct {
 	Hash      Hash
 	CreatedBy *uuid.UUID
 	ExpiresAt time.Time
+	CV        []byte // key to the CV of a visitor, sealed under the token of the invitation
 }
 
 // NewSession is stored when someone signs in.

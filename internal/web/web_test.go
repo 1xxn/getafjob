@@ -141,7 +141,7 @@ func newApp(t *testing.T, opts ...func(*web.Server)) *app {
 	srv := &web.Server{Identity: ids, Profile: profiles, Documents: docs, Items: items, Stations: stations, Importer: importer,
 		Jobs: listings, Discovery: discoverySvc, Apps: apps, Privacy: privacySvc,
 		Notify: notify.NewService(notifystore.New(pool), nil, nil, nil, "", nil),
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Logger: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		// as the dev stack
 		Features: views.Features{Extension: true, HomeRunner: true, Ntfy: true, Mailbox: true}}
 	for _, o := range opts {

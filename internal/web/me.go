@@ -1174,7 +1174,7 @@ func seeOther(w http.ResponseWriter, r *http.Request, to string) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	http.Redirect(w, r, to, http.StatusSeeOther)
+	http.Redirect(w, r, to, http.StatusSeeOther) //nolint:gosec // G710: an address of this site, see localBack
 }
 
 // stationsPage is where the stations were changed: about me, or the look at the CV in the setup.

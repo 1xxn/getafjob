@@ -69,15 +69,19 @@ func TestUnreadableFiles(t *testing.T) {
 
 // Text made to keep the parser busy must not take long: it runs in the server.
 func TestParseIsBounded(t *testing.T) {
+	n, most := 1, 5*time.Second
+	if raceEnabled {
+		n, most = 20, time.Minute // the race detector slows it down many times; the full size runs in task test:budget
+	}
 	for name, s := range map[string]string{
-		"dates":    "Experience\n" + strings.Repeat("01/2019 - 02/2020 Developer, Muster GmbH, Berlin | A - B, C\n", 15000),
-		"commas":   "Skills\n" + strings.Repeat("Go, Rust, ", 100000),
-		"one line": strings.Repeat("Max ", 250000),
-		"digits":   strings.Repeat("0123456789 ", 90000),
+		"dates":    "Experience\n" + strings.Repeat("01/2019 - 02/2020 Developer, Muster GmbH, Berlin | A - B, C\n", 15000/n),
+		"commas":   "Skills\n" + strings.Repeat("Go, Rust, ", 100000/n),
+		"one line": strings.Repeat("Max ", 250000/n),
+		"digits":   strings.Repeat("0123456789 ", 90000/n),
 	} {
 		start := time.Now()
 		ParseAll(s)
-		if d := time.Since(start); d > 5*time.Second {
+		if d := time.Since(start); d > most {
 			t.Errorf("%s: %v", name, d)
 		} else {
 			t.Logf("%s: %v", name, d)

@@ -45,7 +45,7 @@ func Assign(m Mail, kind Category, apps []Application, now time.Time) (list []uu
 		t := newTraces(m)
 		running := slices.DeleteFunc(slices.Clone(apps), func(a Application) bool {
 			// In the user's own mailbox a code can be from their bank: the mail has to name the company or its system.
-			foreign := m.UID != 0 && t.company(a) == 0 && !(t.system && family(t.reg) == family(registrable(hostOf(a.URL))))
+			foreign := m.UID != 0 && t.company(a) == 0 && (!t.system || family(t.reg) != family(registrable(hostOf(a.URL))))
 			return !a.inRun() || foreign || now.Sub(a.UpdatedAt) > codeWindow
 		})
 		if len(running) == 1 {

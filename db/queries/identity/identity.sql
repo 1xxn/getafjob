@@ -7,10 +7,10 @@ RETURNING id, email, display_name, role, locale, disabled_at;
 SELECT id, email, display_name, role, locale, disabled_at FROM users WHERE email = $1;
 
 -- name: CreateInvitation :exec
-INSERT INTO invitations (email, role, token_hash, created_by, expires_at) VALUES ($1, $2, $3, $4, $5);
+INSERT INTO invitations (email, role, token_hash, created_by, expires_at, cv) VALUES ($1, $2, $3, $4, $5, $6);
 
 -- name: GetInvitationByHash :one
-SELECT id, email, role, expires_at, accepted_at FROM invitations WHERE token_hash = $1;
+SELECT id, email, role, expires_at, accepted_at, cv FROM invitations WHERE token_hash = $1;
 
 -- name: MarkInvitationAccepted :execrows
 UPDATE invitations SET accepted_at = $2, accepted_user = $3 WHERE id = $1 AND accepted_at IS NULL;
