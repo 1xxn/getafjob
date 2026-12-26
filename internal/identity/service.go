@@ -213,7 +213,7 @@ func (s *Service) SignInWithMagicLink(ctx context.Context, token string) (User, 
 		}
 		l := u.Locale
 		body := i18n.T(l, "mail.recovered.body", map[string]any{"name": u.DisplayName, "time": s.stamp(l, now), "account": s.link("/account", "")})
-		if err := s.mailer.Send(ctx, Mail{Kind: "recovered", To: u.Email, Locale: l, Subject: i18n.T(l, "mail.recovered.subject", nil), Text: body}); err != nil {
+		if err := s.mailer.Send(ctx, Mail{Kind: "recovered", To: u.Email, Locale: l, Subject: i18n.T(l, "mail.recovered.subject", nil), Text: body, Button: i18n.T(l, "passkey.add", nil)}); err != nil {
 			return fmt.Errorf("send recovery notice: %w", err)
 		}
 		return nil
@@ -328,6 +328,27 @@ func (s *Service) SignOutOthers(ctx context.Context, userID uuid.UUID, token str
 	return s.store.DeleteOtherSessions(ctx, userID, h, AuditEvent{UserID: &userID, Actor: "user", Code: "identity.signed_out_others"})
 }
 
+// NameDevice notes on which browser and system the session of token is, for the list in the settings.
+func (s *Service) NameDevice(ctx context.Context, token, device string) error {
+	h, ok := ParseToken(token)
+	if !ok || device == "" {
+		return nil
+	}
+	return s.store.NameDevice(ctx, h, device)
+}
+
+// EndSession ends one session of the user. Like SignOutOthers it asks for a fresh one.
+func (s *Service) EndSession(ctx context.Context, userID, id uuid.UUID, token string) error {
+	if _, err := s.freshSession(ctx, userID, token); err != nil {
+		return err
+	}
+	ok, err := s.store.DeleteUserSession(ctx, userID, id, AuditEvent{UserID: &userID, Actor: "user", Code: "identity.signed_out"})
+	if err == nil && !ok {
+		return ErrNotFound
+	}
+	return err
+}
+
 // freshSession checks that token is a fresh session of userID.
 func (s *Service) freshSession(ctx context.Context, userID uuid.UUID, token string) (Hash, error) {
 	h, ok := ParseToken(token)
@@ -420,4 +441,18 @@ func (s *Service) SetDockLayout(ctx context.Context, userID uuid.UUID, layout st
 // SetLocale changes the user's UI language; unknown values fall back to the default.
 func (s *Service) SetLocale(ctx context.Context, userID uuid.UUID, locale i18n.Locale) error {
 	return s.store.SetLocale(ctx, userID, string(i18n.Parse(string(locale))))
+}
+
+// SendDeleted confirms by mail that an account is gone; contracts: the record of them stays, and the mail says so. It
+// goes to the address the account had.
+func (s *Service) SendDeleted(ctx context.Context, u User, contracts bool) error {
+	if s.mailer == nil {
+		return nil
+	}
+	l, plan := u.Locale, ""
+	if contracts {
+		plan = i18n.T(l, "mail.deleted.plan", nil)
+	}
+	return s.mailer.Send(ctx, Mail{Kind: "deleted", To: u.Email, Locale: l, Subject: i18n.T(l, "mail.deleted.subject", nil),
+		Text: i18n.T(l, "mail.deleted.body", map[string]any{"name": u.DisplayName, "time": s.stamp(l, s.now()), "plan": plan})})
 }

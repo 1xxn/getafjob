@@ -110,7 +110,7 @@ func TestEnglishLabelsUseSentenceCase(t *testing.T) {
 		"German": true, "English": true, "Chromium": true, "Web": true, "Push": true, "Easy": true, "Apply": true,
 		"Assist": true, "Enter": true, "Max": true, "Mustermann": true, "Berlin": true, "Acme": true, "GmbH": true,
 		"Backend": true, "Engineer": true, "Switzerland": true, "Word": true, "Monday": true, "Today": true,
-		"CAPTCHAs": true, "Beispiel": true, "Cloud": true, "Nordlicht": true, "Systems": true, "Google": true, "Plus": true}
+		"CAPTCHAs": true, "Beispiel": true, "Cloud": true, "Nordlicht": true, "Systems": true, "Google": true, "Plus": true, "Kingdom": true}
 	for k, msg := range catalogs[EN] {
 		// Sentences and texts with parameters are prose; this test looks at short labels.
 		if strings.ContainsAny(msg, "{.?!") || len(msg) > 60 {

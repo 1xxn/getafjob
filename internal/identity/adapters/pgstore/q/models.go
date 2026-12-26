@@ -6,7 +6,22 @@ package q
 
 import (
 	"time"
+
+	"github.com/google/uuid"
 )
+
+type EmailChange struct {
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	NewEmail    string
+	OldEmail    string
+	TokenHash   []byte
+	UndoHash    []byte
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+	ConfirmedAt *time.Time
+	UndoUntil   *time.Time
+}
 
 type Waitlist struct {
 	Email     string

@@ -67,7 +67,7 @@ func startListed(t *testing.T, tab *Tab) string {
 	t.Helper()
 	tab.Go(demoList)
 	var ids []string
-	must(t, json.Unmarshal([]byte(tab.Eval(`return [...document.querySelectorAll('.job-list li:has(button[name="now"])')].map(r => r.dataset.job)`)), &ids))
+	must(t, json.Unmarshal([]byte(tab.Eval(`return [...document.querySelectorAll('.job-list li:not([data-by-hand]):has(.job-pick input)')].map(r => r.dataset.job)`)), &ids))
 	for _, id := range ids {
 		tab.Go("/jobs/" + id)
 		tab.Click(`[data-action="apply"]`)

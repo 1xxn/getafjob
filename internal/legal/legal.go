@@ -11,7 +11,7 @@ import (
 )
 
 // Version names the terms, the privacy policy and the withdrawal notice people agree to; change it with their texts.
-const Version = "2026-12-25"
+const Version = "2026-12-26"
 
 // Operator is who runs the instance.
 type Operator struct {
@@ -32,6 +32,7 @@ type Facts struct {
 	Google   bool // sign-in with Google
 	Inbox    bool // every user gets an address for replies
 	Mailbox  bool // users may connect a mailbox of their own
+	Years    int  // how long the record of contracts stays after an account is gone
 }
 
 // Section is a numbered part of a text.
@@ -43,7 +44,7 @@ func (f Facts) sections(l i18n.Locale, doc string, keys ...string) []Section {
 	if processors == "" {
 		processors = i18n.T(l, "legal.privacy.processors", nil)
 	}
-	params := map[string]any{"name": o.Name, "email": o.Email, "address": strings.Join(o.Address, ", "), "processors": processors}
+	params := map[string]any{"name": o.Name, "email": o.Email, "address": strings.Join(o.Address, ", "), "processors": processors, "years": f.Years}
 	out := make([]Section, len(keys))
 	for i, k := range keys {
 		out[i] = Section{Title: i18n.T(l, "legal."+doc+"."+k+".title", nil), Text: i18n.T(l, "legal."+doc+"."+k+".text", params)}
@@ -76,6 +77,11 @@ func Privacy(l i18n.Locale, f Facts) []Section {
 // Withdrawal is the notice about the right to withdraw from a contract, with the model form.
 func Withdrawal(l i18n.Locale, f Facts) []Section {
 	return f.sections(l, "withdrawal", "right", "effects", "start", "form")
+}
+
+// Accessibility says how far the pages can be used by everybody.
+func Accessibility(l i18n.Locale, f Facts) []Section {
+	return f.sections(l, "accessibility", "state", "checked", "gaps", "tell")
 }
 
 // Text writes sections one below the other for a mail; "# " marks a heading (mail.Notice).

@@ -30,7 +30,7 @@ import (
 // attached and no mail comes in.
 func newSupport(pool *pgxpool.Pool, env *crypto.Envelope, cfg config.Config, ops *operator.Service, files blob.Store, o support.Options, logger *slog.Logger) *support.Service {
 	o.Email, o.From, o.BaseURL, o.Zone, o.Logger = cfg.Operator.Email, cfg.MailFrom, cfg.PublicURL.String(), cfg.TimeZone, logger
-	o.Domain = cfg.MailDomain
+	o.Domain, o.Frame = cfg.MailDomain, mailFrame(cfg, ops)
 	o.Key = func(ctx context.Context) ([]byte, error) { return env.SystemSecret(ctx, "support", randomKey) }
 	c := supportseal.New(env, o.Key)
 	if files != nil {

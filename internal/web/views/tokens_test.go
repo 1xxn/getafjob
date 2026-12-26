@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The start page has a stylesheet of its own, so that a visitor loads little; its colours are those of the app.
+// The start page has a stylesheet of its own, so that a visitor loads little; its colors are those of the app.
 func TestTokensOfTheStartPage(t *testing.T) {
 	block, token := regexp.MustCompile(`[^{}]*\{([^{}]*)\}`), regexp.MustCompile(`(--[\w-]+)\s*:\s*([^;]+);`)
 	read := func(name string) map[string][]string {

@@ -1,0 +1,108 @@
+package views
+
+import (
+	"github.com/1xxn/getafjob/internal/operator"
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// SettingsConsole are the settings the operator changes while the service runs, and those only the server can change.
+templ SettingsConsole(d SettingsConsoleData) {
+	{{ v := d.Values }}
+	@consolePage(d.Name, ui.HeadProps{Title: d.headline(ctx), Lead: T(ctx, "admin.settings.text")}, T(ctx, "admin.nav.settings")) {
+		for key, text := range d.Errors {
+			<div class="con-gap">
+				@ui.Alert(ui.AlertProps{Tone: ui.Danger, Title: T(ctx, "admin.settings.not_saved"), Text: T(ctx, "admin.setting."+key) + ": " + text})
+			</div>
+		}
+		<div class="con-settings">
+			@settingsPart(d, "sign-up", "sign_up", "max_accounts", "sign_ups_per_day") {
+				@ui.Picks(d.signUps(ctx))
+				<div class="grid2">
+					@ui.Input(d.number(ctx, "max_accounts", v.MaxAccounts))
+					@ui.Input(d.number(ctx, "sign_ups_per_day", v.SignUpsPerDay))
+				</div>
+			}
+			@settingsPart(d, "free", "free_per_month", "first_month") {
+				<div class="grid2">
+					@ui.Input(d.number(ctx, "free_per_month", v.FreePerMonth))
+					@ui.Input(d.number(ctx, "first_month", v.FirstMonth))
+				</div>
+			}
+			@settingsPart(d, "features", "feature.") {
+				for _, c := range d.switches(ctx, "feature.", operator.Features, v.Features) {
+					@ui.Checkbox(c)
+				}
+			}
+			@settingsPart(d, "portals", "source.") {
+				for _, c := range d.switches(ctx, "source.", operator.Sources, v.Sources) {
+					@ui.Checkbox(c)
+				}
+			}
+			if d.Billing {
+				@settingsPart(d, "contracts", "contract_years") {
+					@ui.Input(d.number(ctx, "contract_years", v.ContractYears))
+				}
+			}
+			@settingsPart(d, "operator", "operator.") {
+				<div class="grid2">
+					@ui.Input(ui.InputProps{FieldProps: d.field(ctx, "operator.name"), Value: v.Operator.Name, MaxLength: 200})
+					@ui.Input(ui.InputProps{FieldProps: d.field(ctx, "operator.email"), Type: "email", Value: v.Operator.Email, MaxLength: 254})
+				</div>
+				<div class="grid2">
+					@ui.Textarea(ui.TextareaProps{FieldProps: d.field(ctx, "operator.address"), Value: lines(v.Operator.Address), Rows: 3, MaxLength: 1000})
+					@ui.Textarea(ui.TextareaProps{FieldProps: d.field(ctx, "operator.details"), Value: lines(v.Operator.Details), Rows: 3, MaxLength: 1000})
+				</div>
+				<div class="grid2">
+					@ui.Input(ui.InputProps{FieldProps: d.field(ctx, "operator.phone"), Type: "tel", Value: v.Operator.Phone, MaxLength: 100})
+					@ui.Textarea(ui.TextareaProps{FieldProps: d.field(ctx, "operator.processors"), Value: lines(v.Operator.Processors), Rows: 3, MaxLength: 1000})
+				</div>
+			}
+			<section class="card" id="server" aria-labelledby="server-title">
+				<h2 id="server-title">{ T(ctx, "admin.settings.part.server") }</h2>
+				<p class="card-note">{ T(ctx, "admin.settings.part.server_text") }</p>
+				@ui.Facts() {
+					for _, x := range d.Current.Server {
+						<div>
+							<dt>{ serverName(ctx, x.Name) }<small><code>{ x.Name }</code></small></dt>
+							<dd>
+								if x.Set {
+									{ T(ctx, "admin.server.set") }
+								} else {
+									<span class="con-plain">{ T(ctx, "admin.server.not_set") }</span>
+								}
+							</dd>
+						</div>
+					}
+				}
+			</section>
+		</div>
+		<form id="reset" method="post" action="/admin/settings/reset"></form>
+	}
+}
+
+// settingsPart is one part with a form of its own; keys are the settings in it, a prefix ends with a dot.
+templ settingsPart(d SettingsConsoleData, part string, keys ...string) {
+	<section class="card" id={ part } aria-labelledby={ part + "-title" }>
+		<h2 id={ part + "-title" }>{ T(ctx, "admin.settings.part."+part) }</h2>
+		<p class="card-note">{ T(ctx, "admin.settings.part."+part+"_text") }</p>
+		<form method="post" action={ templ.URL("/admin/settings/" + part) } class="form">
+			{ children... }
+			<div class="actions">
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.save"), Type: "submit", Variant: "primary"})
+			</div>
+		</form>
+		if list := d.changed(keys...); len(list) > 0 {
+			<ul class="con-changed">
+				for _, x := range list {
+					<li>
+						<span>
+							<b>{ T(ctx, "admin.setting."+x.Key) }</b>
+							{ T(ctx, "admin.settings.changed", "name", or(x.Changed.Name, T(ctx, "admin.log.command")), "date", Date(ctx, x.Changed.At), "default", settingValue(ctx, x.Key, x.Default)) }
+						</span>
+						<button type="submit" form="reset" name="key" value={ x.Key } class="ui-btn ui-btn-link ui-btn-sm">{ T(ctx, "admin.settings.reset") }<span class="ui-sr">: { T(ctx, "admin.setting."+x.Key) }</span></button>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}

@@ -86,7 +86,7 @@ func (s *Server) passkeyLogin(w http.ResponseWriter, r *http.Request, _ *identit
 	if s.passkeyFailed(w, r, err) {
 		return
 	}
-	setSession(w, session)
+	s.signedIn(w, r, session)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -138,6 +138,6 @@ func (s *Server) passkeyDelete(w http.ResponseWriter, r *http.Request, u *identi
 	case err != nil:
 		s.failed(w, r, u, err)
 	default:
-		s.settingsNotice(w, r, u, views.T(r.Context(), "passkey.removed"))
+		s.settingsNotice(w, r, u, "sign-in", views.T(r.Context(), "passkey.removed"))
 	}
 }

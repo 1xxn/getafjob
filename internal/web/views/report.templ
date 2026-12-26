@@ -13,18 +13,27 @@ type ReportDay struct {
 	N     int
 }
 
+// Why says why nothing went out, with the way to change that.
+type Why struct {
+	Text string
+	Go   Link
+}
+
 // ReportData is one week in numbers.
 type ReportData struct {
-	Name           string
-	Headline, Lead string
-	Week           string // December 21 to 27
-	Prev, Next     string
-	Numbers        []ReportNumber
-	Days           []ReportDay
-	Max            int
-	News           []AppRow
-	Saved          string // time saved, in words
-	SavedHow       string
+	Name       string
+	Headline   string
+	Week       string // December 21 to 27
+	Before     string // more or less than the week before, in words
+	Prev, Next string
+	Sent       int
+	Numbers    []ReportNumber
+	Days       []ReportDay
+	Max        int
+	News       []AppRow
+	Saved      string // time saved, in words
+	SavedHow   string
+	Why        *Why // nothing went out this week
 }
 
 // ReportNumber is a count with its word.
@@ -35,37 +44,40 @@ type ReportNumber struct {
 
 templ ReportPage(d ReportData) {
 	@Layout(Page{Title: T(ctx, "nav.report"), UserName: d.Name}) {
-		@ui.PageHead(ui.HeadProps{Title: d.Headline, Lead: d.Week, Back: "/", BackLabel: T(ctx, "nav.agent")})
-		<div class="cols">
+		@ui.PageHead(ui.HeadProps{Title: d.Headline, Lead: joinDot(d.Week, d.Before), Back: "/results", BackLabel: T(ctx, "nav.results")})
+		<div class={ "cols", templ.KV("cols-one", d.Sent == 0) }>
 			<div>
-				<section class="card" aria-labelledby="numbers">
-					<h2 id="numbers">{ T(ctx, "report.numbers") }</h2>
-					<dl class="numbers">
-						for _, n := range d.Numbers {
-							<div data-number={ n.Key }>
-								<dt>{ T(ctx, "report."+n.Key) }</dt>
-								<dd>{ itoa(n.N) }</dd>
-							</div>
+				if d.Why != nil {
+					@whyNothing(*d.Why)
+				}
+				if d.Sent > 0 || len(d.News) > 0 {
+					<section class="card" aria-labelledby="numbers">
+						<h2 id="numbers">{ T(ctx, "report.numbers") }</h2>
+						<dl class="numbers">
+							for _, n := range d.Numbers {
+								<div data-number={ n.Key }>
+									<dt>{ T(ctx, "report."+n.Key) }</dt>
+									<dd>{ itoa(n.N) }</dd>
+								</div>
+							}
+						</dl>
+						if d.Max > 0 {
+							<figure class="week">
+								<figcaption>{ T(ctx, "report.per_day") }</figcaption>
+								<ul>
+									for _, day := range d.Days {
+										<li>
+											@bar(day.N, d.Max)
+											<b>{ itoa(day.N) }</b>
+											<span aria-hidden="true">{ day.Label }</span>
+											<span class="ui-sr">{ day.Full }</span>
+										</li>
+									}
+								</ul>
+							</figure>
 						}
-					</dl>
-					if d.Max > 0 {
-						<figure class="week">
-							<figcaption>{ T(ctx, "report.per_day") }</figcaption>
-							<ul>
-								for _, day := range d.Days {
-									<li>
-										<svg viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-											<rect x="0" y={ strconv.Itoa(100 - day.N*100/d.Max) } width="10" height={ strconv.Itoa(day.N * 100 / d.Max) }></rect>
-										</svg>
-										<b>{ itoa(day.N) }</b>
-										<span aria-hidden="true">{ day.Label }</span>
-										<span class="ui-sr">{ day.Full }</span>
-									</li>
-								}
-							</ul>
-						</figure>
-					}
-				</section>
+					</section>
+				}
 				if len(d.News) > 0 {
 					<section class="group group-calm" aria-labelledby="report-news">
 						<h2 id="report-news">{ T(ctx, "report.news") }</h2>
@@ -76,22 +88,190 @@ templ ReportPage(d ReportData) {
 						</ul>
 					</section>
 				}
+				@reportWeeks(d)
 			</div>
-			<div>
-				<section class="card" aria-labelledby="saved">
-					<h2 id="saved">{ T(ctx, "report.saved") }</h2>
-					<p class="big">{ d.Saved }</p>
-					<p class="card-note">{ d.SavedHow }</p>
-				</section>
-				<nav class="ui-pager" aria-label={ T(ctx, "report.weeks") }>
-					if d.Prev != "" {
-						@ui.Button(ui.ButtonProps{Label: T(ctx, "report.prev"), Href: d.Prev, Size: "sm"})
-					}
-					if d.Next != "" {
-						@ui.Button(ui.ButtonProps{Label: T(ctx, "report.next"), Href: d.Next, Size: "sm"})
-					}
-				</nav>
-			</div>
+			if d.Sent > 0 {
+				<div>
+					@savedTime(d.Saved, d.SavedHow)
+				</div>
+			}
 		</div>
 	}
+}
+
+templ reportWeeks(d ReportData) {
+	if d.Prev != "" || d.Next != "" {
+		<nav class="ui-pager" aria-label={ T(ctx, "report.weeks") }>
+			if d.Prev != "" {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "report.prev"), Href: d.Prev, Size: "sm"})
+			}
+			if d.Next != "" {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "report.next"), Href: d.Next, Size: "sm"})
+			}
+		</nav>
+	}
+}
+
+templ savedTime(saved, how string) {
+	<section class="card" aria-labelledby="saved">
+		<h2 id="saved">{ T(ctx, "report.saved") }</h2>
+		<p class="big">{ saved }</p>
+		<p class="card-note">{ how }</p>
+	</section>
+}
+
+templ whyNothing(w Why) {
+	<section class="card" aria-labelledby="why-title" data-why>
+		<h2 id="why-title">{ T(ctx, "report.why") }</h2>
+		<p>{ w.Text }</p>
+		<div class="actions">
+			@ui.Button(ui.ButtonProps{Label: w.Go.Text, Href: w.Go.Href, Variant: "primary"})
+		</div>
+	</section>
+}
+
+// bar is a column of a chart; the number stands beside it as text.
+templ bar(n, most int) {
+	<svg viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+		<rect x="0" y={ strconv.Itoa(100 - n*100/most) } width="10" height={ strconv.Itoa(n * 100 / most) }></rect>
+	</svg>
+}
+
+// ResultsData is everything so far.
+type ResultsData struct {
+	Name, Headline, Lead string
+	Sent                 int
+	Stages               []ResultStage
+	Days                 string // how long companies take, in words; "": too few answers
+	Weeks                []ResultWeek
+	MaxWeek              int
+	Splits               []ResultSplit
+	TooFew               string // why nothing is compared yet
+	Saved, SavedHow      string
+	Why                  *Why
+}
+
+// ResultStage is how far applications came, Share in percent of all.
+type ResultStage struct {
+	Key      string
+	N, Share int
+}
+
+// ResultWeek is one week in the chart.
+type ResultWeek struct {
+	Label, Href   string
+	Sent, Invited int
+}
+
+// ResultSplit compares parts of the applications: by title, by fit, by speed, by place.
+type ResultSplit struct {
+	Key   string
+	Parts []ResultPart
+}
+
+// ResultPart is one part with its invitations.
+type ResultPart struct {
+	Label         string
+	Sent, Invited int
+}
+
+// perHundred is how many of a hundred applications brought an invitation.
+func (p ResultPart) perHundred() int { return (p.Invited*200 + p.Sent) / (2 * p.Sent) }
+
+func (s ResultSplit) most() int {
+	most := 1
+	for _, p := range s.Parts {
+		most = max(most, p.perHundred())
+	}
+	return most
+}
+
+templ ResultsPage(d ResultsData) {
+	@Layout(Page{Title: T(ctx, "nav.results"), UserName: d.Name}) {
+		@ui.PageHead(ui.HeadProps{Title: d.Headline, Lead: d.Lead, Back: "/", BackLabel: T(ctx, "nav.agent")})
+		<div class={ "cols", templ.KV("cols-one", d.Sent == 0) }>
+			<div>
+				if d.Why != nil {
+					@whyNothing(*d.Why)
+				} else {
+					<section class="card" aria-labelledby="stages">
+						<h2 id="stages">{ T(ctx, "results.stages") }</h2>
+						<dl class="stages">
+							for _, s := range d.Stages {
+								<div data-stage={ s.Key }>
+									<dt>{ T(ctx, "results.stage."+s.Key) }</dt>
+									<dd>
+										<b>{ Amount(ctx, itoa(s.N)) }</b>
+										if s.Key != "sent" {
+											<small>{ T(ctx, "results.percent", "n", s.Share) }</small>
+										}
+									</dd>
+									@meter(s.Share)
+								</div>
+							}
+						</dl>
+						if d.Days != "" {
+							<p class="card-note">{ d.Days }</p>
+						}
+					</section>
+					<section class="card" aria-labelledby="weeks">
+						<h2 id="weeks">{ T(ctx, "results.weeks") }</h2>
+						<figure class="week week-long">
+							<ul>
+								for _, w := range d.Weeks {
+									<li>
+										<a href={ templ.URL(w.Href) }>
+											@bar(w.Sent, max(d.MaxWeek, 1))
+											<b>{ itoa(w.Sent) }</b>
+											<span>{ w.Label }</span>
+											if w.Invited > 0 {
+												<em>{ itoa(w.Invited) }<span class="ui-sr">{ T(ctx, "results.week_invited", "n", w.Invited) }</span></em>
+											}
+										</a>
+									</li>
+								}
+							</ul>
+						</figure>
+						<p class="card-note">{ T(ctx, "results.weeks_text") }</p>
+					</section>
+				}
+			</div>
+			if d.Sent > 0 {
+				<div>
+					<section class="card" aria-labelledby="works">
+						<h2 id="works">{ T(ctx, "results.works") }</h2>
+						if d.TooFew != "" {
+							<p class="card-note">{ d.TooFew }</p>
+						} else {
+							<p class="card-note">{ T(ctx, "results.works_text") }</p>
+							for _, s := range d.Splits {
+								<h3>{ T(ctx, "results.by."+s.Key) }</h3>
+								<dl class="stages">
+									for _, p := range s.Parts {
+										<div>
+											<dt>{ p.Label }</dt>
+											<dd>
+												<b>{ itoa(p.perHundred()) }</b>
+												<small>{ T(ctx, "results.of", "invited", p.Invited, "n", Amount(ctx, itoa(p.Sent))) }</small>
+											</dd>
+											@meter(p.perHundred() * 100 / s.most())
+										</div>
+									}
+								</dl>
+							}
+						}
+					</section>
+					@savedTime(d.Saved, d.SavedHow)
+				</div>
+			}
+		</div>
+	}
+}
+
+// meter is a bar from the left, percent wide.
+templ meter(percent int) {
+	<svg class="meter" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+		<rect width="100" height="4" class="meter-all"></rect>
+		<rect width={ strconv.Itoa(percent) } height="4"></rect>
+	</svg>
 }

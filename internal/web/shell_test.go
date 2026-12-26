@@ -49,7 +49,7 @@ func TestAppShell(t *testing.T) {
 		!strings.Contains(de.Header().Get("Set-Cookie"), "flash=;") {
 		t.Fatal("language not switched or flash not shown and cleared")
 	}
-	if forged := a.do(http.MethodGet, "/jobs", nil, "", cookies(cookie, "flash=error.generic.title", map[string]string{"Accept": "text/html"})); strings.Contains(forged.Body.String(), `class="ui-toast `) {
+	if forged := a.do(http.MethodGet, "/jobs", nil, "", cookies(cookie, "flash=error.generic.title", map[string]string{"Accept": "text/html"})); strings.Contains(forged.Body.String(), "Something went wrong") {
 		t.Fatal("unknown flash key rendered")
 	}
 

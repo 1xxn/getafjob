@@ -23,7 +23,7 @@ func TestPublicPages(t *testing.T) {
 			b, err := shared.Incognito()
 			must(t, err)
 			tab := OpenIn(t, b, v.width, v.height, v.scheme)
-			for _, p := range []string{"/?lang=en", "/?lang=de", "/signup", "/login", "/imprint", "/terms", "/privacy"} {
+			for _, p := range []string{"/?lang=en", "/?lang=de", "/signup", "/login", "/imprint", "/terms", "/privacy", "/accessibility"} {
 				tab.Go(p)
 				tab.El("main h1")
 				tab.NoOverflow(p)
@@ -40,7 +40,7 @@ func TestPublicPages(t *testing.T) {
 			must(t, tab.El("input[name=email]").Input("nobody@example.org"))
 			tab.Click(`form[data-login] button[type="submit"]`)
 			tab.WaitFor("document.readyState === 'complete' && !document.querySelector('form[data-login]')")
-			tab.El("main .pub-head h1")
+			tab.El("main .slim h1")
 			tab.NoOverflow("sent")
 			tab.Axe("sent")
 			tab.Shot("sent")

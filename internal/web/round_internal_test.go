@@ -100,14 +100,14 @@ func TestAccountCard(t *testing.T) {
 func TestSiteAccounts(t *testing.T) {
 	s := newScenery("week", i18n.EN)
 	host := url.Values{"host": {"karriere.seestern.example"}}
-	if body := s.get("/settings", false).Body.String(); !strings.Contains(body, "karriere.seestern.example") || strings.Contains(body, "Muster-Wort-7") {
+	if body := s.get("/settings/mail", false).Body.String(); !strings.Contains(body, "karriere.seestern.example") || strings.Contains(body, "Muster-Wort-7") {
 		t.Fatal("the settings lack the account, or show its password unasked")
 	}
 	if body := s.post("/settings/accounts/password", host, false).Body.String(); !strings.Contains(body, "Muster-Wort-7-Beispiel") {
 		t.Error("the password does not show")
 	}
 	s.post("/settings/accounts/forget", host, false)
-	if body := s.get("/settings", false).Body.String(); strings.Contains(body, "karriere.seestern.example") {
+	if body := s.get("/settings/mail", false).Body.String(); strings.Contains(body, "karriere.seestern.example") {
 		t.Error("the account is not forgotten")
 	}
 }

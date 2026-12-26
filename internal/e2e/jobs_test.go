@@ -23,7 +23,7 @@ func TestJobs(t *testing.T) {
 	tab.Shot("filtered")
 
 	var ids []string
-	must(t, json.Unmarshal([]byte(tab.Eval(`return [...document.querySelectorAll('.job-list li:not(.job-left)')].filter(r => r.querySelector('form')).map(r => r.dataset.job)`)), &ids))
+	must(t, json.Unmarshal([]byte(tab.Eval(`return [...document.querySelectorAll('.job-list li')].filter(r => r.querySelector('.job-pick input')).map(r => r.dataset.job)`)), &ids))
 	if len(ids) < 2 {
 		t.Fatalf("too few untouched jobs in the list: %v", ids)
 	}
@@ -40,10 +40,11 @@ func TestJobs(t *testing.T) {
 	idle()
 	tab.WaitFor("location.pathname === '/jobs' && location.search.includes('q=engineer') && document.querySelector('" + row + "')")
 
-	tab.Click(row + ` form button:not([name])`)
-	tab.WaitFor(`document.querySelector('` + row + `.job-left button[name="undo"]')`)
-	tab.Click(row + ` button[name="undo"]`)
-	tab.WaitFor(`document.querySelector('` + row + `:not(.job-left)')`)
+	tab.Click(row + ` .job-pick input`)
+	tab.Click(`.job-bar [value="leave"]`)
+	tab.WaitFor(`!document.querySelector('` + row + `') && document.querySelector('#jobs .ui-alert button')`)
+	tab.Click(`#jobs .ui-alert button`)
+	tab.WaitFor(`document.querySelector('` + row + `')`)
 }
 
 // "Apply now" starts at once and the page of the application follows. What no profile knows is asked there in words,

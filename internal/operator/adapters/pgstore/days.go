@@ -31,11 +31,11 @@ var counted = map[string]string{
 		+ (SELECT count(*) FROM billing_subscriptions b WHERE b.status = 'ended' AND b.ends_at IS NULL AND b.synced_at >= $1 AND b.synced_at < $2
 			AND NOT EXISTS (SELECT 1 FROM billing_declarations d WHERE d.user_id = b.user_id AND d.received_at >= b.started_at))`,
 	operator.FigureWithdrawn: `SELECT count(*) FROM billing_declarations WHERE kind = 'withdraw' AND user_id IS NOT NULL AND received_at >= $1 AND received_at < $2`,
-	operator.FigureRefunded:  `SELECT coalesce(sum(refund_cents), 0) FROM billing_declarations WHERE received_at >= $1 AND received_at < $2`,
+	operator.FigureRefunded:  `SELECT coalesce(sum(cents), 0) FROM billing_refunds WHERE failed_at IS NULL AND created_at >= $1 AND created_at < $2`,
 	// Accounts and contracts as they were at the end of the span, as far as they are still there.
 	operator.FigureAccounts: `SELECT count(*) FROM users WHERE created_at < $2 AND $1::timestamptz IS NOT NULL`,
 	operator.FigurePaying:   `SELECT count(*) FROM billing_subscriptions WHERE ` + ran,
-	operator.FigureRevenue:  `SELECT coalesce(sum(price_cents), 0) FROM billing_subscriptions WHERE ` + ran,
+	operator.FigureRevenue:  `SELECT coalesce(sum(month_cents), 0) FROM billing_subscriptions WHERE ` + ran,
 }
 
 const (

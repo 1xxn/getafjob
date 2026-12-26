@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/preview"
 	"github.com/1xxn/getafjob/internal/web/views"
@@ -46,6 +48,32 @@ func setSession(w http.ResponseWriter, t identity.Token) {
 	})
 }
 
+// signedIn hands out the session of a new sign-in and notes the device it is on.
+func (s *Server) signedIn(w http.ResponseWriter, r *http.Request, t identity.Token) {
+	if err := s.Identity.NameDevice(r.Context(), string(t), deviceName(r.UserAgent())); err != nil {
+		s.Logger.WarnContext(r.Context(), "device of a session", "err", err)
+	}
+	setSession(w, t)
+}
+
+// deviceName is the browser and the system a user agent names ("Firefox, Windows"), "" for an unknown one. Nothing
+// else of it is kept.
+func deviceName(agent string) string {
+	first := func(names [][2]string) string {
+		for _, n := range names {
+			if strings.Contains(agent, n[0]) {
+				return n[1]
+			}
+		}
+		return ""
+	}
+	// The order matters: Edge also says Chrome, Chrome also says Safari, Android also says Linux.
+	browser := first([][2]string{{"Edg", "Edge"}, {"OPR/", "Opera"}, {"SamsungBrowser", "Samsung Internet"}, {"Firefox", "Firefox"}, {"FxiOS", "Firefox"}, {"CriOS", "Chrome"},
+		{"Chrome", "Chrome"}, {"Safari", "Safari"}})
+	system := first([][2]string{{"iPhone", "iPhone"}, {"iPad", "iPad"}, {"Android", "Android"}, {"Windows", "Windows"}, {"CrOS", "ChromeOS"}, {"Mac OS X", "Mac"}, {"Linux", "Linux"}})
+	return strings.Join(nonEmpty(browser, system), ", ")
+}
+
 func clearSession(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 }
@@ -65,7 +93,7 @@ func (s *Server) loginForm(w http.ResponseWriter, r *http.Request, u *identity.U
 	case r.URL.Query().Get("deleted") == "1":
 		notice = views.T(r.Context(), "account.deleted.notice")
 	}
-	s.render(w, r, http.StatusOK, views.Login("", notice, s.Identity.PasskeysEnabled(), s.loginWays(r.Context())))
+	s.render(w, r, http.StatusOK, s.login(r, notice))
 }
 
 func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request, _ *identity.User) {
@@ -74,15 +102,33 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request, _ *identity
 		return
 	}
 	// Same answer for every address (no account enumeration).
-	s.render(w, r, http.StatusOK, views.LoginSent())
+	s.render(w, r, http.StatusOK, views.LoginSent(s.publicData(r, nil)))
 }
 
 func (s *Server) invalidLink(w http.ResponseWriter, r *http.Request, err error) {
+	ctx := r.Context()
+	d := views.ProblemData{PublicData: s.publicData(r, nil), Title: T(ctx, "link.title"), Text: identity.Msg(err).Render(views.Locale(ctx)), Ways: s.waysOn(ctx, nil)}
 	status := http.StatusBadRequest
-	if errors.Is(err, identity.ErrUserDisabled) {
+	switch {
+	case errors.Is(err, identity.ErrUserDisabled):
 		status = http.StatusForbidden
+	case errors.Is(err, identity.ErrInvalidToken):
+		d.Title, d.Text = T(ctx, "link.old.title"), T(ctx, "link.old.text")
+		d.New = &views.EmailForm{Action: "/login", Label: T(ctx, "link.old.new")}
 	}
-	s.problem(w, r, nil, status, "link.title", identity.Msg(err).Render(views.Locale(r.Context())))
+	s.render(w, r, status, views.Problem(d))
+}
+
+// invitationOld says that an invitation or a sign-up link is over and, where people can sign up, offers a new one.
+func (s *Server) invitationOld(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	d := views.ProblemData{PublicData: s.publicData(r, nil), Title: T(ctx, "link.old.title"), Text: T(ctx, "invite.old.closed"),
+		Ways: append([]views.Link{{Text: T(ctx, "login.title"), Href: "/login"}}, s.waysOn(ctx, nil)...)}
+	if s.takes(ctx) {
+		d.Text = T(ctx, "invite.old.text")
+		d.New = &views.EmailForm{Action: "/signup", Label: T(ctx, "link.old.new")}
+	}
+	s.render(w, r, http.StatusBadRequest, views.Problem(d))
 }
 
 func (s *Server) linkConfirm(w http.ResponseWriter, r *http.Request, _ *identity.User) {
@@ -91,7 +137,7 @@ func (s *Server) linkConfirm(w http.ResponseWriter, r *http.Request, _ *identity
 		s.invalidLink(w, r, identity.ErrInvalidToken)
 		return
 	}
-	s.render(w, r, http.StatusOK, views.ConfirmLink("/login/link/"+token))
+	s.render(w, r, http.StatusOK, views.ConfirmLink(s.publicData(r, nil), "/login/link/"+token))
 }
 
 func (s *Server) linkSubmit(w http.ResponseWriter, r *http.Request, _ *identity.User) {
@@ -104,7 +150,7 @@ func (s *Server) linkSubmit(w http.ResponseWriter, r *http.Request, _ *identity.
 		s.failed(w, r, nil, err)
 		return
 	}
-	setSession(w, session)
+	s.signedIn(w, r, session)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -112,7 +158,7 @@ func (s *Server) inviteForm(w http.ResponseWriter, r *http.Request, u *identity.
 	token := r.PathValue("token")
 	inv, err := s.Identity.PendingInvitation(r.Context(), token)
 	if err != nil {
-		s.problem(w, r, nil, http.StatusBadRequest, "invite.title", views.T(r.Context(), "msg.identity.invitation_invalid"))
+		s.invitationOld(w, r)
 		return
 	}
 	name := ""
@@ -126,7 +172,7 @@ func (s *Server) inviteForm(w http.ResponseWriter, r *http.Request, u *identity.
 			name = v.FullName
 		}
 	}
-	s.render(w, r, http.StatusOK, views.Invite("/invite/"+token, inv.Email, sessionEmail(u), name, s.legal(r.Context()).Operator.Known()))
+	s.render(w, r, http.StatusOK, views.Invite(views.InviteData{PublicData: s.publicData(r, nil), Action: "/invite/" + token, Email: inv.Email, SignedIn: sessionEmail(u), Name: name}))
 }
 
 // sessionEmail is the address of the open session, if any.
@@ -153,14 +199,14 @@ func (s *Server) inviteSubmit(w http.ResponseWriter, r *http.Request, _ *identit
 	}
 	created, session, err := s.Identity.AcceptInvitation(ctx, token, name, locale)
 	if errors.Is(err, identity.ErrInvalidToken) {
-		s.problem(w, r, nil, http.StatusBadRequest, "invite.title", views.T(ctx, "msg.identity.invitation_invalid"))
+		s.invitationOld(w, r)
 		return
 	}
 	if err != nil {
 		s.failed(w, r, nil, err)
 		return
 	}
-	setSession(w, session)
+	s.signedIn(w, r, session)
 	// A new account has nothing to show yet: the setup is the only useful next step (#628).
 	http.Redirect(w, r, s.welcome(w, r, created), http.StatusSeeOther)
 }
@@ -197,7 +243,31 @@ func (s *Server) signOutOthers(w http.ResponseWriter, r *http.Request, u *identi
 		s.failed(w, r, u, err)
 		return
 	}
-	s.settingsNotice(w, r, u, views.T(r.Context(), "account.sessions.signed_out_others", "count", n))
+	s.settingsNotice(w, r, u, "sign-in", views.T(r.Context(), "account.sessions.signed_out_others", "count", n))
+}
+
+// sessionEnd signs one other browser out.
+func (s *Server) sessionEnd(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	if u == nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		s.notFound(w, r, u)
+		return
+	}
+	err = s.Identity.EndSession(r.Context(), u.ID, id, sessionToken(r))
+	if errors.Is(err, identity.ErrReauthRequired) {
+		http.Redirect(w, r, "/login?reauth=1", http.StatusSeeOther)
+		return
+	}
+	if err != nil && !errors.Is(err, identity.ErrNotFound) { // gone already is what the user wants
+		s.failed(w, r, u, err)
+		return
+	}
+	s.flash(w, "flash.session_ended")
+	http.Redirect(w, r, "/settings/sign-in", http.StatusSeeOther)
 }
 
 // cancelRecovery stops a pending sign-in without passkey. Any signed-in session may do it: it only removes access.
@@ -210,7 +280,7 @@ func (s *Server) cancelRecovery(w http.ResponseWriter, r *http.Request, u *ident
 		s.failed(w, r, u, err)
 		return
 	}
-	s.settingsNotice(w, r, u, views.T(r.Context(), "account.recovery.canceled"))
+	s.settingsNotice(w, r, u, "sign-in", views.T(r.Context(), "account.recovery.canceled"))
 }
 
 func (s *Server) accountExport(w http.ResponseWriter, r *http.Request, u *identity.User) {
@@ -246,7 +316,7 @@ func (s *Server) accountDelete(w http.ResponseWriter, r *http.Request, u *identi
 		http.Redirect(w, r, "/login?reauth=1", http.StatusSeeOther)
 		return
 	case errors.Is(err, identity.ErrLastAdmin):
-		s.settingsNotice(w, r, u, views.T(r.Context(), "admin.error.last_admin"))
+		s.settingsNotice(w, r, u, "data", views.T(r.Context(), "flash.console.last_owner_failed"))
 		return
 	case err != nil:
 		s.failed(w, r, u, err)

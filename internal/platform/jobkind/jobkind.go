@@ -16,6 +16,7 @@ const (
 	Consulting Kind = "consulting" // projects at customers
 	Agency     Kind = "agency"     // advertising and web agencies
 	Defense    Kind = "defense"
+	Finance    Kind = "finance" // banks and insurers
 	Gambling   Kind = "gambling"
 	Crypto     Kind = "crypto"
 	Public     Kind = "public"
@@ -27,7 +28,7 @@ const (
 )
 
 // Kinds lists all kinds in the order the interface shows them.
-var Kinds = []Kind{TempWork, Consulting, Agency, Defense, Gambling, Crypto, Public, Startup, OnCall, Shifts, Lead, Student}
+var Kinds = []Kind{TempWork, Consulting, Agency, Defense, Finance, Gambling, Crypto, Public, Startup, OnCall, Shifts, Lead, Student}
 
 type rule struct {
 	kind Kind
@@ -54,6 +55,10 @@ var rules = []rule{
 		rx(`\w*rheinmetall\w*|hensoldt|helsing|mbda|diehl defen[cs]e|knds|krauss maffei wegmann|heckler\w*|bundeswehr|bwi( gmbh)?|tkms|\w* defen[cs]e`),
 		rx(`defen[cs]e|military|ruestung\w*|wehrtechnik`),
 		rx(`ruestungs(industrie|konzern|unternehmen)|wehrtechni\w+|verteidigungsindustrie|defen[cs]e (industry|sector|technology|company|contractor)|(for|fuer) (the |die )?(bundeswehr|armed forces|streitkraefte)`)},
+	{Finance,
+		rx(`(\w+ )?bank|\w*(landes|volks|direkt|gross|privat|bau|noten)bank\w*|bankhaus|bank (of|fuer|ag|gmbh) ?\w*|\w*sparkassen?\w*|\w*versicherung\w*|\w*insurance|\w*bausparkasse|raiffeisen\w*|allianz|axa|ergo( group)?|generali|munich re|hannover rueck|commerzbank|deutsche bank|ing( diba)?|n26|trade republic|jpmorgan\w*|goldman sachs|finanz informatik|bnp paribas|huk coburg|signal iduna|debeka|talanx|provinzial`),
+		nil,
+		rx(`(we are|we re|as|wir sind|als) (an? |eine? |the |die )?(\w+ ){0,2}(bank|neobank|insurer|insurance company|versicherung|versicherer|versicherungskonzern)`)},
 	{Gambling,
 		rx(`\w*casino\w*|tipico|bwin|entain|bet365|flutter|loewen (entertainment|play)|merkur( group)?|gauselmann|evolution gaming|betsson|kindred|lottoland|lotto\w*|playtech|unibet`),
 		rx(`casino|i ?gaming|betting|sportsbook`),

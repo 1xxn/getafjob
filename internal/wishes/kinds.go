@@ -18,6 +18,7 @@ var kindRules = []struct {
 	{jobkind.Consulting, rx(`(unternehmens|it-?|it )?beratung(en|sfirm\w*|sunternehmen|shaeus\w*)?|berater\w*|consult(ing|anc\w+|ants?)( firms?| compan\w+| jobs?)?|systemhaeus\w*|systemhaus|systemintegrator\w*|dienstleister|kundenprojekte?n?|client projects?`)},
 	{jobkind.Agency, rx(`(werbe|digital|web|internet|marketing|kreativ|online)?-?agentur(en)?|(advertising|digital|web|marketing|creative) agenc\w+|agenc(y|ies)`)},
 	{jobkind.Defense, rx(`ruestung\w*|waffen\w*|militaer\w*|bundeswehr|verteidigung\w*|defen[cs]e( industry| sector| compan\w+)?|military|weapons?|arms( industry)?`)},
+	{jobkind.Finance, rx(`banke?n?|grossbanken|sparkassen?|versicherung(en|sfirm\w*|skonzern\w*)?|versicherer\w*|finanz(branche|sektor|firm\w*|dienstleist\w*|industrie)|fintechs?|banks?|banking|insur(ance|ers?)( compan\w+)?|financ(e|ial) (services|sector|industry|compan\w+)`)},
 	{jobkind.Gambling, rx(`gluecksspiel\w*|casinos?|kasinos?|sportwetten|wettanbieter|wetten|gambling|betting|i ?gaming|lotter\w+`)},
 	{jobkind.Crypto, rx(`krypto\w*|crypto(currenc\w+)?s?|blockchains?|web ?3|bitcoin|nfts?|defi`)},
 	{jobkind.Public, rx(`behoerden?|oeffentliche[rnm]? dienst|oeffentliche[rnm]? (hand|sektor|verwaltung)|aemter|(public|government) (sector|administration|service|jobs?)|government|authorit\w+`)},

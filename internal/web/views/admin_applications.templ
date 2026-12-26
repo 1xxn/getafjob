@@ -1,0 +1,281 @@
+package views
+
+import (
+	"github.com/1xxn/getafjob/internal/operator"
+	"github.com/1xxn/getafjob/internal/support"
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// ApplicationsConsole answers where applications fail.
+templ ApplicationsConsole(d ApplicationsConsoleData) {
+	{{ x := d.all() }}
+	{{ h := ui.HeadProps{Title: d.headline(ctx)} }}
+	if x.Sent+x.Stopped > 0 {
+		{{ h.Lead = d.lead(ctx) }}
+	}
+	if d.System != nil {
+		{{ h.Back, h.BackLabel = d.List.With("system", ""), T(ctx, "admin.apps.all_systems") }}
+	}
+	@consolePage(d.Name, h, T(ctx, "admin.nav.applications")) {
+		@ui.Choices(T(ctx, "admin.apps.span"), d.choices(ctx))
+		if x.Sent+x.Stopped > 0 {
+			<div class={ "con-gap-cols", templ.KV("cols", d.System != nil || len(x.Course) > 2) }>
+				<section class="card" aria-labelledby="course" hidden?={ d.System == nil && len(x.Course) <= 2 }>
+					<h2 id="course">
+						if d.System != nil {
+							{ T(ctx, "admin.apps.how_far") }
+						} else {
+							{ T(ctx, "admin.apps.per_day") }
+						}
+					</h2>
+					if d.System != nil {
+						<ul class="con-shares">
+							for _, p := range steps(x) {
+								@ui.Share(ui.ShareProps{Label: T(ctx, "admin.apps.step."+p.Key), Value: Number(ctx, p.N), Part: p.N, Of: x.Reached})
+							}
+						</ul>
+					}
+					if len(x.Course) > 2 {
+						<div class={ templ.KV("con-gap", d.System != nil) }>
+							@ui.Bars(progress(ctx, x.Course))
+						</div>
+					}
+				</section>
+				<section class="card" aria-labelledby="why">
+					<h2 id="why">{ T(ctx, "admin.apps.why_title") }</h2>
+					if len(x.Why) == 0 {
+						<p class="card-note">{ T(ctx, "admin.apps.no_why") }</p>
+					} else {
+						<ul class="con-shares">
+							for _, c := range x.Why {
+								@ui.Share(ui.ShareProps{Label: UpperFirst(T(ctx, "admin.stop."+c.Code)), Value: Percent(ctx, c.Count, x.Stopped), Part: c.Count, Of: x.Stopped, Tone: ui.Warning, Href: d.List.With("reason", c.Code) + "#failed"})
+							}
+						</ul>
+					}
+				</section>
+			</div>
+		}
+		if d.System == nil && len(d.Systems) > 0 {
+			@systemTable(d)
+		}
+		@failedTable(d)
+	}
+}
+
+templ systemTable(d ApplicationsConsoleData) {
+	{{ cols := systemColumns(ctx) }}
+	<section class="card con-gap" aria-labelledby="systems">
+		<h2 id="systems">{ T(ctx, "admin.apps.by_system") }</h2>
+		@ui.Table(T(ctx, "admin.apps.by_system"), cols) {
+			for _, x := range d.Systems {
+				<tr role="row">
+					@ui.Cell(cols[0]) {
+						<a href={ templ.URL(d.List.With("system", x.Name)) }>{ SystemName(ctx, x.Name) }</a>
+					}
+					@ui.Cell(cols[1]) {
+						{ Number(ctx, x.Sent) }
+					}
+					@ui.Cell(cols[2]) {
+						{ Percent(ctx, x.Confirmed, x.Sent) }
+					}
+					@ui.Cell(cols[3]) {
+						{ Number(ctx, x.Stopped) }
+					}
+					@ui.Cell(cols[4]) {
+						<span class={ templ.KV("con-warn", x.Stopped > x.Sent) }>{ Percent(ctx, x.Sent, x.Sent+x.Stopped) }</span>
+					}
+					@ui.Cell(cols[5]) {
+						if len(x.Why) > 0 {
+							<span>{ UpperFirst(T(ctx, "admin.stop."+x.Why[0].Code)) }</span>
+						}
+					}
+				</tr>
+			}
+		}
+	</section>
+}
+
+templ failedTable(d ApplicationsConsoleData) {
+	{{ cols := []ui.Column{{Label: T(ctx, "admin.sources.company")}, {Label: T(ctx, "admin.apps.why")}, {Label: T(ctx, "admin.sources.system")}, {Label: T(ctx, "admin.apps.where")}, {Label: T(ctx, "admin.apps.when")}} }}
+	<section class="card con-gap" id="failed" aria-labelledby="failed-title">
+		<div class="con-card-head">
+			<h2 id="failed-title">{ T(ctx, "admin.apps.last_failed") }</h2>
+			<form method="get" action="/admin/applications#failed" data-filters>
+				for _, p := range d.List.Params {
+					if p[1] != "" && p[0] != "reason" {
+						<input type="hidden" name={ p[0] } value={ p[1] }/>
+					}
+				}
+				@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "reason", Label: T(ctx, "admin.apps.why"), HideLabel: true}, Options: d.reasons(ctx)})
+				<noscript>@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.list.search"), Type: "submit", Size: "sm"})</noscript>
+			</form>
+		</div>
+		if len(d.Failed) == 0 {
+			<p class="card-note">{ T(ctx, "admin.apps.nothing_failed") }</p>
+		} else {
+			@ui.Table(T(ctx, "admin.apps.last_failed"), cols) {
+				for _, x := range d.Failed {
+					<tr role="row">
+						@ui.Cell(cols[0]) {
+							<a href={ templ.URL("/admin/applications/" + x.ID.String()) }>{ x.Company }</a>
+							<small>{ x.Title }</small>
+						}
+						@ui.Cell(cols[1]) {
+							if x.State == "submit_unknown" {
+								<span>{ T(ctx, "admin.app.submit_unknown") }</span>
+							} else {
+								<span>{ UpperFirst(T(ctx, "admin.stop."+x.Reason)) }</span>
+							}
+						}
+						@ui.Cell(cols[2]) {
+							{ SystemName(ctx, x.System) }
+						}
+						@ui.Cell(cols[3]) {
+							if x.Step != "" {
+								{ T(ctx, "admin.apps.page", "n", x.Step) }
+							}
+						}
+						@ui.Cell(cols[4]) {
+							{ Since(ctx, x.At) }
+						}
+					</tr>
+				}
+			}
+			@listPager(d.List)
+		}
+	</section>
+}
+
+// ApplicationConsole is one application without its contents.
+templ ApplicationConsole(d ApplicationConsoleData) {
+	{{ a := d.A }}
+	@consolePage(d.Name, ui.HeadProps{Title: d.headline(ctx), Lead: a.Title, Back: "/admin/applications", BackLabel: T(ctx, "admin.nav.applications")}, a.Company) {
+		<div class="cols">
+			<div>
+				<section class="card" aria-labelledby="course">
+					<h2 id="course">{ T(ctx, "admin.application.course") }</h2>
+					@ui.Timeline() {
+						for i := len(a.Events) - 1; i >= 0; i-- {
+							@ui.Happened(Clock(ctx, a.Events[i].At), iso(a.Events[i].At)) {
+								<p><b>{ T(ctx, "admin.app."+a.Events[i].To) }</b></p>
+								<small>{ did(ctx, a.Events[i]) }</small>
+							}
+						}
+						@ui.Happened(Clock(ctx, a.Created), iso(a.Created)) {
+							<p><b>{ T(ctx, "admin.app.matched") }</b></p>
+							<small>
+								if a.Picked {
+									{ T(ctx, "admin.application.picked") }
+								} else {
+									{ T(ctx, "admin.application.chosen") }
+								}
+							</small>
+						}
+					}
+				</section>
+				if len(a.Runs) > 0 {
+					<section class="card" aria-labelledby="runs">
+						<h2 id="runs">{ T(ctx, "admin.application.runs") }</h2>
+						<ul class="con-tries">
+							for _, r := range a.Runs {
+								@applicationRun(r)
+							}
+						</ul>
+					</section>
+				}
+			</div>
+			<div>
+				<section class="card" aria-labelledby="facts">
+					<h2 id="facts">{ T(ctx, "admin.application.facts") }</h2>
+					@ui.Facts() {
+						@ui.Fact(T(ctx, "admin.customers.who")) {
+							<a href={ templ.URL("/admin/customers/" + a.UserID.String()) }>{ d.Customer }</a>
+						}
+						@ui.Fact(T(ctx, "admin.sources.system")) {
+							<a href={ templ.URL("/admin/applications?system=" + urlQuery(a.System)) }>{ SystemName(ctx, a.System) }</a>
+						}
+						if a.Step != "" {
+							@ui.Fact(T(ctx, "admin.apps.where")) {
+								{ T(ctx, "admin.apps.page", "n", a.Step) }
+							}
+						}
+						if a.Sent != nil {
+							@ui.Fact(T(ctx, "admin.apps.sent")) {
+								{ Clock(ctx, *a.Sent) }
+							}
+						}
+						if a.JobURL != "" {
+							@ui.Fact(T(ctx, "admin.application.posting")) {
+								<a href={ templ.URL(a.JobURL) } target="_blank" rel="noopener noreferrer">{ T(ctx, "admin.application.open") }</a>
+							}
+						}
+					}
+				</section>
+				<section class="card" aria-labelledby="contents">
+					<h2 id="contents">{ T(ctx, "admin.application.contents") }</h2>
+					if d.mayLook() {
+						<p>{ T(ctx, "admin.chat.may_look", "when", DateTime(ctx, d.LookUntil)) }</p>
+						<div class="actions">
+							@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.chat.look"), Href: "/admin/applications/" + a.ID.String() + "/look", Variant: "primary"})
+						</div>
+					} else {
+						<p class="card-note">{ T(ctx, "admin.application.no_contents") }</p>
+					}
+					if d.Conversation != nil {
+						<p class="card-foot"><a href={ templ.URL("/admin/messages/" + d.Conversation.ID.String()) }>{ T(ctx, "admin.application.chat", "number", d.Conversation.Number) }</a></p>
+					}
+				</section>
+			</div>
+		</div>
+	}
+}
+
+templ applicationRun(r operator.Run) {
+	<li>
+		<div>
+			<b>{ Clock(ctx, r.Started) }</b>
+			<small>
+				{ r.Host }
+				if r.Finished != nil {
+					· { Span(ctx, r.Finished.Sub(r.Started)) }
+				}
+				· { T(ctx, "admin.run.steps", "n", r.Steps) }
+				· { r.Runner }
+			</small>
+		</div>
+		@ui.StatusPill(runOutcome(ctx, r))
+	</li>
+}
+
+// LookPage is an application its customer released to support for a while.
+templ LookPage(name string, a support.Application) {
+	@consolePage(name, ui.HeadProps{Title: T(ctx, "admin.look.title", "company", a.Company), Lead: T(ctx, "admin.look.text", "when", DateTime(ctx, a.Until)), Back: "/admin/applications/" + a.ID.String(), BackLabel: T(ctx, "admin.look.back")}, a.Company) {
+		<div class="cols">
+			<section class="card" aria-labelledby="fields">
+				<h2 id="fields">{ T(ctx, "admin.look.fields") }</h2>
+				if len(a.Fields) == 0 {
+					<p class="card-note">{ T(ctx, "admin.look.no_fields") }</p>
+				} else {
+					<dl class="con-fields">
+						for _, f := range a.Fields {
+							<div>
+								<dt>{ f.Label }</dt>
+								<dd>{ f.Value }</dd>
+							</div>
+						}
+					</dl>
+				}
+			</section>
+			<section class="card" aria-labelledby="steps">
+				<h2 id="steps">{ T(ctx, "admin.application.course") }</h2>
+				@ui.Timeline() {
+					for _, x := range a.Steps {
+						@ui.Happened(Clock(ctx, x.At), iso(x.At)) {
+							<p>{ lookStep(ctx, x.Text) }</p>
+						}
+					}
+				}
+			</section>
+		</div>
+	}
+}

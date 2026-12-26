@@ -379,7 +379,7 @@ func (s *Service) storeItem(ctx context.Context, it item, st *runState, now time
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	change, dup, err := s.store.Upsert(ctx, st.runID, it.p, now)
+	change, dup, err := s.store.Upsert(ctx, st.runID, it.p.withPay(), now)
 	if err != nil || !first {
 		return err
 	}

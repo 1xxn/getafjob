@@ -31,7 +31,7 @@ func (s *Server) shell(w http.ResponseWriter, r *http.Request, u *identity.User)
 	if u == nil {
 		return sh
 	}
-	sh.UserName, sh.Admin = u.DisplayName, u.Role.Operator()
+	sh.UserName, sh.Admin, sh.Operator = u.DisplayName, u.Role.Operator(), s.legal(r.Context()).Operator.Known()
 	if r.Method == http.MethodGet && !partial(r) && strings.Contains(r.Header.Get("Accept"), "text/html") {
 		if c, err := r.Cookie(flashCookie); err == nil {
 			// Only a text of the catalog's one-time messages is shown, whatever the cookie says.
@@ -44,6 +44,8 @@ func (s *Server) shell(w http.ResponseWriter, r *http.Request, u *identity.User)
 	}
 	ctx, id := r.Context(), u.ID
 	sh.Announcements = func() []views.Announcement { return s.announcements(ctx, u) }
+	sh.Plan = sync.OnceValue(func() *views.PlanBar { return s.planBar(ctx, u) })
+	sh.NewTerms = func() bool { return s.asksForTerms(r, u) }
 	sh.Nav = sync.OnceValue(func() *views.NavState {
 		if s.Apps == nil {
 			return nil

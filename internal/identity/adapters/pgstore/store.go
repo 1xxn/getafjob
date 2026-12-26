@@ -313,7 +313,7 @@ func (s *Store) RotateSession(ctx context.Context, old, next identity.Hash, at t
 		}
 		rotated = true
 		return qs.CreateRotatedSession(ctx, q.CreateRotatedSessionParams{TokenHash: next[:], UserID: r.UserID, Method: r.Method,
-			CreatedAt: r.CreatedAt, LastSeenAt: at, ExpiresAt: r.ExpiresAt, Family: r.Family})
+			CreatedAt: r.CreatedAt, LastSeenAt: at, ExpiresAt: r.ExpiresAt, Family: r.Family, Device: r.Device})
 	})
 	return rotated, err
 }
@@ -326,11 +326,30 @@ func (s *Store) Sessions(ctx context.Context, userID uuid.UUID, now, idleSince t
 			var h identity.Hash
 			copy(h[:], r.TokenHash)
 			out = append(out, identity.StoredSession{Hash: h, SessionInfo: identity.SessionInfo{
-				Method: identity.Method(r.Method), CreatedAt: r.CreatedAt, LastSeen: r.LastSeenAt}})
+				ID: r.Family, Device: r.Device, Method: identity.Method(r.Method), CreatedAt: r.CreatedAt, LastSeen: r.LastSeenAt}})
 		}
 		return err
 	})
 	return out, err
+}
+
+// NameDevice notes on which browser and system a session is.
+func (s *Store) NameDevice(ctx context.Context, h identity.Hash, device string) error {
+	return s.system(ctx, func(qs *q.Queries) error {
+		return qs.NameSessionDevice(ctx, q.NameSessionDeviceParams{TokenHash: h[:], Device: device})
+	})
+}
+
+// DeleteUserSession ends one session of the user and records it.
+func (s *Store) DeleteUserSession(ctx context.Context, userID, id uuid.UUID, e identity.AuditEvent) (ended bool, err error) {
+	err = s.user(ctx, userID, func(qs *q.Queries) error {
+		n, err := qs.DeleteUserSession(ctx, q.DeleteUserSessionParams{UserID: userID, Family: id})
+		if ended = n > 0; err != nil || !ended {
+			return err
+		}
+		return audit(ctx, qs, e)
+	})
+	return ended, err
 }
 
 // DeleteOtherSessions ends the user's other sessions and records it.

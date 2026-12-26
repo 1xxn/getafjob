@@ -24,8 +24,8 @@ type sentMails struct {
 	err  error
 }
 
-func (s *sentMails) Send(_ context.Context, m mail.Message) error {
-	s.list = append(s.list, m)
+func (s *sentMails) Notice(_ context.Context, to string, n mail.Notice) error {
+	s.list = append(s.list, n.Message(to))
 	return s.err
 }
 

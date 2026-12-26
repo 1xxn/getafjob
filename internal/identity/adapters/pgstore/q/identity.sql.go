@@ -12,6 +12,93 @@ import (
 	"github.com/google/uuid"
 )
 
+const acceptTerms = `-- name: AcceptTerms :execrows
+INSERT INTO terms_accepted (user_id, version, hash, at) VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, version) DO NOTHING
+`
+
+type AcceptTermsParams struct {
+	UserID  uuid.UUID
+	Version string
+	Hash    []byte
+	At      time.Time
+}
+
+func (q *Queries) AcceptTerms(ctx context.Context, arg AcceptTermsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, acceptTerms,
+		arg.UserID,
+		arg.Version,
+		arg.Hash,
+		arg.At,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const acceptedTerms = `-- name: AcceptedTerms :many
+SELECT a.version, a.at, coalesce(t.locale, '')::text AS locale, coalesce(t.body, '')::text AS body
+FROM terms_accepted a LEFT JOIN terms_texts t ON t.hash = a.hash WHERE a.user_id = $1 ORDER BY a.at DESC
+`
+
+type AcceptedTermsRow struct {
+	Version string
+	At      time.Time
+	Locale  string
+	Body    string
+}
+
+func (q *Queries) AcceptedTerms(ctx context.Context, userID uuid.UUID) ([]AcceptedTermsRow, error) {
+	rows, err := q.db.Query(ctx, acceptedTerms, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AcceptedTermsRow{}
+	for rows.Next() {
+		var i AcceptedTermsRow
+		if err := rows.Scan(
+			&i.Version,
+			&i.At,
+			&i.Locale,
+			&i.Body,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const addEmailChange = `-- name: AddEmailChange :exec
+WITH d AS (DELETE FROM email_changes c WHERE c.user_id = $1 AND c.confirmed_at IS NULL)
+INSERT INTO email_changes (user_id, new_email, token_hash, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5)
+`
+
+type AddEmailChangeParams struct {
+	UserID    uuid.UUID
+	NewEmail  string
+	TokenHash []byte
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+// Only the latest request waits.
+func (q *Queries) AddEmailChange(ctx context.Context, arg AddEmailChangeParams) error {
+	_, err := q.db.Exec(ctx, addEmailChange,
+		arg.UserID,
+		arg.NewEmail,
+		arg.TokenHash,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
 const cancelRecovery = `-- name: CancelRecovery :execrows
 DELETE FROM recoveries WHERE user_id = $1
 `
@@ -22,6 +109,46 @@ func (q *Queries) CancelRecovery(ctx context.Context, userID uuid.UUID) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const confirmEmailChange = `-- name: ConfirmEmailChange :exec
+UPDATE email_changes SET confirmed_at = $2, old_email = $3, undo_hash = $4, undo_until = $5 WHERE id = $1
+`
+
+type ConfirmEmailChangeParams struct {
+	ID          uuid.UUID
+	ConfirmedAt *time.Time
+	OldEmail    string
+	UndoHash    []byte
+	UndoUntil   *time.Time
+}
+
+func (q *Queries) ConfirmEmailChange(ctx context.Context, arg ConfirmEmailChangeParams) error {
+	_, err := q.db.Exec(ctx, confirmEmailChange,
+		arg.ID,
+		arg.ConfirmedAt,
+		arg.OldEmail,
+		arg.UndoHash,
+		arg.UndoUntil,
+	)
+	return err
+}
+
+const countAuditEvents = `-- name: CountAuditEvents :one
+SELECT count(*) FROM audit_events WHERE user_id = $1 AND code = $2 AND created_at > $3
+`
+
+type CountAuditEventsParams struct {
+	UserID    *uuid.UUID
+	Code      string
+	CreatedAt time.Time
+}
+
+func (q *Queries) CountAuditEvents(ctx context.Context, arg CountAuditEventsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countAuditEvents, arg.UserID, arg.Code, arg.CreatedAt)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const countMagicLinksSince = `-- name: CountMagicLinksSince :one
@@ -133,8 +260,8 @@ func (q *Queries) CreateMagicLink(ctx context.Context, arg CreateMagicLinkParams
 }
 
 const createRotatedSession = `-- name: CreateRotatedSession :exec
-INSERT INTO sessions (token_hash, user_id, method, created_at, last_seen_at, expires_at, rotated_at, family)
-VALUES ($1, $2, $3, $4, $5, $6, $5, $7)
+INSERT INTO sessions (token_hash, user_id, method, created_at, last_seen_at, expires_at, rotated_at, family, device)
+VALUES ($1, $2, $3, $4, $5, $6, $5, $7, $8)
 `
 
 type CreateRotatedSessionParams struct {
@@ -145,6 +272,7 @@ type CreateRotatedSessionParams struct {
 	LastSeenAt time.Time
 	ExpiresAt  time.Time
 	Family     uuid.UUID
+	Device     string
 }
 
 func (q *Queries) CreateRotatedSession(ctx context.Context, arg CreateRotatedSessionParams) error {
@@ -156,6 +284,7 @@ func (q *Queries) CreateRotatedSession(ctx context.Context, arg CreateRotatedSes
 		arg.LastSeenAt,
 		arg.ExpiresAt,
 		arg.Family,
+		arg.Device,
 	)
 	return err
 }
@@ -225,11 +354,26 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (CreateU
 	return i, err
 }
 
+const deleteEmailChangesSince = `-- name: DeleteEmailChangesSince :exec
+DELETE FROM email_changes WHERE user_id = $1 AND created_at >= $2
+`
+
+type DeleteEmailChangesSinceParams struct {
+	UserID    uuid.UUID
+	CreatedAt time.Time
+}
+
+func (q *Queries) DeleteEmailChangesSince(ctx context.Context, arg DeleteEmailChangesSinceParams) error {
+	_, err := q.db.Exec(ctx, deleteEmailChangesSince, arg.UserID, arg.CreatedAt)
+	return err
+}
+
 const deleteExpired = `-- name: DeleteExpired :exec
 WITH s AS (DELETE FROM sessions WHERE sessions.expires_at < $1 OR sessions.last_seen_at < $2
              OR sessions.replaced_at < $1 - interval '5 minutes'),
      m AS (DELETE FROM magic_links WHERE magic_links.expires_at < $1),
      r AS (DELETE FROM recoveries WHERE recoveries.expires_at < $1),
+     e AS (DELETE FROM email_changes WHERE coalesce(email_changes.undo_until, email_changes.expires_at) < $1),
      i AS (DELETE FROM invitations WHERE invitations.expires_at < $1 AND invitations.accepted_at IS NULL)
 DELETE FROM webauthn_challenges WHERE webauthn_challenges.expires_at < $1
 `
@@ -242,6 +386,29 @@ type DeleteExpiredParams struct {
 // Sessions go at the absolute limit, after idle_since without activity, or as replaced tokens past their grace.
 func (q *Queries) DeleteExpired(ctx context.Context, arg DeleteExpiredParams) error {
 	_, err := q.db.Exec(ctx, deleteExpired, arg.Now, arg.IdleSince)
+	return err
+}
+
+const deleteIdentitiesSince = `-- name: DeleteIdentitiesSince :exec
+DELETE FROM user_identities WHERE user_id = $1 AND created_at >= $2
+`
+
+type DeleteIdentitiesSinceParams struct {
+	UserID    uuid.UUID
+	CreatedAt time.Time
+}
+
+func (q *Queries) DeleteIdentitiesSince(ctx context.Context, arg DeleteIdentitiesSinceParams) error {
+	_, err := q.db.Exec(ctx, deleteIdentitiesSince, arg.UserID, arg.CreatedAt)
+	return err
+}
+
+const deleteMagicLinks = `-- name: DeleteMagicLinks :exec
+DELETE FROM magic_links WHERE user_id = $1
+`
+
+func (q *Queries) DeleteMagicLinks(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteMagicLinks, userID)
 	return err
 }
 
@@ -301,6 +468,32 @@ func (q *Queries) DeletePasskeys(ctx context.Context, userID uuid.UUID) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const deletePasskeysSince = `-- name: DeletePasskeysSince :execrows
+DELETE FROM passkeys WHERE user_id = $1 AND created_at >= $2
+`
+
+type DeletePasskeysSinceParams struct {
+	UserID    uuid.UUID
+	CreatedAt time.Time
+}
+
+func (q *Queries) DeletePasskeysSince(ctx context.Context, arg DeletePasskeysSinceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePasskeysSince, arg.UserID, arg.CreatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteRecovery = `-- name: DeleteRecovery :exec
+DELETE FROM recoveries WHERE user_id = $1
+`
+
+func (q *Queries) DeleteRecovery(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRecovery, userID)
+	return err
+}
+
 const deleteSession = `-- name: DeleteSession :exec
 DELETE FROM sessions s USING sessions t
 WHERE t.token_hash = $1 AND s.family = t.family
@@ -326,6 +519,24 @@ func (q *Queries) DeleteUser(ctx context.Context, userID uuid.UUID) (int64, erro
 	return result.RowsAffected(), nil
 }
 
+const deleteUserSession = `-- name: DeleteUserSession :execrows
+DELETE FROM sessions WHERE user_id = $1 AND family = $2
+`
+
+type DeleteUserSessionParams struct {
+	UserID uuid.UUID
+	Family uuid.UUID
+}
+
+// One session with all its rotated tokens.
+func (q *Queries) DeleteUserSession(ctx context.Context, arg DeleteUserSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUserSession, arg.UserID, arg.Family)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteUserSessions = `-- name: DeleteUserSessions :execrows
 DELETE FROM sessions WHERE user_id = $1
 `
@@ -336,6 +547,61 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, userID uuid.UUID) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const emailChangeByToken = `-- name: EmailChangeByToken :one
+SELECT id, user_id, new_email, old_email, token_hash, undo_hash, created_at, expires_at, confirmed_at, undo_until FROM email_changes WHERE token_hash = $1 AND user_id = $2 AND confirmed_at IS NULL AND expires_at > $3 FOR UPDATE
+`
+
+type EmailChangeByTokenParams struct {
+	TokenHash []byte
+	UserID    uuid.UUID
+	ExpiresAt time.Time
+}
+
+func (q *Queries) EmailChangeByToken(ctx context.Context, arg EmailChangeByTokenParams) (EmailChange, error) {
+	row := q.db.QueryRow(ctx, emailChangeByToken, arg.TokenHash, arg.UserID, arg.ExpiresAt)
+	var i EmailChange
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.NewEmail,
+		&i.OldEmail,
+		&i.TokenHash,
+		&i.UndoHash,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.ConfirmedAt,
+		&i.UndoUntil,
+	)
+	return i, err
+}
+
+const emailChangeByUndo = `-- name: EmailChangeByUndo :one
+SELECT id, user_id, new_email, old_email, token_hash, undo_hash, created_at, expires_at, confirmed_at, undo_until FROM email_changes WHERE undo_hash = $1 AND undo_until > $2 FOR UPDATE
+`
+
+type EmailChangeByUndoParams struct {
+	UndoHash  []byte
+	UndoUntil *time.Time
+}
+
+func (q *Queries) EmailChangeByUndo(ctx context.Context, arg EmailChangeByUndoParams) (EmailChange, error) {
+	row := q.db.QueryRow(ctx, emailChangeByUndo, arg.UndoHash, arg.UndoUntil)
+	var i EmailChange
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.NewEmail,
+		&i.OldEmail,
+		&i.TokenHash,
+		&i.UndoHash,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.ConfirmedAt,
+		&i.UndoUntil,
+	)
+	return i, err
 }
 
 const getInvitationByHash = `-- name: GetInvitationByHash :one
@@ -588,6 +854,29 @@ func (q *Queries) KeepDeleted(ctx context.Context, arg KeepDeletedParams) error 
 	return err
 }
 
+const keepTerms = `-- name: KeepTerms :exec
+INSERT INTO terms_texts (hash, version, locale, body, first_at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (hash) DO NOTHING
+`
+
+type KeepTermsParams struct {
+	Hash    []byte
+	Version string
+	Locale  string
+	Body    string
+	FirstAt time.Time
+}
+
+func (q *Queries) KeepTerms(ctx context.Context, arg KeepTermsParams) error {
+	_, err := q.db.Exec(ctx, keepTerms,
+		arg.Hash,
+		arg.Version,
+		arg.Locale,
+		arg.Body,
+		arg.FirstAt,
+	)
+	return err
+}
+
 const leaving = `-- name: Leaving :one
 SELECT coalesce(u.address_key, '')::text AS mailbox, least(u.created_at, r.since)::timestamptz AS since,
   ((SELECT count(*) FROM submit_attempts t WHERE t.user_id = u.id AND t.outcome = 'submitted' AND t.started_at > $1)
@@ -635,65 +924,6 @@ func (q *Queries) LinkIdentity(ctx context.Context, arg LinkIdentityParams) erro
 		arg.CreatedAt,
 	)
 	return err
-}
-
-const listUsers = `-- name: ListUsers :many
-SELECT u.id, u.email, u.display_name, u.role, u.locale, u.created_at, u.disabled_at,
-  COALESCE(u.last_seen_at, u.created_at)::timestamptz AS last_seen,
-  (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND s.replaced_at IS NULL AND s.expires_at > $1
-     AND s.last_seen_at > $2)::bigint AS sessions,
-  EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id) AS has_passkey
-FROM users u
-ORDER BY u.created_at, u.id
-`
-
-type ListUsersParams struct {
-	Now       time.Time
-	IdleSince time.Time
-}
-
-type ListUsersRow struct {
-	ID          uuid.UUID
-	Email       string
-	DisplayName string
-	Role        string
-	Locale      string
-	CreatedAt   time.Time
-	DisabledAt  *time.Time
-	LastSeen    time.Time
-	Sessions    int64
-	HasPasskey  bool
-}
-
-func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error) {
-	rows, err := q.db.Query(ctx, listUsers, arg.Now, arg.IdleSince)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListUsersRow{}
-	for rows.Next() {
-		var i ListUsersRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Email,
-			&i.DisplayName,
-			&i.Role,
-			&i.Locale,
-			&i.CreatedAt,
-			&i.DisabledAt,
-			&i.LastSeen,
-			&i.Sessions,
-			&i.HasPasskey,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const lockAdmins = `-- name: LockAdmins :many
@@ -763,6 +993,20 @@ func (q *Queries) MarkInvited(ctx context.Context, arg MarkInvitedParams) error 
 	return err
 }
 
+const nameSessionDevice = `-- name: NameSessionDevice :exec
+UPDATE sessions SET device = $2 WHERE token_hash = $1
+`
+
+type NameSessionDeviceParams struct {
+	TokenHash []byte
+	Device    string
+}
+
+func (q *Queries) NameSessionDevice(ctx context.Context, arg NameSessionDeviceParams) error {
+	_, err := q.db.Exec(ctx, nameSessionDevice, arg.TokenHash, arg.Device)
+	return err
+}
+
 const pendingInvitations = `-- name: PendingInvitations :many
 SELECT id, email, role, created_at, expires_at FROM invitations
 WHERE accepted_at IS NULL AND expires_at > $1
@@ -805,7 +1049,7 @@ func (q *Queries) PendingInvitations(ctx context.Context, expiresAt time.Time) (
 
 const replaceSession = `-- name: ReplaceSession :one
 UPDATE sessions SET replaced_at = $1 WHERE token_hash = $2 AND replaced_at IS NULL
-RETURNING user_id, method, created_at, expires_at, family
+RETURNING user_id, method, created_at, expires_at, family, device
 `
 
 type ReplaceSessionParams struct {
@@ -819,6 +1063,7 @@ type ReplaceSessionRow struct {
 	CreatedAt time.Time
 	ExpiresAt time.Time
 	Family    uuid.UUID
+	Device    string
 }
 
 // Only one request rotates a session; a concurrent one finds it replaced already.
@@ -831,6 +1076,7 @@ func (q *Queries) ReplaceSession(ctx context.Context, arg ReplaceSessionParams) 
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.Family,
+		&i.Device,
 	)
 	return i, err
 }
@@ -880,6 +1126,20 @@ func (q *Queries) SetDockLayout(ctx context.Context, arg SetDockLayoutParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setEmail = `-- name: SetEmail :exec
+UPDATE users SET email = $2 WHERE id = $1
+`
+
+type SetEmailParams struct {
+	ID    uuid.UUID
+	Email string
+}
+
+func (q *Queries) SetEmail(ctx context.Context, arg SetEmailParams) error {
+	_, err := q.db.Exec(ctx, setEmail, arg.ID, arg.Email)
+	return err
 }
 
 const setUserDisabled = `-- name: SetUserDisabled :execrows
@@ -1202,7 +1462,7 @@ func (q *Queries) UserPasskeys(ctx context.Context, userID uuid.UUID) ([]UserPas
 }
 
 const userSessions = `-- name: UserSessions :many
-SELECT token_hash, method, created_at, last_seen_at, expires_at FROM sessions
+SELECT token_hash, method, created_at, last_seen_at, expires_at, family, device FROM sessions
 WHERE user_id = $1 AND replaced_at IS NULL AND expires_at > $2 AND last_seen_at > $3
 ORDER BY last_seen_at DESC LIMIT 100
 `
@@ -1219,6 +1479,8 @@ type UserSessionsRow struct {
 	CreatedAt  time.Time
 	LastSeenAt time.Time
 	ExpiresAt  time.Time
+	Family     uuid.UUID
+	Device     string
 }
 
 // Only sessions that still work: current token, before the absolute limit, active since idle_since.
@@ -1237,6 +1499,8 @@ func (q *Queries) UserSessions(ctx context.Context, arg UserSessionsParams) ([]U
 			&i.CreatedAt,
 			&i.LastSeenAt,
 			&i.ExpiresAt,
+			&i.Family,
+			&i.Device,
 		); err != nil {
 			return nil, err
 		}
@@ -1246,6 +1510,33 @@ func (q *Queries) UserSessions(ctx context.Context, arg UserSessionsParams) ([]U
 		return nil, err
 	}
 	return items, nil
+}
+
+const waitingEmailChange = `-- name: WaitingEmailChange :one
+SELECT id, user_id, new_email, old_email, token_hash, undo_hash, created_at, expires_at, confirmed_at, undo_until FROM email_changes WHERE user_id = $1 AND confirmed_at IS NULL AND expires_at > $2
+`
+
+type WaitingEmailChangeParams struct {
+	UserID    uuid.UUID
+	ExpiresAt time.Time
+}
+
+func (q *Queries) WaitingEmailChange(ctx context.Context, arg WaitingEmailChangeParams) (EmailChange, error) {
+	row := q.db.QueryRow(ctx, waitingEmailChange, arg.UserID, arg.ExpiresAt)
+	var i EmailChange
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.NewEmail,
+		&i.OldEmail,
+		&i.TokenHash,
+		&i.UndoHash,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.ConfirmedAt,
+		&i.UndoUntil,
+	)
+	return i, err
 }
 
 const waitlist = `-- name: Waitlist :many

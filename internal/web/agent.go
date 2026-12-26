@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/1xxn/getafjob/internal/preview"
+
 	"github.com/google/uuid"
 
 	"github.com/1xxn/getafjob/internal/application"
@@ -149,6 +151,9 @@ func (s *Server) scene(ctx context.Context, u *identity.User) (scene, error) {
 		if sc.queue, err = s.Apps.QueueItems(ctx, u.ID); err != nil {
 			return sc, err
 		}
+		sc.queue = slices.DeleteFunc(slices.Clone(sc.queue), func(q application.QueueItem) bool { // these are not to come, they go out now
+			return slices.ContainsFunc(sc.apps, func(a application.PipelineApplication) bool { return a.ID == q.ID && sc.goesOut(a) })
+		})
 		if sc.needs, err = s.needs(ctx, u); err != nil {
 			return sc, err
 		}
@@ -235,14 +240,20 @@ func (sc scene) stand(a application.PipelineApplication) stand {
 }
 
 func standOf(a application.PipelineApplication, reason string, held bool) stand {
-	return stand{State: a.State, Reason: reason, RetryAt: a.RetryAt, Paused: held, NoPlace: a.NoPlace, Interview: a.InterviewAt,
+	return stand{State: a.State, Reason: reason, RetryAt: a.RetryAt, Paused: held, NoPlace: a.NoPlace, Approved: a.ApprovedAt != nil, Interview: a.InterviewAt,
 		Review: a.ApprovalAskedAt != nil && a.ApprovedAt == nil && (a.State == application.NeedsInput || a.State == application.Parked)}
 }
 
-// working reports that a browser is at work for one of the applications.
+// goesOut reports an application the user has said yes to, or that is being sent.
+func (sc scene) goesOut(a application.PipelineApplication) bool {
+	_, key := sc.stand(a).status()
+	return key == "sending" || key == "submitting"
+}
+
+// working reports that a browser is at work for one of the applications, or about to.
 func (sc scene) working() bool {
 	return slices.ContainsFunc(sc.apps, func(a application.PipelineApplication) bool {
-		return a.State == application.Running || a.State == application.Submitting
+		return a.State == application.Running || sc.goesOut(a)
 	})
 }
 
@@ -308,6 +319,8 @@ func headline(ctx context.Context, sc scene) (string, *views.Link) {
 		return T(ctx, "agent.head.first"), news
 	case news != nil:
 		return T(ctx, "agent.head.news"), news
+	case slices.ContainsFunc(sc.apps, sc.goesOut):
+		return T(ctx, "agent.head.sending"), news
 	case sc.working():
 		return T(ctx, "agent.head.working"), news
 	case len(sc.queue) > 0:
@@ -424,7 +437,17 @@ func (s *Server) card(r *http.Request, u *identity.User, sc scene) (*views.Agent
 		s.Logger.WarnContext(ctx, "mails that wait for a word", "err", err)
 	}
 	waits += len(mails)
-	pick := func(c views.AgentCard) (*views.AgentCard, int) { return &c, max(waits-1, 0) }
+	// The card covers some of what waits: all reviews are one card, and an offer of the agent covers nothing.
+	pick := func(c views.AgentCard) (*views.AgentCard, int) {
+		covered := 0
+		switch c.Kind {
+		case "review":
+			covered = c.N
+		case "code", "round", "invite", "mail", "account", "question", "unclear":
+			covered = 1
+		}
+		return &c, max(waits-covered, 0)
+	}
 	switch {
 	case !sc.setUp():
 		return &views.AgentCard{Kind: "setup"}, 0
@@ -502,21 +525,26 @@ func (s *Server) offerPasskey(ctx context.Context, u *identity.User) bool {
 func (s *Server) nowWorking(ctx context.Context, u *identity.User, sc scene, d *views.AgentData) error {
 	var now []application.PipelineApplication
 	for _, a := range sc.apps {
-		if a.State == application.Submitting || a.State == application.Running {
+		if a.State == application.Running || sc.goesOut(a) {
 			now = append(now, a)
 		}
 	}
 	if len(now) == 0 {
 		return nil
 	}
-	slices.SortStableFunc(now, func(a, b application.PipelineApplication) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	slices.SortStableFunc(now, func(a, b application.PipelineApplication) int {
+		if qa, qb := a.State == application.Queued, b.State == application.Queued; qa != qb {
+			return map[bool]int{true: 1, false: -1}[qa]
+		}
+		return b.UpdatedAt.Compare(a.UpdatedAt)
+	})
 	a := now[0]
 	ev, err := s.Apps.Evidence(ctx, u.ID, a.ID)
 	if err != nil {
 		return err
 	}
 	w := &views.Work{AppRef: views.AppRef{ID: a.ID.String(), Title: a.Title, Company: a.Company}, Place: views.JobRow{Location: a.Location, Workplace: a.Workplace}.Place(ctx)}
-	sending := a.State == application.Submitting
+	sending := sc.goesOut(a)
 	fill := T(ctx, "agent.step.fill")
 	if n := len(ev.Fields); n > 0 {
 		fill = T(ctx, "agent.step.fill_n", "n", n)
@@ -595,7 +623,7 @@ func (s *Server) comesNext(ctx context.Context, u *identity.User, sc scene) ([]v
 // whyLine is the best reason for a job: what the user knows of it, the salary it names, or how new it is.
 func whyLine(ctx context.Context, snap profile.Snapshot, j matching.Detail) string {
 	var out []string
-	if have := matching.SkillsFor(criteriaFromSnapshot(snap), matchingJob(j)).Have; len(have) > 0 {
+	if have := matching.SkillsFor(preview.Criteria(snap), matchingJob(j)).Have; len(have) > 0 {
 		out = append(out, T(ctx, "why.skills", "what", views.SentenceList(ctx, have[:min(3, len(have))]), "n", min(3, len(have))))
 	}
 	if pay := formatSalary(ctx, j.SalaryMin, j.SalaryMax, j.SalaryCurrency); pay != "" {
@@ -638,13 +666,8 @@ func (s *Server) log(ctx context.Context, u *identity.User, sc scene, d *views.A
 			return err
 		}
 		if l.Total > 0 {
-			at := midnight
-			for _, it := range l.Items {
-				if it.FirstSeen.After(at) {
-					at = it.FirstSeen
-				}
-			}
-			rows = append(rows, views.LogRow{At: at, Text: T(ctx, "log.new_jobs", "n", l.Total), Href: "/jobs?new=1"})
+			// Not a line of the log: the number moves as jobs come in and are applied to.
+			d.NewToday = l.Total
 		}
 	}
 	slices.SortStableFunc(rows, func(a, b views.LogRow) int { return b.At.Compare(a.At) })
@@ -667,7 +690,7 @@ func (s *Server) log(ctx context.Context, u *identity.User, sc scene, d *views.A
 	if today < agentLast && today < len(rows) {
 		d.LogTitle = T(ctx, "log.last") // on a quiet day the earlier ones as well
 	}
-	if len(rows) == 0 {
+	if len(rows) == 0 && d.NewToday == 0 {
 		d.LogNote = T(ctx, "log.none")
 	}
 	d.Log = rows[:min(len(rows), max(min(today, agentLog), agentLast))]

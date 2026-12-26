@@ -35,18 +35,19 @@ const secret = "whsec_test"
 
 // shop is the whole module against a database and the stand-in for Stripe. Jobs run when run is called.
 type shop struct {
-	t      *testing.T
-	svc    *billing.Service
-	stripe *fakestripe.Server
-	pool   *pgxpool.Pool
-	at     time.Time
-	calls  [][]byte // webhook calls, as they came
-	lost   bool     // webhook calls get lost
-	events []string
-	jobs   []billing.MailJob
-	todo   []uuid.UUID
-	mails  []sentMail
-	users  map[uuid.UUID]billing.Contact
+	t       *testing.T
+	svc     *billing.Service
+	stripe  *fakestripe.Server
+	pool    *pgxpool.Pool
+	at      time.Time
+	calls   [][]byte // webhook calls, as they came
+	lost    bool     // webhook calls get lost
+	events  []string
+	jobs    []billing.MailJob
+	todo    []uuid.UUID
+	planned []uuid.UUID
+	mails   []sentMail
+	users   map[uuid.UUID]billing.Contact
 }
 
 type sentMail struct {
@@ -79,10 +80,23 @@ func (s *shop) QueueDeclaration(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
+func (s *shop) QueuePlan(_ context.Context, id uuid.UUID) error {
+	s.planned = append(s.planned, id)
+	return nil
+}
+
+func (s *shop) QueueContact(ctx context.Context, id uuid.UUID) error {
+	return s.svc.UpdateContact(ctx, id)
+}
+
+func (s *shop) Accepted(context.Context, uuid.UUID) ([]billing.Acceptance, error) {
+	return []billing.Acceptance{{Version: "2026-12-24", At: s.at}}, nil
+}
+
 func (s *shop) Contact(_ context.Context, id uuid.UUID) (billing.Contact, error) {
 	c, ok := s.users[id]
 	if !ok {
-		return c, errors.New("no such user")
+		return c, billing.ErrNotFound
 	}
 	return c, nil
 }
@@ -116,7 +130,7 @@ func open(t *testing.T) *shop {
 		Legal: func(context.Context) legal.Facts {
 			return legal.Facts{Billing: true, Operator: legal.Operator{Name: "Muster GmbH", Email: "kontakt@example.org", Address: []string{"Musterweg 1"}}}
 		},
-		Allowance: func(context.Context) (int, error) { return 5, nil },
+		Allowance: func(context.Context) (int, int, error) { return 5, 10, nil },
 		Usage: func(ctx context.Context, id uuid.UUID) (int, int, error) {
 			u, err := apps.Usage(ctx, id)
 			return u.Sent, u.PerMonth, err
@@ -177,9 +191,9 @@ func (s *shop) later(d time.Duration) {
 	s.run()
 }
 
-func (s *shop) order(u uuid.UUID, plan string) {
+func (s *shop) order(u uuid.UUID, plan string, code ...string) {
 	s.t.Helper()
-	page, err := s.svc.Checkout(s.t.Context(), u, plan)
+	page, err := s.svc.Checkout(s.t.Context(), u, billing.Request{Plan: plan, Country: "DE", Coupon: strings.Join(code, "")})
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -231,11 +245,11 @@ func TestOrderAndRenewal(t *testing.T) {
 	s := open(t)
 	u := s.user("max", i18n.DE)
 	s.want(u, billing.Free, billing.StatusFree, 5)
-	if _, err := s.svc.Checkout(t.Context(), u, billing.Free); !errors.Is(err, billing.ErrNoPlan) {
+	if _, err := s.svc.Checkout(t.Context(), u, billing.Request{Plan: billing.Free, Country: "DE"}); !errors.Is(err, billing.ErrNoPlan) {
 		t.Fatalf("ordering the free plan: %v", err)
 	}
 	// A page left open is closed by the next order.
-	first, err := s.svc.Checkout(t.Context(), u, billing.Pro)
+	first, err := s.svc.Checkout(t.Context(), u, billing.Request{Plan: billing.Pro, Country: "DE"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +275,7 @@ func TestOrderAndRenewal(t *testing.T) {
 	if err := s.svc.Receive(t.Context(), s.calls[0], "t=1,v1=00"); !errors.Is(err, billing.ErrSignature) {
 		t.Fatalf("forged call: %v", err)
 	}
-	if _, err := s.svc.Checkout(t.Context(), u, billing.Pro); !errors.Is(err, billing.ErrSamePlan) {
+	if _, err := s.svc.Checkout(t.Context(), u, billing.Request{Plan: billing.Pro, Country: "DE"}); !errors.Is(err, billing.ErrSamePlan) {
 		t.Fatalf("a second contract: %v", err)
 	}
 	s.later(32 * day)
@@ -311,17 +325,17 @@ func TestChange(t *testing.T) {
 	if err != nil || cents <= 0 || cents >= 2000 {
 		t.Fatalf("quote %d, %v", cents, err)
 	}
-	if err := s.svc.Change(t.Context(), u, billing.Pro, at.Add(-2*time.Hour)); !errors.Is(err, billing.ErrStale) {
+	if err := s.svc.Change(t.Context(), u, billing.Request{Plan: billing.Pro, Country: "DE"}, at.Add(-2*time.Hour)); !errors.Is(err, billing.ErrStale) {
 		t.Fatalf("an old price: %v", err)
 	}
 	s.stripe.Decline(true)
-	if err := s.svc.Change(t.Context(), u, billing.Pro, at); !errors.Is(err, billing.ErrDeclined) {
+	if err := s.svc.Change(t.Context(), u, billing.Request{Plan: billing.Pro, Country: "DE"}, at); !errors.Is(err, billing.ErrDeclined) {
 		t.Fatalf("declined: %v", err)
 	}
 	s.run()
 	s.want(u, billing.Plus, billing.StatusActive, 60)
 	s.stripe.Decline(false)
-	if err := s.svc.Change(t.Context(), u, billing.Pro, at); err != nil {
+	if err := s.svc.Change(t.Context(), u, billing.Request{Plan: billing.Pro, Country: "DE"}, at); err != nil {
 		t.Fatal(err)
 	}
 	s.run()
@@ -335,7 +349,7 @@ func TestChange(t *testing.T) {
 	if err != nil || cents != 0 {
 		t.Fatalf("quote %d, %v", cents, err)
 	}
-	if err := s.svc.Change(t.Context(), u, billing.Plus, at); err != nil {
+	if err := s.svc.Change(t.Context(), u, billing.Request{Plan: billing.Plus, Country: "DE"}, at); err != nil {
 		t.Fatal(err)
 	}
 	s.run()
@@ -443,7 +457,7 @@ func TestWithdraw(t *testing.T) {
 	if d, err = s.svc.Withdraw(t.Context(), u); err != nil || d.Refund != 3900 { // on the day of the order
 		t.Fatalf("withdrawn %+v, %v", d, err)
 	}
-	if _, err := s.svc.Checkout(t.Context(), u, billing.Plus); !errors.Is(err, billing.ErrWithdrawals) {
+	if _, err := s.svc.Checkout(t.Context(), u, billing.Request{Plan: billing.Plus, Country: "DE"}); !errors.Is(err, billing.ErrWithdrawals) {
 		t.Fatalf("a third order: %v", err)
 	}
 	late := s.user("erika", i18n.EN)
@@ -464,7 +478,7 @@ func TestWithdrawAfterChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.svc.Change(t.Context(), u, billing.Pro, at); err != nil {
+	if err := s.svc.Change(t.Context(), u, billing.Request{Plan: billing.Pro, Country: "DE"}, at); err != nil {
 		t.Fatal(err)
 	}
 	s.run()
@@ -521,7 +535,7 @@ func TestLostCallsAndAdminPlans(t *testing.T) {
 	s := open(t)
 	u := s.user("max", i18n.EN)
 	s.lost = true
-	page, err := s.svc.Checkout(t.Context(), u, billing.Plus)
+	page, err := s.svc.Checkout(t.Context(), u, billing.Request{Plan: billing.Plus, Country: "DE"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -548,11 +562,11 @@ func TestLostCallsAndAdminPlans(t *testing.T) {
 	if p := s.plan(u); p.PerMonth != 500 {
 		t.Fatalf("the admin's limit is gone: %+v", p)
 	}
-	if err := s.svc.Close(t.Context(), u); err != nil { // the account is deleted
+	if _, err := s.svc.Close(t.Context(), u); err != nil { // the account is deleted
 		t.Fatal(err)
 	}
 	s.run()
-	s.want(u, billing.Free, billing.StatusFree, 500)
+	s.want(u, billing.Free, billing.StatusGift, 500)
 }
 
 func TestWithoutProvider(t *testing.T) {
@@ -560,10 +574,14 @@ func TestWithoutProvider(t *testing.T) {
 	if p, err := svc.Plan(t.Context(), uuid.New()); err != nil || p.Key != "" || p.Used != 7 || p.PerMonth != 0 {
 		t.Fatalf("plan %+v, %v", p, err)
 	}
-	if _, err := svc.Checkout(t.Context(), uuid.New(), billing.Plus); !errors.Is(err, billing.ErrOff) {
+	if _, err := svc.Checkout(t.Context(), uuid.New(), billing.Request{Plan: billing.Plus, Country: "DE"}); !errors.Is(err, billing.ErrOff) {
 		t.Fatalf("order: %v", err)
 	}
-	if err := errors.Join(svc.Sweep(t.Context()), svc.Close(t.Context(), uuid.New())); err != nil {
-		t.Fatal(err)
+	s := open(t) // it sold plans once: what it kept still goes at its end, and an account can still be deleted
+	u := s.user("max", i18n.EN)
+	s.svc.Gateway = nil
+	kept, err := s.svc.Close(t.Context(), u)
+	if err = errors.Join(s.svc.Sweep(t.Context()), err); err != nil || kept {
+		t.Fatal(kept, err)
 	}
 }

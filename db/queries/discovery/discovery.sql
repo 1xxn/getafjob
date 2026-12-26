@@ -265,6 +265,22 @@ SET watched_at    = sqlc.arg(at),
     memo          = coalesce(sqlc.narg(memo)::jsonb, memo)
 WHERE id = sqlc.arg(id);
 
+-- name: CountBoardReads :exec
+-- The reads of a pass in the figures per day. Sources without IT jobs count only when somebody added them by hand.
+INSERT INTO board_days (board_id, day, reads, failed, jobs, error)
+SELECT b.id, sqlc.arg(day)::date, 1, (r.error <> '')::int, b.it_jobs, left(r.error, 200)
+FROM (SELECT unnest(sqlc.arg(ids)::bigint[]) AS id, unnest(sqlc.arg(errors)::text[]) AS error) r
+JOIN boards b ON b.id = r.id
+WHERE b.it_state = 'it' OR b.origin = 'admin'
+ON CONFLICT (board_id, day) DO UPDATE
+SET reads  = board_days.reads + 1,
+    failed = board_days.failed + EXCLUDED.failed,
+    jobs   = EXCLUDED.jobs,
+    error  = CASE WHEN EXCLUDED.error <> '' THEN EXCLUDED.error ELSE board_days.error END;
+
+-- name: ForgetBoardDays :exec
+DELETE FROM board_days WHERE day < sqlc.arg(before)::date;
+
 -- name: InsertCoverageReport :exec
 INSERT INTO coverage_reports (url, host, channel, outcome, job_id, reported_at)
 VALUES ($1, $2, $3, $4, sqlc.narg(job_id), $5);

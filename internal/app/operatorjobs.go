@@ -76,7 +76,7 @@ func (w *figuresWorker) Work(ctx context.Context, _ *river.Job[FiguresArgs]) err
 
 // personMailer sends mails to people; nil when no mail server is configured.
 type personMailer interface {
-	Send(ctx context.Context, m mail.Message) error
+	Notice(ctx context.Context, to string, n mail.Notice) error
 }
 
 type alertWorker struct {
@@ -110,9 +110,9 @@ func (w *alertWorker) tell(ctx context.Context, list []operator.Alert) error {
 			titles, texts = append(titles, title), append(texts, title+"\n"+i18n.T(l, "admin.alert."+a.Code+".text", p))
 		}
 		if w.mail != nil {
-			err := w.mail.Send(ctx, mail.Notice{Kind: "operator_alert", Locale: l, Subject: i18n.T(l, "mail.operator.subject", map[string]any{"what": titles[0]}),
+			err := w.mail.Notice(ctx, o.Email, mail.Notice{Kind: "operator_alert", Locale: l, Subject: i18n.T(l, "mail.operator.subject", map[string]any{"what": titles[0]}),
 				Text:   i18n.T(l, "mail.operator.body", map[string]any{"list": strings.Join(texts, "\n\n"), "link": link}),
-				Button: i18n.T(l, "mail.operator.button", nil), Reason: i18n.T(l, "mail.operator.reason", nil)}.Message(o.Email))
+				Button: i18n.T(l, "mail.operator.button", nil), Reason: i18n.T(l, "mail.operator.reason", nil)})
 			errs, reached = append(errs, err), reached || err == nil
 		}
 		if err := w.push(ctx, o, titles[0], strings.Join(titles[1:], "\n"), link); err != nil {
@@ -149,7 +149,7 @@ func (w *announceWorker) Work(ctx context.Context, _ *river.Job[AnnounceArgs]) e
 		return nil
 	}
 	_, err := w.ops.SendAnnouncements(ctx, announceBatch, func(ctx context.Context, m operator.AnnouncementMail) error {
-		err := w.mail.Send(ctx, w.notice(m).Message(m.Email))
+		err := w.mail.Notice(ctx, m.Email, w.notice(m))
 		if err != nil {
 			w.logger.WarnContext(ctx, "announcement not sent", "announcement", m.ID, "err", err)
 		}

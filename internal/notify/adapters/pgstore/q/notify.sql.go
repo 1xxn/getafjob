@@ -501,6 +501,48 @@ func (q *Queries) NewJobsThrough(ctx context.Context, userID uuid.UUID) (int64, 
 	return column_1, err
 }
 
+const newUsers = `-- name: NewUsers :many
+SELECT u.id, u.created_at, a.mandate_at, coalesce(p.email_news, true)::boolean AS news
+FROM users u
+LEFT JOIN autonomy_settings a ON a.user_id = u.id
+LEFT JOIN notify_preferences p ON p.user_id = u.id
+WHERE u.disabled_at IS NULL AND u.role = 'user' AND u.created_at >= $1
+ORDER BY u.created_at
+`
+
+type NewUsersRow struct {
+	ID        uuid.UUID
+	CreatedAt time.Time
+	MandateAt *time.Time
+	News      bool
+}
+
+// Who works for the operator is no customer.
+func (q *Queries) NewUsers(ctx context.Context, createdAt time.Time) ([]NewUsersRow, error) {
+	rows, err := q.db.Query(ctx, newUsers, createdAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NewUsersRow{}
+	for rows.Next() {
+		var i NewUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.MandateAt,
+			&i.News,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const saveNewJobsThrough = `-- name: SaveNewJobsThrough :exec
 INSERT INTO notify_new_jobs (user_id, through) VALUES ($1, $2)
 ON CONFLICT (user_id) DO UPDATE SET through = greatest(notify_new_jobs.through, EXCLUDED.through)

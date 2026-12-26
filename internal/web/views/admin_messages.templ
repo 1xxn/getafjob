@@ -1,0 +1,381 @@
+package views
+
+import (
+	"time"
+
+	"github.com/1xxn/getafjob/internal/support"
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+	"github.com/google/uuid"
+)
+
+// Inbox is what customers wrote, longest waiting first.
+templ Inbox(d InboxData) {
+	@Layout(Page{Title: T(ctx, "admin.nav.messages"), UserName: d.Name}) {
+		<div class="con-head">
+			@ui.PageHead(ui.HeadProps{Title: d.headline(ctx), Lead: d.lead(ctx)})
+			if !d.Off {
+				<form method="post" action="/admin/messages/here" class="con-here">
+					<button type="submit" name="on" value={ hereNext(d.Here) } class="run-pill" data-mode={ hereMode(d.Here) } title={ T(ctx, "admin.here."+hereMode(d.Here)+"_text") }>
+						<span class="ui-dot" aria-hidden="true"></span>
+						<span>{ T(ctx, "admin.here."+hereMode(d.Here)) }</span>
+					</button>
+				</form>
+			}
+		</div>
+		if !d.Off {
+			<div data-inbox { HX(ctx, "hx-get", d.List.With("", ""), "hx-trigger", "getafjob:support from:body delay:500ms", "hx-select", "[data-inbox]", "hx-swap", "outerHTML transition:false")... }>
+				@ui.Choices(T(ctx, "admin.inbox.views"), d.choices(ctx))
+				@listTools(d.List, T(ctx, "admin.inbox.search"), T(ctx, "admin.inbox.search_hint")) {
+					@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "topic", Label: T(ctx, "help.topic"), HideLabel: true}, Options: d.topicOptions(ctx)})
+				}
+				if len(d.Rows) == 0 {
+					if d.List.Narrowed() {
+						@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "admin.list.nothing"), Text: T(ctx, "admin.list.nothing_text")})
+					} else {
+						@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "admin.inbox.empty"), Text: T(ctx, "admin.inbox.empty_text")})
+					}
+				} else {
+					<section class="card con-list">
+						<ul class="con-rows">
+							for _, x := range d.Rows {
+								<li>
+									<a href={ templ.URL("/admin/messages/" + x.ID.String()) } class={ templ.KV("con-unread", x.Unread > 0) }>
+										<b>
+											{ chatWho(ctx, x) }
+											<small>#{ i64(x.Number) }</small>
+											if x.Unread > 0 {
+												<span class="ui-sr">{ T(ctx, "admin.inbox.unread") }</span>
+											}
+										</b>
+										<time datetime={ iso(x.LastAt) }>{ Short(ctx, x.LastAt) }</time>
+										<span>
+											{ about(ctx, x) }
+											if waits(x) {
+												· <i class="con-warn">{ T(ctx, "admin.chat.waits", "time", Span(ctx, time.Since(x.WaitingSince))) }</i>
+											} else {
+												· { T(ctx, "admin.chat.state."+string(x.State)) }
+											}
+										</span>
+									</a>
+								</li>
+							}
+						</ul>
+						@listPager(d.List)
+					</section>
+				}
+			</div>
+		}
+	}
+}
+
+// ThreadPage is one conversation with the state of the customer beside it.
+templ ThreadPage(d ThreadData) {
+	{{ c := d.T.Conversation }}
+	@consolePage(d.Name, ui.HeadProps{Title: chatWho(ctx, c), Lead: d.lead(ctx), Back: "/admin/messages", BackLabel: T(ctx, "admin.nav.messages")}, chatWho(ctx, c)) {
+		<div class="cols con-thread">
+			<div>
+				<div class="card">
+					@Thread(d)
+				</div>
+				@threadNotes(d)
+			</div>
+			<div>
+				if len(d.Snippets) > 0 {
+					<section class="card" aria-labelledby="snippets" data-snippets hidden>
+						<h2 id="snippets">{ T(ctx, "admin.nav.snippets") }</h2>
+						<ul class="con-snippets">
+							for _, x := range d.Snippets {
+								<li><button type="button" class="ui-btn-link" data-insert="chat-text" data-text={ x.Text(c.Locale) }>{ x.Title }</button></li>
+							}
+						</ul>
+						<p class="card-foot"><a href="/admin/messages/answers">{ T(ctx, "admin.snippets.change") }</a></p>
+					</section>
+				}
+				@threadCustomer(d)
+				<section class="card" aria-labelledby="care">
+					<h2 id="care">{ T(ctx, "admin.chat.care") }</h2>
+					<form method="post" action={ templ.URL(d.self() + "/assign") } class="inline-form" data-filters>
+						@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "to", Label: T(ctx, "admin.chat.assigned")}, Options: d.assignOptions(ctx)})
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.chat.assign"), Type: "submit"})
+					</form>
+					if c.State != support.Done {
+						<form method="post" action={ templ.URL(d.self() + "/close") }>
+							@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.chat.close"), Type: "submit", Icon: "check"})
+							<p class="ui-hint">{ T(ctx, "admin.chat.close_text") }</p>
+						</form>
+					}
+				</section>
+			</div>
+		</div>
+	}
+}
+
+// Thread is the conversation itself; the script of the help (help.ts) keeps it up to date.
+templ Thread(d ThreadData) {
+	<section class="chat" data-chat={ d.self() } data-chat-side="desk" aria-label={ T(ctx, "help.number", "number", d.T.Number) }>
+		<div class="chat-top" data-chat-part="top">
+			if d.mayLook() {
+				<p class="con-look">
+					@ui.Icon("check")
+					<span>
+						{ T(ctx, "admin.chat.may_look", "when", DateTime(ctx, d.T.LookUntil)) }
+						<a href={ templ.URL("/admin/applications/" + d.T.Application.String() + "/look") }>{ T(ctx, "admin.chat.look") }</a>
+					</span>
+				</p>
+			}
+		</div>
+		<ol class="chat-log" data-chat-log tabindex="0" aria-label={ T(ctx, "help.log") }>
+			for i, m := range d.T.Messages {
+				if newDay(ctx, d.T.Messages, i) {
+					<li class="chat-day" data-id={ "day-" + m.ID.String() }>{ Weekday(ctx, m.At) }, { Date(ctx, m.At) }</li>
+				}
+				@threadMessage(d, m, i == d.readAt())
+			}
+		</ol>
+		<p class="chat-typing" data-chat-typing hidden role="status">
+			<i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i>
+			{ T(ctx, "admin.chat.typing") }
+		</p>
+		<div class="chat-end" data-chat-part="end">
+			if d.T.State == support.Done {
+				<div class="chat-done">
+					<p>
+						if h := d.T.Helpful; h == nil {
+							{ T(ctx, "admin.chat.done") }
+						} else if *h {
+							{ T(ctx, "admin.chat.helped") }
+						} else {
+							{ T(ctx, "admin.chat.not_helped") }
+						}
+					</p>
+				</div>
+			}
+		</div>
+		<form class="chat-form" method="post" action="/admin/messages/send" enctype="multipart/form-data" data-chat-form>
+			if d.Problem != "" {
+				<p class="chat-problem" role="alert">{ d.Problem }</p>
+			}
+			<input type="hidden" name="to" value={ d.T.ID.String() }/>
+			<label class="chat-sr" for="chat-text">{ T(ctx, "admin.chat.answer") }</label>
+			<textarea id="chat-text" name="text" rows="3" maxlength={ itoa(support.MaxText) } placeholder={ T(ctx, "admin.chat.answer") }>{ d.Text }</textarea>
+			<div class="chat-send">
+				@chatFiles("chat-file")
+				<button type="submit" class="ui-btn ui-btn-primary">{ T(ctx, "help.send") }</button>
+			</div>
+		</form>
+	</section>
+}
+
+templ threadMessage(d ThreadData, m support.Message, seen bool) {
+	if m.Kind == support.System {
+		<li class="chat-event" data-id={ m.ID.String() }>{ T(ctx, "admin.chat.event."+m.Code) } <time datetime={ iso(m.At) }>{ m.At.In(Zone(ctx)).Format("15:04") }</time></li>
+	} else {
+		<li class={ "chat-msg", templ.KV("chat-own", m.Kind != support.FromCustomer), templ.KV("con-note", m.Kind == support.Note) } data-id={ m.ID.String() }>
+			<span class="chat-who">
+				switch m.Kind {
+					case support.FromCustomer:
+						{ chatWho(ctx, d.T.Conversation) }
+					case support.Note:
+						{ T(ctx, "admin.chat.note_by", "name", m.Name) }
+					default:
+						{ m.Name }
+				}
+			</span>
+			<div class="chat-bubble">
+				if m.Text != "" {
+					<p>{ m.Text }</p>
+				}
+				for _, f := range m.Files {
+					if f.Picture() {
+						<a class="chat-picture" href={ templ.URL("/admin/messages/files/" + f.ID.String()) } target="_blank" rel="noopener"><img src={ "/admin/messages/files/" + f.ID.String() } alt={ f.Name } loading="lazy"/></a>
+					} else {
+						<a class="chat-file" href={ templ.URL("/admin/messages/files/" + f.ID.String()) } target="_blank" rel="noopener">
+							@ui.Icon("file")
+							<span>{ f.Name }</span>
+						</a>
+					}
+				}
+				if m.Code == support.CodeLeftOut {
+					<p class="chat-note">{ T(ctx, "help.left_out") }</p>
+				}
+				if m.From != "" {
+					<p class="chat-note">{ T(ctx, "admin.chat.other_address", "address", m.From) }</p>
+				}
+			</div>
+			<span class="chat-when">
+				<time datetime={ iso(m.At) }>{ m.At.In(Zone(ctx)).Format("15:04") }</time>
+				if m.Kind == support.FromOperator && m.Mail == support.MailFailed {
+					· <span class="con-warn">{ T(ctx, "admin.chat.mail_failed") }</span>
+				} else if seen {
+					· { T(ctx, "help.seen") }
+				} else if m.Kind == support.FromOperator && m.Mail == support.MailSent {
+					· { T(ctx, "admin.chat.mailed") }
+				}
+			</span>
+		</li>
+	}
+}
+
+templ threadNotes(d ThreadData) {
+	@ui.Unfold(T(ctx, "admin.chat.note"), false) {
+		<form method="post" action={ templ.URL(d.self() + "/note") } class="form">
+			@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "note", Name: "text", Label: T(ctx, "admin.chat.note_label"), Hint: T(ctx, "admin.chat.note_hint"), Required: true}, Rows: 3, MaxLength: support.MaxText})
+			<div class="actions">
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.chat.note_save"), Type: "submit", Variant: "primary"})
+			</div>
+		</form>
+	}
+}
+
+templ threadCustomer(d ThreadData) {
+	<section class="card" aria-labelledby="who">
+		<h2 id="who">{ T(ctx, "admin.chat.customer") }</h2>
+		if d.Customer == nil {
+			<p>{ or(d.T.Visitor.Email, d.T.Email) }</p>
+			<p class="card-note">{ T(ctx, "admin.chat.visitor") }</p>
+		} else {
+			{{ c := d.Customer.Customer }}
+			<p>{ d.Customer.headline(ctx) }</p>
+			if c.Help != "" {
+				<p class="con-warn">{ T(ctx, "admin.help."+c.Help) }</p>
+			}
+			@ui.Facts() {
+				@ui.Fact(T(ctx, "admin.customer.plan")) {
+					{ planLabel(ctx, d.Customer.Plans, c.Plan) }
+					<small>{ d.Customer.used(ctx) }</small>
+				}
+				@ui.Fact(T(ctx, "admin.customers.since_label")) {
+					{ Date(ctx, c.Since) }
+				}
+				if d.T.Application != uuid.Nil {
+					@ui.Fact(T(ctx, "admin.chat.about")) {
+						<a href={ templ.URL("/admin/applications/" + d.T.Application.String()) }>{ d.appName(ctx) }</a>
+					}
+				}
+			}
+			<p class="card-foot"><a href={ templ.URL("/admin/customers/" + d.Customer.ID) }>{ T(ctx, "admin.chat.all_about") }</a></p>
+		}
+	</section>
+}
+
+// SnippetsPage are the saved answers in both languages.
+templ SnippetsPage(d SnippetsData) {
+	@consolePage(d.Name, ui.HeadProps{Title: T(ctx, "admin.snippets.title"), Lead: T(ctx, "admin.snippets.text")}, T(ctx, "admin.nav.snippets")) {
+		<div class="con-acts">
+			@ui.Unfold(T(ctx, "admin.snippets.new"), d.Problem != "" && d.Typed.ID == uuid.Nil || len(d.List) == 0) {
+				if d.Typed.ID == uuid.Nil {
+					@snippetForm(d.Typed, d.Problem)
+				} else {
+					@snippetForm(support.Snippet{}, "")
+				}
+			}
+		</div>
+		if len(d.List) > 0 {
+			<section class="card con-gap con-stack">
+				for _, x := range d.List {
+					<details class="doc" open?={ d.Typed.ID == x.ID }>
+						<summary>
+							<span><b>{ x.Title }</b><small>{ Clip(x.Text(Locale(ctx)), 110) }</small></span>
+						</summary>
+						if d.Typed.ID == x.ID {
+							@snippetForm(d.Typed, d.Problem)
+						} else {
+							@snippetForm(x, "")
+						}
+						<form method="post" action={ templ.URL("/admin/messages/answers/" + x.ID.String() + "/delete") } class="con-gap" data-confirm={ T(ctx, "admin.snippets.delete_confirm") }>
+							@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.snippets.delete"), Type: "submit", Variant: "danger-quiet", Size: "sm"})
+						</form>
+					</details>
+				}
+			</section>
+		}
+	}
+}
+
+templ snippetForm(x support.Snippet, problem string) {
+	{{ id := "new" }}
+	if x.ID != uuid.Nil {
+		{{ id = x.ID.String() }}
+	}
+	<form method="post" action="/admin/messages/answers" class="form">
+		if x.ID != uuid.Nil {
+			<input type="hidden" name="id" value={ x.ID.String() }/>
+		}
+		@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "title-" + id, Name: "title", Label: T(ctx, "admin.snippets.name"), Error: problem, Required: true}, Value: x.Title, MaxLength: 120})
+		<div class="grid2">
+			@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "de-" + id, Name: "de", Label: T(ctx, "admin.snippets.de")}, Value: x.DE, Rows: 5, MaxLength: support.MaxText})
+			@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "en-" + id, Name: "en", Label: T(ctx, "admin.snippets.en")}, Value: x.EN, Rows: 5, MaxLength: support.MaxText})
+		</div>
+		<div class="actions">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.save"), Type: "submit", Variant: "primary"})
+		</div>
+	</form>
+}
+
+// AnnouncementsPage tells everybody something and shows what was told.
+templ AnnouncementsPage(d AnnouncementsData) {
+	@consolePage(d.Name, ui.HeadProps{Title: d.headline(ctx), Lead: T(ctx, "admin.announce.text")}, T(ctx, "admin.nav.announcements")) {
+		<div class="con-acts">
+			@ui.Unfold(T(ctx, "admin.announce.new"), len(d.Form.Errors) > 0 || len(d.List) == 0) {
+				@announceForm(d)
+			}
+		</div>
+		if len(d.List) > 0 {
+			<section class="card con-gap" aria-labelledby="told">
+				<h2 id="told">{ T(ctx, "admin.announce.told") }</h2>
+				<ul class="con-told">
+					for _, a := range d.List {
+						<li>
+							<div>
+								<h3>{ a.Title[string(Locale(ctx))] }</h3>
+								<p>{ a.Text[string(Locale(ctx))] }</p>
+								<small>{ d.reach(ctx, a) }</small>
+								<small>{ T(ctx, "admin.announce.by", "name", or(a.By, T(ctx, "admin.log.command")), "when", DateTime(ctx, a.From)) }</small>
+							</div>
+							@ui.StatusPill(d.state(ctx, a))
+							if d.runs(a) {
+								<form method="post" action={ templ.URL("/admin/messages/announcements/" + a.ID.String() + "/stop") } data-confirm={ T(ctx, "admin.announce.stop_confirm") }>
+									@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.announce.stop"), Type: "submit", Size: "sm"})
+								</form>
+							}
+						</li>
+					}
+				</ul>
+			</section>
+		}
+	}
+}
+
+templ announceForm(d AnnouncementsData) {
+	{{ f := d.Form }}
+	<form method="post" action="/admin/messages/announcements" class="form" data-confirm={ T(ctx, "admin.announce.confirm") }>
+		<div class="grid2">
+			for _, l := range []string{"de", "en"} {
+				<fieldset class="form">
+					<legend class="con-legend">{ T(ctx, "admin.language."+l) }</legend>
+					@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "title-" + l, Name: "title." + l, Label: T(ctx, "admin.announce.title"), Error: f.Errors["title."+l], Required: true}, Value: f.Values["title."+l], MaxLength: 120})
+					@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "text-" + l, Name: "text." + l, Label: T(ctx, "admin.announce.body"), Error: f.Errors["text."+l], Required: true}, Value: f.Values["text."+l], Rows: 4, MaxLength: 4000})
+				</fieldset>
+			}
+		</div>
+		<div class="grid2">
+			@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "audience", Label: T(ctx, "admin.announce.audience"), Error: f.Errors["audience"]}, Options: d.audiences(ctx)})
+			<fieldset class="form">
+				<legend class="ui-label">{ T(ctx, "admin.announce.how") }</legend>
+				@ui.Checkbox(ui.CheckProps{Name: "banner", Label: T(ctx, "admin.announce.banner"), Checked: f.Checks["banner"], Error: f.Errors["channel"]})
+				@ui.Checkbox(ui.CheckProps{Name: "mail", Label: T(ctx, "admin.announce.mail"), Checked: f.Checks["mail"], Error: f.Errors["mail"], Attrs: disabledUnless(d.Mail)})
+			</fieldset>
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "from", Label: T(ctx, "admin.announce.start"), Hint: T(ctx, "admin.announce.start_hint")}, Type: "datetime-local", Value: f.Values["from"]})
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "until", Label: T(ctx, "admin.announce.end"), Hint: T(ctx, "admin.announce.end_hint"), Error: f.Errors["until"]}, Type: "datetime-local", Value: f.Values["until"]})
+		</div>
+		<div class="grid2">
+			@ui.Picks(ui.PicksProps{Name: "kind", Legend: T(ctx, "admin.announce.kind"), Stack: true, Error: f.Errors["kind"], Options: []ui.Option{{Value: "news", Label: T(ctx, "admin.announce.news"), Selected: f.Values["kind"] != "terms"}, {Value: "terms", Label: T(ctx, "admin.announce.terms"), Hint: T(ctx, "admin.announce.terms_hint"), Selected: f.Values["kind"] == "terms"}}})
+			<div class="con-terms">
+				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "effective", Label: T(ctx, "admin.announce.effective"), Error: f.Errors["effective"]}, Type: "date", Value: f.Values["effective"]})
+			</div>
+		</div>
+		<div class="actions">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.announce.go"), Type: "submit", Variant: "primary"})
+		</div>
+	</form>
+}

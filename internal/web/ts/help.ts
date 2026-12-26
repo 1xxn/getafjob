@@ -345,7 +345,8 @@ function heard(ev: Heard): void {
   const el = room();
   const here = !!el && (el.dataset.chat?.includes(ev.app) || !!el.dataset.chatEvents);
   if (ev.event === 'typing') {
-    const note = here && ev.from === 'desk' ? el?.querySelector('[data-chat-typing]') : null;
+    const other = el?.dataset.chatSide === 'desk' ? 'customer' : 'desk'; // in the console the customer is the other side
+    const note = here && ev.from === other ? el?.querySelector('[data-chat-typing]') : null;
     note?.removeAttribute('hidden');
     window.clearTimeout(hush);
     hush = window.setTimeout(() => document.querySelector('[data-chat-typing]')?.setAttribute('hidden', ''), 6000);

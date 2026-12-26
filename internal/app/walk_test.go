@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/1xxn/getafjob/internal/preview"
+
 	"github.com/1xxn/getafjob/internal/answers"
 	"github.com/1xxn/getafjob/internal/application"
 	"github.com/1xxn/getafjob/internal/documents"
@@ -150,7 +152,7 @@ func TestWalk(t *testing.T) {
 			for _, s := range p.Stories {
 				out = append(out, "story "+s.Topic+": "+s.Text)
 			}
-			m := matching.NewMatcher(criteriaOf(who.Snapshot), nil)
+			m := matching.NewMatcher(preview.Criteria(who.Snapshot), nil)
 			for loc, want := range w.jobs {
 				j := matching.Job{Title: who.Preferences.Titles[0], Location: loc, Description: strings.Join(p.Skills, ", ")}
 				if r := m.Evaluate(j, today); r.Decision != want {

@@ -15,7 +15,7 @@ import (
 var ErrNotFound = errors.New("matching: not found")
 
 // PageSize is the number of jobs on one list page.
-const PageSize = 50
+const PageSize = 30
 
 // Bounds of a list request.
 const (

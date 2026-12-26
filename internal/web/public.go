@@ -48,7 +48,11 @@ func (s *Server) publicRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /imprint", s.page(s.legalPage("imprint")))
 	mux.Handle("GET /terms", s.page(s.legalPage("terms")))
 	mux.Handle("GET /withdrawal", s.page(s.legalPage("withdrawal")))
-	mux.Handle("GET /privacy", s.page(s.privacyPage))
+	mux.Handle("GET /privacy", s.page(s.legalPage("privacy")))
+	mux.Handle("GET /accessibility", s.page(s.legalPage("accessibility")))
+	mux.Handle("GET /offline", s.page(func(w http.ResponseWriter, r *http.Request, u *identity.User) {
+		s.render(w, r, http.StatusOK, views.Offline(s.publicData(r, u)))
+	}))
 	mux.Handle("GET /sitemap.xml", cacheFor(24*time.Hour, http.HandlerFunc(s.sitemap)))
 	mux.Handle("GET /robots.txt", cacheFor(24*time.Hour, http.HandlerFunc(s.robots)))
 	mux.Handle("GET /mail/off/{token}", s.page(s.mailOff))
@@ -214,7 +218,7 @@ func (s *Server) signUpSubmit(w http.ResponseWriter, r *http.Request, u *identit
 func (s *Server) legalPage(doc string) func(http.ResponseWriter, *http.Request, *identity.User) {
 	return func(w http.ResponseWriter, r *http.Request, u *identity.User) {
 		f := s.legal(r.Context())
-		if !f.Operator.Known() || doc == "withdrawal" && !f.Billing {
+		if !f.Operator.Known() && doc != "privacy" && doc != "accessibility" || doc == "withdrawal" && !f.Billing {
 			s.notFound(w, r, u)
 			return
 		}
@@ -225,23 +229,14 @@ func (s *Server) legalPage(doc string) func(http.ResponseWriter, *http.Request, 
 			s.render(w, r, http.StatusOK, views.Imprint(d))
 		case "terms":
 			s.render(w, r, http.StatusOK, views.LegalText(d, doc, legal.Terms(l, f)))
+		case "privacy":
+			s.render(w, r, http.StatusOK, views.LegalText(d, doc, legal.Privacy(l, f)))
+		case "accessibility":
+			s.render(w, r, http.StatusOK, views.LegalText(d, doc, legal.Accessibility(l, f)))
 		default:
 			s.render(w, r, http.StatusOK, views.LegalText(d, doc, legal.Withdrawal(l, f)))
 		}
 	}
-}
-
-func (s *Server) privacyPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if s.legal(r.Context()).Operator.Known() {
-		r = inLanguage(w, r, u)
-		s.render(w, r, http.StatusOK, views.LegalText(s.publicData(r, u), "privacy", legal.Privacy(views.Locale(r.Context()), s.legal(r.Context()))))
-		return
-	}
-	d := views.PrivacyData{}
-	if u != nil {
-		d.UserName = u.DisplayName
-	}
-	s.render(w, r, http.StatusOK, views.Privacy(d))
 }
 
 // indexed are the pages search engines may list.
@@ -249,7 +244,7 @@ func (s *Server) indexed(ctx context.Context) []string {
 	if !s.takes(ctx) {
 		return nil
 	}
-	list := []string{"/", "/signup", "/imprint", "/terms", "/privacy", "/help"}
+	list := []string{"/", "/signup", "/imprint", "/terms", "/privacy", "/accessibility", "/help"}
 	for _, a := range articles.List(i18n.EN, s.helpHas()) {
 		list = append(list, "/help/"+a.Slug)
 	}

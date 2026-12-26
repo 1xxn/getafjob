@@ -24,7 +24,7 @@ func (d GateData) key() string {
 templ Gate(d GateData) {
 	@Layout(Page{Title: T(ctx, d.key()+"title"), UserName: d.Name}) {
 		<div class="gate" data-gate>
-			@pubHead(T(ctx, d.key()+"title"), T(ctx, d.key()+"text"))
+			@ui.PageHead(ui.HeadProps{Title: T(ctx, d.key()+"title"), Lead: T(ctx, d.key()+"text")})
 			if d.Setup && !d.Fresh {
 				@ui.Button(ui.ButtonProps{Label: T(ctx, "login.title"), Href: "/login?reauth=1", Variant: "primary"})
 			} else if d.Setup {
@@ -34,9 +34,9 @@ templ Gate(d GateData) {
 				@ui.Button(ui.ButtonProps{Label: T(ctx, "passkey.sign_in"), Variant: "primary",
 					Attrs: templ.Attributes{"data-passkey": "sign-in", "data-next": d.Next, "data-status": "passkey-status", "data-error": T(ctx, "passkey.failed"), "hidden": true}})
 			}
-			<p id="passkey-status" role="status" class="pub-status"></p>
+			<p id="passkey-status" role="status"></p>
 			<noscript><p>{ T(ctx, "gate.script") }</p></noscript>
-			<p class="pub-links"><a href="/">{ T(ctx, "gate.back") }</a></p>
+			<p><a href="/">{ T(ctx, "gate.back") }</a></p>
 		</div>
 	}
 }

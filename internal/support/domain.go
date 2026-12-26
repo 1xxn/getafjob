@@ -105,6 +105,7 @@ const (
 
 // Codes of what happened.
 const (
+	CodeBegun   = "begun"   // support wrote first
 	CodeAllowed = "allowed" // the customer lets support look at the application
 	CodeRevoked = "revoked"
 	CodeLooked  = "looked" // support looked at it

@@ -528,6 +528,10 @@ func (f *fakePlannerStore) ParkReasons(context.Context, uuid.UUID) (map[uuid.UUI
 	return nil, nil
 }
 
+func (f *fakePlannerStore) Outcomes(context.Context, uuid.UUID) ([]application.Outcome, error) {
+	return nil, nil
+}
+
 func (f *fakePlannerStore) SubmitsPerDay(context.Context, uuid.UUID, time.Time) (map[time.Time]int, error) {
 	return nil, nil
 }

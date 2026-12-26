@@ -1,0 +1,249 @@
+package ui
+
+// The building blocks of the console: figures with a course, tables with search, filters and pages, facts, alerts, a
+// timeline and actions that ask again.
+
+// FigureProps are a number, what it is compared with, and its course.
+type FigureProps struct {
+	Label  string
+	Value  string
+	Note   string // the comparison
+	Tone   Tone   // of the comparison; empty: neutral
+	More   string // behind the comparison
+	Course []Point
+	Text   string // the course in a sentence, for screen readers
+}
+
+templ Figure(p FigureProps) {
+	<div class="con-figure">
+		<dt>{ p.Label }</dt>
+		<dd>
+			<b>{ p.Value }</b>
+			if p.Note != "" || p.More != "" {
+				<small>
+					if p.Note != "" {
+						<span class={ templ.KV("ui-tone-"+string(p.Tone), p.Tone != "") }>{ p.Note }</span>
+					}
+					if p.More != "" {
+						<i>{ p.More }</i>
+					}
+				</small>
+			}
+			if len(p.Course) > 1 {
+				@Course(p.Course, p.Text)
+			}
+		</dd>
+	</div>
+}
+
+// Course is a small line of one figure over days; the pointer reads the days.
+templ Course(list []Point, text string) {
+	{{ path, area := line(list) }}
+	<svg class="con-course" viewBox="0 0 120 36" preserveAspectRatio="none" role="img" aria-label={ text }>
+		<path class="con-course-area" d={ area }></path>
+		<path class="con-course-line" d={ path }></path>
+		for i, p := range list {
+			{{ x, w := slot(i, len(list)) }}
+			<rect x={ x } y="0" width={ w } height="36"><title>{ p.Label }: { p.Text }</title></rect>
+		}
+	</svg>
+}
+
+// BarsProps are a chart of days with a good and a bad part, and the names of both.
+type BarsProps struct {
+	Text      string // for screen readers
+	Good, Bad string
+	Days      []Bar
+	Top       string // label of the highest day
+}
+
+templ Bars(p BarsProps) {
+	<figure class="con-bars">
+		<figcaption>
+			<span class="con-key con-key-good">{ p.Good }</span>
+			<span class="con-key con-key-bad">{ p.Bad }</span>
+			if peak(p.Days) > 0 {
+				<span class="con-peak">{ p.Top }</span>
+			}
+		</figcaption>
+		<svg viewBox={ "0 0 " + itoa(len(p.Days)*10) + " 100" } preserveAspectRatio="none" role="img" aria-label={ p.Text }>
+			for i, c := range columns(p.Days) {
+				<g>
+					<title>{ p.Days[i].Label }: { p.Days[i].Text }</title>
+					<rect class="con-bar-hit" x={ itoa(i*10) } y="0" width="10" height="100"></rect>
+					if c.good {
+						<rect class="con-bar-good" x={ c.x } y={ c.goodY } width="6.4" height={ c.goodH }></rect>
+					}
+					if c.bad {
+						<rect class="con-bar-bad" x={ c.x } y={ c.badY } width="6.4" height={ c.badH }></rect>
+					}
+				</g>
+			}
+		</svg>
+		if len(p.Days) > 1 {
+			<p class="con-axis" aria-hidden="true"><span>{ p.Days[0].Label }</span><span>{ p.Days[len(p.Days)-1].Label }</span></p>
+		}
+	</figure>
+}
+
+// ShareProps are one line of a ranking: how much of the largest it is.
+type ShareProps struct {
+	Label, Value string
+	Part, Of     int
+	Href         string
+	Tone         Tone // empty: the color of the product
+}
+
+templ Share(p ShareProps) {
+	<li class="con-share">
+		if p.Href != "" {
+			<a href={ templ.URL(p.Href) }>{ p.Label }</a>
+		} else {
+			<span>{ p.Label }</span>
+		}
+		<b>{ p.Value }</b>
+		<svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+			<rect class="con-share-track" width="100" height="6"></rect>
+			<rect class={ "con-share-part", templ.KV("con-share-warn", p.Tone == Warning) } width={ itoa(percent(p.Part, p.Of)) } height="6"></rect>
+		</svg>
+	</li>
+}
+
+// NeedProps are something that needs the operator: how urgent, what, since when, and what to do about it.
+type NeedProps struct {
+	Tone         Tone
+	Level        string // the tone in a word, for screen readers
+	Title, Text  string
+	Since        string
+	Action, Href string
+}
+
+templ Need(p NeedProps) {
+	<li class={ "con-need", "ui-tone-" + string(p.Tone.or(Neutral)) }>
+		<span class="ui-dot" aria-hidden="true"></span>
+		<div>
+			<h3><span class="ui-sr">{ p.Level }: </span>{ p.Title }</h3>
+			<p>{ p.Text }</p>
+			if p.Since != "" {
+				<small>{ p.Since }</small>
+			}
+		</div>
+		if p.Href != "" {
+			@Button(ButtonProps{Label: p.Action, Href: p.Href, Size: "sm"})
+		}
+	</li>
+}
+
+// Column is a column of a table.
+type Column struct {
+	Label string
+	Num    bool // numbers stand at the end
+	Bare   bool // the label is for screen readers only
+	Corner bool // on a phone it stands in the corner of the card, without its label
+}
+
+// Table is a table whose rows turn into small cards on a phone; every cell names its column (Cell).
+templ Table(caption string, cols []Column) {
+	<table class="con-table" role="table">
+		<caption class="ui-sr">{ caption }</caption>
+		<thead role="rowgroup">
+			<tr role="row">
+				for _, c := range cols {
+					<th scope="col" role="columnheader" class={ templ.KV("num", c.Num) }>
+						if c.Bare {
+							<span class="ui-sr">{ c.Label }</span>
+						} else {
+							{ c.Label }
+						}
+					</th>
+				}
+			</tr>
+		</thead>
+		<tbody role="rowgroup">
+			{ children... }
+		</tbody>
+	</table>
+}
+
+// Cell is a cell; on a phone its label stands before it. The first cell of a row says what the row is about.
+templ Cell(c Column) {
+	<td role="cell" class={ templ.KV("num", c.Num), templ.KV("con-corner", c.Corner) } data-label={ c.Label }>
+		{ children... }
+	</td>
+}
+
+// Choice is one of the choices above a list, with how many there are.
+type Choice struct {
+	Label, Count, Href string
+	Active             bool
+}
+
+templ Choices(label string, list []Choice) {
+	<nav class="con-choices" aria-label={ label }>
+		for _, c := range list {
+			<a
+				href={ templ.URL(c.Href) }
+				if c.Active {
+					aria-current="true"
+				}
+			>
+				{ c.Label }
+				if c.Count != "" {
+					<span>{ c.Count }</span>
+				}
+			</a>
+		}
+	</nav>
+}
+
+// Facts is a list of names and values; each is a Fact.
+templ Facts() {
+	<dl class="con-facts">
+		{ children... }
+	</dl>
+}
+
+templ Fact(name string) {
+	<div>
+		<dt>{ name }</dt>
+		<dd>
+			{ children... }
+		</dd>
+	</div>
+}
+
+// Timeline is what happened, newest first; each is a Happened.
+templ Timeline() {
+	<ol class="con-time">
+		{ children... }
+	</ol>
+}
+
+templ Happened(when, iso string) {
+	<li>
+		<time datetime={ iso }>{ when }</time>
+		<div>
+			{ children... }
+		</div>
+	</li>
+}
+
+// Unfold is an action that needs a few details: a button that opens its form. Of several beside each other only one is
+// open.
+templ Unfold(label string, open bool) {
+	<details class="con-unfold" name="con-act" open?={ open }>
+		<summary>{ label }</summary>
+		<div>
+			{ children... }
+		</div>
+	</details>
+}
+
+// DangerZone holds the actions that cannot be taken back, apart from everything harmless.
+templ DangerZone(title, text string) {
+	<section class="con-danger">
+		<h2>{ title }</h2>
+		<p>{ text }</p>
+		{ children... }
+	</section>
+}

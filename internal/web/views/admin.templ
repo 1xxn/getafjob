@@ -1,283 +1,179 @@
 package views
 
-import (
-	"context"
+import "github.com/1xxn/getafjob/internal/web/views/ui"
 
-	"github.com/1xxn/getafjob/internal/web/views/ui"
-)
-
-// AdminUserRow is one account in the admin list.
-type AdminUserRow struct {
-	ID       string
-	Email    string
-	Name     string
-	Role     string
-	Created  string
-	LastSeen string
-	Sessions int
-	Passkey  bool
-	Disabled bool
-	Self     bool // the admin looking at the page
-}
-
-// AdminInviteRow is an open invitation.
-type AdminInviteRow struct {
-	ID      string
-	Email   string
-	Role    string
-	Expires string
-}
-
-// AdminAuditRow is one admin action, already in words.
-type AdminAuditRow struct {
-	At   string
-	Text string
-}
-
-// AdminUsersData is the user page of the admin console.
-type AdminUsersData struct {
-	Name        string
-	Users       []AdminUserRow
-	Invites     []AdminInviteRow
-	Audit       []AdminAuditRow
-	Form        Form   // invite form: email, role, send, locale
-	Mail        bool   // invitations can be mailed
-	Link        string // a new invitation link, shown once
-	LinkExpires string
-	Notice      string // result of the last action
-	Failed      bool
-}
-
-// AdminSystemRow is one fact on the system page.
-type AdminSystemRow struct {
-	Key   string // catalog key of the label
-	Value string
-	Tone  ui.Tone
-}
-
-// AdminSystemData is the system page.
-type AdminSystemData struct {
-	Name string
-	Rows []AdminSystemRow
-	// Maintenance is the maintenance switch; nil hides it (no maintenance service).
-	Maintenance *AdminMaintenance
-}
-
-// AdminMaintenance is the state of the maintenance mode on the system page.
-type AdminMaintenance struct {
-	On      bool
-	Message string
-	Since   string
-	Max     int // longest note in characters
-}
-
-var adminSections = []struct{ Key, Href string }{
-	{"admin.users", "/admin/users"}, {"admin.business", "/admin/business"}, {"admin.runners", "/admin/runners"},
-	{"admin.sources", "/admin/sources"}, {"admin.queue", "/admin/queue"},
-	{"admin.system", "/admin/system"},
-}
-
-func adminTabs(ctx context.Context, current string) []ui.Tab {
-	var out []ui.Tab
-	for _, s := range adminSections {
-		out = append(out, ui.Tab{Label: T(ctx, s.Key), Href: s.Href, Active: s.Href == current})
-	}
-	return out
-}
-
-templ adminPage(name, title, current string) {
-	@Layout(Page{Title: T(ctx, title), UserName: name}) {
-		@ui.PageHead(ui.HeadProps{Title: T(ctx, "admin.title")})
-		@ui.Tabs(T(ctx, "admin.title"), adminTabs(ctx, current))
-		<div class="adm" data-admin={ current }>
-			{ children... }
-		</div>
-	}
-}
-
-templ AdminUsersPage(d AdminUsersData) {
-	@adminPage(d.Name, "admin.users", "/admin/users") {
-		<p class="ui-note">{ T(ctx, "admin.users.intro") }</p>
-		if d.Notice != "" {
-			if d.Failed {
-				@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: d.Notice})
-			} else {
-				@ui.Alert(ui.AlertProps{Tone: ui.Success, Text: d.Notice})
-			}
-		}
-		if d.Link != "" {
-			<div class="adm-link" data-invite-link>
-				@ui.Alert(ui.AlertProps{Tone: ui.Info, Title: T(ctx, "admin.invite.created"), Text: T(ctx, "admin.invite.created_text", "expires", d.LinkExpires)})
-				<label class="ui-label" for="invite-link">{ T(ctx, "admin.invite.link") }</label>
-				<div class="adm-link-row">
-					<input id="invite-link" class="ui-input" type="text" readonly value={ d.Link }/>
-					@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.invite.copy"), Icon: "copy",
-						Attrs: templ.Attributes{"data-copy": "invite-link", "data-copied": T(ctx, "admin.invite.copied")}})
-				</div>
-			</div>
-		}
-		<form method="post" action="/admin/invites" class="stack adm-invite" novalidate>
-			<h2>{ T(ctx, "admin.invite.title") }</h2>
-			<div class="adm-invite-fields">
-				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "email", Label: T(ctx, "admin.invite.email"),
-					Error: d.Form.Errors["email"]}, Type: "email", Value: d.Form.Values["email"], MaxLength: 254, Autocomplete: "off"})
-				@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "role", Label: T(ctx, "admin.role")}, Options: []ui.Option{
-					{Value: "user", Label: T(ctx, "admin.role.user"), Selected: d.Form.Values["role"] == "user"},
-					{Value: "support", Label: T(ctx, "admin.role.support"), Selected: d.Form.Values["role"] == "support"},
-					{Value: "owner", Label: T(ctx, "admin.role.owner"), Selected: d.Form.Values["role"] == "owner"}}})
-				if d.Mail {
-					@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "locale", Label: T(ctx, "admin.invite.locale")}, Options: []ui.Option{
-						{Value: "en", Label: T(ctx, "profile.lang.en"), Selected: or(d.Form.Values["locale"], string(Locale(ctx))) == "en"},
-						{Value: "de", Label: T(ctx, "profile.lang.de"), Selected: or(d.Form.Values["locale"], string(Locale(ctx))) == "de"}}})
+// The frame of the operator's pages: a side bar on wide screens that a button opens on a phone, the search over
+// customers and sources, and the way back to the operator's own agent.
+templ consoleShell(s Shell) {
+	{{ c := s.console() }}
+	<div class="shell-progress" aria-hidden="true"></div>
+	<a class="skip" href="#main">{ T(ctx, "nav.skip") }</a>
+	<div class="con">
+		<header class="con-top">
+			@consoleBrand()
+			<a class="ui-btn-icon" href="/admin/search" aria-label={ T(ctx, "admin.search.label") } title={ T(ctx, "admin.search.label") }>
+				@ui.Icon("search")
+			</a>
+			<button type="button" class="ui-btn-icon con-menu" popovertarget="con-side" aria-label={ T(ctx, "admin.nav.open") } title={ T(ctx, "admin.nav.open") }>
+				@ui.Icon("menu")
+				if c.Messages > 0 {
+					<span class="con-mark" aria-hidden="true"></span>
 				}
-			</div>
-			if d.Mail {
-				@ui.Checkbox(ui.CheckProps{Name: "send", Label: T(ctx, "admin.invite.send"), Hint: T(ctx, "admin.invite.hint_mail"),
-					Checked: d.Form.Values == nil || d.Form.Values["send"] == "on", Attrs: templ.Attributes{"data-invite-send": ""}})
-			} else {
-				<p class="ui-note">{ T(ctx, "admin.invite.hint") }</p>
-			}
-			<div class="actions">
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.invite.create"), Type: "submit", Variant: "primary", Icon: "plus",
-					Attrs: templ.Attributes{"data-invite": ""}})
-			</div>
-		</form>
-		if len(d.Invites) > 0 {
-			<section aria-labelledby="adm-invites">
-				<h2 id="adm-invites">{ T(ctx, "admin.invites") }</h2>
-				<ul class="adm-list">
-					for _, i := range d.Invites {
-						<li class="adm-row" data-invite-row={ i.Email }>
-							<span class="adm-who">
-								<span class="adm-name">{ i.Email }</span>
-								<span class="adm-meta">{ T(ctx, "admin.role." + i.Role) } · { T(ctx, "admin.invite.expires", "time", i.Expires) }</span>
-							</span>
-							<form method="post" action={ templ.SafeURL("/admin/invites/" + i.ID + "/revoke") } data-confirm={ T(ctx, "admin.invite.revoke_confirm", "email", i.Email) }>
-								@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.invite.revoke"), Type: "submit", Size: "sm", Variant: "link", Icon: "x"})
-							</form>
+			</button>
+		</header>
+		<div id="con-side" class="con-side" popover>
+			@consoleBrand()
+			@consoleSearch(c.Query, "side")
+			<nav aria-label={ T(ctx, "admin.nav.label") }>
+				<ul>
+					for _, p := range c.places() {
+						<li class={ templ.KV("con-apart", p.Href == "/admin/settings") }>
+							@consoleLink(p, s.Path, c.Messages)
+							if len(p.Sub) > 0 && p.holds(s.Path) {
+								<ul>
+									for _, x := range p.Sub {
+										<li>
+											@consoleLink(x, s.Path, 0)
+										</li>
+									}
+								</ul>
+							}
 						</li>
 					}
 				</ul>
-			</section>
+			</nav>
+			<div class="con-me">
+				<a href="/">
+					@ui.Icon("chevron-left")
+					<span>{ T(ctx, "admin.nav.agent") }</span>
+				</a>
+				<form method="post" action="/logout">
+					<button type="submit" class="ui-btn ui-btn-link">{ T(ctx, "nav.sign_out") }</button>
+				</form>
+			</div>
+		</div>
+		<main id="main" tabindex="-1" class="con-main">
+			if s.Maintenance {
+				@maintenanceBanner()
+			}
+			{ children... }
+		</main>
+	</div>
+	@confirmDialog()
+	@ui.ToastRegion() {
+		if s.Flash != "" {
+			@ui.Toast(flashTone(s.Flash), T(ctx, s.Flash), T(ctx, "shell.close"))
 		}
-		<section aria-labelledby="adm-users">
-			<h2 id="adm-users">{ T(ctx, "admin.users.list", "n", len(d.Users)) }</h2>
-			<ul class="adm-list">
-				for _, u := range d.Users {
-					<li class="adm-row" data-user={ u.Email }>
-						@ui.Avatar(u.Name)
-						<span class="adm-who">
-							<span class="adm-name">
-								{ u.Name }
-								if u.Role != "user" {
-									@ui.Badge(T(ctx, "admin.role." + u.Role), ui.Accent)
-								}
-								if u.Disabled {
-									@ui.Badge(T(ctx, "admin.users.disabled"), ui.Danger)
-								}
-							</span>
-							<span class="adm-meta">{ u.Email }</span>
-							<span class="adm-meta">{ T(ctx, "admin.users.seen", "time", u.LastSeen, "n", u.Sessions) }</span>
-						</span>
-						if u.Self {
-							<span class="adm-meta">{ T(ctx, "admin.users.you") }</span>
-						} else {
-							<div class="adm-actions">
-								<form method="post" action={ templ.SafeURL("/admin/users/" + u.ID + "/role") }>
-									if u.Role != "user" {
-										<input type="hidden" name="role" value="user"/>
-										@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.users.make_user"), Type: "submit", Size: "sm"})
-									} else {
-										<input type="hidden" name="role" value="owner"/>
-										@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.users.make_admin"), Type: "submit", Size: "sm"})
-									}
-								</form>
-								<form method="post" action={ templ.SafeURL("/admin/users/" + u.ID + "/sign-out") }>
-									@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.users.sign_out"), Type: "submit", Size: "sm", Icon: "logout",
-										Disabled: u.Sessions == 0, Attrs: templ.Attributes{"data-sign-out": ""}})
-								</form>
-								if u.Disabled {
-									<form method="post" action={ templ.SafeURL("/admin/users/" + u.ID + "/enable") }>
-										@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.users.enable"), Type: "submit", Size: "sm", Icon: "check",
-											Attrs: templ.Attributes{"data-enable": ""}})
-									</form>
-								} else {
-									<form method="post" action={ templ.SafeURL("/admin/users/" + u.ID + "/disable") } data-confirm={ T(ctx, "admin.users.disable_confirm", "email", u.Email) }>
-										@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.users.disable"), Type: "submit", Size: "sm", Icon: "ban",
-											Attrs: templ.Attributes{"data-disable": ""}})
-									</form>
-								}
-								<form method="post" action={ templ.SafeURL("/admin/users/" + u.ID + "/delete") } data-confirm={ T(ctx, "admin.users.delete_confirm", "email", u.Email) }>
-									@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.users.delete"), Type: "submit", Size: "sm", Variant: "danger", Icon: "trash"})
-								</form>
-							</div>
-						}
-					</li>
-				}
-			</ul>
-		</section>
-		<section aria-labelledby="adm-audit">
-			<h2 id="adm-audit">{ T(ctx, "admin.audit") }</h2>
-			if len(d.Audit) == 0 {
-				<p class="ui-note">{ T(ctx, "admin.audit.none") }</p>
-			} else {
-				<ul class="adm-audit">
-					for _, a := range d.Audit {
-						<li><time>{ a.At }</time> <span>{ a.Text }</span></li>
+	}
+	<div id="route-announcer" class="ui-sr" aria-live="polite" { HX(ctx, "hx-preserve", "true")... }></div>
+}
+
+templ consoleBrand() {
+	<a class="brand" href="/admin">
+		@ui.BrandMark()
+		<span>getafjob</span>
+		<small>{ T(ctx, "admin.title") }</small>
+	</a>
+}
+
+templ consoleLink(p place, path string, messages int) {
+	<a
+		href={ templ.URL(p.Href) }
+		class={ templ.KV("con-in", p.holds(path)) }
+		if p.current(path) {
+			aria-current="page"
+		}
+	>
+		if p.Icon != "" {
+			@ui.Icon(p.Icon)
+		}
+		<span>{ T(ctx, p.Key) }</span>
+		if p.Href == "/admin/messages" && messages > 0 {
+			<b class="con-count">{ itoa(messages) }<span class="ui-sr">{ T(ctx, "admin.nav.waiting") }</span></b>
+		}
+	</a>
+}
+
+templ consoleSearch(q, place string) {
+	<form method="get" action="/admin/search" role="search" class="con-search">
+		@ui.Icon("search")
+		<label class="ui-sr" for={ "con-q-" + place }>{ T(ctx, "admin.search.label") }</label>
+		<input id={ "con-q-" + place } name="q" type="search" value={ q } placeholder={ T(ctx, "admin.search.placeholder") } autocomplete="off" maxlength="200" data-search-key/>
+		<kbd aria-hidden="true">/</kbd>
+	</form>
+}
+
+// consolePage is a page of the console: its answer as a sentence, then its content.
+templ consolePage(name string, h ui.HeadProps, title string) {
+	@Layout(Page{Title: title, UserName: name}) {
+		@ui.PageHead(h)
+		{ children... }
+	}
+}
+
+// listTools are the search of a list and its selects; the choices with their counts stand above it.
+templ listTools(l List, label, hint string) {
+	<form method="get" action={ templ.URL(l.Path) } class="con-tools" data-filters>
+		for _, p := range l.Params {
+			if p[1] != "" && p[0] == "state" {
+				<input type="hidden" name={ p[0] } value={ p[1] }/>
+			}
+		}
+		<div class="con-search">
+			@ui.Icon("search")
+			<label class="ui-sr" for="con-list-q">{ label }</label>
+			<input id="con-list-q" name="q" type="search" value={ l.Get("q") } placeholder={ hint } autocomplete="off" maxlength="200"/>
+		</div>
+		{ children... }
+		@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.list.search"), Type: "submit"})
+	</form>
+}
+
+templ listPager(l List) {
+	@ui.Pager(ui.PagerProps{Label: T(ctx, "admin.list.pages"), Prev: T(ctx, "admin.list.first"), Next: T(ctx, "admin.list.next"), PrevHref: l.firstHref(), NextHref: l.nextHref()})
+}
+
+// SearchData are what the search of the console found.
+type SearchData struct {
+	Name, Query string
+	Customers   []CustomerHit
+	Sources     []SourceHit
+}
+
+// CustomerHit is a customer the search found, SourceHit a source.
+type CustomerHit struct{ ID, Name, Email string }
+
+// SourceHit is a source of jobs the search found.
+type SourceHit struct{ ID, Name, System string }
+
+templ ConsoleSearch(d SearchData) {
+	{{ title := T(ctx, "admin.search.title") }}
+	if d.Query != "" {
+		{{ title = T(ctx, "admin.search.found", "n", len(d.Customers)+len(d.Sources), "q", d.Query) }}
+	}
+	@consolePage(d.Name, ui.HeadProps{Title: title}, T(ctx, "admin.search.title")) {
+		<div class="con-find">
+			@consoleSearch(d.Query, "page")
+		</div>
+		if len(d.Customers) > 0 {
+			<section class="card con-gap">
+				<h2>{ T(ctx, "admin.nav.customers") }</h2>
+				<ul class="con-rows">
+					for _, x := range d.Customers {
+						<li><a href={ templ.URL("/admin/customers/" + x.ID) }><b>{ or(x.Name, x.Email) }</b><span>{ x.Email }</span></a></li>
 					}
 				</ul>
-			}
-		</section>
-	}
-}
-
-templ AdminSystemPage(d AdminSystemData) {
-	@adminPage(d.Name, "admin.system", "/admin/system") {
-		<p class="ui-note">{ T(ctx, "admin.system.intro") }</p>
-		<dl class="adm-facts">
-			for _, r := range d.Rows {
-				<div data-fact={ r.Key }>
-					<dt>{ T(ctx, r.Key) }</dt>
-					<dd>
-						if r.Tone != "" {
-							@ui.Badge(r.Value, r.Tone)
-						} else {
-							{ r.Value }
-						}
-					</dd>
-				</div>
-			}
-		</dl>
-		if m := d.Maintenance; m != nil {
-			<section class="adm-maintenance" aria-labelledby="adm-maintenance" data-maintenance={ onOff(m.On) }>
-				<h2 id="adm-maintenance">{ T(ctx, "admin.maintenance") }</h2>
-				if m.On {
-					<p>{ T(ctx, "admin.maintenance.on", "since", m.Since) }</p>
-				} else {
-					<p class="ui-note">{ T(ctx, "admin.maintenance.intro") }</p>
-				}
-				<form method="post" action="/admin/maintenance" class="adm-maintenance-form">
-					<input type="hidden" name="back" value="/admin/system"/>
-					if m.On {
-						<input type="hidden" name="on" value="0"/>
-						@ui.Button(ui.ButtonProps{Label: T(ctx, "maintenance.end"), Type: "submit", Variant: "primary",
-							Attrs: templ.Attributes{"data-maintenance-end": "1"}})
-					} else {
-						<input type="hidden" name="on" value="1"/>
-						@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "message", Label: T(ctx, "admin.maintenance.message"),
-							Hint: T(ctx, "admin.maintenance.message.hint")}, Value: m.Message, MaxLength: m.Max})
-						@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.maintenance.start"), Type: "submit", Variant: "danger",
-							Attrs: templ.Attributes{"data-maintenance-start": "1"}})
+			</section>
+		}
+		if len(d.Sources) > 0 {
+			<section class="card con-gap">
+				<h2>{ T(ctx, "admin.nav.sources") }</h2>
+				<ul class="con-rows">
+					for _, x := range d.Sources {
+						<li><a href={ templ.URL("/admin/jobs/sources/" + x.ID) }><b>{ x.Name }</b><span>{ x.System }</span></a></li>
 					}
-				</form>
+				</ul>
 			</section>
 		}
 	}
-}
-
-func onOff(on bool) string {
-	if on {
-		return "on"
-	}
-	return "off"
 }

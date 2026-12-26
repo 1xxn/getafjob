@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -30,6 +31,12 @@ type fakeIdentity struct {
 	events   []identity.AuditEntry
 	deleted  uuid.UUID
 	cleaned  bool
+	told     []string // mails after a deletion
+}
+
+func (f *fakeIdentity) SendDeleted(_ context.Context, u identity.User, contracts bool) error {
+	f.told = append(f.told, fmt.Sprint(u.Email, " ", contracts))
+	return errors.New("no mail today")
 }
 
 func (f *fakeIdentity) UserByID(_ context.Context, id uuid.UUID) (identity.User, error) {
@@ -372,7 +379,7 @@ func TestDeleteAccountPurgesBlobsAndKeys(t *testing.T) {
 	docID := uuid.MustParse("0192f3a4-5b6c-7d8e-9f01-000000000002")
 
 	fIds := &fakeIdentity{
-		user: identity.User{ID: userID},
+		user: identity.User{ID: userID, Email: "max@example.org"},
 	}
 	fDocs := &fakeDocs{
 		docs: []profile.Document{
@@ -385,10 +392,13 @@ func TestDeleteAccountPurgesBlobsAndKeys(t *testing.T) {
 	fKeys := &fakeKeys{}
 	fBlobs := &fakeBlobs{}
 
-	svc := privacy.NewService(fIds, nil, nil, fDocs, fApps, nil, fKeys, fBlobs)
+	svc := privacy.NewService(fIds, nil, nil, fDocs, fApps, nil, fKeys, fBlobs).WithContracts(contract{})
 
 	if err := svc.DeleteAccount(ctx, userID); err != nil {
 		t.Fatalf("delete account error: %v", err)
+	}
+	if !slices.Equal(fIds.told, []string{"max@example.org true"}) {
+		t.Errorf("told %q", fIds.told)
 	}
 
 	if fKeys.forgotten != userID {
@@ -405,7 +415,7 @@ func TestDeleteAccountPurgesBlobsAndKeys(t *testing.T) {
 type contract struct{ err error }
 
 func (c contract) Contracts(context.Context, uuid.UUID) (any, error) { return nil, nil }
-func (c contract) Close(context.Context, uuid.UUID) error            { return c.err }
+func (c contract) Close(context.Context, uuid.UUID) (bool, error)    { return c.err == nil, c.err }
 
 // While an account is being deleted nothing goes out for it; when the contract cannot be ended, nothing is deleted and
 // the account goes on as before.
@@ -421,7 +431,7 @@ func TestDeletionStopsApplications(t *testing.T) {
 	} {
 		ids, apps := &fakeIdentity{}, &fakeApps{}
 		err := privacy.NewService(ids, nil, nil, nil, apps, nil, nil, nil).WithContracts(c.contract).DeleteAccount(t.Context(), u)
-		if (err != nil) != (c.contract.err != nil) || !slices.Equal(apps.deleting, c.want) || ids.deleted != c.deleted {
+		if (err != nil) != (c.contract.err != nil) || !slices.Equal(apps.deleting, c.want) || ids.deleted != c.deleted || (ids.told != nil) {
 			t.Errorf("%s: %v, stopped %v, deleted %s", name, err, apps.deleting, ids.deleted)
 		}
 	}

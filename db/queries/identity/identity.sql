@@ -53,6 +53,7 @@ WITH s AS (DELETE FROM sessions WHERE sessions.expires_at < @now OR sessions.las
              OR sessions.replaced_at < sqlc.arg(now) - interval '5 minutes'),
      m AS (DELETE FROM magic_links WHERE magic_links.expires_at < @now),
      r AS (DELETE FROM recoveries WHERE recoveries.expires_at < @now),
+     e AS (DELETE FROM email_changes WHERE coalesce(email_changes.undo_until, email_changes.expires_at) < @now),
      i AS (DELETE FROM invitations WHERE invitations.expires_at < @now AND invitations.accepted_at IS NULL)
 DELETE FROM webauthn_challenges WHERE webauthn_challenges.expires_at < @now;
 
@@ -66,15 +67,22 @@ WHERE user_id = $1 ORDER BY id ASC;
 -- name: ReplaceSession :one
 -- Only one request rotates a session; a concurrent one finds it replaced already.
 UPDATE sessions SET replaced_at = sqlc.arg(at) WHERE token_hash = sqlc.arg(token_hash) AND replaced_at IS NULL
-RETURNING user_id, method, created_at, expires_at, family;
+RETURNING user_id, method, created_at, expires_at, family, device;
 
 -- name: CreateRotatedSession :exec
-INSERT INTO sessions (token_hash, user_id, method, created_at, last_seen_at, expires_at, rotated_at, family)
-VALUES ($1, $2, $3, $4, $5, $6, $5, $7);
+INSERT INTO sessions (token_hash, user_id, method, created_at, last_seen_at, expires_at, rotated_at, family, device)
+VALUES ($1, $2, $3, $4, $5, $6, $5, $7, $8);
+
+-- name: NameSessionDevice :exec
+UPDATE sessions SET device = $2 WHERE token_hash = $1;
+
+-- name: DeleteUserSession :execrows
+-- One session with all its rotated tokens.
+DELETE FROM sessions WHERE user_id = $1 AND family = $2;
 
 -- name: UserSessions :many
 -- Only sessions that still work: current token, before the absolute limit, active since idle_since.
-SELECT token_hash, method, created_at, last_seen_at, expires_at FROM sessions
+SELECT token_hash, method, created_at, last_seen_at, expires_at, family, device FROM sessions
 WHERE user_id = @user_id AND replaced_at IS NULL AND expires_at > @now AND last_seen_at > @idle_since
 ORDER BY last_seen_at DESC LIMIT 100;
 
@@ -133,15 +141,6 @@ DELETE FROM recoveries WHERE user_id = $1;
 
 -- name: SetUserLocale :execrows
 UPDATE users SET locale = $2 WHERE id = $1;
-
--- name: ListUsers :many
-SELECT u.id, u.email, u.display_name, u.role, u.locale, u.created_at, u.disabled_at,
-  COALESCE(u.last_seen_at, u.created_at)::timestamptz AS last_seen,
-  (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND s.replaced_at IS NULL AND s.expires_at > sqlc.arg(now)
-     AND s.last_seen_at > sqlc.arg(idle_since))::bigint AS sessions,
-  EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id) AS has_passkey
-FROM users u
-ORDER BY u.created_at, u.id;
 
 -- name: PendingInvitations :many
 SELECT id, email, role, created_at, expires_at FROM invitations
@@ -219,3 +218,52 @@ WHERE d.hash = sqlc.arg(hash) AND d.deleted_at > sqlc.arg(kept_since)::timestamp
 
 -- name: DeletePasskeys :execrows
 DELETE FROM passkeys WHERE user_id = $1;
+
+-- name: CountAuditEvents :one
+SELECT count(*) FROM audit_events WHERE user_id = $1 AND code = $2 AND created_at > $3;
+
+-- name: AddEmailChange :exec
+-- Only the latest request waits.
+WITH d AS (DELETE FROM email_changes c WHERE c.user_id = sqlc.arg(user_id) AND c.confirmed_at IS NULL)
+INSERT INTO email_changes (user_id, new_email, token_hash, created_at, expires_at)
+VALUES (sqlc.arg(user_id), sqlc.arg(new_email), sqlc.arg(token_hash), sqlc.arg(created_at), sqlc.arg(expires_at));
+
+-- name: WaitingEmailChange :one
+SELECT * FROM email_changes WHERE user_id = $1 AND confirmed_at IS NULL AND expires_at > $2;
+
+-- name: EmailChangeByToken :one
+SELECT * FROM email_changes WHERE token_hash = $1 AND user_id = $2 AND confirmed_at IS NULL AND expires_at > $3 FOR UPDATE;
+
+-- name: EmailChangeByUndo :one
+SELECT * FROM email_changes WHERE undo_hash = $1 AND undo_until > $2 FOR UPDATE;
+
+-- name: ConfirmEmailChange :exec
+UPDATE email_changes SET confirmed_at = $2, old_email = $3, undo_hash = $4, undo_until = $5 WHERE id = $1;
+
+-- name: SetEmail :exec
+UPDATE users SET email = $2 WHERE id = $1;
+
+-- name: DeleteEmailChangesSince :exec
+DELETE FROM email_changes WHERE user_id = $1 AND created_at >= $2;
+
+-- name: DeleteMagicLinks :exec
+DELETE FROM magic_links WHERE user_id = $1;
+
+-- name: DeleteRecovery :exec
+DELETE FROM recoveries WHERE user_id = $1;
+
+-- name: DeletePasskeysSince :execrows
+DELETE FROM passkeys WHERE user_id = $1 AND created_at >= $2;
+
+-- name: DeleteIdentitiesSince :exec
+DELETE FROM user_identities WHERE user_id = $1 AND created_at >= $2;
+
+-- name: KeepTerms :exec
+INSERT INTO terms_texts (hash, version, locale, body, first_at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (hash) DO NOTHING;
+
+-- name: AcceptTerms :execrows
+INSERT INTO terms_accepted (user_id, version, hash, at) VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, version) DO NOTHING;
+
+-- name: AcceptedTerms :many
+SELECT a.version, a.at, coalesce(t.locale, '')::text AS locale, coalesce(t.body, '')::text AS body
+FROM terms_accepted a LEFT JOIN terms_texts t ON t.hash = a.hash WHERE a.user_id = $1 ORDER BY a.at DESC;

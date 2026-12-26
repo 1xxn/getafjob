@@ -54,7 +54,7 @@ func allowance(ops *operator.Service) func(context.Context) (application.Limits,
 // legalFacts are what the legal texts depend on.
 func legalFacts(cfg config.Config) legal.Facts {
 	o := cfg.Operator
-	return legal.Facts{Billing: billingOn(cfg), Model: cfg.AnthropicKey != "", Google: cfg.GoogleClientID != "", Tax: cfg.StripeTaxRate != "",
+	return legal.Facts{Billing: billingOn(cfg), Model: cfg.AnthropicKey != "", Google: cfg.GoogleClientID != "", Tax: cfg.StripeTaxRate != "" || cfg.StripeAutoTax,
 		Inbox: cfg.MailDomain != "", Mailbox: cfg.MailboxEnabled,
 		Operator: legal.Operator{Name: o.Name, Email: o.Email, Phone: o.Phone, Address: lines(o.Address), Details: lines(o.Details),
 			Processors: lines(o.Processors)}}
@@ -92,7 +92,7 @@ func randomKey() ([]byte, error) {
 type noticeMailer struct{ s *mail.Sender }
 
 func (m noticeMailer) Send(ctx context.Context, to string, l mail.Notice) error {
-	return m.s.Send(ctx, l.Message(to))
+	return m.s.Notice(ctx, to, l)
 }
 
 // newBilling wires the plans. Without a key of the payment provider the service exists, but sells nothing.
@@ -109,6 +109,10 @@ func newBilling(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, env 
 	}
 	s := &billing.Service{Allowance: freeNow(ops), Store: billingstore.New(pool, box), Users: billingUsers{ids}, Jobs: billingJobs{ins}, Legal: currentFacts(cfg, ops),
 		Base: cfg.PublicURL, Zone: cfg.TimeZone, Logger: logger,
+		Years: func(ctx context.Context) (int, error) {
+			x, err := ops.Settings(ctx)
+			return x.ContractYears, err
+		},
 		Usage: func(ctx context.Context, userID uuid.UUID) (int, int, error) {
 			u, err := apps.Usage(ctx, userID)
 			return u.Sent, u.PerMonth, err
@@ -122,7 +126,7 @@ func newBilling(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, env 
 	}
 	s.Mailer = noticeMailer{sender}
 	s.Gateway = &stripe.Client{HTTP: serviceClient(cfg, cfg.StripeURL.Scheme), Base: cfg.StripeURL.String(), Key: cfg.StripeKey.Reveal(),
-		Webhook: cfg.StripeWebhookSecret.Reveal(), TaxRate: cfg.StripeTaxRate}
+		Webhook: cfg.StripeWebhookSecret.Reveal(), TaxRate: cfg.StripeTaxRate, AutoTax: cfg.StripeAutoTax}
 	return s, nil
 }
 
@@ -131,6 +135,9 @@ type billingUsers struct{ ids *identity.Service }
 
 func (u billingUsers) Contact(ctx context.Context, userID uuid.UUID) (billing.Contact, error) {
 	x, err := u.ids.UserByID(ctx, userID)
+	if errors.Is(err, identity.ErrNotFound) {
+		return billing.Contact{}, billing.ErrNotFound
+	}
 	return billing.Contact{UserID: x.ID, Email: x.Email, Name: x.DisplayName, Locale: x.Locale}, err
 }
 
@@ -140,6 +147,15 @@ func (u billingUsers) ByEmail(ctx context.Context, email string) (uuid.UUID, boo
 		return uuid.Nil, false, nil
 	}
 	return x.ID, err == nil, err
+}
+
+func (u billingUsers) Accepted(ctx context.Context, userID uuid.UUID) ([]billing.Acceptance, error) {
+	list, err := u.ids.AcceptedTerms(ctx, userID)
+	out := make([]billing.Acceptance, len(list))
+	for i, x := range list {
+		out[i] = billing.Acceptance{Version: x.Version, At: x.At}
+	}
+	return out, err
 }
 
 // contractKeeper lets the export and the deletion of an account reach its contracts.
@@ -153,7 +169,7 @@ func (c contractKeeper) Contracts(ctx context.Context, userID uuid.UUID) (any, e
 	return r, nil
 }
 
-func (c contractKeeper) Close(ctx context.Context, userID uuid.UUID) error {
+func (c contractKeeper) Close(ctx context.Context, userID uuid.UUID) (bool, error) {
 	return c.svc.Close(ctx, userID)
 }
 
@@ -172,6 +188,11 @@ type BillingDeclarationArgs struct {
 	ID uuid.UUID `json:"id"`
 }
 
+// BillingContactArgs tells the payment provider the new address of a customer.
+type BillingContactArgs struct {
+	UserID uuid.UUID `json:"user_id"`
+}
+
 // BillingSweepArgs catches up on what got lost.
 type BillingSweepArgs struct{}
 
@@ -183,6 +204,9 @@ func (BillingMailArgs) Kind() string { return "billing_mail" }
 
 // Kind implements river.JobArgs.
 func (BillingDeclarationArgs) Kind() string { return "billing_declaration" }
+
+// Kind implements river.JobArgs.
+func (BillingContactArgs) Kind() string { return "billing_contact" }
 
 // Kind implements river.JobArgs.
 func (BillingSweepArgs) Kind() string { return "billing_sweep" }
@@ -201,6 +225,9 @@ func (BillingMailArgs) InsertOpts() river.InsertOpts { return openOnce(queue.Mai
 
 // InsertOpts implements river.JobArgsWithInsertOpts.
 func (BillingDeclarationArgs) InsertOpts() river.InsertOpts { return openOnce(queue.Mail) }
+
+// InsertOpts implements river.JobArgsWithInsertOpts.
+func (BillingContactArgs) InsertOpts() river.InsertOpts { return openOnce(queue.Mail) }
 
 // InsertOpts implements river.JobArgsWithInsertOpts.
 func (BillingSweepArgs) InsertOpts() river.InsertOpts { return openOnce(queue.Mail) }
@@ -223,6 +250,14 @@ func (j billingJobs) QueueMail(ctx context.Context, m billing.MailJob) error {
 
 func (j billingJobs) QueueDeclaration(ctx context.Context, id uuid.UUID) error {
 	return j.add(ctx, BillingDeclarationArgs{ID: id})
+}
+
+func (j billingJobs) QueuePlan(ctx context.Context, userID uuid.UUID) error {
+	return j.add(ctx, PlanArgs{UserID: userID})
+}
+
+func (j billingJobs) QueueContact(ctx context.Context, userID uuid.UUID) error {
+	return j.add(ctx, BillingContactArgs{UserID: userID})
 }
 
 type billingEventWorker struct {
@@ -253,6 +288,15 @@ func (w *billingDeclarationWorker) Work(ctx context.Context, j *river.Job[Billin
 	return err
 }
 
+type billingContactWorker struct {
+	river.WorkerDefaults[BillingContactArgs]
+	svc *billing.Service
+}
+
+func (w *billingContactWorker) Work(ctx context.Context, j *river.Job[BillingContactArgs]) error {
+	return w.svc.UpdateContact(ctx, j.Args.UserID)
+}
+
 type billingSweepWorker struct {
 	river.WorkerDefaults[BillingSweepArgs]
 	svc *billing.Service
@@ -270,5 +314,6 @@ func addBillingWorkers(workers *river.Workers, svc *billing.Service) {
 	river.AddWorker(workers, &billingEventWorker{svc: svc})
 	river.AddWorker(workers, &billingMailWorker{svc: svc})
 	river.AddWorker(workers, &billingDeclarationWorker{svc: svc})
+	river.AddWorker(workers, &billingContactWorker{svc: svc})
 	river.AddWorker(workers, &billingSweepWorker{svc: svc})
 }

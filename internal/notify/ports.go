@@ -18,6 +18,7 @@ type NtfyClient interface {
 type Email struct {
 	Kind                   string // what the mail is, for the operator's log
 	To, Subject, Body, Off string
+	Button                 string // label of the link at the end
 	Locale                 i18n.Locale
 }
 
@@ -69,6 +70,8 @@ type Store interface {
 	// SeenAt is when the user last marked the feed read (zero: never); MarkSeen moves it forward only.
 	SeenAt(ctx context.Context, userID uuid.UUID) (time.Time, error)
 	MarkSeen(ctx context.Context, userID uuid.UUID, at time.Time) error
+	// NewUsers are the users with an account since a time.
+	NewUsers(ctx context.Context, since time.Time) ([]NewUser, error)
 	// WeeklyUsers want the weekly report, did not get one since a time and have an agent that is on or was then.
 	WeeklyUsers(ctx context.Context, since time.Time) ([]uuid.UUID, error)
 	WeekStats(ctx context.Context, userID uuid.UUID, since time.Time) (WeekStats, error)

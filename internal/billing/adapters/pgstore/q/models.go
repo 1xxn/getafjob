@@ -10,6 +10,28 @@ import (
 	"github.com/google/uuid"
 )
 
+type BillingArchive struct {
+	ID        uuid.UUID
+	Mark      []byte
+	Finder    []byte
+	Sealed    []byte
+	CreatedAt time.Time
+	EndsAt    time.Time
+}
+
+type BillingCoupon struct {
+	Code       string
+	Percent    *int32
+	Months     int32
+	Plan       string
+	MaxUses    int32
+	Used       int32
+	Note       string
+	ValidUntil *time.Time
+	CreatedAt  time.Time
+	CreatedBy  *uuid.UUID
+}
+
 type BillingDeclaration struct {
 	ID          uuid.UUID
 	UserID      *uuid.UUID
@@ -28,6 +50,7 @@ type BillingEvent struct {
 	SubscriptionID string
 	ReceivedAt     time.Time
 	ProcessedAt    *time.Time
+	Payment        string
 }
 
 type BillingOrder struct {
@@ -44,6 +67,25 @@ type BillingOrder struct {
 	MailedAt       *time.Time
 	WithdrawnAt    *time.Time
 	PlanVersion    int32
+	Country        *string
+	PaidCountry    *string
+	Coupon         string
+	Percent        int32
+	Months         int32
+}
+
+type BillingRefund struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	ProviderID *string
+	Payment    string
+	Cents      int32
+	Reason     string
+	Note       string
+	ByID       *uuid.UUID
+	CreatedAt  time.Time
+	FailedAt   *time.Time
+	MailedAt   *time.Time
 }
 
 type Plan struct {
@@ -55,4 +97,5 @@ type Plan struct {
 	ValidFrom  time.Time
 	ValidUntil *time.Time
 	CreatedBy  *uuid.UUID
+	Days       int32
 }

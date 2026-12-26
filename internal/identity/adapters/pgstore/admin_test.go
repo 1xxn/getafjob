@@ -5,7 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/1xxn/getafjob/internal/identity"
+	"github.com/1xxn/getafjob/internal/platform/db"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
 )
 
@@ -22,12 +25,11 @@ func TestLastSeenOutlivesSessions(t *testing.T) {
 	if _, err := e.svc.SignOutUser(ctx, "max.mustermann@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	users, err := e.svc.Users(ctx)
-	if err != nil || len(users) != 1 {
-		t.Fatalf("users = %v, %v", users, err)
-	}
-	if !users[0].LastSeen.Equal(seen) {
-		t.Fatalf("last seen = %v, want %v", users[0].LastSeen, seen)
+	var last time.Time
+	if err := db.InSystemTx(ctx, e.pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "SELECT last_seen_at FROM users").Scan(&last)
+	}); err != nil || !last.Equal(seen) {
+		t.Fatalf("last seen = %v, want %v (%v)", last, seen, err)
 	}
 }
 

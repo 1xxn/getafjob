@@ -1,0 +1,365 @@
+package views
+
+import (
+	"github.com/1xxn/getafjob/internal/discovery"
+	"github.com/1xxn/getafjob/internal/operator"
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+	"time"
+)
+
+// JobsConsole answers whether jobs are found.
+templ JobsConsole(d JobsConsoleData) {
+	@Layout(Page{Title: T(ctx, "admin.nav.jobs"), UserName: d.Name}) {
+		@ui.PageHead(ui.HeadProps{Title: d.headline(ctx), Lead: searchState(ctx, d.Search)})
+		<div class="con-acts">
+			@ui.Unfold(T(ctx, "admin.sources.add"), false) {
+				@sourceForm()
+			}
+			@searchNow(d.Search.Running || d.Search.Queued)
+		</div>
+		<section class="card con-gap" aria-labelledby="figures">
+			<h2 id="figures">{ T(ctx, "admin.overview.figures") } <small>{ T(ctx, "admin.overview.compared") }</small></h2>
+			<dl class="con-figures">
+				@ui.Figure(summed(ctx, d.Days, operator.FigureJobsNew, "admin.figure.jobs_new"))
+				@ui.Figure(standing(ctx, d.Days, operator.FigureJobsOpen, "admin.figure.jobs_open", func(n int) string { return Number(ctx, n) }))
+				@ui.Figure(untoned(standing(ctx, d.Days, operator.FigureJobsDelay, "admin.figure.jobs_delay", func(n int) string { return Span(ctx, time.Duration(n)*time.Minute) })))
+				@ui.Figure(standing(ctx, d.Days, operator.FigureSourcesOK, "admin.figure.sources_ok", func(n int) string { return itoa(n) + "\u00a0%" }))
+			</dl>
+		</section>
+		<div class="cols">
+			<div>
+				<section class="card" aria-labelledby="look">
+					<h2 id="look">{ T(ctx, "admin.jobs.problems") }</h2>
+					if d.looks() == 0 {
+						<p class="card-note">{ T(ctx, "admin.jobs.no_problems") }</p>
+					} else {
+						<ul class="con-rows">
+							for _, x := range d.Fixed {
+								<li>
+									<div class="con-row">
+										<b>{ x.name() }</b>
+										<span class="con-state ui-tone-warning">
+											if x.Error != "" {
+												{ sourceError(ctx, x.Error) }
+											} else {
+												{ T(ctx, "admin.jobs.no_open") }
+											}
+										</span>
+									</div>
+								</li>
+							}
+							for _, x := range d.Problems {
+								<li>
+									<a href={ templ.URL(x.href()) }>
+										<b>{ x.Name } <small>{ SystemName(ctx, x.System) }</small></b>
+										if x.Read != nil {
+											<time datetime={ iso(*x.Read) }>{ Short(ctx, *x.Read) }</time>
+										}
+										<span class="con-state ui-tone-warning">{ sourceError(ctx, x.Error) }</span>
+									</a>
+								</li>
+							}
+						</ul>
+						if d.Failing > len(d.Problems) {
+							<p class="card-foot"><a href="/admin/jobs/sources?state=failing">{ T(ctx, "admin.jobs.all_problems", "n", d.Failing) }</a></p>
+						}
+					}
+				</section>
+			</div>
+			<div>
+				@lagCard(d.Lag)
+				@coverageCard(d.Coverage)
+			</div>
+		</div>
+	}
+}
+
+templ sourceForm() {
+	<form method="post" action="/admin/jobs/sources" class="form">
+		@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "url", Label: T(ctx, "admin.sources.url"), Hint: T(ctx, "admin.sources.url_hint"), Required: true}, Type: "url", Placeholder: "https://", MaxLength: 2000})
+		<div class="actions">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.sources.add_go"), Type: "submit", Variant: "primary"})
+		</div>
+	</form>
+}
+
+templ searchNow(busy bool) {
+	if !busy {
+		<form method="post" action="/admin/jobs/crawler/start">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.crawler.start"), Type: "submit", Icon: "refresh"})
+		</form>
+	}
+}
+
+templ lagCard(list []LagRow) {
+	if len(list) > 0 {
+		<section class="card" aria-labelledby="lag">
+			<h2 id="lag">{ T(ctx, "admin.lag.title") }</h2>
+			<ul class="con-shares">
+				for _, x := range list {
+					@ui.Share(ui.ShareProps{Label: x.name(ctx), Value: Span(ctx, x.Median), Part: int(x.Median.Minutes()), Of: slowest(list)})
+				}
+			</ul>
+			<p class="card-foot">{ T(ctx, "admin.lag.text") }</p>
+		</section>
+	}
+}
+
+templ coverageCard(c discovery.Coverage) {
+	if c.Reports > c.Unreadable {
+		<section class="card" aria-labelledby="coverage">
+			<h2 id="coverage">{ T(ctx, "admin.coverage.title") }</h2>
+			<p>{ T(ctx, "admin.coverage.text", "share", c.Indexed(), "n", c.Reports-c.Unreadable) }</p>
+			<ul class="con-hosts">
+				for _, x := range c.Channels {
+					if len(x.MissedHosts) > 0 {
+						<li>
+							<small>{ T(ctx, "admin.coverage.channel."+string(x.Channel)) }</small>
+							for _, h := range x.MissedHosts {
+								<code>{ h }</code>
+							}
+						</li>
+					}
+				}
+			</ul>
+		</section>
+	}
+}
+
+// Sources is the list of all sources.
+templ Sources(d SourcesData) {
+	{{ cols := sourceColumns(ctx) }}
+	@Layout(Page{Title: T(ctx, "admin.nav.sources"), UserName: d.Name}) {
+		@ui.PageHead(ui.HeadProps{Title: d.headline(ctx), Lead: T(ctx, "admin.sources.text")})
+		<div class="con-acts">
+			@ui.Unfold(T(ctx, "admin.sources.add"), d.Counts["all"] == 0) {
+				@sourceForm()
+			}
+		</div>
+		@ui.Choices(T(ctx, "admin.sources.views"), d.choices(ctx))
+		@listTools(d.List, T(ctx, "admin.sources.search"), T(ctx, "admin.sources.search_hint")) {
+			@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "system", Label: T(ctx, "admin.sources.system"), HideLabel: true}, Options: d.systemOptions(ctx)})
+		}
+		if len(d.Rows) == 0 {
+			@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "admin.list.nothing"), Text: T(ctx, "admin.list.nothing_text")}) {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.list.all"), Href: "/admin/jobs/sources?state=all"})
+			}
+		} else {
+			<section class="card con-list">
+				@ui.Table(T(ctx, "admin.nav.sources"), cols) {
+					for _, x := range d.Rows {
+						<tr role="row">
+							@ui.Cell(cols[0]) {
+								<a href={ templ.URL(x.href()) }>{ x.Name }</a>
+								if x.On && x.Error != "" && x.State != "gone" {
+									<small>{ sourceError(ctx, x.Error) }</small>
+								}
+							}
+							@ui.Cell(cols[1]) {
+								@ui.StatusPill(x.status(ctx))
+							}
+							@ui.Cell(cols[2]) {
+								{ SystemName(ctx, x.System) }
+							}
+							@ui.Cell(cols[3]) {
+								if x.Read != nil {
+									{ Since(ctx, *x.Read) }
+								} else {
+									{ T(ctx, "admin.never") }
+								}
+							}
+							@ui.Cell(cols[4]) {
+								{ Number(ctx, x.Jobs) }
+							}
+						</tr>
+					}
+				}
+				<p class="con-total">{ T(ctx, "admin.sources.total", "n", Number(ctx, d.Total)) }</p>
+				@listPager(d.List)
+			</section>
+		}
+	}
+}
+
+// SourcePage is one source.
+templ SourcePage(d SourceData) {
+	{{ r := d.Row }}
+	@consolePage(d.Name, ui.HeadProps{Title: d.headline(ctx), Lead: d.lead(ctx), Back: "/admin/jobs/sources", BackLabel: T(ctx, "admin.nav.sources")}, r.Name) {
+		<div class="con-acts">
+			if r.On {
+				<form method="post" action={ templ.URL(r.href() + "/read") }>
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.source.read_now"), Type: "submit", Icon: "refresh"})
+				</form>
+				<form method="post" action={ templ.URL(r.href() + "/off") } data-confirm={ T(ctx, "admin.source.off_confirm") }>
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.source.off"), Type: "submit", Icon: "pause"})
+				</form>
+			} else {
+				<form method="post" action={ templ.URL(r.href() + "/on") }>
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.source.on"), Type: "submit", Variant: "primary", Icon: "play"})
+				</form>
+			}
+		</div>
+		if r.On && r.Error != "" && r.State != "gone" {
+			<div class="con-gap">
+				@ui.Alert(ui.AlertProps{Tone: ui.Warning, Title: sourceError(ctx, r.Error), Text: T(ctx, "admin.source.failures", "n", max(r.Failures, 1))})
+			</div>
+		}
+		<div class="cols">
+			<div>
+				if len(d.Days) > 0 {
+					<section class="card" aria-labelledby="reads">
+						<h2 id="reads">{ T(ctx, "admin.source.reads") }</h2>
+						@ui.Bars(d.reads(ctx))
+					</section>
+				}
+				<section class="card" aria-labelledby="newest">
+					<h2 id="newest">{ T(ctx, "admin.source.newest") }</h2>
+					if len(d.Newest) == 0 {
+						<p class="card-note">{ T(ctx, "admin.source.no_jobs") }</p>
+					} else {
+						<ul class="con-rows">
+							for _, x := range d.Newest {
+								<li>
+									<a href={ templ.URL("/jobs/" + i64(x.ID)) }>
+										<b>{ x.Title }</b>
+										<time datetime={ iso(x.Found) }>{ Short(ctx, x.Found) }</time>
+										<span>{ x.Location }</span>
+									</a>
+								</li>
+							}
+						</ul>
+					}
+				</section>
+			</div>
+			<div>
+				<section class="card" aria-labelledby="about">
+					<h2 id="about">{ T(ctx, "admin.source.about") }</h2>
+					if len(d.Days) > 1 {
+						<dl>
+							@ui.Figure(ui.FigureProps{Label: T(ctx, "admin.source.open"), Value: Number(ctx, r.Jobs), Course: d.jobs(ctx), Text: courseText(ctx, d.jobs(ctx))})
+						</dl>
+						<hr/>
+					}
+					@ui.Facts() {
+						@ui.Fact(T(ctx, "admin.sources.system")) {
+							{ SystemName(ctx, r.System) }
+						}
+						@ui.Fact(T(ctx, "admin.source.slug")) {
+							<code>{ d.Slug }</code>
+						}
+						@ui.Fact(T(ctx, "admin.source.added")) {
+							{ Date(ctx, d.Added) }
+							<small>
+								if d.Own {
+									{ T(ctx, "admin.source.own") }
+								} else {
+									{ T(ctx, "admin.source.found") }
+								}
+							</small>
+						}
+					}
+				</section>
+			</div>
+		</div>
+	}
+}
+
+// Crawler is the technical side of the search.
+templ Crawler(d CrawlerData) {
+	@Layout(Page{Title: T(ctx, "admin.nav.crawler"), UserName: d.Name}) {
+		<div id="search-run" { HX(ctx, "hx-get", "/admin/jobs/crawler", "hx-trigger", every(d.active()), "hx-select", "#search-run", "hx-swap", "outerHTML transition:false")... }>
+			@ui.PageHead(ui.HeadProps{Title: d.headline(ctx), Lead: searchState(ctx, d.Search)})
+			<div class="con-acts">
+				@searchNow(d.Search.Running || d.Search.Queued)
+			</div>
+			if d.active() {
+				<section class="card con-gap" aria-labelledby="now">
+					<h2 id="now">{ T(ctx, "admin.crawler.now") }</h2>
+					for _, r := range d.Runs {
+						<div class="con-run">
+							@ui.ProgressBar(ui.ProgressProps{ID: "run-" + i64(r.Run), Label: T(ctx, "admin.crawler.kind."+or(r.Kind, "crawl")), Value: r.Read, Max: r.Sources, ValueText: T(ctx, "admin.crawler.read", "n", Number(ctx, r.Read), "of", Number(ctx, r.Sources))})
+							<p class="card-note">{ T(ctx, "admin.crawler.counts", "new", Number(ctx, r.New), "listed", Number(ctx, r.Listed), "failed", Number(ctx, r.Failed)) }</p>
+							<p class="con-soft">
+								{ T(ctx, "admin.crawler.since", "time", r.Started.In(Zone(ctx)).Format("15:04")) }
+								if d.Now.Sub(r.At) > 2*time.Minute {
+									<span class="con-warn">{ T(ctx, "admin.crawler.stalled", "when", Since(ctx, r.At)) }</span>
+								}
+							</p>
+						</div>
+					}
+					if len(d.Jobs) > 0 {
+						@ui.Facts() {
+							for _, x := range d.Jobs {
+								@ui.Fact(x.name(ctx)) {
+									if x.Running {
+										{ T(ctx, "admin.crawler.runs", "time", Span(ctx, d.Now.Sub(x.Since))) }
+									} else {
+										{ T(ctx, "admin.crawler.waits", "time", Span(ctx, d.Now.Sub(x.Since))) }
+									}
+								}
+							}
+						}
+					}
+				</section>
+			}
+		</div>
+		<div class="cols cols-even">
+			<div>
+				@lagCard(d.Lag)
+				if len(d.Slowest) > 0 {
+					<section class="card" aria-labelledby="slowest">
+						<h2 id="slowest">{ T(ctx, "admin.crawler.slowest") }</h2>
+						@ui.Facts() {
+							for _, x := range d.Slowest {
+								@ui.Fact(x.name(ctx)) {
+									{ Span(ctx, x.Median) }
+									<small>{ T(ctx, "admin.crawler.of_jobs", "n", x.Jobs) }</small>
+								}
+							}
+						}
+					</section>
+				}
+			</div>
+			<div>
+				if len(d.Lanes) > 0 {
+					<section class="card" aria-labelledby="lanes">
+						<h2 id="lanes">{ T(ctx, "admin.crawler.lanes") }</h2>
+						@ui.Facts() {
+							for _, x := range d.Lanes {
+								@ui.Fact(x.Name) {
+									if x.RestUntil.After(d.Now) {
+										<span class="con-warn">{ T(ctx, "admin.crawler.rests", "time", x.RestUntil.In(Zone(ctx)).Format("15:04")) }</span>
+									} else {
+										{ T(ctx, "admin.crawler.lane", "n", x.Sources) }
+									}
+									if !x.Oldest.IsZero() {
+										<small>{ T(ctx, "admin.crawler.oldest", "when", Since(ctx, x.Oldest)) }</small>
+									}
+								}
+							}
+						}
+						<p class="card-foot">{ T(ctx, "admin.crawler.lanes_text") }</p>
+					</section>
+				}
+				@coverageCard(d.Coverage)
+				if len(d.Census) > 0 {
+					@censusCard(d)
+				}
+			</div>
+		</div>
+	}
+}
+
+templ censusCard(d CrawlerData) {
+	{{ list, companies, all := d.missing() }}
+	<section class="card" aria-labelledby="census">
+		<h2 id="census">{ T(ctx, "admin.census.title") }</h2>
+		<p>{ T(ctx, "admin.census.text", "share", Percent(ctx, companies, all)) }</p>
+		<ul class="con-shares con-gap">
+			for _, x := range list {
+				@ui.Share(ui.ShareProps{Label: SystemName(ctx, x.System), Value: Number(ctx, x.Companies), Part: x.Companies, Of: most(list)})
+			}
+		</ul>
+		<p class="card-foot">{ T(ctx, "admin.census.at", "date", Date(ctx, d.CensusAt)) }</p>
+	</section>
+}

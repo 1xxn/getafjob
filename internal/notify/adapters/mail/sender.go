@@ -24,6 +24,10 @@ func (s *Sender) SendEmail(ctx context.Context, m notify.Email) error {
 	if s.sender == nil {
 		return nil
 	}
-	return s.sender.Send(ctx, platformmail.Notice{Kind: m.Kind, Locale: m.Locale, Subject: m.Subject, Text: m.Body, Unsubscribe: m.Off,
-		Reason: i18n.T(m.Locale, "mail.notify.reason", nil)}.Message(m.To))
+	reason := "mail.notify.reason"
+	if m.Kind == notify.EmailKindWelcome || m.Kind == notify.EmailKindUnfinished {
+		reason = "mail.welcome.reason"
+	}
+	return s.sender.Notice(ctx, m.To, platformmail.Notice{Kind: m.Kind, Locale: m.Locale, Subject: m.Subject, Text: m.Body, Button: m.Button, Unsubscribe: m.Off,
+		Reason: i18n.T(m.Locale, reason, nil)})
 }

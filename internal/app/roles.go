@@ -199,6 +199,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	listings := matching.NewListings(mstore)
 	help := newSupport(pool, env, cfg, ops, files, support.Options{Apps: supportApps{apps}, Log: supportLog{ops}, Jobs: supportJobs{inserter}, Online: here.Here}, logger)
 	supportFigures(ops, help)
+	ops.AddFigures(jobFigures(pool))
 	looks := userLooks{profiles: profiles, apps: apps, blocked: listings, now: time.Now}
 	told := wishes.NewService(wishesstore.New(pool), looks, env)
 	stations := profile.NewStations(pstore, env)
@@ -239,7 +240,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 
 	h := httpx.Instrument(httpx.RequestLog(httpx.Protect(maintenanceAPI(maint, httpx.Routes(mux)), maxBody, cfg.PublicURL.Scheme == "https",
 		httpx.Upload{Path: "/documents", Max: web.MaxUpload}, httpx.Upload{Path: "/setup/cv", Max: web.MaxUpload},
-		httpx.Upload{Path: "/help/messages", Max: support.MaxFiles*support.MaxFile + 64<<10}, httpx.Upload{Path: "/preview", Max: preview.MaxFile + 64<<10}), logger))
+		httpx.Upload{Path: "/help/messages", Max: support.MaxFiles*support.MaxFile + 64<<10}, httpx.Upload{Path: "/admin/messages/send", Max: support.MaxFiles*support.MaxFile + 64<<10}, httpx.Upload{Path: "/preview", Max: preview.MaxFile + 64<<10}), logger))
 
 	// UI and gateway keep answering until nothing is being sent any more, then they stop together: when one fails, the
 	// other is shut down.
@@ -394,6 +395,7 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	river.AddWorker(workers, &mailSweepWorker{svc: mails, logger: logger})
 	help := newSupport(pool, env, cfg, ops, files, support.Options{Notifier: supportNews{notifySvc}, Log: supportLog{ops}, Jobs: supportJobs{mailQueue}}, logger)
 	supportFigures(ops, help)
+	ops.AddFigures(jobFigures(pool))
 	river.AddWorker(workers, &supportSweepWorker{svc: help})
 	river.AddWorker(workers, &supportMailWorker{svc: help})
 	jobs, err := queue.NewWorker(pool, queue.Options{Workers: workers, Periodic: periodicJobs(cfg), Logger: logger,

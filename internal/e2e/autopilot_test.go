@@ -9,7 +9,7 @@ func TestAgentSettings(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 1440, 900, "light")
 	t.Cleanup(func() { setAgent(tab, "off") }) // journeys start their own runs
 	setAgent(tab, "each")
-	tab.Go("/settings")
+	tab.Go("/settings/apply")
 	if got := tab.Text(`return document.querySelector('#apply input[name="mode"]:checked').value + document.querySelector('#apply input[name="daily_limit"]').value`); got != "each1" {
 		t.Errorf("stored %q, want each and 1", got)
 	}
@@ -28,7 +28,7 @@ func TestAgentSettings(t *testing.T) {
 
 	setAgent(tab, "off")
 	tab.Go("/")
-	tab.El(`a.run-pill[data-mode="off"][href="/settings#apply"]`)
+	tab.El(`a.run-pill[data-mode="off"][href="/settings/apply"]`)
 	if tab.Eval(`return document.querySelectorAll('[data-card]').length <= 1`) != "true" {
 		t.Error("the agent asks for more than one thing at once")
 	}

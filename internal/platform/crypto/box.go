@@ -3,6 +3,7 @@ package crypto
 import (
 	"crypto/cipher"
 	"crypto/hkdf"
+	"crypto/hmac"
 	"crypto/sha256"
 )
 
@@ -10,6 +11,7 @@ import (
 // instance (SystemSecret). The key is derived per purpose, so one secret can serve several.
 type Box struct {
 	aead    cipher.AEAD
+	mark    []byte
 	purpose string
 }
 
@@ -26,7 +28,18 @@ func NewBox(secret []byte, purpose string) (*Box, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Box{aead: a, purpose: purpose}, nil
+	mark, err := hkdf.Key(sha256.New, secret, nil, "getafjob/v1/mark/"+purpose, KeySize)
+	if err != nil {
+		return nil, err
+	}
+	return &Box{aead: a, mark: mark, purpose: purpose}, nil
+}
+
+// Mark is a keyed hash: it finds a value again without storing it. name keeps the marks of different things apart.
+func (b *Box) Mark(name, value string) []byte {
+	m := hmac.New(sha256.New, b.mark)
+	m.Write([]byte(name + "/" + value))
+	return m.Sum(nil)
 }
 
 // Seal encrypts plaintext; name binds it to its place, such as the ID of its row.

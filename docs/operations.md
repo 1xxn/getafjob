@@ -10,6 +10,8 @@ getafjob status
 
 It lists the services, whether applications go out, the age of every kind of backup, what the last restore for a test brought back, and the open alerts. It ends with 1 when something needs you. Alerts come by mail, too: [Alerts](#alerts).
 
+The console at `/admin` answers the same questions in the browser, and those about customers: the first page says what needs you, each place below it answers one question. It opens with a passkey only; the first owner sets it up there. Give colleagues who answer customers the role support: they see customers, applications and messages, but neither money nor settings. Everything anybody does is in the log, also the commands on the server.
+
 ## Every week
 
 - `getafjob update` puts the newest release into service. Read its notes first.
@@ -76,7 +78,7 @@ The old cluster stays in the volume as `docker-before-<time>`. Remove it when al
 |---|---|
 | The site is down | `getafjob status`. A service that restarts: `getafjob logs serve`. All are healthy: `getafjob logs caddy`, then DNS and the certificate. After an update: `getafjob rollback` |
 | "Applications are planned, but none went out" | `getafjob logs runner`. Browsers do not start: memory, or AppArmor ([deployment.md](deployment.md#apparmor-on-ubuntu)) |
-| Something wrong is being sent | `getafjob sending hold` stops all applications at once, the site stays open. `getafjob sending release` ends it |
+| Something wrong is being sent | `getafjob sending hold` stops all applications at once, the site stays open. `getafjob sending release` ends it. Both are in the console, too, under Operation |
 | Mails do not go out | `getafjob logs worker`, then the page of your mail provider. Password changed: write it into `smtp_url`, `getafjob compose up -d --force-recreate serve worker` |
 | The disk is full | `docker system df`. Postgres keeps up to 8 GB of its log when the backup stands still: look at `getafjob logs backup` |
 | Backups fail | The reason is in `getafjob status`. Never make a new repository in the place of the old one before you know why |

@@ -36,6 +36,8 @@ x-app-env: &app-env
   # Applications a user may send in 30 days; 0: no limit.
   GETAFJOB_APPLICATIONS_PER_MONTH: ${GETAFJOB_APPLICATIONS_PER_MONTH:-0}
   GETAFJOB_APPLICATIONS_FIRST_MONTH: ${GETAFJOB_APPLICATIONS_FIRST_MONTH:-0}
+  # Years the sealed record of the contracts of a deleted account stays.
+  GETAFJOB_CONTRACT_YEARS: ${GETAFJOB_CONTRACT_YEARS:-8}
   GETAFJOB_PACE: ${GETAFJOB_PACE:-true}
 
 # The backup and the restore, one with the rights to read the database, the other with those of its owner.

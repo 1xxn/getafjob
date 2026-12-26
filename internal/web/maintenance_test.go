@@ -25,6 +25,16 @@ func (f *fakeMaintenance) State(context.Context) (maintenance.State, error) {
 	return f.st, nil
 }
 
+func (f *fakeMaintenance) Hold(context.Context) error {
+	f.st.Holds = []maintenance.Hold{{Reason: maintenance.HoldOperator, Since: time.Now()}}
+	return nil
+}
+
+func (f *fakeMaintenance) Release(context.Context) error {
+	f.st.Holds = nil
+	return nil
+}
+
 func (f *fakeMaintenance) Set(_ context.Context, on bool, message string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -43,19 +53,19 @@ func TestMaintenanceMode(t *testing.T) {
 	admin := signedInAs(t, a, "admin@example.org", identity.RoleOwner)
 	user := signedIn(t, a)
 
-	if rec := a.do(http.MethodPost, "/admin/maintenance", url.Values{"on": {"1"}, "message": {"back at\n18:00"}}, user, nil); rec.Code != http.StatusNotFound || m.st.On {
+	if rec := a.do(http.MethodPost, "/admin/operation/maintenance", url.Values{"on": {"1"}, "message": {"back at\n18:00"}}, user, nil); rec.Code != http.StatusNotFound || m.st.On {
 		t.Fatalf("user starts maintenance: %d", rec.Code)
 	}
-	if body := a.do(http.MethodGet, "/admin/system", nil, admin, nil).Body.String(); !strings.Contains(body, `data-maintenance="off"`) {
+	if body := a.do(http.MethodGet, "/admin/operation", nil, admin, nil).Body.String(); !strings.Contains(body, `data-maintenance="off"`) {
 		t.Fatal("system page lacks the switch")
 	}
-	rec := a.do(http.MethodPost, "/admin/maintenance", url.Values{"on": {"1"}, "message": {"back at\n18:00"}, "back": {"/admin/system"}}, admin, nil)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/system" || !m.st.On || m.st.Message != "back at 18:00" {
+	rec := a.do(http.MethodPost, "/admin/operation/maintenance", url.Values{"on": {"1"}, "message": {"back at\n18:00"}, "back": {"/admin/operation"}}, admin, nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/operation" || !m.st.On || m.st.Message != "back at 18:00" {
 		t.Fatalf("start: %d %q %+v", rec.Code, rec.Header().Get("Location"), m.st)
 	}
 
 	for name, session := range map[string]string{"visitor": "", "user": user} {
-		for _, p := range []string{"/", "/jobs", "/admin/system"} {
+		for _, p := range []string{"/", "/jobs", "/admin/operation"} {
 			rec := a.do(http.MethodGet, p, nil, session, nil)
 			body := rec.Body.String()
 			if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" ||
@@ -75,14 +85,24 @@ func TestMaintenanceMode(t *testing.T) {
 	if home.Code != http.StatusOK || !strings.Contains(home.Body.String(), "data-maintenance-banner") {
 		t.Fatalf("admin home: %d", home.Code)
 	}
-	if body := a.do(http.MethodGet, "/admin/system", nil, admin, nil).Body.String(); !strings.Contains(body, `data-maintenance="on"`) {
+	if body := a.do(http.MethodGet, "/admin/operation", nil, admin, nil).Body.String(); !strings.Contains(body, `data-maintenance="on"`) {
 		t.Error("system page does not show maintenance on")
 	}
-	if body := a.do(http.MethodGet, "/admin/users", nil, admin, nil).Body.String(); !strings.Contains(body, "Maintenance started") {
+	if body := a.do(http.MethodGet, "/admin/log", nil, admin, nil).Body.String(); !strings.Contains(body, "Maintenance switched on") {
 		t.Error("audit log lacks the start")
 	}
 
-	if rec := a.do(http.MethodPost, "/admin/maintenance", url.Values{"on": {"0"}, "back": {"/"}}, admin, nil); rec.Code != http.StatusSeeOther || m.st.On {
+	if rec := a.do(http.MethodPost, "/admin/operation/sending", url.Values{"hold": {"1"}}, admin, nil); rec.Code != http.StatusSeeOther || len(m.st.Holds) != 1 {
+		t.Errorf("hold: %d %+v", rec.Code, m.st)
+	}
+	if body := a.do(http.MethodGet, "/admin/operation", nil, admin, nil).Body.String(); !strings.Contains(body, "An operator held them back") {
+		t.Error("the page does not say that nothing goes out")
+	}
+	if rec := a.do(http.MethodPost, "/admin/operation/sending", url.Values{"hold": {"0"}}, admin, nil); rec.Code != http.StatusSeeOther || len(m.st.Holds) != 0 {
+		t.Errorf("release: %d %+v", rec.Code, m.st)
+	}
+
+	if rec := a.do(http.MethodPost, "/admin/operation/maintenance", url.Values{"on": {"0"}, "back": {"/"}}, admin, nil); rec.Code != http.StatusSeeOther || m.st.On {
 		t.Fatalf("end: %d %+v", rec.Code, m.st)
 	}
 	if rec := a.do(http.MethodGet, "/", nil, user, nil); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "data-maintenance") {

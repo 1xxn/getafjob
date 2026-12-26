@@ -1,0 +1,362 @@
+package views
+
+import (
+	"github.com/1xxn/getafjob/internal/operator"
+	"github.com/1xxn/getafjob/internal/platform/maintenance"
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// Operation answers whether everything runs.
+templ Operation(d OperationData) {
+	@consolePage(d.Name, ui.HeadProps{Title: d.headline(ctx), Lead: d.lead(ctx)}, T(ctx, "admin.nav.operation")) {
+		for _, h := range d.holds() {
+			<div class="con-gap">
+				@ui.Alert(ui.AlertProps{Tone: ui.Warning, Title: T(ctx, "admin.hold.title"), Text: T(ctx, "admin.hold."+h.Reason, "when", Since(ctx, h.Since))}) {
+					<form method="post" action="/admin/operation/sending" data-confirm={ T(ctx, "admin.hold.release_confirm") }>
+						<input type="hidden" name="hold" value="0"/>
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.hold.release"), Type: "submit", Size: "sm"})
+					</form>
+				}
+			</div>
+		}
+		<section class="card con-gap" aria-labelledby="parts">
+			<h2 id="parts">{ T(ctx, "admin.operation.parts") }</h2>
+			<ul class="con-parts">
+				for _, p := range d.parts(ctx) {
+					<li class={ templ.KV("con-down", !p.Up) }>
+						<span class="ui-dot" aria-hidden="true"></span>
+						<b>{ T(ctx, "admin.part."+p.Key) }</b>
+						<small>
+							if !p.Up {
+								{ T(ctx, "admin.part.down") }
+							} else if p.Text != "" {
+								{ p.Text }
+							} else {
+								{ T(ctx, "admin.part.up") }
+							}
+						</small>
+					</li>
+				}
+			</ul>
+		</section>
+		<div class="cols">
+			<div>
+				if d.HasWork {
+					@operationWork(d)
+					@operationFailures(d)
+				}
+			</div>
+			<div>
+				@operationRunners(d)
+				@operationBackups(d)
+				@operationServer(d)
+			</div>
+		</div>
+		@operationDanger(d)
+	}
+}
+
+templ operationWork(d OperationData) {
+	{{ cols := workColumns(ctx) }}
+	<section class="card" id="work" aria-labelledby="work-title">
+		<div class="con-card-head">
+			<h2 id="work-title">{ T(ctx, "admin.operation.work") }</h2>
+			<form method="post" action="/admin/operation/plan">
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.operation.plan"), Type: "submit", Size: "sm"})
+			</form>
+		</div>
+		@ui.Table(T(ctx, "admin.operation.work"), cols) {
+			for _, w := range d.work() {
+				<tr role="row">
+					@ui.Cell(cols[0]) {
+						{ T(ctx, "admin.purpose."+w.Purpose) }
+					}
+					@ui.Cell(cols[1]) {
+						if w.stuck(d.Now) {
+							<span class="con-warn">{ T(ctx, "admin.operation.since", "n", Number(ctx, w.Waiting), "time", Span(ctx, d.Now.Sub(w.Oldest))) }</span>
+						} else {
+							{ some(ctx, w.Waiting) }
+						}
+					}
+					@ui.Cell(cols[2]) {
+						{ some(ctx, w.Running) }
+					}
+					@ui.Cell(cols[3]) {
+						{ Number(ctx, w.Done) }
+					}
+					@ui.Cell(cols[4]) {
+						if w.Failed > 0 {
+							<span class="con-warn">{ Number(ctx, w.Failed) }</span>
+						}
+					}
+				</tr>
+			}
+		}
+	</section>
+}
+
+templ operationFailures(d OperationData) {
+	<section class="card" id="failed" aria-labelledby="failed-title">
+		<h2 id="failed-title">{ T(ctx, "admin.operation.failures") }</h2>
+		if len(d.Failures) == 0 {
+			<p class="card-note">{ T(ctx, "admin.operation.no_failures") }</p>
+		} else {
+			<ul class="con-tries">
+				for _, f := range d.Failures {
+					<li>
+						<div>
+							<b>{ workName(ctx, f.Kind) }</b>
+							<small>
+								{ Since(ctx, f.At) } ·
+								if f.GivenUp {
+									{ T(ctx, "admin.operation.given_up", "n", f.Attempt) }
+								} else {
+									{ T(ctx, "admin.operation.tries_again", "n", f.Attempt) }
+								}
+							</small>
+							<code>{ Clip(f.Error, 200) }</code>
+						</div>
+						if f.GivenUp {
+							<form method="post" action={ templ.URL("/admin/operation/work/" + i64(f.ID) + "/retry") }>
+								@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.operation.retry"), Type: "submit", Size: "sm"})
+							</form>
+						}
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+templ operationRunners(d OperationData) {
+	<section class="card" id="runners" aria-labelledby="runners-title">
+		<h2 id="runners-title">{ T(ctx, "admin.runners.title") }</h2>
+		if n := d.room(); n > 0 {
+			<p>{ T(ctx, "admin.runners.room", "n", Number(ctx, n), "now", Number(ctx, d.Load.Customers)) }</p>
+		} else {
+			<p class="card-note">{ T(ctx, "admin.runners.no_room") }</p>
+		}
+		if len(d.Runners) > 0 {
+			<ul class="con-tries con-gap">
+				for _, r := range d.Runners {
+					<li>
+						<div>
+							<b>{ r.ID }</b>
+							<small>
+								if r.Kind == "home" {
+									{ T(ctx, "admin.runners.home") } ·
+								}
+								{ T(ctx, "admin.runners.day", "sent", Number(ctx, r.Sent24h), "stopped", Number(ctx, r.Stopped24h)) }
+								if r.Version != "" {
+									· { r.Version }
+								}
+							</small>
+						</div>
+						if r.Silent {
+							@ui.StatusPill(ui.StatusProps{Label: T(ctx, "admin.runners.silent", "time", Span(ctx, d.Now.Sub(r.Last))), Tone: ui.Danger})
+						} else {
+							@ui.StatusPill(ui.StatusProps{Label: T(ctx, "admin.runners.busy", "n", r.Working, "of", max(r.Places, r.Working)), Tone: ui.Success})
+						}
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+// operationBackups are the parts of the backups: a copy that was never put back for a trial is no backup, so the check
+// stands with them.
+templ operationBackups(d OperationData) {
+	<section class="card" id="backup" aria-labelledby="backup-title">
+		<h2 id="backup-title">{ T(ctx, "admin.backup.title") }</h2>
+		if len(d.Server.Backups) == 0 {
+			<p class="con-warn">{ T(ctx, "admin.backup.none") }</p>
+		} else {
+			@ui.Facts() {
+				for _, b := range d.Server.Backups {
+					@ui.Fact(T(ctx, "admin.backup.kind."+b.Kind)) {
+						if b.Last.IsZero() {
+							<span class="con-warn">{ T(ctx, "admin.backup.never") }</span>
+						} else {
+							<span class={ templ.KV("con-warn", b.late(d.Now)) }>{ Since(ctx, b.Last) }</span>
+						}
+						if b.Error != "" {
+							<small>{ T(ctx, "admin.backup.failed") }: { Clip(b.Error, 120) }</small>
+						} else if b.Bytes > 0 {
+							<small>{ Size(ctx, int(b.Bytes)) }</small>
+						}
+					}
+				}
+			}
+		}
+	</section>
+}
+
+templ operationServer(d OperationData) {
+	{{ f := d.Server }}
+	<section class="card" id="server" aria-labelledby="server-title">
+		<h2 id="server-title">{ T(ctx, "admin.server.title") }</h2>
+		@ui.Facts() {
+			@ui.Fact(T(ctx, "admin.server.version")) {
+				{ or(d.Version, "?") }
+				if d.Commit != "" {
+					<small>{ Clip(d.Commit, 12) }</small>
+				}
+			}
+			if f.Postgres != "" {
+				@ui.Fact(T(ctx, "admin.server.database")) {
+					PostgreSQL { f.Postgres }
+					<small>{ T(ctx, "admin.server.migration", "n", i64(f.Migration)) }</small>
+				}
+			}
+			if f.URL != "" {
+				@ui.Fact(T(ctx, "admin.server.address")) {
+					{ f.URL }
+				}
+			}
+			@ui.Fact(T(ctx, "admin.server.mail")) {
+				if f.Mail {
+					{ T(ctx, "admin.server.set") }
+				} else {
+					<span class="con-warn">{ T(ctx, "admin.server.not_set") }</span>
+				}
+			}
+		}
+	</section>
+}
+
+templ operationDanger(d OperationData) {
+	if d.Maintenance != nil {
+		@ui.DangerZone(T(ctx, "admin.danger.title"), T(ctx, "admin.operation.danger")) {
+			@ui.Facts() {
+				if len(d.holds()) == 0 {
+					@dangerRow(T(ctx, "admin.hold.do"), T(ctx, "admin.hold.do_text")) {
+						<form method="post" action="/admin/operation/sending" data-confirm={ T(ctx, "admin.hold.confirm") }>
+							<input type="hidden" name="hold" value="1"/>
+							@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.hold.go"), Type: "submit", Variant: "danger-quiet"})
+						</form>
+					}
+				}
+				if m := d.Maintenance; m != nil {
+					<div id="maintenance" data-maintenance={ hereMode(m.On) }>
+						if m.On {
+							<dt><b>{ T(ctx, "admin.maintenance.on", "when", Since(ctx, m.Since)) }</b>{ or(m.Message, T(ctx, "admin.maintenance.no_message")) }</dt>
+							<dd>
+								<form method="post" action="/admin/operation/maintenance">
+									<input type="hidden" name="on" value="0"/>
+									<input type="hidden" name="back" value="/admin/operation"/>
+									@ui.Button(ui.ButtonProps{Label: T(ctx, "maintenance.end"), Type: "submit", Variant: "primary"})
+								</form>
+							</dd>
+						} else {
+							<dt><b>{ T(ctx, "admin.maintenance.title") }</b>{ T(ctx, "admin.maintenance.text") }</dt>
+							<dd>
+								<form method="post" action="/admin/operation/maintenance" class="inline-form" data-confirm={ T(ctx, "admin.maintenance.confirm") }>
+									<input type="hidden" name="on" value="1"/>
+									<input type="hidden" name="back" value="/admin/operation"/>
+									@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "message", Label: T(ctx, "admin.maintenance.message")}, MaxLength: maintenance.MaxMessage})
+									@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.maintenance.go"), Type: "submit", Variant: "danger-quiet", Attrs: templ.Attributes{"data-maintenance-start": "1"}})
+								</form>
+							</dd>
+						}
+					</div>
+				}
+			}
+		}
+	}
+}
+
+// Errors are the errors of the service, once per place and cause.
+templ Errors(d ErrorsData) {
+	@consolePage(d.Name, ui.HeadProps{Title: d.headline(ctx), Lead: T(ctx, "admin.errors.text")}, T(ctx, "admin.nav.errors")) {
+		@ui.Choices(T(ctx, "admin.errors.views"), d.choices(ctx))
+		@listTools(d.List, T(ctx, "admin.errors.search"), T(ctx, "admin.errors.search_hint"))
+		if len(d.Rows) == 0 {
+			if d.List.Get("q") != "" {
+				@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "admin.list.nothing"), Text: T(ctx, "admin.errors.kept")})
+			}
+		} else {
+			<ul class="con-errors">
+				for _, x := range d.Rows {
+					@errorCard(x)
+				}
+			</ul>
+			@listPager(d.List)
+		}
+	}
+}
+
+templ errorCard(x operator.Fault) {
+	<li class="card">
+		<div>
+			<h2>{ where(ctx, x) }</h2>
+			<p><code>{ x.Cause }</code></p>
+			<p class="con-soft">
+				{ T(ctx, "admin.errors.times", "n", Number(ctx, x.Count), "count", x.Count) }
+				if x.People > 0 {
+					· { T(ctx, "admin.errors.people", "n", x.People) }
+				}
+				· { T(ctx, "admin.errors.first", "when", Since(ctx, x.First)) } · { T(ctx, "admin.errors.last", "when", Since(ctx, x.Last)) }
+				if x.Version != "" {
+					· { x.Version }
+				}
+			</p>
+			if len(x.Numbers) > 0 {
+				<p class="con-soft">
+					{ T(ctx, "admin.errors.numbers") }
+					for _, n := range x.Numbers {
+						<code>{ spelled(n) }</code>
+						{ " " }
+					}
+				</p>
+			}
+		</div>
+		if x.Done != nil {
+			@ui.StatusPill(ui.StatusProps{Label: T(ctx, "admin.errors.solved")})
+		} else {
+			<form method="post" action={ templ.URL("/admin/operation/errors/" + i64(x.ID) + "/solved") }>
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.errors.solve"), Type: "submit", Size: "sm", Icon: "check"})
+			</form>
+		}
+	</li>
+}
+
+// Mails are the mails that went out, without what they say.
+templ Mails(d MailsData) {
+	{{ cols := []ui.Column{{Label: T(ctx, "admin.mails.kind")}, {Label: T(ctx, "admin.mails.result"), Corner: true}, {Label: T(ctx, "admin.mails.to")}, {Label: T(ctx, "admin.apps.when")}} }}
+	@consolePage(d.Name, ui.HeadProps{Title: d.headline(ctx), Lead: T(ctx, "admin.mails.text")}, T(ctx, "admin.nav.mails")) {
+		@ui.Choices(T(ctx, "admin.mails.views"), d.choices(ctx))
+		if len(d.Rows) == 0 {
+			@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "admin.mails.none")})
+		} else {
+			<section class="card con-list">
+				@ui.Table(T(ctx, "admin.nav.mails"), cols) {
+					for _, x := range d.Rows {
+						<tr role="row">
+							@ui.Cell(cols[0]) {
+								{ mailName(ctx, x.Kind) }
+							}
+							@ui.Cell(cols[1]) {
+								@ui.StatusPill(ui.StatusProps{Label: T(ctx, "admin.mail_result."+x.Result), Tone: mailTone(x.Result)})
+								if x.Detail != "" {
+									<small>{ T(ctx, "admin.mails.code", "code", x.Detail) }</small>
+								}
+							}
+							@ui.Cell(cols[2]) {
+								if x.UserID != nil {
+									<a href={ templ.URL("/admin/customers/" + x.UserID.String()) }>{ or(x.Address, T(ctx, "admin.customers.who")) }</a>
+								} else {
+									<span class="con-soft">{ T(ctx, "admin.mails.nobody") }</span>
+								}
+							}
+							@ui.Cell(cols[3]) {
+								{ Since(ctx, x.At) }
+							}
+						</tr>
+					}
+				}
+				@listPager(d.List)
+			</section>
+		}
+	}
+}

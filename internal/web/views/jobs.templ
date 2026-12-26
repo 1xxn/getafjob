@@ -43,8 +43,8 @@ func (j JobRow) age(ctx context.Context) string {
 	return T(ctx, "jobs.age_days", "days", j.Age)
 }
 
-// fit says how well a job fits, in words.
-func (j JobRow) fit(ctx context.Context) string {
+// Fit says how well a job fits, in words.
+func (j JobRow) Fit(ctx context.Context) string {
 	switch {
 	case j.Score >= 80:
 		return T(ctx, "jobs.fit.very_good")
@@ -65,19 +65,33 @@ type JobFilter struct {
 type JobsData struct {
 	Name           string
 	Headline, Lead string
+	Self           string // the address of the list as it is filtered
 	Query, Sort    string
 	Filters        []JobFilter
 	Filtered       bool
-	Rows           []JobRow
+	Groups         []JobGroup
 	Prev, Next     string
 	CanImport      bool
 	Problem        string // of adding a job by link
 	URL            string // the link that failed
+	Done           *JobsDone
+}
+
+// JobGroup are the jobs of a list that fit equally well; Title is "" when the list is sorted by something else.
+type JobGroup struct {
+	Title string
+	Rows  []JobRow
+}
+
+// JobsDone is what came of the jobs the user picked; Undo are the ones that can be taken back.
+type JobsDone struct {
+	Text string
+	Undo []int64
 }
 
 templ JobsPage(d JobsData) {
 	@Layout(Page{Title: T(ctx, "nav.jobs"), UserName: d.Name}) {
-		@ui.PageHead(ui.HeadProps{Title: d.Headline, Lead: d.Lead, Back: "/", BackLabel: T(ctx, "nav.agent")})
+		@jobsHead(d, false)
 		<form method="get" action="/jobs" role="search" class="job-search" { HX(ctx, "hx-get", "/jobs", "hx-trigger", "submit, change target:select, change target:[type=checkbox], input changed delay:300ms target:[type=search]", "hx-target", "#jobs", "hx-swap", "outerHTML transition:false", "hx-push-url", "true")... }>
 			<div class="search">
 				@ui.Icon("search")
@@ -114,10 +128,42 @@ templ JobsPage(d JobsData) {
 	}
 }
 
-// JobList is the part of the page that search and filters change.
+// jobsHead says how many jobs there are; it changes with the search.
+templ jobsHead(d JobsData, oob bool) {
+	<div
+		id="jobs-head"
+		role="status"
+		if oob {
+			{ HX(ctx, "hx-swap-oob", "true")... }
+		}
+	>
+		@ui.PageHead(ui.HeadProps{Title: d.Headline, Lead: d.Lead})
+	</div>
+}
+
+// JobResults is what search and filters change.
+templ JobResults(d JobsData) {
+	@JobList(d)
+	@jobsHead(d, true)
+}
+
+// JobList are the jobs with a bar that appears once some are picked.
 templ JobList(d JobsData) {
 	<div id="jobs">
-		if len(d.Rows) == 0 {
+		if d.Done != nil {
+			@ui.Alert(ui.AlertProps{Tone: ui.Success, Text: d.Done.Text}) {
+				if len(d.Done.Undo) > 0 {
+					<form method="post" action="/jobs/many" { HX(ctx, "hx-post", "/jobs/many", "hx-target", "#jobs", "hx-swap", "outerHTML transition:false")... }>
+						<input type="hidden" name="back" value={ d.Self }/>
+						for _, id := range d.Done.Undo {
+							<input type="hidden" name="job" value={ i64(id) }/>
+						}
+						<button type="submit" name="do" value="undo" class="ui-btn ui-btn-link">{ T(ctx, "word.undo") }</button>
+					</form>
+				}
+			}
+		}
+		if len(d.Groups) == 0 {
 			if d.Filtered {
 				@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "jobs.not_found"), Text: T(ctx, "jobs.not_found_text")}) {
 					@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.show_all"), Href: "/jobs"})
@@ -128,41 +174,59 @@ templ JobList(d JobsData) {
 				}
 			}
 		} else {
-			<ul class="job-list">
-				for _, j := range d.Rows {
-					@JobItem(j)
+			<form method="post" action="/jobs/many" class="job-picks" { HX(ctx, "hx-post", "/jobs/many", "hx-target", "#jobs", "hx-swap", "outerHTML transition:false")... }>
+				<input type="hidden" name="back" value={ d.Self }/>
+				for _, g := range d.Groups {
+					if g.Title != "" {
+						<h2 class="job-group">{ g.Title }</h2>
+					}
+					<ul class="job-list">
+						for _, j := range g.Rows {
+							@jobItem(j, g.Title == "")
+						}
+					</ul>
 				}
-			</ul>
+				<div class="job-bar">
+					<p>{ T(ctx, "jobs.picked") }</p>
+					<button type="submit" name="do" value="apply" class="ui-btn ui-btn-primary ui-btn-sm">{ T(ctx, "jobs.do.start") }</button>
+					<button type="submit" name="do" value="leave" class="ui-btn ui-btn-secondary ui-btn-sm">{ T(ctx, "jobs.do.leave") }</button>
+				</div>
+			</form>
 			@ui.Pager(ui.PagerProps{Label: T(ctx, "jobs.pages"), Prev: T(ctx, "jobs.prev"), Next: T(ctx, "jobs.next"), PrevHref: d.Prev, NextHref: d.Next})
 		}
 	</div>
 }
 
-// JobItem is a job in the list; what the user does with it swaps only this row.
-templ JobItem(j JobRow) {
-	{{ self := "/jobs/" + i64(j.ID) }}
-	<li class={ templ.KV("job-left", j.Left) } data-job={ i64(j.ID) }>
-		<div>
-			<a href={ templ.URL(self) }>{ j.Title }</a>
-			<span title={ j.Location }>{ joinDot(j.Company, j.Place(ctx), j.Salary) }</span>
-			<small>{ joinDot(j.fit(ctx), j.age(ctx)) }</small>
-		</div>
-		if j.Status != "" {
-			<span class="job-status">{ j.Status }</span>
-		}
+// jobItem is a job in the list; the ones without an application can be picked.
+templ jobItem(j JobRow, fit bool) {
+	<li data-job={ i64(j.ID) } data-by-hand?={ j.ByHand && j.AppID == "" }>
 		if j.AppID == "" {
-			<form method="post" action={ templ.URL(self + "/leave") } class="actions" { HX(ctx, "hx-post", self+"/leave", "hx-target", "closest li", "hx-swap", "outerHTML transition:false")... }>
-				<input type="hidden" name="row" value="list"/>
-				if j.Left {
-					<button type="submit" name="undo" value="1" class="ui-btn ui-btn-link">{ T(ctx, "agent.do_apply") }<span class="ui-sr">: { j.Title }</span></button>
-				} else {
-					<button type="submit" class="ui-btn ui-btn-link">{ T(ctx, "agent.do_not_apply") }<span class="ui-sr">: { j.Title }</span></button>
-					if !j.ByHand {
-						<button type="submit" class="ui-btn ui-btn-secondary ui-btn-sm" name="now" value="1">{ T(ctx, "jobs.do.apply") }<span class="ui-sr">: { j.Title }</span></button>
-					}
-				}
-			</form>
+			<label class="job-pick">
+				<input type="checkbox" name="job" value={ i64(j.ID) }/>
+				<span class="ui-sr">{ T(ctx, "jobs.pick", "title", j.Title, "company", j.Company) }</span>
+			</label>
+		} else {
+			<span class="job-pick" aria-hidden="true">
+				@ui.Icon("check")
+			</span>
 		}
+		<div class="job-what">
+			<a href={ templ.URL("/jobs/" + i64(j.ID)) }>{ j.Title }</a>
+			<span title={ j.Location }>{ joinDot(j.Company, j.Place(ctx)) }</span>
+			if j.Status != "" {
+				<span class="job-status">{ j.Status }</span>
+			}
+		</div>
+		<div class="job-facts">
+			if j.Salary != "" {
+				<b>{ j.Salary }</b>
+			}
+			if fit {
+				<small>{ joinDot(j.Fit(ctx), j.age(ctx)) }</small>
+			} else {
+				<small>{ j.age(ctx) }</small>
+			}
+		</div>
 	</li>
 }
 
@@ -230,7 +294,7 @@ templ JobPage(name string, d JobDetail) {
 			<div>
 				if len(d.Reasons) > 0 {
 					<section class="card" aria-labelledby="why">
-						<h2 id="why">{ d.fit(ctx) }</h2>
+						<h2 id="why">{ d.Fit(ctx) }</h2>
 						<ul class="reasons">
 							for _, r := range d.Reasons {
 								<li class={ templ.KV("reason-good", r.Good) }>{ r.Text }</li>

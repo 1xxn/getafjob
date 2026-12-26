@@ -186,11 +186,20 @@ func TestShortLocation(t *testing.T) {
 		"Remote (Afghanistan, Albania, Algeria, Andorra, Angola, Antarctica)": "Remote · 6 Länder",
 		"Germany, France, Spain, Italy, Austria":                              "5 Länder",
 		"Remote - Germany":                                                    "Remote - Germany",
-		"Munich, Germany; Remote Sweden":                                      "Munich, Germany; Remote Sweden",
+		"Munich, Germany; Remote Sweden":                                      "Munich, Deutschland; Remote Sweden",
 		"Remote (EU, UK)":                                                     "Remote (EU, UK)",
 	} {
 		if got := ShortLocation(de, in); got != want {
 			t.Errorf("%q = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestCountriesInTheReadersLanguage(t *testing.T) {
+	de := WithLocale(t.Context(), i18n.DE)
+	for in, want := range map[string]string{"Remote (Germany)": "Remote (Deutschland)", "Berlin, Germany": "Berlin, Deutschland", "Munich": "Munich", "Indianapolis, IN": "Indianapolis, IN", "Vienna / Austria": "Vienna / Österreich"} {
+		if got := ShortLocation(de, in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
 	}
 }

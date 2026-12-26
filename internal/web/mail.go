@@ -355,5 +355,5 @@ func (s *Server) addressSave(w http.ResponseWriter, r *http.Request, u *identity
 		}
 	}
 	s.flash(w, key)
-	http.Redirect(w, r, "/settings#mail", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings/mail", http.StatusSeeOther)
 }

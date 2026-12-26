@@ -133,6 +133,8 @@ type Config struct {
 	PerMonth int
 	// FirstMonth is the same for the first 30 days of an account; 0: PerMonth from the start.
 	FirstMonth int
+	// ContractYears is how long the record of the contracts of a deleted account stays, counted from the end of the year.
+	ContractYears int
 	// Pace plans automatic applications over the day, the first ones of a user with an hour of notice; off: they start at
 	// once (tests, demos).
 	Pace bool
@@ -143,6 +145,7 @@ type Config struct {
 	// is Stripe's API; another address is a stand-in for development.
 	StripeKey, StripeWebhookSecret Secret
 	StripeTaxRate                  string
+	StripeAutoTax                  bool // Stripe Tax works out the rate from the country of the customer; instead of StripeTaxRate
 	StripeURL                      *url.URL
 	// GoogleClientID and GoogleClientSecret switch on the sign-in with Google. GoogleIssuer is who signs its tokens;
 	// another address is a stand-in for development.
@@ -282,6 +285,7 @@ var specs = []spec{
 	{"PACE", "true", func(c *Config, v string) error { return setBool(&c.Pace, v) }},
 	{"APPLICATIONS_PER_MONTH", "0", func(c *Config, v string) error { return setApplications(&c.PerMonth, v) }},
 	{"APPLICATIONS_FIRST_MONTH", "0", func(c *Config, v string) error { return setApplications(&c.FirstMonth, v) }},
+	{"CONTRACT_YEARS", "8", setContractYears},
 	{"SIGNUP", SignUpClosed, setSignUp},
 	{"OPERATOR_NAME", "", func(c *Config, v string) error { c.Operator.Name = strings.TrimSpace(v); return nil }},
 	{"OPERATOR_ADDRESS", "", func(c *Config, v string) error { c.Operator.Address = strings.TrimSpace(v); return nil }},
@@ -292,6 +296,7 @@ var specs = []spec{
 	{"STRIPE_KEY", "", func(c *Config, v string) error { return setToken(&c.StripeKey, v) }},
 	{"STRIPE_WEBHOOK_SECRET", "", func(c *Config, v string) error { return setToken(&c.StripeWebhookSecret, v) }},
 	{"STRIPE_TAX_RATE", "", func(c *Config, v string) error { c.StripeTaxRate = strings.TrimSpace(v); return nil }},
+	{"STRIPE_AUTOMATIC_TAX", "false", func(c *Config, v string) error { return setBool(&c.StripeAutoTax, v) }},
 	{"STRIPE_URL", "https://api.stripe.com", func(c *Config, v string) error { return setService(&c.StripeURL, v) }},
 	{"GOOGLE_CLIENT_ID", "", func(c *Config, v string) error { c.GoogleClientID = strings.TrimSpace(v); return nil }},
 	{"GOOGLE_CLIENT_SECRET", "", func(c *Config, v string) error { return setToken(&c.GoogleClientSecret, v) }},
@@ -416,6 +421,9 @@ func Load(src Source) (Config, error) {
 	if c.StripeKey != "" && (c.StripeWebhookSecret == "" || c.SMTPURL == "" || !c.Operator.Known()) {
 		// A contract needs a named partner and a confirmation by mail, and without the webhook no plan would start or end.
 		errs = append(errs, fmt.Errorf("%sSTRIPE_KEY needs %sSTRIPE_WEBHOOK_SECRET, %sSMTP_URL, %sOPERATOR_NAME, %sOPERATOR_ADDRESS and %sOPERATOR_EMAIL", Prefix, Prefix, Prefix, Prefix, Prefix, Prefix))
+	}
+	if c.StripeAutoTax && c.StripeTaxRate != "" {
+		errs = append(errs, fmt.Errorf("%sSTRIPE_AUTOMATIC_TAX and %sSTRIPE_TAX_RATE exclude each other", Prefix, Prefix))
 	}
 	if (c.GoogleClientID == "") != (c.GoogleClientSecret == "") {
 		errs = append(errs, fmt.Errorf("%sGOOGLE_CLIENT_ID and %sGOOGLE_CLIENT_SECRET belong together", Prefix, Prefix))
@@ -811,6 +819,15 @@ func setPortalSearches(c *Config, v string) error {
 			return fmt.Errorf("unknown job portal %q (linkedin, xing, stepstone, indeed, glassdoor or none)", p)
 		}
 	}
+	return nil
+}
+
+func setContractYears(c *Config, v string) error {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n < 3 || n > 10 {
+		return errors.New("must be a number from 3 to 10")
+	}
+	c.ContractYears = n
 	return nil
 }
 

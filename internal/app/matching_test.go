@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1xxn/getafjob/internal/preview"
+
 	"github.com/google/uuid"
 
 	"github.com/1xxn/getafjob/internal/matching"
@@ -38,7 +40,7 @@ func TestMatchArgsUniqueOnlyForAll(t *testing.T) {
 func TestNoJobOutsideThePermit(t *testing.T) {
 	snap := profile.Snapshot{Profile: profile.Profile{Skills: []string{"Go"}, Personal: profile.Personal{City: "Hamburg", PostalCode: "20095"},
 		Work: profile.Work{WorkCountries: []string{"EU"}, YearsTotal: "7"}}, Preferences: profile.Preferences{Titles: []string{"Senior Backend Engineer"}, Locations: []string{"Hamburg"}, Remote: true}}
-	m := matching.NewMatcher(criteriaOf(snap), nil)
+	m := matching.NewMatcher(preview.Criteria(snap), nil)
 	for loc, want := range map[string]matching.Decision{"Remote - USA": matching.Skip, "Remote - Germany": matching.Match, "Remote": matching.Maybe} {
 		if r := m.Evaluate(matching.Job{Title: "Senior Backend Engineer", Location: loc, Workplace: "remote", Description: "Go"}, time.Now()); r.Decision != want {
 			t.Errorf("%s: %s %+v, want %s", loc, r.Decision, r.Reasons, want)

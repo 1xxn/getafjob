@@ -90,6 +90,51 @@ func TestAutopilotIsNotTurnedOnByAnUpdate(t *testing.T) {
 	}
 }
 
+// Contracts from before the passes, codes and refunds go on, and the way back works with data in the tables.
+func TestMoneyMigrationsKeepContracts(t *testing.T) {
+	url := dbtest.Start(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	sqlDB, err := sql.Open("pgx", url.Reveal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sqlDB.Close() }()
+	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS, goose.WithDisableGlobalRegistry(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const before = 93
+	if _, err := p.UpTo(ctx, before); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.ExecContext(ctx, `SET app.system = 'on';
+		INSERT INTO users (id, email) VALUES ('00000000-0000-4000-8000-000000000001', 'max@example.org');
+		INSERT INTO audit_events (user_id, actor, code, params) SELECT id, 'user', 'identity.terms_accepted', '{"version": "2026-12-24"}' FROM users;
+		INSERT INTO billing_orders (id, user_id, plan, price_cents, terms_version, start_now_at, created_at, completed_at, plan_version)
+			SELECT gen_random_uuid(), id, 'plus', 1900, '2026-12-24', now(), now(), now(), 1 FROM users;
+		INSERT INTO billing_subscriptions (user_id, subscription_id, plan, granted, price_cents, status, started_at, period_start, period_end, synced_at, granted_version)
+			SELECT id, 'sub_1', 'plus', 'plus', 1900, 'active', now(), now(), now() + interval '1 month', now(), 1 FROM users`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := p.Up(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var cents, terms int
+		if err := sqlDB.QueryRowContext(ctx, "SELECT (SELECT sum(month_cents) FROM billing_subscriptions), (SELECT count(*) FROM terms_accepted)").Scan(&cents, &terms); err != nil || cents != 1900 || terms != 1 {
+			t.Fatalf("%d cents a month, %d agreed, %v", cents, terms, err)
+		}
+		if _, err := sqlDB.ExecContext(ctx, `SET app.system = 'on';
+			INSERT INTO user_plans (user_id, per_month, until, updated_at, source) SELECT id, 60, now(), now(), 'coupon' FROM users ON CONFLICT DO NOTHING`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.DownTo(ctx, before); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestPasswordOverridesURL(t *testing.T) {
 	url := dbtest.Start(t)
 	ctx := t.Context()

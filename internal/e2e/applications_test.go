@@ -84,8 +84,7 @@ func byHand(t *testing.T, tab *Tab) string {
 	t.Helper()
 	for page := 1; page <= 20; page++ {
 		tab.Go("/jobs?page=" + strconv.Itoa(page))
-		// Such a row offers "do not apply" and nothing else.
-		job := tab.Text(`return [...document.querySelectorAll('.job-list li:not(.job-left)')].find(r => r.querySelector('form') && !r.querySelector('button[name="now"]'))?.dataset.job ?? ''`)
+		job := tab.Text(`return document.querySelector('.job-list li[data-by-hand]')?.dataset.job ?? ''`)
 		if job == "" {
 			continue
 		}

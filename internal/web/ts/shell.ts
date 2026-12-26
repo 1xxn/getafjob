@@ -3,6 +3,7 @@
 // catalog), never from this file.
 import './push';
 import './setup';
+import { registerWorker } from './worker';
 
 const html = document.documentElement;
 let lastMain: Element | null = null;
@@ -279,6 +280,60 @@ document.addEventListener('input', (e) => {
   const form = (e.target as Element).closest?.<HTMLFormElement>('[data-live] form');
   if (form) form.dataset.dirty = '1';
 });
+
+// --- pages of another frame, and requests that fail ---
+
+interface Answer extends RequestCtx {
+  text?: string;
+  sourceElement?: Element;
+  response?: { status: number; headers: Headers; raw: { url: string } };
+}
+const answerOf = (e: Event): Answer | undefined => (e as CustomEvent<{ ctx?: Answer }>).detail?.ctx;
+
+// The pages for visitors have their own style sheet: such an answer (signed out, the session is over) is loaded, not
+// swapped in.
+document.addEventListener('htmx:after:request', (e) => {
+  const ctx = answerOf(e);
+  if (!ctx?.response || !/^<!doctype html><html[^>]* data-public/i.test(ctx.text ?? '')) return;
+  e.preventDefault();
+  leaving = true;
+  location.assign(ctx.response.raw.url);
+});
+
+// say shows a message of the page (template[data-toast]) once.
+function say(kind: string): void {
+  const region = document.getElementById('toasts');
+  const el = document.querySelector<HTMLTemplateElement>(`template[data-toast="${kind}"]`)?.content.firstElementChild?.cloneNode(true);
+  if (!region || !(el instanceof HTMLElement)) return;
+  hush(kind);
+  el.dataset.kind = kind;
+  region.append(el);
+}
+
+function hush(kind: string): void {
+  document.querySelector(`#toasts [data-kind="${kind}"]`)?.remove();
+}
+
+// Parts that refresh by themselves fail quietly, they try again.
+const byItself = (ctx?: Answer): boolean => !!ctx?.sourceElement?.matches('[data-live], #run');
+
+document.addEventListener('htmx:error', (e) => {
+  const ctx = answerOf(e);
+  if (!ctx?.request || ctx.response || leaving || byItself(ctx)) return;
+  say('offline');
+});
+document.addEventListener('htmx:response:error', (e) => {
+  const ctx = answerOf(e);
+  if (ctx?.response?.headers.get('HX-Reswap') === 'none' && !byItself(ctx)) say('failed');
+});
+document.addEventListener('htmx:after:swap', () => hush('offline'));
+window.addEventListener('offline', () => say('offline'));
+window.addEventListener('online', () => hush('offline'));
+
+// The service worker answers with a page of its own when there is no connection.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => void registerWorker().catch(() => undefined));
+}
 
 // --- toasts ---
 

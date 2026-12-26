@@ -72,6 +72,8 @@ type AuditEvent struct {
 type Store interface {
 	SignUpStore
 	ExternalStore
+	AddressStore
+	TermsStore
 	UserByEmail(ctx context.Context, email string) (User, error)
 	// UserByMailbox finds the account of the mailbox behind an address: max+x@ is max@. ErrNotFound.
 	UserByMailbox(ctx context.Context, email string) (User, error)
@@ -102,6 +104,10 @@ type Store interface {
 	// Sessions lists the user's current sessions with their token hashes: before the absolute limit and active
 	// since idleSince.
 	Sessions(ctx context.Context, userID uuid.UUID, now, idleSince time.Time) ([]StoredSession, error)
+	// NameDevice notes on which browser and system a session is.
+	NameDevice(ctx context.Context, h Hash, device string) error
+	// DeleteUserSession ends one session of the user; false: there is none with this ID.
+	DeleteUserSession(ctx context.Context, userID, id uuid.UUID, audit AuditEvent) (bool, error)
 	// DeleteOtherSessions ends every session of the user except keep and returns how many ended.
 	DeleteOtherSessions(ctx context.Context, userID uuid.UUID, keep Hash, audit AuditEvent) (int, error)
 	// DeleteUserSessions ends every session of the user.

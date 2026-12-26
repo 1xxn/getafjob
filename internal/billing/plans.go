@@ -6,8 +6,14 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"regexp"
 	"slices"
+	"strings"
 	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/1xxn/getafjob/internal/platform/i18n"
 )
 
 // Offer is a version of a plan people can have. A new price or allowance is a new version and holds for new orders; who
@@ -16,16 +22,33 @@ type Offer struct {
 	Key, Name  string
 	Version    int
 	PerMonth   int // applications in 30 days; the free plan: 0 is no limit
-	PriceCents int // a month, everything included; 0: free
+	First      int // the free plan: instead of PerMonth in the first 30 days of an account; 0: the same
+	PriceCents int // a month or for the whole pass, everything included; 0: free
+	Days       int // a pass: paid once, ends after so many days; 0: goes on month by month
 	From       time.Time
 	Until      *time.Time // no longer for sale from then on
 }
+
+// Pass reports whether it is paid once and ends by itself.
+func (o Offer) Pass() bool { return o.Days > 0 }
+
+// Title is the name people read: "Plus", or "Plus for 90 days".
+func (o Offer) Title(l i18n.Locale) string {
+	if !o.Pass() {
+		return o.Name
+	}
+	return i18n.T(l, "billing.pass", map[string]any{"plan": o.Name, "days": o.Days})
+}
+
+// Off is an amount with percent taken off, rounded to the next cent as the provider does.
+func Off(cents, percent int) int { return cents - (cents*percent+50)/100 }
 
 // Keys of the plans there are from the start. Free is always there, the others are rows of the table plans.
 const (
 	Free = "free"
 	Plus = "plus"
 	Pro  = "pro"
+	Pass = "plus90"
 )
 
 // Rules around a contract.
@@ -99,7 +122,7 @@ func (s *Service) free(ctx context.Context) (Offer, error) {
 		return o, nil
 	}
 	var err error
-	o.PerMonth, err = s.Allowance(ctx)
+	o.PerMonth, o.First, err = s.Allowance(ctx)
 	return o, err
 }
 
@@ -130,6 +153,83 @@ func (s *Service) version(ctx context.Context, key string, version int) (Offer, 
 	o, err := s.free(ctx)
 	o.Key, o.Name = key, key
 	return o, err
+}
+
+// PlanVersion is a version of a plan as the operator sees it.
+type PlanVersion struct {
+	Offer
+	Contracts int // that run with it
+	By        *uuid.UUID
+}
+
+// Plans are all versions of all plans for money, by key, the newest first.
+func (s *Service) Plans(ctx context.Context) ([]PlanVersion, error) { return s.Store.PlanVersions(ctx) }
+
+// Bounds of a plan. Below 50 cents Stripe takes no payment.
+const (
+	minCents, maxCents = 50, 1_000_000
+	maxPerMonth        = 100_000
+	minDays, maxDays   = 7, 366
+	maxPlanName        = 40
+)
+
+var keyShape = regexp.MustCompile(`^[a-z][a-z0-9_]{1,29}$`)
+
+// SavePlan adds a version of a plan: a new price, allowance or name, or a plan that did not exist. It holds for orders
+// from o.From on (zero: now), running contracts keep what they have. Version and Until are worked out here.
+func (s *Service) SavePlan(ctx context.Context, actor uuid.UUID, o Offer) (Offer, error) {
+	now := s.now()
+	if o.From.Before(now) {
+		if !o.From.IsZero() {
+			return o, &InvalidError{"from", ReasonRange}
+		}
+		o.From = now
+	}
+	o.Key, o.Name, o.Until = strings.TrimSpace(o.Key), strings.TrimSpace(o.Name), nil
+	switch {
+	case !keyShape.MatchString(o.Key) || o.Key == Free: // the free plan is a setting of the operator
+		return o, &InvalidError{"key", ReasonFormat}
+	case o.Name == "" || len(o.Name) > maxPlanName:
+		return o, &InvalidError{"name", ReasonRange}
+	case o.PerMonth < 1 || o.PerMonth > maxPerMonth:
+		return o, &InvalidError{"per_month", ReasonRange}
+	case o.PriceCents < minCents || o.PriceCents > maxCents:
+		return o, &InvalidError{"price", ReasonRange}
+	case o.Days != 0 && (o.Days < minDays || o.Days > maxDays):
+		return o, &InvalidError{"days", ReasonRange}
+	}
+	err := s.Store.AddOffer(ctx, by(actor), func(list []Offer) (Offer, error) {
+		o.Version = 1
+		for _, x := range list {
+			if x.Key != o.Key {
+				continue
+			}
+			if x.Pass() != o.Pass() { // a contract that goes on cannot become one that ends
+				return o, &InvalidError{"days", ReasonUnknown}
+			}
+			if !x.From.Before(o.From) && (x.Until == nil || x.From.Before(*x.Until)) { // the later version would win at once
+				return o, &InvalidError{"from", ReasonRange}
+			}
+			o.Version = max(o.Version, x.Version+1)
+		}
+		return o, nil
+	})
+	s.forget()
+	return o, err
+}
+
+// EndPlan takes a plan out of sale, with versions still to come; contracts go on. SavePlan brings it back.
+func (s *Service) EndPlan(ctx context.Context, key string) error {
+	err := s.Store.EndOffer(ctx, key, s.now())
+	s.forget()
+	return err
+}
+
+// forget has the next page read the plans again.
+func (s *Service) forget() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.read = time.Time{}
 }
 
 // ordered finds the version behind what the provider says: the one of the order, else the latest at that price.

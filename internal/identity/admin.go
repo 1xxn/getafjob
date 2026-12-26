@@ -14,15 +14,6 @@ var ErrLastAdmin = errors.New("identity: the last admin must stay")
 // ErrSelf refuses an admin action on the admin's own account (use the account page instead).
 var ErrSelf = errors.New("identity: not on the own account")
 
-// UserSummary is one row of the admin user list.
-type UserSummary struct {
-	User
-	CreatedAt time.Time
-	LastSeen  time.Time
-	Sessions  int
-	Passkey   bool
-}
-
 // PendingInvite is an invitation not yet accepted and not expired.
 type PendingInvite struct {
 	ID        uuid.UUID
@@ -40,7 +31,6 @@ type AuditEntry struct {
 
 // AdminStore holds what the admin console reads and changes; all in system context.
 type AdminStore interface {
-	Users(ctx context.Context, now time.Time) ([]UserSummary, error)
 	PendingInvites(ctx context.Context, now time.Time) ([]PendingInvite, error)
 	RevokeInvite(ctx context.Context, id uuid.UUID) (bool, error)
 	// SetRole changes the role unless it would leave no active admin (ErrLastAdmin).
@@ -60,11 +50,6 @@ func (s *Service) admin() AdminStore { return s.store.(AdminStore) }
 // log (package operator), written by the console and the command line.
 func byAdmin(userID uuid.UUID, code string, params map[string]any) AuditEvent {
 	return AuditEvent{UserID: &userID, Actor: "admin", Code: code, Params: params}
-}
-
-// Users lists every account for the admin console.
-func (s *Service) Users(ctx context.Context) ([]UserSummary, error) {
-	return s.admin().Users(ctx, s.now())
 }
 
 // PendingInvites lists the open invitations.

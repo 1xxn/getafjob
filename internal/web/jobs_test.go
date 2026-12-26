@@ -114,7 +114,7 @@ func TestJobPages(t *testing.T) {
 	rec := a.do(http.MethodGet, "/jobs", nil, session, nil)
 	checkNonces(t, rec)
 	body := rec.Body.String()
-	for _, want := range []string{`href="` + jobPath(goID) + `"`, "Senior Go Developer", "Only by hand", `<option value="match" selected`, `action="` + jobPath(goID) + `/leave"`} {
+	for _, want := range []string{`href="` + jobPath(goID) + `"`, "Senior Go Developer", "Only by hand", `<option value="match" selected`, `name="job" value="` + strconv.FormatInt(goID, 10) + `"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("list lacks %q", want)
 		}
@@ -224,6 +224,22 @@ func TestJobSteps(t *testing.T) {
 		t.Fatal("the job does not come back")
 	}
 	list := func() string { return a.do(http.MethodGet, "/jobs", nil, session, nil).Body.String() }
+	many := func(do string, titles ...string) string {
+		form := url.Values{"do": {do}, "back": {"/jobs?q=go"}, "job": {"0", "x"}}
+		for _, title := range titles {
+			form.Add("job", strconv.FormatInt(ids[title], 10))
+		}
+		return a.do(http.MethodPost, "/jobs/many", form, session, nil).Body.String()
+	}
+	if body := many("apply", "Go Developer"); !strings.Contains(body, "I start right away.") {
+		t.Fatalf("a picked job does not start: %s", regexp.MustCompile(`(?s)<div class="ui-alert.*?</div>`).FindString(body))
+	}
+	if body := many("leave", "Senior Go Developer", "Go Developer Cloud"); !strings.Contains(body, "I leave out 2 jobs.") || strings.Contains(body, ">Go Developer Cloud</a>") || !strings.Contains(body, `value="go"`) {
+		t.Fatal("two picked jobs are not left out, or the search is gone")
+	}
+	if body := many("undo", "Senior Go Developer", "Go Developer Cloud"); !strings.Contains(body, "2 jobs are back in the list.") || !strings.Contains(body, ">Go Developer Cloud</a>") {
+		t.Fatal("they do not come back")
+	}
 	if !strings.Contains(list(), ">Go Developer Cloud</a>") {
 		t.Fatal("the job is not in the list")
 	}
@@ -339,7 +355,7 @@ func TestJobByLink(t *testing.T) {
 	}
 
 	// Starting a full search and adding career pages belong to the admins.
-	for _, path := range []string{"/admin/sources/crawl", "/admin/sources"} {
+	for _, path := range []string{"/admin/jobs/crawler/start", "/admin/jobs/sources"} {
 		if rec := a.do(http.MethodPost, path, url.Values{"url": {"https://jobs.lever.co/syntheticcorp"}}, session, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("a user posts to %s: %d", path, rec.Code)
 		}

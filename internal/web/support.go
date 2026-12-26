@@ -262,6 +262,10 @@ func (s *Server) sendFile(w http.ResponseWriter, r *http.Request, u *identity.Us
 		return
 	}
 	f, err := s.Support.File(r.Context(), who, id)
+	s.fileOut(w, r, u, f, err)
+}
+
+func (s *Server) fileOut(w http.ResponseWriter, r *http.Request, u *identity.User, f support.File, err error) {
 	if errors.Is(err, support.ErrNotFound) {
 		s.notFound(w, r, u)
 		return

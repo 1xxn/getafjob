@@ -116,7 +116,7 @@ func (s *Service) collect(ctx context.Context, userID uuid.UUID) (ExportData, ma
 		return fail("sessions", err)
 	}
 	for _, sess := range sessions {
-		data.Sessions = append(data.Sessions, SessionSummary{Method: string(sess.Method), CreatedAt: sess.CreatedAt, LastSeenAt: sess.LastSeen})
+		data.Sessions = append(data.Sessions, SessionSummary{Device: sess.Device, Method: string(sess.Method), CreatedAt: sess.CreatedAt, LastSeenAt: sess.LastSeen})
 	}
 
 	if s.profile != nil {
@@ -355,6 +355,8 @@ func (s *Service) collectExtras(ctx context.Context, userID uuid.UUID, data *Exp
 // the per-user data key.
 func (s *Service) DeleteAccount(ctx context.Context, userID uuid.UUID) error {
 	var errs []error
+	u, uerr := s.identity.UserByID(ctx, userID)
+	kept := false
 
 	// From here on nothing goes out for them, also while the rest takes its time.
 	if s.apps != nil {
@@ -365,7 +367,8 @@ func (s *Service) DeleteAccount(ctx context.Context, userID uuid.UUID) error {
 
 	// First the contract: without it nothing is deleted, or the user would go on paying.
 	if s.contracts != nil {
-		if err := s.contracts.Close(ctx, userID); err != nil {
+		var err error
+		if kept, err = s.contracts.Close(ctx, userID); err != nil {
 			err = fmt.Errorf("end contract: %w", err)
 			if s.apps != nil {
 				err = errors.Join(err, s.apps.Deleting(context.WithoutCancel(ctx), userID, false))
@@ -422,9 +425,15 @@ func (s *Service) DeleteAccount(ctx context.Context, userID uuid.UUID) error {
 		if !errors.Is(err, identity.ErrNotFound) {
 			errs = append(errs, fmt.Errorf("delete user row: %w", err))
 		}
+		uerr = err
 	}
 
-	return errors.Join(errs...)
+	if err := errors.Join(errs...); err != nil || uerr != nil {
+		return err
+	}
+	// The account is gone whether the mail arrives or not; the log of mails shows one that failed.
+	_ = s.identity.SendDeleted(ctx, u, kept)
+	return nil
 }
 
 // Cleanup performs periodic data retention tasks: expired auth tokens/challenges,

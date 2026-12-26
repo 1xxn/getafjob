@@ -66,7 +66,7 @@ func TestJobListLatency(t *testing.T) {
 
 	paths := []string{"/", "/jobs", "/jobs?q=kubernetes", "/jobs?page=10", "/jobs?remote=1&sort=match",
 		"/jobs/" + strconv.FormatInt(jobID, 10), "/applications", "/applications?group=waiting",
-		"/shell/state", "/settings", "/me", "/report", "/setup/found", "/setup/apply"}
+		"/shell/state", "/settings", "/me", "/report", "/results", "/history", "/setup/found", "/setup/apply"}
 	for _, path := range paths {
 		var took []time.Duration
 		for range 40 {

@@ -111,11 +111,12 @@ func album() []picture {
 		{"applications-none", "first", "/applications", ""}, {"application-invite", "week", week("invite"), ""}, {"application-talk", "week", week("talk"), ""}, {"application-sent", "week", week("sent"), ""},
 		{"application-running", "week", week("run"), ""}, {"application-answers", "week", week("answers"), ""}, {"application-hand", "week", week("hand"), ""}, {"application-review", "many", app("review"), ""},
 		{"application-check", "many", app("captcha"), ""}, {"round", "waits", "/round", ""}, {"round-over", "week", "/round", ""}, {"me", "week", "/me", ""}, {"me-edit", "week", "/me?edit=place", ""}, {"me-skills", "week", "/me?edit=skills", ""},
-		{"me-search", "week", "/me?q=visa", ""}, {"me-new", "new", "/me", ""}, {"jobs", "week", "/jobs", ""}, {"jobs-none", "nothing", "/jobs", ""}, {"job", "week", "/jobs/3", ""}, {"settings", "week", "/settings", ""}, {"report", "week", "/report", ""},
+		{"me-search", "week", "/me?q=visa", ""}, {"me-new", "new", "/me", ""}, {"jobs", "week", "/jobs", ""}, {"jobs-none", "nothing", "/jobs", ""}, {"jobs-found", "week", "/jobs?q=go&sort=newest", ""}, {"jobs-picked", "week", "/jobs", `for (const i of [1, 2, 4]) document.querySelectorAll('.job-pick input')[i].click()`},
+		{"jobs-left", "week", "/jobs", `for (const i of [1, 2]) document.querySelectorAll('.job-pick input')[i].click(); document.querySelector('.job-bar [value=leave]').click(); await new Promise(r => setTimeout(r, 900))`}, {"job", "week", "/jobs/3", ""}, {"settings", "week", "/settings", ""}, {"settings-apply", "week", "/settings/apply", ""}, {"settings-notify", "week", "/settings/notify", ""}, {"settings-mail", "week", "/settings/mail", ""}, {"settings-sign-in", "week", "/settings/sign-in", ""}, {"settings-look", "week", "/settings/look", ""}, {"settings-data", "week", "/settings/data", ""}, {"settings-advanced", "week", "/settings/advanced", ""},
+		{"report", "week", "/report", ""}, {"report-none", "off", "/report", ""}, {"results", "week", "/results", ""}, {"history", "week", "/history", ""}, {"results-none", "off", "/results", ""},
 		{"not-found", "week", "/nothing", ""}, {"agent-question", "ask", "/", ""}, {"agent-round", "round", "/", ""}, {"round-start", "round", "/round", ""},
-		{"setup-found-check", "ask", "/setup/found", ""}, {"start", "none", "/", ""}, {"signup", "none", "/signup", ""}, {"login", "none", "/login", ""}, {"admin-users", "admin", "/admin/users", ""}, {"admin-system", "admin", "/admin/system", ""}, {"admin-runners", "admin", "/admin/runners", ""},
-		{"admin-sources", "admin", "/admin/sources", ""}, {"admin-queue", "admin", "/admin/queue", ""},
-		{"admin-gate", "gate", "/admin/users", ""}, {"agent-banner", "banner", "/", ""}}
+		{"setup-found-check", "ask", "/setup/found", ""}, {"start", "none", "/", `for (const i of document.images) { i.loading = 'eager'; await i.decode().catch(() => 0) }`}, {"signup", "none", "/signup", ""}, {"login", "none", "/login", ""}, {"login-again", "none", "/login?expired=1", ""},
+		{"link", "none", "/login/link/" + strings.Repeat("A", 43), ""}, {"link-old", "none", "/login/link/x", ""}, {"invite-old", "none", "/invite/x", ""}, {"public-not-found", "none", "/nothing", ""}, {"offline", "none", "/offline", ""}, {"accessibility", "none", "/accessibility", ""}, {"imprint", "none", "/imprint", ""}, {"privacy", "none", "/privacy", ""}, {"admin-gate", "gate", "/admin", ""}, {"agent-banner", "banner", "/", ""}}
 	chat, link := "/help/messages/"+labChat.String(), labLink()
 	openHelp := `document.querySelector('[data-help]').click(); await new Promise(r => setTimeout(r, 900))`
 	out = append(out, picture{"help-panel", "week", "/", openHelp}, picture{"help-panel-chat", "chat", "/applications", openHelp + `; document.querySelector('.help-mine a, .chat')?.click?.(); await new Promise(r => setTimeout(r, 900))`},
@@ -128,15 +129,43 @@ func album() []picture {
 	for _, step := range views.SetupSteps {
 		out = append(out, picture{"setup-" + step, "week", "/setup/" + step, ""})
 	}
-	return append(out, picture{"setup-look-bare", "bare", "/setup/look", ""},
+	out = append(out, consoleAlbum()...)
+	yes := "/applications/" + newScenery("sending", i18n.EN).apps.byKey("yes").String()
+	return append(out, picture{"setup-look-bare", "bare", "/setup/look", ""}, picture{"agent-sending", "sending", "/", ""}, picture{"application-sending", "sending", yes, ""},
 		picture{"agent-told", "week", "/", said("no consultancies, and only remote", "keine Beratungen, und nur remote")},
 		picture{"agent-unclear", "week", "/", said("make it better", "mach es besser")},
 		picture{"agent-out", "week", "/", `document.querySelector('[data-left-out] summary').click()`},
 		picture{"application-letter", "week", planned, `document.querySelector('#letter-form').closest('details').open = true`},
+		picture{"agent-offline", "week", "/", `dispatchEvent(new Event('offline'))`},
 		picture{"menu", "week", "/", `document.querySelector('[popovertarget], .ui-menu summary').click()`},
 		picture{"me-station", "week", "/me", `document.querySelector('.stations a').click(); await new Promise(r => setTimeout(r, 600)); const f = document.querySelector('[data-points]'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); f.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true})); f.setRangeText('Go', f.selectionStart, f.selectionEnd, 'end')`},
 		picture{"application-doc", "week", week("sent"), `document.querySelector('#sent summary').click()`},
-		picture{"settings-delete", "week", "/settings", `document.querySelector('form[action="/account/delete"] button').click()`})
+		picture{"plans", "bare", "/plans", ""}, picture{"plans-code", "bare", "/plans?code=WINTER50", ""}, picture{"plans-free-code", "bare", "/plans?code=FRIENDS", ""}, picture{"plans-bad-code", "bare", "/plans?code=nonsense", ""},
+		picture{"plans-paid", "week", "/plans", ""}, picture{"plans-pass", "pass", "/plans", ""}, picture{"plan", "week", "/plan", ""}, picture{"plan-free", "bare", "/plan", ""}, picture{"plan-pass", "pass", "/plan", ""}, picture{"plan-due", "due", "/plan", ""}, picture{"plan-gift", "limit", "/plan", ""},
+		picture{"plans-order", "bare", "/plans/plus?code=WINTER50", ""}, picture{"plans-order-pass", "bare", "/plans/plus90", ""}, picture{"plans-order-change", "week", "/plans/pro", ""}, picture{"plans-order-switch", "pass", "/plans/pro", ""},
+		picture{"plans-cancel", "week", "/cancel", ""}, picture{"plans-cancel-pass", "pass", "/cancel", ""}, picture{"plans-withdraw", "week", "/withdraw", ""}, picture{"plans-agent-due", "due", "/", ""}, picture{"plans-visitor", "none", "/plans", ""}, picture{"plans-visitor-cancel", "none", "/cancel", ""},
+		picture{"account-address", "week", "/account/address", ""}, picture{"account-address-waiting", "due", "/account/address", ""}, picture{"account-delete", "week", "/account/delete", ""}, picture{"account-delete-free", "bare", "/account/delete", ""},
+		picture{"account-link", "due", "/address/" + strings.Repeat("A", 43), ""}, picture{"account-undo", "none", "/address/undo/" + strings.Repeat("A", 43), ""}, picture{"terms-new", "due", "/terms/new", ""}, picture{"terms-mine", "week", "/terms/mine", `document.querySelector('.terms-text summary').click()`})
+}
+
+// consoleAlbum are the pages of the console, on a good day and where a bad one or an empty instance looks different.
+func consoleAlbum() []picture {
+	return []picture{{"admin-overview", "still", "/admin", ""}, {"admin-overview-bad", "bad", "/admin", ""}, {"admin-overview-empty", "empty", "/admin", ""}, {"admin-overview-desk", "desk", "/admin", ""},
+		{"admin-search", "calm", "/admin/search?q=beispiel", ""}, {"admin-menu", "calm", "/admin", `const b = document.querySelector('.con-menu'); if (b.checkVisibility()) b.click()`},
+		{"admin-customers", "calm", "/admin/customers", ""}, {"admin-customers-help", "bad", "/admin/customers?state=help", ""}, {"admin-customers-none", "empty", "/admin/customers", ""}, {"admin-waitlist", "calm", "/admin/customers?state=waitlist", ""},
+		{"admin-customer", "calm", "/admin/customers/" + labID(900).String(), ""}, {"admin-customer-payment", "bad", "/admin/customers/" + labID(903).String(), ""}, {"admin-customer-gift", "calm", "/admin/customers/" + labID(907).String(), `document.querySelectorAll('.con-acts summary')[1].click()`},
+		{"admin-customer-desk", "desk", "/admin/customers/" + labID(910).String(), ""}, {"admin-invite", "calm", "/admin/customers/invite", ""},
+		{"admin-inbox", "calm", "/admin/messages", ""}, {"admin-inbox-late", "bad", "/admin/messages", ""}, {"admin-inbox-none", "still", "/admin/messages", ""}, {"admin-thread", "calm", "/admin/messages/" + labChat.String(), `document.querySelector('[data-insert]').click()`},
+		{"admin-thread-visitor", "calm", "/admin/messages/" + labID(4002).String(), ""}, {"admin-snippets", "calm", "/admin/messages/answers", `document.querySelector('.con-stack summary').click()`},
+		{"admin-announcements", "calm", "/admin/messages/announcements", ""}, {"admin-announce", "empty", "/admin/messages/announcements", `document.querySelector('input[value="terms"]').click()`},
+		{"admin-jobs", "calm", "/admin/jobs", ""}, {"admin-jobs-bad", "bad", "/admin/jobs", ""}, {"admin-jobs-empty", "empty", "/admin/jobs", ""}, {"admin-sources", "calm", "/admin/jobs/sources", ""}, {"admin-source", "calm", "/admin/jobs/sources/7", ""},
+		{"admin-source-bad", "bad", "/admin/jobs/sources/10", ""}, {"admin-crawler", "calm", "/admin/jobs/crawler", ""},
+		{"admin-apps", "calm", "/admin/applications", ""}, {"admin-apps-bad", "bad", "/admin/applications?days=1", ""}, {"admin-apps-system", "bad", "/admin/applications?system=workday&days=30", ""}, {"admin-apps-empty", "empty", "/admin/applications", ""},
+		{"admin-app", "calm", "/admin/applications/" + labID(3000).String(), ""}, {"admin-look", "bad", "/admin/applications/" + labID(3000).String() + "/look", ""},
+		{"admin-operation", "calm", "/admin/operation", ""}, {"admin-operation-bad", "bad", "/admin/operation", ""}, {"admin-operation-held", "held", "/admin/operation", ""}, {"admin-operation-empty", "empty", "/admin/operation", ""},
+		{"admin-errors", "bad", "/admin/operation/errors", ""}, {"admin-errors-none", "calm", "/admin/operation/errors", ""}, {"admin-mails", "calm", "/admin/operation/mails", ""},
+		{"admin-money", "calm", "/admin/money", ""}, {"admin-money-bad", "bad", "/admin/money", ""}, {"admin-money-off", "empty", "/admin/money", ""}, {"admin-plans", "calm", "/admin/money/plans", ""}, {"admin-codes", "calm", "/admin/money/codes", ""}, {"admin-codes-new", "calm", "/admin/money/codes", `document.querySelector('.con-unfold summary').click()`}, {"admin-records", "calm", "/admin/money/records", ""},
+		{"admin-bills", "calm", "/admin/customers/" + labID(900).String() + "/bills", `document.querySelector('.con-unfold summary').click()`}, {"admin-settings", "calm", "/admin/settings", ""}, {"admin-log", "calm", "/admin/log", ""}, {"admin-log-none", "empty", "/admin/log", ""}}
 }
 
 func pictures(t *testing.T, base, out string) {
@@ -236,7 +265,7 @@ func watch(p *rod.Page) func() []string {
 	_ = proto.LogEnable{}.Call(p)
 	go p.EachEvent(func(e *proto.RuntimeExceptionThrown) { out = append(out, "exception: "+e.ExceptionDetails.Text) },
 		func(e *proto.LogEntryAdded) {
-			if e.Entry.Level == proto.LogLogEntryLevelError && !strings.Contains(e.Entry.Text, "503") && !strings.Contains(e.Entry.Text, "404") && !strings.Contains(e.Entry.Text, "422") {
+			if e.Entry.Level == proto.LogLogEntryLevelError && !strings.Contains(e.Entry.Text, "503") && !strings.Contains(e.Entry.Text, "404") && !strings.Contains(e.Entry.Text, "422") && !strings.Contains(e.Entry.Text, "400") {
 				out = append(out, e.Entry.Text+" "+e.Entry.URL)
 			}
 		})()

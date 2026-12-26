@@ -1,0 +1,146 @@
+package views
+
+import (
+	"github.com/1xxn/getafjob/internal/legal"
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+	"strings"
+)
+
+// AddressPage changes the address someone signs in with.
+templ AddressPage(d AddressData) {
+	@Layout(Page{Title: T(ctx, "address.title"), UserName: d.Name, Slim: true}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "address.title"), Lead: T(ctx, "address.text", "email", d.Email), Back: "/settings", BackLabel: T(ctx, "nav.settings")})
+		<div class="plans-page">
+			if d.Sent {
+				@ui.Alert(ui.AlertProps{Tone: ui.Success, Text: T(ctx, "address.sent")})
+			} else if d.Waiting != "" {
+				@ui.Alert(ui.AlertProps{Text: T(ctx, "address.waiting", "email", d.Waiting, "until", d.Until)})
+			}
+			<form class="card form" method="post" action="/account/address">
+				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "email", Label: T(ctx, "address.new"), Error: d.Error, Required: true}, Type: "email", Value: d.New, MaxLength: 254, Autocomplete: "email"})
+				<div class="actions">
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "address.ask"), Type: "submit", Variant: "primary"})
+				</div>
+			</form>
+		</div>
+	}
+}
+
+// AddressLink is the page behind the link in a mail: a button does it, so that a program that opens links does not.
+templ AddressLink(d PublicData, title, text, action, button string) {
+	@visitorPage(d, title, text, PageMeta{}) {
+		if action != "" {
+			<form method="post" action={ templ.SafeURL(action) } class="form">
+				<button type="submit" class="btn">{ button }</button>
+			</form>
+		} else {
+			<p class="actions"><a class="btn quiet" href="/login">{ T(ctx, "login.title") }</a></p>
+		}
+	}
+}
+
+// DeletePage names what goes with the account before it goes.
+templ DeletePage(d DeleteData) {
+	@Layout(Page{Title: T(ctx, "account.delete"), UserName: d.Name, Slim: true}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "account.delete.title"), Back: "/settings", BackLabel: T(ctx, "nav.settings")})
+		<div class="plans-page">
+			if d.Plan != "" {
+				@ui.Alert(ui.AlertProps{Tone: ui.Warning, Text: T(ctx, "account.delete.plan", "plan", d.Plan, "date", d.Until)}) {
+					if d.Withdraw {
+						<p>{ T(ctx, "account.delete.withdraw") } <a href="/withdraw">{ T(ctx, "billing.withdraw.link") }</a></p>
+					} else {
+						<p><a href="/cancel">{ T(ctx, "billing.cancel.link") }</a></p>
+					}
+				}
+			}
+			<section class="card">
+				<p>{ T(ctx, "account.delete.lead") }</p>
+				<ul class="lost">
+					<li>{ T(ctx, "account.delete.profile") }</li>
+					if d.Apps > 0 {
+						<li>
+							{ T(ctx, "account.delete.apps", "n", d.Apps) }
+							if d.Open > 0 {
+								<span>{ T(ctx, "account.delete.open", "n", d.Open) }</span>
+							}
+						</li>
+					}
+					if d.Address != "" {
+						<li>{ T(ctx, "account.delete.address", "email", d.Address) }</li>
+					}
+				</ul>
+				<p class="card-note">
+					{ T(ctx, "account.delete.sent") }
+					if d.Paid {
+						{ T(ctx, "account.delete.kept") }
+					}
+					{ T(ctx, "account.delete.mail") }
+				</p>
+				<div class="actions">
+					<form method="post" action="/account/delete" { HX(ctx, "hx-boost", "false")... }>
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "account.delete.submit"), Type: "submit", Variant: "danger"})
+					</form>
+					<form method="get" action="/account/export" { HX(ctx, "hx-boost", "false")... }>
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "account.delete.export"), Type: "submit"})
+					</form>
+					<a href="/settings">{ T(ctx, "account.delete.keep") }</a>
+				</div>
+			</section>
+		</div>
+	}
+}
+
+// NewTerms asks whether the user agrees to the terms as they are now.
+templ NewTerms(name string, list []legal.Section) {
+	@Layout(Page{Title: T(ctx, "terms.new.title"), UserName: name, Slim: true}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "terms.new.title"), Lead: T(ctx, "terms.new.text", "date", legalDate(ctx))})
+		<div class="plans-page">
+			<section class="card terms-text">
+				for _, s := range list {
+					<h2>{ s.Title }</h2>
+					for _, p := range paragraphs(s.Text) {
+						<p>{ p }</p>
+					}
+				}
+			</section>
+			<div class="actions">
+				<form method="post" action="/terms/new">
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "terms.new.agree"), Type: "submit", Variant: "primary"})
+				</form>
+				<form method="post" action="/terms/later">
+					<input type="hidden" name="back" value="/"/>
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "terms.new.not"), Type: "submit"})
+				</form>
+				<a href="/terms/mine">{ T(ctx, "terms.mine.title") }</a>
+			</div>
+		</div>
+	}
+}
+
+// AcceptedTerms shows the versions a user agreed to as they saw them.
+templ AcceptedTerms(name, email string, list []AcceptedRow) {
+	@Layout(Page{Title: T(ctx, "terms.mine.title"), UserName: name, Slim: true}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "terms.mine.title"), Lead: T(ctx, "terms.mine.lead"), Back: "/settings", BackLabel: T(ctx, "nav.settings")})
+		<div class="plans-page">
+			if len(list) == 0 {
+				<p class="card-note">{ T(ctx, "terms.mine.none") }</p>
+			}
+			for _, x := range list {
+				<details class="card terms-text">
+					<summary>{ T(ctx, "terms.mine.at", "date", VersionDay(ctx, x.Version), "at", x.At) }</summary>
+					if x.Text == "" {
+						<p class="card-note">{ T(ctx, "terms.mine.no_text", "email", email) }</p>
+					} else {
+						for _, p := range paragraphs(x.Text) {
+							if h, ok := strings.CutPrefix(p, "# "); ok {
+								<h2>{ h }</h2>
+							} else {
+								<p>{ p }</p>
+							}
+						}
+					}
+				</details>
+			}
+		</div>
+	}
+}

@@ -117,7 +117,7 @@ func TestCheckBeforeSending(t *testing.T) {
 	tab.Axe("review")
 	tab.FullShot("review")
 	field := `[data-next="review"] .sent dl > div:has(input[name="source"][value="profile.personal.first_name"])`
-	tab.Click(`[data-next="review"] [data-own-answers] > summary`)
+
 	tab.Click(field + ` .sent-edit > summary`)
 	tab.Type(field+` input[name="value"]`, "Maximilian")
 	tab.Click(field + ` button[type="submit"]`)

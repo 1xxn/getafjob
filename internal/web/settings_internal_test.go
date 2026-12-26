@@ -52,7 +52,7 @@ func TestApplySave(t *testing.T) {
 		!strings.Contains(rec.Body.String(), "Without this I cannot apply for you.") {
 		t.Fatalf("without permission: %d %+v", rec.Code, st.settings)
 	}
-	if rec := postForm(srv.applySave, u, applyValues(nil), nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/settings#apply" {
+	if rec := postForm(srv.applySave, u, applyValues(nil), nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/settings/apply" {
 		t.Fatalf("save: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
 	if got := *st.settings; got.Level != application.LevelAutonomous || got.DailyLimit != 7 || got.MinScore != strongFit || got.Mandate == nil || got.RunnerChoice != application.RunnerHomeRunner {
@@ -120,8 +120,16 @@ func TestAccountsAtEmployers(t *testing.T) {
 	if st.settings.Accounts {
 		t.Fatal("accounts stay allowed without the permission to apply")
 	}
-	if rec := postForm(srv.accountsAllow, u, url.Values{"back": {"/"}}, nil); rec.Header().Get("Location") != "/settings#apply" || st.settings.Accounts {
+	if rec := postForm(srv.accountsAllow, u, url.Values{"back": {"/"}}, nil); rec.Header().Get("Location") != "/settings/apply" || st.settings.Accounts {
 		t.Fatalf("allowed without the permission: %s", rec.Header().Get("Location"))
+	}
+}
+
+// topic is the page of one topic of the settings.
+func topic(s *Server, name string) func(http.ResponseWriter, *http.Request, *identity.User) {
+	return func(w http.ResponseWriter, r *http.Request, u *identity.User) {
+		r.SetPathValue("topic", name)
+		s.settingsTopic(w, r, u)
 	}
 }
 
@@ -131,7 +139,7 @@ func TestApplyAssist(t *testing.T) {
 	st := &fakeAppStore{userID: u.ID, settings: &application.Settings{Level: application.LevelAutonomous, MinScore: 60, DailyLimit: 10}}
 	srv := settingsServer(st, views.Features{})
 	asks := func() bool {
-		return strings.Contains(getPage(srv.settingsPage, u, "/settings", nil).Body.String(), `name="assist"`)
+		return strings.Contains(getPage(topic(srv, "apply"), u, "/settings/apply", nil).Body.String(), `name="assist"`)
 	}
 	postForm(srv.applySave, u, applyValues(map[string]string{"assist": "on"}), nil)
 	if asks() || st.settings.Assist != nil {
@@ -203,8 +211,8 @@ func TestPause(t *testing.T) {
 
 func TestOldAddresses(t *testing.T) {
 	s := newScenery("week", "en")
-	for path, want := range map[string]string{"/settings/search": "/settings#apply", "/settings/account": "/settings#sign-in", "/settings/nonsense": "/settings", "/autopilot": "/settings#apply",
-		"/profile": "/me", "/tracker": "/applications", "/documents": "/me#documents", "/setup/check": "/setup/found", "/account": "/settings#sign-in", "/activity": "/"} {
+	for path, want := range map[string]string{"/settings/search": "/settings/apply", "/settings/account": "/settings/sign-in", "/autopilot": "/settings/apply",
+		"/profile": "/me", "/tracker": "/applications", "/documents": "/me#documents", "/setup/check": "/setup/found", "/account": "/settings/sign-in", "/activity": "/"} {
 		if rec := s.get(path, false); rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != want {
 			t.Errorf("%s: %d %s, want %s", path, rec.Code, rec.Header().Get("Location"), want)
 		}
@@ -234,7 +242,7 @@ func TestConnectionsRunner(t *testing.T) {
 	if rec := postForm(with(off, srv.connectionsSave), u, form, nil); rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("saving a runner that is switched off = %d, want 422", rec.Code)
 	}
-	if body := getPage(with(off, srv.settingsPage), u, "/", nil).Body.String(); !strings.Contains(body, "The way you chose is no longer offered.") {
+	if body := getPage(with(off, topic(srv, "advanced")), u, "/", nil).Body.String(); !strings.Contains(body, "The way you chose is no longer offered.") {
 		t.Error("a runner that is switched off is not explained")
 	}
 	if rec := postForm(with(off, srv.connectionsSave), u, url.Values{"runner_choice": {"server"}}, nil); rec.Code != http.StatusSeeOther || st.settings.RunnerChoice != application.RunnerServer {
@@ -249,7 +257,7 @@ func TestConnectionsEasyApply(t *testing.T) {
 	on := views.Features{EasyApply: true}
 	srv := settingsServer(st, on)
 	srv.Portals = accounts
-	body := getPage(with(on, srv.settingsPage), u, "/", nil).Body.String()
+	body := getPage(with(on, topic(srv, "advanced")), u, "/", nil).Body.String()
 	for _, want := range []string{`name="easy_apply_enabled"`, `name="easy_apply_terms_accepted"`, "LinkedIn", `name="disconnect_portal"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -322,7 +330,7 @@ func TestMailboxState(t *testing.T) {
 // The password of an account at a company shows only on request.
 func TestSitePasswordOnRequest(t *testing.T) {
 	s := newScenery("week", "en")
-	if strings.Contains(s.get("/settings", false).Body.String(), "Muster-Wort") {
+	if strings.Contains(s.get("/settings/mail", false).Body.String(), "Muster-Wort") {
 		t.Fatal("the password is on the page")
 	}
 	if body := s.post("/settings/accounts/password", url.Values{"host": {"karriere.seestern.example"}}, false).Body.String(); !strings.Contains(body, "Muster-Wort-7-Beispiel") {

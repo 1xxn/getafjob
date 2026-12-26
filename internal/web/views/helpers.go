@@ -2,12 +2,14 @@ package views
 
 import (
 	"context"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/a-h/templ"
 
+	"github.com/1xxn/getafjob/internal/platform/places"
 	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
 
@@ -106,6 +108,7 @@ func Since(ctx context.Context, t time.Time) string {
 // ShortLocation shortens a posting's long list of allowed countries for a job row (#623): "Remote (Afghanistan,
 // Albania, ...)" becomes "Remote · 150 countries". The full text goes into the title attribute.
 func ShortLocation(ctx context.Context, loc string) string {
+	loc = countriesIn(ctx, loc)
 	head, list := loc, ""
 	if i, j := strings.Index(loc, "("), strings.LastIndex(loc, ")"); i >= 0 && j > i {
 		head, list = strings.TrimSpace(loc[:i]), loc[i+1:j]
@@ -120,6 +123,21 @@ func ShortLocation(ctx context.Context, loc string) string {
 		return T(ctx, "jobs.countries", "n", n)
 	}
 	return head + " · " + T(ctx, "jobs.countries", "n", n)
+}
+
+// placePart is a stretch of a location between commas, brackets and slashes.
+var placePart = regexp.MustCompile(`[^(),/;|]+`)
+
+// countriesIn writes the countries of a location in the reader's language: "Remote (Germany)" is "Remote (Deutschland)".
+func countriesIn(ctx context.Context, loc string) string {
+	return placePart.ReplaceAllStringFunc(loc, func(s string) string {
+		name := strings.TrimSpace(s)
+		code := places.CountryCode(name)
+		if len(name) < 4 || code == "" { // "DE" and "USA" are read everywhere, and "IN" may be Indiana
+			return s
+		}
+		return strings.Replace(s, name, places.CountryName(code, string(Locale(ctx))), 1)
+	})
 }
 
 // manyCountries is where a list of countries stops being readable in a row.
@@ -144,6 +162,14 @@ func Date(ctx context.Context, t time.Time) string {
 		return m + " " + strconv.Itoa(t.Day())
 	}
 	return m + " " + strconv.Itoa(t.Day()) + ", " + strconv.Itoa(t.Year())
+}
+
+// DayMonth is a date for narrow places: 12/21 or 21.12.
+func DayMonth(ctx context.Context, t time.Time) string {
+	if t = t.In(Zone(ctx)); Locale(ctx) == "de" {
+		return t.Format("2.1.")
+	}
+	return t.Format("1/2")
 }
 
 // DateTime is a date with the time of day and no zone, for appointments and deadlines: Nov 23, 15:00.

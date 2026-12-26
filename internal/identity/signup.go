@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -68,13 +66,9 @@ type SignUpStore interface {
 
 // signUpAddress checks the address of a sign-up and reports whether it is within the limits.
 func (s *Service) signUpAddress(ctx context.Context, r SignUpRequest) (email string, ok bool, err error) {
-	email, err = NormalizeEmail(r.Email)
+	email, err = usable(r.Email)
 	if err != nil {
 		return "", false, err
-	}
-	_, domain, _ := strings.Cut(email, "@")
-	if slices.ContainsFunc(throwaway, func(d string) bool { return domain == d || strings.HasSuffix(domain, "."+d) }) {
-		return "", false, ErrThrowaway
 	}
 	now := s.now()
 	// The day in the hash keeps a client from being followed over time.

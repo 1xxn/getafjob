@@ -1,6 +1,6 @@
 package views
 
-// Layout is the document of every page. Signed-in pages get the app shell with boosted navigation (ADR 0025);
+// Layout is the document of every page of a signed-in user (visitors: publicPage). It has the app shell with boosted navigation (ADR 0025);
 // the islands load once here and bind to their elements after every swap, so no page carries its own script.
 // The body has no class: a boosted link swaps only what is inside, so the stylesheet goes by the frame it finds there.
 templ Layout(p Page) {
@@ -17,8 +17,9 @@ templ Layout(p Page) {
 			<meta name="color-scheme" content="light dark"/>
 			<title>{ p.Title } · getafjob</title>
 			<link rel="stylesheet" href={ Asset("ui.css") }/>
-			if p.UserName != "" {
-				<link rel="stylesheet" href={ Asset("support.css") }/>
+			<link rel="stylesheet" href={ Asset("support.css") }/>
+			if ShellFrom(ctx).Console != nil {
+				<link rel="stylesheet" href={ Asset("console.css") }/>
 			}
 			<link rel="preload" href={ Asset("icons.svg") } as="image" type="image/svg+xml"/>
 			<link rel="icon" href={ Asset("icon.svg") } type="image/svg+xml"/>
@@ -28,33 +29,25 @@ templ Layout(p Page) {
 			<script src={ Asset("vendor/htmx/hx-csp.min.js") } nonce={ templ.GetNonce(ctx) } defer></script>
 			<script src={ Asset("js/page.js") } nonce={ templ.GetNonce(ctx) } blocking="render"></script>
 			<script type="module" src={ Asset("js/passkey.js") } nonce={ templ.GetNonce(ctx) }></script>
-			if p.UserName != "" {
-				<script type="module" src={ Asset("js/shell.js") } nonce={ templ.GetNonce(ctx) }></script>
-				<script type="module" src={ Asset("js/events.js") } nonce={ templ.GetNonce(ctx) }></script>
-				<script type="module" src={ Asset("js/live.js") } nonce={ templ.GetNonce(ctx) }></script>
-				<script type="module" src={ Asset("js/help.js") } nonce={ templ.GetNonce(ctx) }></script>
-				<script type="module" src={ Asset("js/tags.js") } nonce={ templ.GetNonce(ctx) }></script>
+			<script type="module" src={ Asset("js/shell.js") } nonce={ templ.GetNonce(ctx) }></script>
+			<script type="module" src={ Asset("js/events.js") } nonce={ templ.GetNonce(ctx) }></script>
+			<script type="module" src={ Asset("js/live.js") } nonce={ templ.GetNonce(ctx) }></script>
+			<script type="module" src={ Asset("js/help.js") } nonce={ templ.GetNonce(ctx) }></script>
+			<script type="module" src={ Asset("js/tags.js") } nonce={ templ.GetNonce(ctx) }></script>
+			if ShellFrom(ctx).Console != nil {
+				<script type="module" src={ Asset("js/console.js") } nonce={ templ.GetNonce(ctx) }></script>
 			}
 		</head>
-		if p.UserName != "" {
-			<body data-events="1" { HX(ctx, "hx-boost:inherited", "true")... }>
+		<body data-events="1" { HX(ctx, "hx-boost:inherited", "true")... }>
+			if ShellFrom(ctx).Console != nil {
+				@consoleShell(shellFor(ctx, p)) {
+					{ children... }
+				}
+			} else {
 				@shellPage(shellFor(ctx, p), p) {
 					{ children... }
 				}
-			</body>
-		} else {
-			<body>
-				<a class="skip" href="#main">{ T(ctx, "nav.skip") }</a>
-				<main id="main" tabindex="-1" class="pub">
-					@brand()
-					<div class={ "card", templ.KV("pub-wide", p.Slim) }>
-						{ children... }
-					</div>
-					<footer class="pub-foot">
-						<a href="/privacy">{ T(ctx, "nav.privacy") }</a>
-					</footer>
-				</main>
-			</body>
-		}
+			}
+		</body>
 	</html>
 }

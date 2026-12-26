@@ -26,6 +26,7 @@ type stand struct {
 	State     application.State
 	Reason    string // of the last stop
 	Review    bool   // waits for the user to look at it and send it
+	Approved  bool   // the user said yes: it goes out as soon as a browser is free
 	RetryAt   *time.Time
 	Paused    bool // planned, but held back by the user (earlier versions)
 	NoPlace   bool // queued, but the plan has no place left
@@ -52,9 +53,17 @@ func (s stand) status() (group, key string) {
 		if s.NoPlace {
 			return groupWork, "waits_plan"
 		}
+		if s.Approved {
+			return groupWork, "sending"
+		}
 		return groupWork, "planned"
-	case application.Running, application.Submitting:
-		return groupWork, string(s.State)
+	case application.Running:
+		if s.Approved {
+			return groupWork, "sending"
+		}
+		return groupWork, "running"
+	case application.Submitting:
+		return groupWork, "submitting"
 	case application.SubmitUnknown:
 		return groupYou, "unclear"
 	case application.Submitted, application.Confirmed:

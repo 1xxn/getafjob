@@ -90,7 +90,7 @@ func (s *Service) weeklyReport(ctx context.Context, userID uuid.UUID, now time.T
 	}
 	l := s.locale(ctx, userID)
 	title, body := w.Format(l)
-	err = s.email.SendEmail(ctx, Email{Kind: EmailKindWeekly, To: to, Locale: l, Subject: title, Body: body + "\n\n" + s.absURL("/report"), Off: s.offURL(userID, EmailKindWeekly)})
+	err = s.email.SendEmail(ctx, Email{Kind: EmailKindWeekly, To: to, Locale: l, Subject: title, Body: body + "\n\n" + s.absURL("/report"), Button: button(l, EmailKindWeekly), Off: s.offURL(userID, EmailKindWeekly)})
 	return err == nil, err
 }
 

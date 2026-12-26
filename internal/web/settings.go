@@ -20,26 +20,27 @@ import (
 	"github.com/1xxn/getafjob/internal/web/views"
 )
 
-// The settings: one page with short sections. Each section saves on its own and leads back to itself.
+// The settings: an overview and one page per topic. Each topic saves on its own and leads back to itself.
 
-// oldSettings lead the earlier settings pages to their section.
-var oldSettings = map[string]string{"notifications": "notify", "connections": "connections", "integrations": "connections", "account": "sign-in",
+// oldSettings lead the earlier settings pages to their topic.
+var oldSettings = map[string]string{"notifications": "notify", "connections": "advanced", "integrations": "advanced", "account": "sign-in",
 	"search": "apply", "automation": "apply"}
 
-func oldSettingsPage(w http.ResponseWriter, r *http.Request) {
-	to := "/settings"
-	if part := oldSettings[r.PathValue("section")]; part != "" {
-		to += "#" + part
-	}
-	http.Redirect(w, r, to, http.StatusMovedPermanently)
-}
-
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	s.renderSettings(w, r, u, http.StatusOK, nil)
+	s.renderSettings(w, r, u, http.StatusOK, "", nil)
 }
 
-// renderSettings shows the page; change puts in what a section has to say.
-func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, u *identity.User, status int, change func(*views.SettingsData)) {
+func (s *Server) settingsTopic(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	topic := r.PathValue("topic")
+	if now := oldSettings[topic]; now != "" {
+		http.Redirect(w, r, "/settings/"+now, http.StatusMovedPermanently)
+		return
+	}
+	s.renderSettings(w, r, u, http.StatusOK, topic, nil)
+}
+
+// renderSettings shows the page of a topic, or the overview without one; change puts in what an action has to say.
+func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, u *identity.User, status int, topic string, change func(*views.SettingsData)) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
@@ -49,11 +50,62 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, u *ident
 		s.failed(w, r, u, err)
 		return
 	}
+	d.Topics = settingsTopics(r.Context(), d)
+	if topic == "" {
+		s.render(w, r, status, views.SettingsPage(d))
+		return
+	}
+	if !slices.ContainsFunc(d.Topics, func(t views.Topic) bool { return t.Key == topic && t.Href == "/settings/"+topic }) {
+		http.Redirect(w, r, "/settings", http.StatusSeeOther) // not for good: the operator may switch a topic on again
+		return
+	}
+	d.Topic = topic
 	if change != nil {
 		change(&d)
-		w.Header().Set("HX-Replace-Url", "/settings")
+		w.Header().Set("HX-Replace-Url", "/settings/"+topic)
 	}
-	s.render(w, r, status, views.SettingsPage(d))
+	s.render(w, r, status, views.SettingsTopic(d))
+}
+
+// settingsTopics are the topics with how each is set, in words.
+func settingsTopics(ctx context.Context, d views.SettingsData) []views.Topic {
+	f := d.Form
+	on := 0
+	for _, k := range []string{"mail_needs_you", "mail_new_jobs", "mail_summary", "mail_weekly", "mail_news"} {
+		if f.Checks[k] {
+			on++
+		}
+	}
+	mails := T(ctx, "settings.is.mails", "n", on)
+	if f.Checks["quiet"] {
+		mails += ", " + T(ctx, "settings.is.quiet", "from", f.Values["quiet_start"], "to", f.Values["quiet_end"])
+	}
+	apply := T(ctx, "settings.is.off")
+	if f.Checks["mandate"] && f.Values["mode"] != "" {
+		apply = T(ctx, "mode."+f.Values["mode"], "n", f.Values["daily_limit"])
+	}
+	out := []views.Topic{{Key: "apply", State: apply}, {Key: "notify", State: mails},
+		{Key: "mail", State: cmp.Or(d.Address, T(ctx, "settings.address_none", "email", d.Email))},
+		{Key: "sign-in", State: T(ctx, "settings.is.sign_in", "keys", len(d.Passkeys), "n", len(d.Sessions))}}
+	if views.BillingOn(ctx) {
+		out = append(out, views.Topic{Key: "plan", Href: "/plan", State: T(ctx, "settings.plan_text")})
+	}
+	out = append(out, views.Topic{Key: "look", State: T(ctx, "locale."+string(views.Locale(ctx))) + " · " + T(ctx, "settings.theme."+cmp.Or(d.Theme, "system"))},
+		views.Topic{Key: "data", State: T(ctx, "settings.is.data")})
+	if d.AdvancedOn(ctx) {
+		state := T(ctx, "settings.is.advanced")
+		switch {
+		case d.RunnerOff:
+			state = T(ctx, "settings.runner_off")
+		case d.MailboxState == "failed":
+			state = T(ctx, "settings.mailbox") + ": " + T(ctx, "settings.mailbox.failed", "when", d.Checked)
+		}
+		out = append(out, views.Topic{Key: "advanced", State: state})
+	}
+	for i := range out {
+		out[i].Href = cmp.Or(out[i].Href, "/settings/"+out[i].Key)
+	}
+	return out
 }
 
 func (s *Server) settingsData(r *http.Request, u *identity.User) (views.SettingsData, error) {
@@ -153,7 +205,7 @@ func (s *Server) signInSettings(r *http.Request, u *identity.User, d *views.Sett
 		return err
 	}
 	for _, si := range list {
-		d.Sessions = append(d.Sessions, views.SessionRow{Method: string(si.Method), LastSeen: views.Since(ctx, si.LastSeen), Current: si.Current})
+		d.Sessions = append(d.Sessions, views.SessionRow{ID: si.ID.String(), Device: si.Device, Method: string(si.Method), LastSeen: views.Since(ctx, si.LastSeen), Current: si.Current})
 	}
 	if d.PasskeysOn = s.Identity.PasskeysEnabled(); d.PasskeysOn {
 		keys, err := s.Identity.Passkeys(ctx, u.ID)
@@ -177,9 +229,9 @@ func (s *Server) signInSettings(r *http.Request, u *identity.User, d *views.Sett
 	return nil
 }
 
-// settingsInvalid shows the page again with the typed values and what is wrong about them.
-func (s *Server) settingsInvalid(w http.ResponseWriter, r *http.Request, u *identity.User, errs map[string]string) {
-	s.renderSettings(w, r, u, http.StatusUnprocessableEntity, func(d *views.SettingsData) {
+// settingsInvalid shows the topic again with the typed values and what is wrong about them.
+func (s *Server) settingsInvalid(w http.ResponseWriter, r *http.Request, u *identity.User, topic string, errs map[string]string) {
+	s.renderSettings(w, r, u, http.StatusUnprocessableEntity, topic, func(d *views.SettingsData) {
 		for k := range r.PostForm {
 			d.Form.Values[k], d.Form.Checks[k] = r.PostForm.Get(k), r.PostForm.Get(k) == "on"
 		}
@@ -187,15 +239,15 @@ func (s *Server) settingsInvalid(w http.ResponseWriter, r *http.Request, u *iden
 	})
 }
 
-// settingsNotice shows the page with a message of the action just done, e.g. a fresh code. It is never put into the
+// settingsNotice shows the topic with a message of the action just done, e.g. a fresh code. It is never put into the
 // address, and with it into the history or the logs.
-func (s *Server) settingsNotice(w http.ResponseWriter, r *http.Request, u *identity.User, notice string) {
-	s.renderSettings(w, r, u, http.StatusOK, func(d *views.SettingsData) { d.Notice = notice })
+func (s *Server) settingsNotice(w http.ResponseWriter, r *http.Request, u *identity.User, topic, notice string) {
+	s.renderSettings(w, r, u, http.StatusOK, topic, func(d *views.SettingsData) { d.Notice = notice })
 }
 
-func (s *Server) settingsSaved(w http.ResponseWriter, r *http.Request, part string) {
+func (s *Server) settingsSaved(w http.ResponseWriter, r *http.Request, topic string) {
 	s.flash(w, "flash.saved")
-	http.Redirect(w, r, "/settings#"+part, http.StatusSeeOther)
+	http.Redirect(w, r, "/settings/"+topic, http.StatusSeeOther)
 }
 
 // applySave stores how the agent applies.
@@ -218,12 +270,12 @@ func (s *Server) applySave(w http.ResponseWriter, r *http.Request, u *identity.U
 			return
 		}
 		s.flash(w, "flash.run.withdrawn")
-		http.Redirect(w, r, "/settings#apply", http.StatusSeeOther)
+		http.Redirect(w, r, "/settings/apply", http.StatusSeeOther)
 		return
 	}
 	st, errs := s.readApply(r, st)
 	if len(errs) > 0 {
-		s.settingsInvalid(w, r, u, fieldErrors(ctx, errs))
+		s.settingsInvalid(w, r, u, "apply", fieldErrors(ctx, errs))
 		return
 	}
 	// A score set in between stays as long as its word does.
@@ -287,17 +339,34 @@ func (s *Server) notificationsSave(w http.ResponseWriter, r *http.Request, u *id
 	np.DailySummaryTime = cmp.Or(v("summary_time"), np.DailySummaryTime)
 	np.QuietHoursEnabled = on("quiet")
 	np.QuietHoursStart, np.QuietHoursEnd = cmp.Or(v("quiet_start"), np.QuietHoursStart), cmp.Or(v("quiet_end"), np.QuietHoursEnd)
-	if s.features(r.Context()).Ntfy { // switched off, the stored ntfy settings stay as they are
-		np.NtfyEnabled, np.NtfyTopic = on("ntfy"), v("ntfy_topic")
-		np.NtfyURL, np.NtfyToken = cmp.Or(v("ntfy_url"), np.NtfyURL), cmp.Or(v("ntfy_token"), np.NtfyToken)
+	s.savePreferences(w, r, u, np, "notify")
+}
+
+// ntfySave stores where messages go beside mails and devices.
+func (s *Server) ntfySave(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	if u == nil || !s.features(r.Context()).Ntfy {
+		s.notFound(w, r, u)
+		return
 	}
+	np, err := s.notifyPreferences(r.Context(), u)
+	if err != nil {
+		s.failed(w, r, u, err)
+		return
+	}
+	v := posted(r)
+	np.NtfyEnabled, np.NtfyTopic = v("ntfy") == "on", v("ntfy_topic")
+	np.NtfyURL, np.NtfyToken = cmp.Or(v("ntfy_url"), np.NtfyURL), cmp.Or(v("ntfy_token"), np.NtfyToken)
+	s.savePreferences(w, r, u, np, "advanced")
+}
+
+func (s *Server) savePreferences(w http.ResponseWriter, r *http.Request, u *identity.User, np notify.Preferences, topic string) {
 	if bad := np.Invalid(); len(bad) > 0 {
 		errs := map[string]string{}
 		names := map[string]string{"daily_summary_time": "summary_time", "quiet_hours_start": "quiet_start", "quiet_hours_end": "quiet_end"}
 		for _, b := range bad {
 			errs[cmp.Or(names[b], b)] = T(r.Context(), "profile.error.invalid")
 		}
-		s.settingsInvalid(w, r, u, errs)
+		s.settingsInvalid(w, r, u, topic, errs)
 		return
 	}
 	if s.Notify != nil {
@@ -306,7 +375,7 @@ func (s *Server) notificationsSave(w http.ResponseWriter, r *http.Request, u *id
 			return
 		}
 	}
-	s.settingsSaved(w, r, "notify")
+	s.settingsSaved(w, r, topic)
 }
 
 func (s *Server) notifyTest(w http.ResponseWriter, r *http.Request, u *identity.User) {
@@ -321,7 +390,7 @@ func (s *Server) notifyTest(w http.ResponseWriter, r *http.Request, u *identity.
 		}
 	}
 	s.flash(w, "flash.tested")
-	http.Redirect(w, r, "/settings#notify", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings/notify", http.StatusSeeOther)
 }
 
 // searchDelete ends the alerts of a saved search. Searches can no longer be saved: the agent looks for one set of
@@ -375,7 +444,7 @@ func (s *Server) mailboxSave(w http.ResponseWriter, r *http.Request, u *identity
 	v := posted(r)
 	port, err := strconv.ParseUint(cmp.Or(v("mailbox_port"), "993"), 10, 16)
 	if err != nil || port == 0 {
-		s.settingsInvalid(w, r, u, map[string]string{"mailbox_port": T(r.Context(), "profile.error.invalid")})
+		s.settingsInvalid(w, r, u, "advanced", map[string]string{"mailbox_port": T(r.Context(), "profile.error.invalid")})
 		return
 	}
 	errs := map[string]string{}
@@ -385,14 +454,14 @@ func (s *Server) mailboxSave(w http.ResponseWriter, r *http.Request, u *identity
 		}
 	}
 	if len(errs) > 0 {
-		s.settingsInvalid(w, r, u, errs)
+		s.settingsInvalid(w, r, u, "advanced", errs)
 		return
 	}
 	if err := s.Tracking.SaveMailbox(r.Context(), u.ID, v("mailbox_host"), int(port), true, v("mailbox_username"), r.PostFormValue("mailbox_password"), v("mailbox_enabled") == "on"); err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
-	s.settingsSaved(w, r, "mail")
+	s.settingsSaved(w, r, "advanced")
 }
 
 func (s *Server) connectionsSave(w http.ResponseWriter, r *http.Request, u *identity.User) {
@@ -408,7 +477,7 @@ func (s *Server) connectionsSave(w http.ResponseWriter, r *http.Request, u *iden
 				return
 			}
 		}
-		s.settingsSaved(w, r, "connections")
+		s.settingsSaved(w, r, "advanced")
 		return
 	}
 	st, err := s.settings(ctx, u)
@@ -434,7 +503,7 @@ func (s *Server) connectionsSave(w http.ResponseWriter, r *http.Request, u *iden
 		}
 	}
 	if len(errs) > 0 {
-		s.settingsInvalid(w, r, u, errs)
+		s.settingsInvalid(w, r, u, "advanced", errs)
 		return
 	}
 	if s.Apps != nil {
@@ -451,7 +520,7 @@ func (s *Server) connectionsSave(w http.ResponseWriter, r *http.Request, u *iden
 		s.failed(w, r, u, err)
 		return
 	}
-	s.settingsSaved(w, r, "connections")
+	s.settingsSaved(w, r, "advanced")
 }
 
 // sitePassword shows the password of an account the agent opened at an employer.
@@ -466,7 +535,7 @@ func (s *Server) sitePassword(w http.ResponseWriter, r *http.Request, u *identit
 		return
 	}
 	host := posted(r)("host")
-	s.renderSettings(w, r, u, http.StatusOK, func(d *views.SettingsData) {
+	s.renderSettings(w, r, u, http.StatusOK, "mail", func(d *views.SettingsData) {
 		for i := range d.Accounts {
 			if j := slices.IndexFunc(list, func(a portals.SiteAccount) bool { return a.Host == host }); j >= 0 && d.Accounts[i].Host == host {
 				d.Accounts[i].Password = list[j].Password
@@ -486,7 +555,7 @@ func (s *Server) accountForget(w http.ResponseWriter, r *http.Request, u *identi
 		return
 	}
 	s.flash(w, "flash.accounts.forgotten")
-	http.Redirect(w, r, "/settings#mail", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings/mail", http.StatusSeeOther)
 }
 
 // accountsAllow is the user's yes to accounts at employers, where an application waits for it. It is a part of acting
@@ -498,7 +567,7 @@ func (s *Server) accountsAllow(w http.ResponseWriter, r *http.Request, u *identi
 	}
 	st, err := s.settings(r.Context(), u)
 	if err == nil && st.Mandate == nil {
-		http.Redirect(w, r, "/settings#apply", http.StatusSeeOther)
+		http.Redirect(w, r, "/settings/apply", http.StatusSeeOther)
 		return
 	}
 	if err == nil {
@@ -523,7 +592,7 @@ func (s *Server) assistPair(w http.ResponseWriter, r *http.Request, u *identity.
 		s.failed(w, r, u, err)
 		return
 	}
-	s.settingsNotice(w, r, u, T(r.Context(), "settings.extension_code", "code", code))
+	s.settingsNotice(w, r, u, "advanced", T(r.Context(), "settings.extension_code", "code", code))
 }
 
 func (s *Server) runnerToken(w http.ResponseWriter, r *http.Request, u *identity.User) {
@@ -536,7 +605,7 @@ func (s *Server) runnerToken(w http.ResponseWriter, r *http.Request, u *identity
 		s.failed(w, r, u, err)
 		return
 	}
-	s.settingsNotice(w, r, u, T(r.Context(), "settings.computer_key", "key", tok, "env", "GETAFJOB_GATEWAY_TOKEN"))
+	s.settingsNotice(w, r, u, "advanced", T(r.Context(), "settings.computer_key", "key", tok, "env", "GETAFJOB_GATEWAY_TOKEN"))
 }
 
 // mailboxState says what the last inbox check found: "" (no mailbox), "waiting" (not checked yet), "ok" or

@@ -1,7 +1,7 @@
 package views
 
 import (
-	"github.com/1xxn/getafjob/internal/billing"
+	"context"
 	"github.com/1xxn/getafjob/internal/legal"
 	"strings"
 )
@@ -11,6 +11,7 @@ templ publicPage(d PublicData, m PageMeta) {
 	<!DOCTYPE html>
 	<html
 		lang={ string(Locale(ctx)) }
+		data-public
 		if t := ShellFrom(ctx).Theme; t != "" {
 			data-theme={ t }
 		}
@@ -49,6 +50,9 @@ templ publicPage(d PublicData, m PageMeta) {
 				<script type="module" src={ Asset("js/help.js") } nonce={ templ.GetNonce(ctx) }></script>
 			}
 			<link rel="icon" href={ Asset("icon.svg") } type="image/svg+xml"/>
+			if m.Passkey {
+				<script type="module" src={ Asset("js/passkey.js") } nonce={ templ.GetNonce(ctx) }></script>
+			}
 			if m.Script {
 				<script type="module" src={ Asset("js/public.js") } nonce={ templ.GetNonce(ctx) }></script>
 			}
@@ -87,6 +91,7 @@ templ publicPage(d PublicData, m PageMeta) {
 						<a href="/terms">{ T(ctx, "legal.terms.title") }</a>
 					}
 					<a href="/privacy">{ T(ctx, "legal.privacy.title") }</a>
+					<a href="/accessibility">{ T(ctx, "legal.accessibility.title") }</a>
 					if d.Legal.Billing {
 						<a href="/cancel">{ T(ctx, "billing.cancel.link") }</a>
 						<a href="/withdraw">{ T(ctx, "billing.withdraw.link") }</a>
@@ -152,40 +157,21 @@ templ Landing(d PublicData, problem string) {
 		</section>
 		<section class="part" aria-labelledby="how">
 			<h2 id="how">{ T(ctx, "public.how.title") }</h2>
-			<p class="small">{ T(ctx, "public.example") }</p>
 			<ol class="steps">
-				<li>
-					<div class="shot" aria-hidden="true">
-						<div class="found"><b>{ T(ctx, "public.shot.found") }</b>{ T(ctx, "public.shot.found_text") }</div>
-						<div><b>Senior Platform Engineer</b><br/>Musterwerk Software, { T(ctx, "public.shot.place") }</div>
-					</div>
-					<h3>{ T(ctx, "public.how.cv.title") }</h3>
-					<p class="soft">{ T(ctx, "public.how.cv.text") }</p>
-				</li>
-				<li>
-					<div class="shot" aria-hidden="true">
-						<span class="who">{ T(ctx, "public.shot.who") }</span>
-						<b>{ T(ctx, "public.shot.ask") }</b>
-						<div class="hint"><small>{ T(ctx, "public.shot.from") }</small>{ T(ctx, "public.shot.answer") }</div>
-						<div class="keys"><span>{ T(ctx, "public.shot.yes") }</span><span>{ T(ctx, "public.shot.change") }</span></div>
-					</div>
-					<h3>{ T(ctx, "public.how.ask.title") }</h3>
-					<p class="soft">{ T(ctx, "public.how.ask.text") }</p>
-				</li>
-				<li>
-					<div class="shot" aria-hidden="true">
-						<b>Senior Platform Engineer</b>
-						<ul class="ticks">
-							for _, k := range []string{"checked", "letter", "filled", "sent"} {
-								<li>{ T(ctx, "public.shot.step."+k) }</li>
-							}
-						</ul>
-						<div class="news">{ T(ctx, "public.shot.invited") }</div>
-					</div>
-					<h3>{ T(ctx, "public.how.go.title") }</h3>
-					<p class="soft">{ T(ctx, "public.how.go.text") }</p>
-				</li>
+				for _, x := range [][2]string{{"cv", "jobs"}, {"ask", "question"}, {"go", "work"}} {
+					<li>
+						@productPicture(x[1], 390, 560)
+						<h3>{ T(ctx, "public.how."+x[0]+".title") }</h3>
+						<p class="soft">{ T(ctx, "public.how."+x[0]+".text") }</p>
+					</li>
+				}
 			</ol>
+		</section>
+		<section class="part" aria-labelledby="look">
+			<h2 id="look">{ T(ctx, "public.look.title") }</h2>
+			<p class="soft">{ T(ctx, "public.look.text") }</p>
+			@productPicture("agent", 1180, 740)
+			<p class="small">{ T(ctx, "public.example") }</p>
 		</section>
 		<section class="part" aria-labelledby="never">
 			<h2 id="never">{ T(ctx, "public.never.title") }</h2>
@@ -202,7 +188,7 @@ templ Landing(d PublicData, problem string) {
 			<section class="part" aria-labelledby="prices">
 				<h2 id="prices">{ T(ctx, "public.prices.title") }</h2>
 				<p class="soft">{ T(ctx, "public.prices.text") }</p>
-				@planCards(d, "", "h3")
+				@planCards(d.startCards(), "h3")
 			</section>
 		}
 		<section class="part" aria-labelledby="faq">
@@ -229,6 +215,13 @@ templ Landing(d PublicData, problem string) {
 			</ul>
 			<p><a href="/privacy">{ T(ctx, "public.privacy.link") }</a></p>
 		</section>
+		if o := d.Legal.Operator; o.Known() {
+			<section class="part" aria-labelledby="who">
+				<h2 id="who">{ T(ctx, "public.who.title") }</h2>
+				<p class="soft">{ T(ctx, "public.who.text", "name", o.Name) }</p>
+				@operatorBlock(o)
+			</section>
+		}
 		<section class="part end">
 			<h2>{ T(ctx, "public.end.title") }</h2>
 			<a class="btn" href={ d.start() }>{ T(ctx, "public.end.button") }</a>
@@ -237,41 +230,16 @@ templ Landing(d PublicData, problem string) {
 	}
 }
 
-// planCards shows the plans. have is the user's plan; empty: a visitor.
-templ planCards(d PublicData, have string, level string) {
-	<div class="plans">
-		for _, o := range d.offers() {
-			<div class="card plan">
-				if level == "h3" {
-					<h3>{ o.Name }</h3>
-				} else {
-					<h2>{ o.Name }</h2>
-				}
-				<p class="price">
-					if o.PriceCents == 0 {
-						{ T(ctx, "billing.free") }
-					} else {
-						{ T(ctx, "billing.month", "price", price(ctx, o.PriceCents)) }
-					}
-				</p>
-				<p>{ T(ctx, "billing.limit", "n", o.PerMonth) }</p>
-				@planAction(d, o, have)
-			</div>
-		}
-	</div>
-	<p class="small">{ T(ctx, taxKey(d)) } { T(ctx, "billing.term") }</p>
+// productPicture is a picture of the app itself (TestProductPictures), in the language and the colors of the visitor.
+templ productPicture(name string, width, height int) {
+	<picture class="product">
+		<source media="(prefers-color-scheme: dark)" srcset={ productFile(ctx, name, "dark") }/>
+		<img src={ productFile(ctx, name, "light") } alt={ T(ctx, "public.picture."+name) } width={ itoa(width) } height={ itoa(height) } loading="lazy" decoding="async"/>
+	</picture>
 }
 
-templ planAction(d PublicData, o billing.Offer, have string) {
-	if o.Key == have {
-		<p class="say">{ T(ctx, "billing.yours") }</p>
-	} else if o.PriceCents == 0 {
-		if have == "" && d.open() {
-			<a class="btn quiet" href="/">{ T(ctx, "billing.start_free") }</a>
-		}
-	} else {
-		<a class="btn" href={ templ.SafeURL("/plans/" + o.Key) }>{ T(ctx, "billing.choose", "plan", o.Name) }</a>
-	}
+func productFile(ctx context.Context, name, scheme string) string {
+	return Asset("product/" + name + "-" + string(Locale(ctx)) + "-" + scheme + ".webp")
 }
 
 // PreviewPage shows a visitor what fits their CV and offers the account.
@@ -355,36 +323,16 @@ templ signUpFields(d SignUpData) {
 		<p class="actions"><a class="btn quiet" href="/login/google">{ T(ctx, "signup.google") }</a></p>
 		<p class="or">{ T(ctx, "login.or") }</p>
 	}
-	<form class="form" method="post" action="/signup">
-		<div class="field">
-			<label for="email">{ T(ctx, "login.email_label") }</label>
-			<input
-				id="email"
-				type="email"
-				name="email"
-				value={ d.Email }
-				required
-				maxlength="254"
-				autocomplete="email"
-				placeholder={ T(ctx, "signup.placeholder") }
-				if d.Problem != "" {
-					aria-invalid="true"
-					aria-describedby="email-problem"
-				}
-			/>
-		</div>
-		if d.Problem != "" {
-			<p class="say bad" id="email-problem" role="alert">{ d.Problem }</p>
-		}
-		<button type="submit" class="btn">{ T(ctx, d.signUpKey("submit")) }</button>
-	</form>
+	@emailForm(EmailForm{Action: "/signup", Email: d.Email, Label: T(ctx, d.signUpKey("submit")), Problem: d.Problem})
 	if d.waitlist() {
 		<p class="small">{ T(ctx, "signup.waitlist.hint") }</p>
-	} else {
+	} else if d.Google {
 		<p class="small">
 			{ T(ctx, "signup.terms") }
 			<a href="/terms">{ T(ctx, "legal.terms.title") }</a>, <a href="/privacy">{ T(ctx, "legal.privacy.title") }</a>
 		</p>
+	} else {
+		<p class="small">{ T(ctx, "signup.privacy") } <a href="/privacy">{ T(ctx, "legal.privacy.title") }</a></p>
 	}
 }
 
@@ -416,14 +364,15 @@ templ SignUpSent(d SignUpData) {
 
 // PublicNote is a page with a short message, such as after switching off a mail.
 templ PublicNote(d PublicData, title, text string) {
-	@publicPage(d, PageMeta{Title: title + " · getafjob"}) {
-		<div class="slim">
-			<h1>{ title }</h1>
-			if text != "" {
-				<p class="soft">{ text }</p>
-			}
-			<p><a href="/">{ T(ctx, "problem.home") }</a></p>
-		</div>
+	@visitorPage(d, title, text, PageMeta{}) {
+		<p><a href="/">{ T(ctx, "problem.home") }</a></p>
+	}
+}
+
+// Offline is what the browser shows for any page while there is no connection.
+templ Offline(d PublicData) {
+	@visitorPage(d, T(ctx, "offline.title"), T(ctx, "offline.text"), PageMeta{}) {
+		<p><a class="btn" href="">{ T(ctx, "problem.again") }</a></p>
 	}
 }
 
@@ -484,7 +433,13 @@ templ LegalText(d PublicData, doc string, list []legal.Section) {
 			if doc == "privacy" {
 				<h2>{ T(ctx, "legal.privacy.controller.title") }</h2>
 			}
-			@operatorBlock(d.Legal.Operator)
+			if d.Legal.Operator.Known() {
+				if doc != "accessibility" {
+					@operatorBlock(d.Legal.Operator)
+				}
+			} else if doc == "privacy" {
+				<p>{ T(ctx, "legal.privacy.nobody") }</p>
+			}
 			@sections(list)
 			<p>{ T(ctx, "legal.terms.version", "date", legalDate(ctx)) }</p>
 		</article>

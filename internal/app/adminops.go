@@ -14,98 +14,19 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/1xxn/getafjob/internal/discovery"
+	"github.com/1xxn/getafjob/internal/operator"
 	"github.com/1xxn/getafjob/internal/platform/db"
 	"github.com/1xxn/getafjob/internal/platform/queue"
 	"github.com/1xxn/getafjob/internal/web"
 )
 
-// adminOps reads runners, sources and the job queue for the admin console; all in system context.
+// adminOps reads sources, the work in the background and the parts of the service for the console; all in system context.
 type adminOps struct {
 	pool  *pgxpool.Pool
 	queue *queue.Client
 }
 
 var _ web.AdminOps = adminOps{}
-
-// Runners summarizes the runs per runner: when it last took a run, what runs now, what the last day brought.
-func (o adminOps) Runners(ctx context.Context, now time.Time) ([]web.RunnerStat, error) {
-	var out []web.RunnerStat
-	err := db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `
-			SELECT runner_id, max(leased_at),
-			       count(*) FILTER (WHERE finished_at IS NULL AND expires_at > $1),
-			       count(*) FILTER (WHERE leased_at > $2),
-			       count(*) FILTER (WHERE leased_at > $2 AND outcome = 'submitted'),
-			       count(*) FILTER (WHERE leased_at > $2 AND outcome IN ('parked', 'expired'))
-			FROM runs GROUP BY runner_id ORDER BY max(leased_at) DESC LIMIT 100`, now, now.Add(-24*time.Hour))
-		if err != nil {
-			return err
-		}
-		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (web.RunnerStat, error) {
-			var s web.RunnerStat
-			err := r.Scan(&s.ID, &s.LastLease, &s.Active, &s.Runs24h, &s.Submitted24h, &s.Stopped24h)
-			return s, err
-		})
-		return err
-	})
-	return out, err
-}
-
-// ServerRunnerUsers counts the people with runs since since whose applications go through the server runners (no
-// home runner or extension chosen): all of them leave from the server's one address (#620).
-func (o adminOps) ServerRunnerUsers(ctx context.Context, since time.Time) (n int, err error) {
-	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(DISTINCT r.user_id) FROM runs r
-			LEFT JOIN autonomy_settings s ON s.user_id = r.user_id
-			WHERE r.leased_at >= $1 AND coalesce(s.runner_choice, 'server') = 'server'`, since).Scan(&n)
-	})
-	return n, err
-}
-
-// Sources lists boards matching q (company or slug); state "failing" keeps boards with an error, "disabled" the
-// switched off ones, "it", "none", "gone" and "unknown" the enabled boards in that registry state. total counts all matches, the list holds at most limit.
-func (o adminOps) Sources(ctx context.Context, q, state string, limit, offset int) (list []web.SourceStat, total int, err error) {
-	where := []string{"true"}
-	args := []any{}
-	if q = strings.TrimSpace(q); q != "" {
-		args = append(args, "%"+strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q)+"%")
-		where = append(where, "(company ILIKE $1 OR slug ILIKE $1)")
-	}
-	switch state {
-	case "failing": // a board that is gone has its own view
-		where = append(where, "enabled AND last_error IS NOT NULL AND last_error <> '' AND it_state <> 'gone'")
-	case "disabled":
-		where = append(where, "NOT enabled")
-	case "catalog": // the curated employers of the catalog and those an admin added (#768)
-		where = append(where, "origin = 'admin'")
-	case "it", "none", "gone", "unknown":
-		args = append(args, state)
-		where = append(where, "enabled AND it_state = $"+strconv.Itoa(len(args)))
-	}
-	cond := strings.Join(where, " AND ") // fixed fragments only; values travel as parameters
-	args = append(args, min(max(limit, 1), 500), max(offset, 0))
-	lim := "$" + strconv.Itoa(len(args)-1) + " OFFSET $" + strconv.Itoa(len(args))
-	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM boards WHERE "+cond, args[:len(args)-2]...).Scan(&total); err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, `SELECT id, ats, slug, company, enabled, last_crawled_at, coalesce(last_error, ''),
-			       it_state, it_jobs
-			FROM boards WHERE `+cond+`
-			ORDER BY origin = 'admin' DESC, (last_error IS NOT NULL AND last_error <> '' AND it_state <> 'gone') DESC,
-			         it_state = 'it' DESC, company, slug LIMIT `+lim, args...)
-		if err != nil {
-			return err
-		}
-		list, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (web.SourceStat, error) {
-			var s web.SourceStat
-			err := r.Scan(&s.ID, &s.ATS, &s.Slug, &s.Company, &s.Enabled, &s.LastCrawled, &s.LastError, &s.ITState, &s.ITJobs)
-			return s, err
-		})
-		return err
-	})
-	return list, total, err
-}
 
 // Tenants lists the job systems of the URL index read last, most tenants first (#677).
 func (o adminOps) Tenants(ctx context.Context) (c web.TenantCensus, err error) {
@@ -176,38 +97,6 @@ func (o adminOps) SetSourceEnabled(ctx context.Context, id int64, enabled bool) 
 		return err
 	})
 	return n > 0, err
-}
-
-// Queue counts the jobs per kind and state (finished ones of the last day only) and lists the newest failures.
-func (o adminOps) Queue(ctx context.Context, now time.Time) (counts []web.QueueCount, failures []web.QueueFailure, err error) {
-	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT kind, state::text, count(*) FROM river_job
-			WHERE finalized_at IS NULL OR finalized_at > $1 GROUP BY 1, 2 ORDER BY 1, 2`, now.Add(-24*time.Hour))
-		if err != nil {
-			return err
-		}
-		counts, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (web.QueueCount, error) {
-			var c web.QueueCount
-			err := r.Scan(&c.Kind, &c.State, &c.Count)
-			return c, err
-		})
-		if err != nil {
-			return err
-		}
-		rows, err = tx.Query(ctx, `SELECT id, kind, state::text, attempt, coalesce(errors[array_length(errors, 1)]->>'error', ''),
-			coalesce(finalized_at, attempted_at, created_at) FROM river_job
-			WHERE state IN ('discarded', 'retryable') ORDER BY id DESC LIMIT 20`)
-		if err != nil {
-			return err
-		}
-		failures, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (web.QueueFailure, error) {
-			var f web.QueueFailure
-			err := r.Scan(&f.ID, &f.Kind, &f.State, &f.Attempt, &f.Error, &f.At)
-			return f, err
-		})
-		return err
-	})
-	return counts, failures, err
 }
 
 // Retry puts a failed job back in the queue now.
@@ -339,15 +228,249 @@ func (o adminOps) FixedSources(ctx context.Context) (out []web.FixedSource, err 
 	return out, err
 }
 
-// SourceCounts counts the boards per view of the sources page.
-func (o adminOps) SourceCounts(ctx context.Context) (c web.SourceCounts, err error) {
+// sourceViews are the conditions of the views; fixed fragments, values travel as parameters. A source that is gone
+// has a view of its own and does not count as failing.
+var sourceViews = map[string]string{
+	web.SourcesActive:  "enabled AND it_state = 'it'",
+	web.SourcesFailing: "enabled AND last_error IS NOT NULL AND last_error <> '' AND it_state <> 'gone'",
+	web.SourcesOwn:     "origin = 'admin'",
+	web.SourcesQuiet:   "enabled AND it_state = 'none'",
+	web.SourcesNew:     "enabled AND it_state = 'unknown'",
+	web.SourcesGone:    "enabled AND it_state = 'gone'",
+	web.SourcesOff:     "NOT enabled",
+	web.SourcesAll:     "true",
+}
+
+const sourceColumns = `id, ats, slug, company, enabled, greatest(last_crawled_at, nullif(watched_at, 'epoch'::timestamptz)), coalesce(last_error, ''),
+	it_state, it_jobs, failures`
+
+func scanSource(r pgx.CollectableRow) (web.SourceStat, error) {
+	var s web.SourceStat
+	err := r.Scan(&s.ID, &s.ATS, &s.Slug, &s.Company, &s.Enabled, &s.LastRead, &s.LastError, &s.State, &s.Jobs, &s.Failures)
+	return s, err
+}
+
+// Sources lists the sources of a view by name, a page at a time.
+func (o adminOps) Sources(ctx context.Context, f web.SourceFilter) (p web.SourcePage, err error) {
+	where, args := []string{cmp.Or(sourceViews[f.View], "true")}, []any{}
+	if q := strings.TrimSpace(f.Query); q != "" {
+		args = append(args, "%"+strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q)+"%")
+		where = append(where, "(company ILIKE $1 OR slug ILIKE $1)")
+	}
+	if f.System != "" {
+		args = append(args, f.System)
+		where = append(where, "ats = $"+strconv.Itoa(len(args)))
+	}
+	limit, from := min(max(f.Limit, 1), 100), 0
+	if n, err := strconv.Atoi(f.Cursor); err == nil {
+		from = max(n, 0)
+	}
+	cond := strings.Join(where, " AND ")
 	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE origin = 'admin'),
-			count(*) FILTER (WHERE enabled AND it_state = 'it'), count(*) FILTER (WHERE enabled AND it_state = 'none'),
-			count(*) FILTER (WHERE enabled AND it_state = 'unknown'), count(*) FILTER (WHERE enabled AND it_state = 'gone'),
-			count(*) FILTER (WHERE enabled AND last_error IS NOT NULL AND last_error <> '' AND it_state <> 'gone'),
-			count(*) FILTER (WHERE NOT enabled)
-			FROM boards`).Scan(&c.All, &c.Catalog, &c.IT, &c.None, &c.Unknown, &c.Gone, &c.Failing, &c.Disabled)
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM boards WHERE "+cond, args...).Scan(&p.Total); err != nil {
+			return err
+		}
+		n := len(args)
+		rows, err := tx.Query(ctx, "SELECT "+sourceColumns+" FROM boards WHERE "+cond+
+			" ORDER BY lower(coalesce(nullif(company, ''), slug)), id LIMIT $"+strconv.Itoa(n+1)+" OFFSET $"+strconv.Itoa(n+2), append(args, limit, from)...)
+		if err != nil {
+			return err
+		}
+		p.Rows, err = pgx.CollectRows(rows, scanSource)
+		return err
 	})
-	return c, err
+	if from+len(p.Rows) < p.Total {
+		p.Next = strconv.Itoa(from + len(p.Rows))
+	}
+	return p, err
+}
+
+// Source is one source with its last 30 days and its newest jobs.
+func (o adminOps) Source(ctx context.Context, id int64, now time.Time) (d web.SourceDetail, ok bool, err error) {
+	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, "SELECT "+sourceColumns+" FROM boards WHERE id = $1", id)
+		if err != nil {
+			return err
+		}
+		if d.SourceStat, err = pgx.CollectExactlyOneRow(rows, scanSource); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, "SELECT origin = 'admin', created_at, new_at, next_check_at FROM boards WHERE id = $1", id).
+			Scan(&d.Own, &d.Added, &d.LastNew, &d.NextCheck); err != nil {
+			return err
+		}
+		if rows, err = tx.Query(ctx, "SELECT day, reads, failed, jobs, error FROM board_days WHERE board_id = $1 AND day > $2::date ORDER BY day", id, now.AddDate(0, 0, -30)); err != nil {
+			return err
+		}
+		if d.Days, err = pgx.CollectRows(rows, pgx.RowToStructByPos[web.SourceDay]); err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `SELECT id, title, first_seen, coalesce(location, '') FROM jobs
+			WHERE source = $1 AND status = 'open' ORDER BY first_seen DESC LIMIT 6`, d.ATS+":"+d.Slug)
+		if err != nil {
+			return err
+		}
+		d.Newest, err = pgx.CollectRows(rows, pgx.RowToStructByPos[web.SourceJob])
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return d, false, nil
+	}
+	return d, err == nil, err
+}
+
+// SourceCounts counts the sources per view.
+func (o adminOps) SourceCounts(ctx context.Context) (map[string]int, error) {
+	parts, dest := make([]string, len(web.SourceViews)), make([]any, len(web.SourceViews))
+	counts := make([]int, len(web.SourceViews))
+	for i, v := range web.SourceViews {
+		parts[i], dest[i] = "count(*) FILTER (WHERE "+sourceViews[v]+")", &counts[i]
+	}
+	err := db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "SELECT "+strings.Join(parts, ", ")+" FROM boards").Scan(dest...)
+	})
+	out := make(map[string]int, len(counts))
+	for i, v := range web.SourceViews {
+		out[v] = counts[i]
+	}
+	return out, err
+}
+
+// Systems lists the job systems of all sources.
+func (o adminOps) Systems(ctx context.Context) (list []string, err error) {
+	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, "SELECT DISTINCT ats FROM boards ORDER BY 1")
+		if err != nil {
+			return err
+		}
+		list, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	})
+	return list, err
+}
+
+// ReadNext makes a source the longest unread one, so the next pass begins with it; false when there is none that is
+// switched on.
+func (o adminOps) ReadNext(ctx context.Context, id int64, now time.Time) (bool, error) {
+	var n int64
+	err := db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "UPDATE boards SET watched_at = 'epoch', next_check_at = $2 WHERE id = $1 AND enabled", id, now)
+		n = tag.RowsAffected()
+		return err
+	})
+	return n > 0, err
+}
+
+// Work counts what waits, runs and was finished or given up in the last day, by kind.
+func (o adminOps) Work(ctx context.Context, now time.Time) (list []web.Work, err error) {
+	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT kind,
+				count(*) FILTER (WHERE state = 'available' OR (state IN ('scheduled', 'retryable') AND scheduled_at <= $1)),
+				count(*) FILTER (WHERE state = 'running'),
+				count(*) FILTER (WHERE state IN ('scheduled', 'retryable') AND scheduled_at > $1),
+				count(*) FILTER (WHERE state = 'discarded'),
+				count(*) FILTER (WHERE state = 'completed'),
+				min(scheduled_at) FILTER (WHERE state = 'available' OR (state IN ('scheduled', 'retryable') AND scheduled_at <= $1))
+			FROM river_job WHERE finalized_at IS NULL OR finalized_at > $2 GROUP BY 1 ORDER BY 1`, now, now.Add(-24*time.Hour))
+		if err != nil {
+			return err
+		}
+		list, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (web.Work, error) {
+			var w web.Work
+			var oldest *time.Time
+			err := r.Scan(&w.Kind, &w.Waiting, &w.Running, &w.Later, &w.Failed, &w.Done, &oldest)
+			if oldest != nil {
+				w.Oldest = *oldest
+			}
+			return w, err
+		})
+		return err
+	})
+	return list, err
+}
+
+// Failures lists the work that was given up or is tried again, newest first.
+func (o adminOps) Failures(ctx context.Context, limit int) (list []web.WorkFailure, err error) {
+	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT id, kind, state = 'discarded', attempt, coalesce(errors[array_length(errors, 1)]->>'error', ''),
+			coalesce(finalized_at, attempted_at, created_at) FROM river_job
+			WHERE state IN ('discarded', 'retryable') ORDER BY state = 'discarded' DESC, id DESC LIMIT $1`, limit)
+		if err != nil {
+			return err
+		}
+		list, err = pgx.CollectRows(rows, pgx.RowToStructByPos[web.WorkFailure])
+		return err
+	})
+	return list, err
+}
+
+// PlanNow plans the next applications of everybody.
+func (o adminOps) PlanNow(ctx context.Context) error {
+	_, err := o.queue.Insert(ctx, PlanRoundArgs{}, nil)
+	return err
+}
+
+// Parts counts the open connections to the database by role: a role that runs has at least one.
+func (o adminOps) Parts(ctx context.Context) (map[string]int, error) {
+	out := map[string]int{}
+	err := db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, "SELECT substr(application_name, 10), count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name LIKE 'getafjob-%' GROUP BY 1")
+		if err != nil {
+			return err
+		}
+		var name string
+		var n int
+		_, err = pgx.ForEachRow(rows, []any{&name, &n}, func() error { out[name] = n; return nil })
+		return err
+	})
+	return out, err
+}
+
+// Load is what the runs of the last seven days took.
+func (o adminOps) Load(ctx context.Context, now time.Time) (l web.RunLoad, err error) {
+	var seconds float64
+	err = db.InSystemTx(ctx, o.pool, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*), coalesce(avg(extract(epoch FROM finished_at - leased_at)), 0)::float8, count(DISTINCT user_id)
+			FROM runs WHERE finished_at IS NOT NULL AND leased_at > $1`, now.AddDate(0, 0, -7)).Scan(&l.Runs, &seconds, &l.Customers)
+	})
+	l.Average = time.Duration(seconds * float64(time.Second))
+	return l, err
+}
+
+// jobFigures counts what the search brings, per day. How many jobs are open and which sources can be read is known only
+// of now, so past days keep what was counted then.
+func jobFigures(pool *pgxpool.Pool) operator.FigureSource {
+	return func(ctx context.Context, from, to time.Time) (map[string]int, error) {
+		out := map[string]int{}
+		err := db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
+			var found, timed int
+			var delay float64
+			if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE found_by IS NOT NULL AND posted_at >= $1::timestamptz - interval '7 days'),
+					coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY greatest(extract(epoch FROM first_seen - posted_at), 0) / 60)
+						FILTER (WHERE found_by IS NOT NULL AND posted_at >= $1::timestamptz - interval '7 days'), 0)::float8
+				FROM jobs WHERE first_seen >= $1 AND first_seen < $2`, from, to).Scan(&found, &timed, &delay); err != nil {
+				return err
+			}
+			out[operator.FigureJobsNew] = found
+			if timed > 0 {
+				out[operator.FigureJobsDelay] = int(delay)
+			}
+			if now := time.Now(); now.Before(from) || !now.Before(to) {
+				return nil
+			}
+			var open, read, failing int
+			if err := tx.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE status = 'open'").Scan(&open); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, "SELECT count(*), count(*) FILTER (WHERE coalesce(last_error, '') <> '') FROM boards WHERE enabled AND it_state = 'it'").Scan(&read, &failing); err != nil {
+				return err
+			}
+			out[operator.FigureJobsOpen] = open
+			if read > 0 {
+				out[operator.FigureSourcesOK] = (100*(read-failing) + read/2) / read
+			}
+			return nil
+		})
+		return out, err
+	}
 }

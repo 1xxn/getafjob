@@ -21,6 +21,24 @@ var (
 	ErrStale       = errors.New("billing: the price shown is out of date")
 	ErrSignature   = errors.New("billing: invalid webhook signature")
 	ErrNotFound    = errors.New("billing: not found")
+	ErrRunning     = errors.New("billing: a contract runs that this order does not go with")
+	ErrCoupon      = errors.New("billing: the code does not hold")
+	ErrCouponUsed  = errors.New("billing: the user has used this code")
+	ErrCountry     = errors.New("billing: not sold to this country")
+	ErrRefunded    = errors.New("billing: more than what is left of the payment")
+)
+
+// InvalidError names the field an operator cannot save and why, as a code the page puts into words.
+type InvalidError struct{ Field, Reason string }
+
+func (e *InvalidError) Error() string { return "billing: " + e.Field + ": " + e.Reason }
+
+// Reasons of an InvalidError.
+const (
+	ReasonRange   = "range"
+	ReasonUnknown = "unknown"
+	ReasonTaken   = "taken"
+	ReasonFormat  = "format"
 )
 
 // States of a plan as people see it.
@@ -29,6 +47,8 @@ const (
 	StatusActive  = "active"
 	StatusPastDue = "past_due" // a payment failed, the plan goes on until GraceUntil
 	StatusEnding  = "ending"   // canceled, runs until EndsAt
+	StatusPass    = "pass"     // paid once, runs until EndsAt
+	StatusGift    = "gift"     // more than the free plan for nothing, until EndsAt (nil: no end)
 )
 
 // Plan is what a user has right now. Key is empty when the instance sells no plans.
@@ -36,14 +56,20 @@ type Plan struct {
 	Key, Name     string
 	PerMonth      int // 0: no limit
 	Used          int // applications of the last 30 days that were sent
+	Days          int // length of a pass; 0: goes on month by month
 	Status        string
 	PriceCents    int
+	NextCents     int // what the next period costs, less than PriceCents while a code holds
+	StartedAt     *time.Time
 	RenewsAt      *time.Time
 	EndsAt        *time.Time
 	GraceUntil    *time.Time
 	WithdrawUntil *time.Time // the contract can be withdrawn from until then
 	Next          string     // the smaller plan that starts at RenewsAt; empty: none
 }
+
+// Title is the name people read; see Offer.Title.
+func (p Plan) Title(l i18n.Locale) string { return Offer{Name: p.Name, Days: p.Days}.Title(l) }
 
 // Paid reports whether a contract runs.
 func (p Plan) Paid() bool { return p.PriceCents > 0 }
@@ -63,11 +89,26 @@ type Subscription struct {
 	Plan, Granted          string    // Granted is the plan until PeriodEnd when the user changed to a smaller one
 	GrantedVersion         int       // of the plan in Granted, as it was ordered
 	PriceCents             int
+	Days                   int // length of a pass, paid once; 0: goes on month by month
+	Percent                int // off until DiscountUntil (nil: for good)
+	DiscountUntil          *time.Time
 	Status                 string
 	StartedAt              time.Time
 	PeriodStart, PeriodEnd time.Time
 	EndsAt, GraceUntil     *time.Time
 	SyncedAt               time.Time
+	Reminded               int // see Reminders in reminders.go
+}
+
+// Pass reports whether it is paid once and ends by itself.
+func (s Subscription) Pass() bool { return s.Days > 0 }
+
+// next is what the coming period costs.
+func (s Subscription) next() int {
+	if s.Percent > 0 && (s.DiscountUntil == nil || s.PeriodEnd.Before(*s.DiscountUntil)) {
+		return Off(s.PriceCents, s.Percent)
+	}
+	return s.PriceCents
 }
 
 // Running reports whether the contract goes on.
@@ -80,6 +121,11 @@ type Order struct {
 	Plan           string
 	Version        int // of the plan
 	PriceCents     int
+	Country        string // where the customer says they live
+	PaidCountry    string // of the means of payment, as the provider says
+	Coupon         string
+	Percent        int       // off the price for Months
+	Months         int       //
 	TermsVersion   string    // texts the user agreed to
 	StartNow       time.Time // when they asked to start before the withdrawal period ends
 	SessionID      string    // the open payment page
@@ -87,6 +133,7 @@ type Order struct {
 	CreatedAt      time.Time
 	CompletedAt    *time.Time
 	MailedAt       *time.Time
+	WithdrawnAt    *time.Time
 }
 
 // withdrawUntil is when the withdrawal function closes for a contract from at.
@@ -103,6 +150,7 @@ type Event struct {
 	ID, Type, CustomerID, SubscriptionID string
 	ReceivedAt                           time.Time
 	ProcessedAt                          *time.Time
+	Payment                              string // a refund of it changed
 }
 
 // Kinds of declarations.
@@ -134,9 +182,10 @@ type Statement struct {
 // Invoice is a bill at the provider.
 type Invoice struct {
 	ID, Number     string
-	SubscriptionID string
+	SubscriptionID string // of a pass: its payment
 	PaymentIntent  string
 	Cents          int
+	Refunded       int // of Cents
 	Paid           bool
 	CreatedAt      time.Time
 	URL            string // the PDF
@@ -148,6 +197,8 @@ type Contact struct {
 	Email  string
 	Name   string
 	Locale i18n.Locale
+	// Country is set for an order only.
+	Country string
 }
 
 // refund is what comes back of an amount when a contract is withdrawn from: the share of the days not used, rounded
