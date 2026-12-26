@@ -411,11 +411,15 @@ func (q *Queries) MatchCounts(ctx context.Context, userID uuid.UUID) ([]MatchCou
 }
 
 const openJobsPage = `-- name: OpenJobsPage :many
-SELECT id, company, title, location, workplace, description,
-  coalesce(salary_min, 0)::integer AS salary_min,
-  coalesce(salary_max, 0)::integer AS salary_max,
-  salary_currency, posted, first_seen FROM jobs
-WHERE status = 'open' AND id > $1 ORDER BY id LIMIT $2
+SELECT j.id, j.company, j.title, j.location, j.workplace, j.description,
+  coalesce(j.salary_min, 0)::integer AS salary_min,
+  coalesce(j.salary_max, 0)::integer AS salary_max,
+  j.salary_currency, j.posted, j.first_seen,
+  (CASE WHEN j.location ~* '^\W*((fully|100 ?%?) )?(remote|home ?office)?\W*$' THEN ARRAY(
+    SELECT o.location FROM jobs o WHERE o.status = 'open' AND lower(o.company) = lower(j.company) AND o.id <> j.id
+    ORDER BY o.id DESC LIMIT 40) ELSE '{}' END)::text[] AS elsewhere
+FROM jobs j
+WHERE j.status = 'open' AND j.id > $1 ORDER BY j.id LIMIT $2
 `
 
 type OpenJobsPageParams struct {
@@ -435,8 +439,10 @@ type OpenJobsPageRow struct {
 	SalaryCurrency string
 	Posted         pgtype.Date
 	FirstSeen      time.Time
+	Elsewhere      []string
 }
 
+// elsewhere is only filled for postings that say "Remote" and no more: where the company's other open jobs are.
 func (q *Queries) OpenJobsPage(ctx context.Context, arg OpenJobsPageParams) ([]OpenJobsPageRow, error) {
 	rows, err := q.db.Query(ctx, openJobsPage, arg.ID, arg.Limit)
 	if err != nil {
@@ -458,6 +464,7 @@ func (q *Queries) OpenJobsPage(ctx context.Context, arg OpenJobsPageParams) ([]O
 			&i.SalaryCurrency,
 			&i.Posted,
 			&i.FirstSeen,
+			&i.Elsewhere,
 		); err != nil {
 			return nil, err
 		}

@@ -257,6 +257,9 @@ func startAndNotice(p *person, r *reading) (*Answer, bool) {
 		if !notice && hasDay && basis == "fact:work.earliest_start" && durations(r.q.Options) > 1 { // how long until then
 			days := day.Sub(p.now).Hours() / 24
 			v, ok := r.pickDuration(duration{days: math.Max(0, math.Round(days)), unit: "day"})
+			if !ok && hasNotice && math.Abs(d.days-days) <= 14 && !slices.ContainsFunc(r.opts, func(o string) bool { return has(o, `\b(later|spaeter|more than|mehr als)\b`) }) { // no option for 98 days, but one for the three months of notice
+				v, ok = r.pickDuration(d)
+			}
 			return derived(v, ok, basis)
 		}
 		if hasNotice && (notice || durations(r.q.Options) > 1) {

@@ -18,6 +18,16 @@ func (p *person) stands(r *reading, a *Answer) bool {
 	switch {
 	case documentRx.MatchString(r.label), Half(r.q, a.Value, basis...), !r.kindred(a.Value):
 		return false
+	case (r.free() || slices.Contains(basis, "fact:personal.nationality")) && Turned(r.q, a.Value, basis...) && !denies(a.Value) && !slices.Contains(basis, "fact:work.salary_expectation"):
+		return false // the rules for pay read those words themselves
+	case r.asksMore(a.Value), slices.ContainsFunc(basis, func(b string) bool { return strings.Contains(b, "drivers_license") }) && has(r.label, `\b(transport\w*|(reliable|own) (car|vehicle)|eigenes (auto|fahrzeug|pkw))\b`), underRx.MatchString(r.ask) && slices.ContainsFunc(basis, func(b string) bool { return strings.HasPrefix(b, "education:") }) && p.higherThanBachelor(basis) && !r.polar():
+		return false
+	case nearNowRx.MatchString(r.ask) && stance(words(a.Value)) > 0 && slices.Contains(basis, "fact:work.willing_to_relocate") && !relocateRx.MatchString(r.ask):
+		return false // whether they live near enough today, not whether they would move
+	case told && has(r.ask, `^(how many|how long|wie viele|wie lange)\b`), slices.Contains(basis, "fact:work.years_total") && has(r.ask, `\b(or|oder) (similar|related|comparable|aehnlich\w*|vergleichbar\w*)\b`):
+		return false
+	case noPermitRx.MatchString(words(a.Value)) && slices.Contains(basis, "job:location") && p.mayWorkAtJob() == yes:
+		return false // "No permit yet" is not what somebody says who needs none
 	case !grounded(r, basis) && !notApplicableRx.MatchString(words(a.Value)), slices.Contains(basis, settledBasis) && !p.absent(r, a.Value):
 		return false
 	case slices.Contains(r.q.Options, "AK") && a.Value == "DE": // Delaware, not Germany
@@ -44,7 +54,7 @@ func grounded(r *reading, basis []string) bool {
 	for _, g := range grounds {
 		text := r.ask
 		if g.only {
-			text = r.label
+			text = strings.ReplaceAll(r.label, "family of companies", " ")
 		}
 		rests := slices.ContainsFunc(basis, func(b string) bool {
 			return slices.ContainsFunc(strings.Fields(g.basis), func(f string) bool { return strings.Contains(b, f) })
@@ -126,6 +136,40 @@ func Half(q Question, value string, basis ...string) bool {
 	return !q.Choice() && wordless(value) && !strings.Contains(value, ", ") && !denies(value) && secondAskRx.MatchString(words(q.Label))
 }
 
+// turns are words that make a plain question about a fact ask for something else: the second nationality, the pay after
+// tax, living outside a country.
+var turns = []struct {
+	basis string // the fact, or a part of its key
+	rx    *regexp.Regexp
+}{
+	{"nationality", regexp.MustCompile(`\b(2nd|second|secondary|other|another|additional|further|former|previous|zweite\w*|weitere\w*|andere\w*|fruehere\w*)\b`)},
+	{"personal.country personal.city personal.street personal.postal_code", regexp.MustCompile(`\b(outside( of)?|other than|elsewhere|ausserhalb|except|not (currently )?(live|living|based|located|resid\w+)|(do|does|are) ?n[o ]?t (live|living|based|located|resid\w+)|second\w*|birth|born|previous|former|emergency|parents?|bank)\b`)},
+	{"salary", regexp.MustCompile(`\b(net|netto|neto|nett|nette|liquida|after tax(es)?|take home|hourly|per hour|day rate|daily|per day|bonus only|equity|stock|current|previous|last|aktuell\w*|derzeit\w*|bisherig\w*|other (compensation|benefits?)|benefits are)\b`)},
+	{"current_employer current_title", regexp.MustCompile(`\b(previous|former|second|reason for|manager|supervisor|vorgesetzte\w*)\b`)},
+	{"phone email", regexp.MustCompile(`\b(emergency|reference|referee|manager|employer|second\w*|alternat\w*|notfall\w*|arbeitgeber\w*)\b`)},
+}
+
+// emptyIfRx is a hint that says when a field takes no answer: "enter N/A if this does not apply".
+var emptyIfRx = regexp.MustCompile(`\b(if|falls|wenn|unless)\b.{0,60}\b(outside|not (a )?(part|member|within)|does not apply|network)\b.{0,60}\bn a\b`)
+
+// orLastRx is a second choice for people without the first: "your current or previous employer".
+var orLastRx = regexp.MustCompile(`\b(or|oder) (most recent|previous|former|last|letzte\w*)\b`)
+
+// Turned reports a question whose words ask for something else than the plain fact behind the answer. basis are the keys
+// of the facts, value is the answer.
+func Turned(q Question, value string, basis ...string) bool {
+	label := orLastRx.ReplaceAllString(read(q, "").ask, "")
+	for _, t := range turns {
+		if slices.ContainsFunc(strings.Fields(t.basis), func(f string) bool {
+			return slices.ContainsFunc(basis, func(b string) bool { return b == f || f != "work" && strings.Contains(b, f) })
+		}) && t.rx.MatchString(label) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(basis, func(b string) bool { return b == "work" || strings.Contains(b, "current_employer") }) &&
+		emptyIfRx.MatchString(words(q.Hint)) && !notApplicableRx.MatchString(words(value))
+}
+
 // secondAskRx starts another question in the same sentence.
 var secondAskRx = regexp.MustCompile(`\b(and|und) (in |with |for |from |at |mit |in )?(what|which|how|where|who|why|welche\w*|wie|wo|wer|warum)\b`)
 
@@ -166,7 +210,7 @@ var (
 	// softRx are qualities of a person. Nobody lists them, so nothing follows from a profile without them.
 	softRx = regexp.MustCompile(`\b(problem solving|(analytical|communication|organi[sz]ation(al)?|presentation|leadership) (skills|ability|abilities)|interpersonal|collaborat\w*|proactive\w*|self (motivated|starter|directed|driven)|detail oriented|attention to detail|mindset|attitude|passion\w*|curio\w*|eager\w*|enthusias\w*|empath\w*|team ?player|soft skills|kommunikat\w*|teamfaehig\w*|selbststaendig\w*|eigeninitiative|belastbar\w*|strukturierte\w* arbeitsweise)\b`)
 	// circumstanceRx is what a position was like: a CV names the employer, not that it was small, young or fast.
-	circumstanceRx = regexp.MustCompile(`\b(start ?ups?|scale ?ups?|early stage|hyper ?growth|(high|fast|rapid\w*) (growth|growing|moving|paced|changing)|(fast|high) pressure|(small|large|big|global|distributed|international\w*|cross functional|multi ?cultural|matrix) (teams?|compan\w+|organi[sz]ations?|environments?|corporat\w*)|corporate environment|(similar|comparable|dynamic|ambiguous|regulated) (\w+ )?(environments?|compan\w+|industr\w+|setting)|ambiguity|konzernumfeld|mittelstand)\b`)
+	circumstanceRx = regexp.MustCompile(`\b(start ?ups?|scale ?ups?|early stage|hyper ?growth|(high|fast|rapid\w*) (growth|growing|moving|paced|changing)|(fast|high) pressure|(small|large|big|global|distributed|international\w*|cross functional|multi ?cultural|matrix) (teams?|compan\w+|organi[sz]ations?|environments?|corporat\w*)|corporate environment|(similar|comparable|dynamic|ambiguous|regulated) (\w+ )?(environments?|compan\w+|industr\w+|setting)|ambiguity|continents?|across \w+ time ?zones|used by (other|others|several)|internal tools?|mission critical|failure conditions|under pressure|(consulting|professional services?) (\w+ )?(firms?|compan\w+|organi[sz]ations?)|konzernumfeld|mittelstand)\b`)
 	// besideRx ties the question to this employer or to a relation.
 	besideRx = regexp.MustCompile(`\b(with us|for us|at our|our (company|group|products?|platform|tools?|software|customers?|clients?)|this (company|employer|group)|relationships?|marriage|related to|close (friend|family)|bei uns|unser\w*)\b`)
 )
@@ -182,6 +226,8 @@ func (p *person) absent(r *reading, value string) bool {
 		q = p.inquire(r.q.Label + " " + strings.Join(r.q.Options, ", "))
 	}
 	switch {
+	case everythingRx.MatchString(r.label) && !someRx.MatchString(r.label) && !slices.ContainsFunc(q.parts, func(ts []term) bool { return ts[0].tech != "" }):
+		return false
 	case degreeAsk.MatchString(r.label):
 		return true // the stations tell which degrees there are
 	case circumstanceRx.MatchString(r.label), besideRx.MatchString(r.label):
@@ -194,6 +240,9 @@ func (p *person) absent(r *reading, value string) bool {
 		return false
 	case p.usesAI() && q.onlyAI() && !aiElseRx.MatchString(r.ask):
 		return false // they said that they work with such tools
+	}
+	if p.tells(r) {
+		return false // their positions speak of it: yes or no is theirs to say
 	}
 	f := p.look(q)
 	people := func(t term) bool { return t.field != nil && t.field.rx.MatchString("customers") } // whom it was for, a CV seldom says
@@ -214,6 +263,77 @@ func (p *person) absent(r *reading, value string) bool {
 			return has(r.label, framedWords+`.*\b`+w+`\b|\b`+w+` (experience|erfahrung|knowledge|kenntnisse|skills)\b`)
 		})
 	})
+}
+
+var (
+	nearNowRx = regexp.MustCompile(`\b(from your (current )?(home|address|place)|commut\w* distance|commutable)\b`)
+	tellRx    = regexp.MustCompile(`\b(describe|briefly|sentences|explain|tell us|walk us|beschreib\w*|erzaehl\w*|erlaeuter\w*|schilder\w*)\b`)
+	// clockRx asks for a time of the day, presence or a place, which no date answers.
+	clockRx = regexp.MustCompile(`\b(each day|every day|daily|per day|latest time|time ?zone|hours?|oficinas?|presencial\w*|office|on ?site|bureaux?|kantoor|kontor\w*)\b`)
+	// everythingRx is experience as such: nobody has none.
+	everythingRx = regexp.MustCompile(`\b((any )?(work|professional|working|job|relevant) experience|your (\w+ )?experience and|about your (\w+ )?experience|berufserfahrung|experiencia laboral|production code|liderazgo|leading people|(team|people) (leadership|management)|achievements?|accomplishments?|initiative)\b`)
+	// someRx names what the experience is in.
+	someRx  = regexp.MustCompile(`\bexperience\b( \w+)? (in|with|within|as|at|on|working|using|can)\b`)
+	underRx = regexp.MustCompile(`\b(undergraduate|undergrad|bachelor\w*)\b`)
+	datedRx = regexp.MustCompile(`^(\d{1,2}[./]\d{1,2}[./]\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2} \p{L}+ \d{4})$`)
+)
+
+// higherThanBachelor reports an answer that rests on a later degree than the first.
+func (p *person) higherThanBachelor(basis []string) bool {
+	return slices.ContainsFunc(p.k.Education, func(e Station) bool {
+		return slices.Contains(basis, "education:"+e.Name) && degreeRank(words(e.degree())) > degreeBachelor
+	})
+}
+
+// asksMore reports a question that wants another kind of answer than the short one it got: a story where a number stands,
+// the hours of a day where a date stands.
+func (r *reading) asksMore(value string) bool {
+	switch {
+	case !r.free():
+		return false
+	case datedRx.MatchString(strings.TrimSpace(value)):
+		return clockRx.MatchString(r.label)
+	}
+	return digitRx.MatchString(value) && wordless(value) && tellRx.MatchString(r.label)
+}
+
+// tells reports whether the user's positions use a word of substance a question asks about: "payment" of a question for
+// payment workflows. Then a no might deny what the CV says.
+func (p *person) tells(r *reading) bool {
+	if !r.polar() && !r.simplePolar() {
+		return false
+	}
+	asked := map[string]bool{}
+	for w := range strings.FieldsSeq(r.ask) {
+		if len(w) >= 5 && !storyWords[w] && !demandFiller[w] && !commonWork[w] {
+			asked[stem(w)] = true
+		}
+	}
+	n := 0
+	for w := range asked {
+		if slices.ContainsFunc(p.work, func(s stint) bool {
+			return slices.ContainsFunc(strings.Fields(s.text), func(x string) bool { return stem(x) == w })
+		}) {
+			n++
+		}
+	}
+	return n >= 1
+}
+
+// commonWork are words any position is told with.
+var commonWork = wordSet("experience experienced working worked professional years build built building developed developing software engineer engineers engineering developer application applications using systems team teams project projects development senior previous company erfahrung arbeiten entwicklung entwickelt")
+
+// noPermitRx is an option of people who still lack the permit.
+var noPermitRx = regexp.MustCompile(`^(noch )?(keine?|no|without|ohne) (\w+ )?(arbeitserlaubnis|aufenthaltstitel|(work )?(permit|visa|authori[sz]ation))\b`)
+
+// mayWorkAtJob reports whether the user may work where the job is.
+func (p *person) mayWorkAtJob() tri {
+	areas := p.jobAreas
+	for _, s := range p.jobSpots {
+		areas = append(slices.Clone(areas), area{code: s.code})
+	}
+	may, _ := p.rightsIn(areas)
+	return may
 }
 
 // framedWords stand before what somebody has experience with.

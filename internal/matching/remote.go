@@ -21,6 +21,7 @@ var centralTime = terms([]string{"cet", "cest", "mez"})
 type area struct {
 	codes []string
 	all   bool
+	maybe bool // outside codes it is certain that one may not, within them it is not
 }
 
 func areaOf(text string) area {
@@ -117,7 +118,7 @@ func (h home) remote(areas []area) reach {
 		switch {
 		case a.all:
 			return yes
-		case len(a.codes) == 0 || h.codes == nil:
+		case len(a.codes) == 0 || h.codes == nil || a.maybe && overlap(a.codes, h.codes):
 			best = max(best, unsure)
 		case overlap(a.codes, h.codes):
 			return yes

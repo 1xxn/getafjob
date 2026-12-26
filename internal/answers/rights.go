@@ -362,6 +362,11 @@ func (p *person) tiedAbroad() bool {
 	if slices.ContainsFunc(p.page, func(q Question) bool { return p.offersOnlyElsewhere(read(q, p.k.Job.Language)) }) {
 		return true
 	}
+	if slices.ContainsFunc(p.page, func(q Question) bool { // a form made for people in the USA
+		return americanRx.MatchString(words(q.Label)) || len(q.Options) > 2 && !slices.ContainsFunc(q.Options[:3], func(o string) bool { return !strings.HasPrefix(strings.TrimSpace(o), "$") })
+	}) {
+		return true
+	}
 	for _, s := range sentences(p.k.Job.Title + "\n" + p.k.Job.Description) {
 		if !match(`(?i)\b(only|must|need to|required to|eligible|authori[sz]ed|based in|reside|located in|within|nur|muss|wohnhaft)\b`).MatchString(s) {
 			continue
@@ -372,6 +377,8 @@ func (p *person) tiedAbroad() bool {
 	}
 	return false
 }
+
+var americanRx = regexp.MustCompile(`\b(what|which) (us )?state (do|are|did) you\b|\bsocial security number\b|\bstate of residence\b`)
 
 // worksFromHome reports a remote job that names no town: the user would do it from where they live.
 func (p *person) worksFromHome() bool {

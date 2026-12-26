@@ -258,7 +258,8 @@ func (p *Planner) answer(f browser.Field, pg page) (executor.Value, bool) {
 		text, _ := p.fact(r.key)
 		v, ok = p.from(r.key, text)
 	}
-	return v, ok && !answers.Half(answers.Question{Label: q.cleaned, Input: f.Kind, Options: optionLabels(f)}, v.Text, r.key)
+	asked := answers.Question{Label: q.cleaned, Hint: f.Hint, Input: f.Kind, Options: optionLabels(f)}
+	return v, ok && !answers.Half(asked, v.Text, r.key) && !answers.Turned(asked, v.Text, r.key)
 }
 
 // clearAloneRx are facts that answer a second question on the same subject too.

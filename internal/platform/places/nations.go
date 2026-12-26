@@ -164,7 +164,9 @@ var codeRx = regexp.MustCompile(`\b(USA?|U\.S\.(?:A\.?)?|UK|U\.K\.?|GB|EU)(?:[^A
 // look the same.
 var (
 	placeCodeRx = regexp.MustCompile(`(?:^|[,(\-_/ ])(DE|AT|CH|FR|NL|BE|LU|ES|PT|IT|IE|DK|SE|NO|FI|PL|CZ|SK|HU|RO|BG|GR|HR|SI|EE|LV|LT|MT|GB|BR|MX|TW|NZ|AU|JP|SG)(?:$|[),;\-_/ ])`)
-	stateRx     = regexp.MustCompile(`,\s*(AL|AK|AZ|AR|CA|CO|CT|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)\b|\b(NYC|SF|NY)\b`)
+	stateRx     = regexp.MustCompile(`(?:,\s*|\bRemote[ ,-]+)(AL|AK|AZ|AR|CA|CO|CT|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)\b|\b(NYC|SF|NY)\b`)
+	// stateNames leaves out Georgia, which is a country too.
+	stateNames = regexp.MustCompile(`\b(Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|Wisconsin|Wyoming)\b`)
 )
 
 // AreasIn returns the countries, regions and known cities a text names, in order and without repeats.
@@ -208,12 +210,15 @@ func JobAreas(location string) []Area {
 		if m := stateRx.FindStringSubmatch(part); m != nil && !slices.ContainsFunc(found, func(p Area) bool { return p.Countries[0] == m[1] }) {
 			found = []Area{{Name: key(part), Countries: []string{"US"}, City: true}} // "Cambridge, MA"
 		}
+		if len(found) == 0 && stateNames.MatchString(part) {
+			found = []Area{{Name: key(part), Countries: []string{"US"}, City: true}}
+		}
 		if len(found) == 0 {
 			if ps := In(part); len(ps) > 0 { // smaller towns in Germany, Austria and Switzerland
 				found = []Area{{Name: key(ps[0][0].Name), Countries: []string{ps[0][0].Country}, City: true}}
 			}
 		}
-		if m := placeCodeRx.FindStringSubmatch(part); m != nil && (len(found) == 0 || found[0].City) {
+		if m := placeCodeRx.FindStringSubmatch(part); m != nil && (m[1] != "MT" || !stateRx.MatchString(part)) && (len(found) == 0 || found[0].City) {
 			found = []Area{{Name: key(part), Countries: []string{m[1]}, City: true}} // the code is more certain than the name
 		}
 		out = append(out, found...)

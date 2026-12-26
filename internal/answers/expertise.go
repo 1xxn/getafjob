@@ -473,6 +473,9 @@ func (p *person) howWell(r *reading) (*Answer, bool) {
 		v := int(math.Ceil(float64(level+1) * float64(top) / 5))
 		if level == levelNone {
 			v = 1
+			if has(r.label, `\b(0 (to|bis)? ?\d+|0 (being|is|means))\b`) {
+				v = 0
+			}
 		}
 		if !r.q.Choice() {
 			return derived(whole(float64(v)), r.free(), f.basis...)

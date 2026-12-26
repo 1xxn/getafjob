@@ -40,6 +40,7 @@ type SetupData struct {
 	// pay
 	From, To int // typical salaries, 0: unknown
 	Amounts  []int
+	Usual    UsualPay
 
 	// permit
 	Suggested string // country the suggestion rests on
@@ -386,6 +387,7 @@ templ setupPay(d SetupData) {
 		<div class={ templ.KV("when-other", len(d.Amounts) > 0) }>
 			@ui.Input(payInput(ctx, d.Form))
 		</div>
+		@usualPay(d.Usual)
 	}
 }
 

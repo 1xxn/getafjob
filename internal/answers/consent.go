@@ -107,6 +107,9 @@ func folded(s string) string {
 
 // ClassifyConsent says what a confirmation is about; ConsentNone for anything that is not one.
 func ClassifyConsent(q Question) Consent {
+	if words(q.Label) == "" {
+		return ConsentNone // a line of dashes: nobody knows what the box says
+	}
 	options := slices.DeleteFunc(slices.Clone(q.Options), func(o string) bool { return folded(o) == "" })
 	box := q.Input == "checkbox" || q.Input == "aria_checkbox" || q.Input == "aria_radio"
 	text := notSharedRx.ReplaceAllString(folded(q.Label+" "+q.Hint), "")

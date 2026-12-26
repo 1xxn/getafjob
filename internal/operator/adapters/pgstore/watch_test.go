@@ -69,13 +69,18 @@ func TestFiguresAreCountedFromTheFirstDayOn(t *testing.T) {
 		t.Errorf("failed %+v", list)
 	}
 
+	// Of the four jobs the agent chose the user approves one and throws one out themselves.
+	e.sql(`INSERT INTO application_events (application_id, user_id, event, from_state, to_state, actor, detail, at)
+		SELECT id, user_id, CASE n WHEN 1 THEN 'requeue' ELSE 'skip' END, state, state, 'user', CASE n WHEN 1 THEN '{"via": "approval"}'::jsonb ELSE '{}'::jsonb END, $1
+		FROM (SELECT id, user_id, state, row_number() OVER (ORDER BY id) AS n FROM applications WHERE wanted_at IS NULL) x WHERE n <= 2`, e.at)
+	e.ok(e.svc.CountDays(ctx))
 	quality, err := e.svc.Quality(ctx)
 	e.ok(err)
 	q := map[string]operator.Quality{}
 	for _, x := range quality {
 		q[x.Code] = x
 	}
-	if q["confirmed"].Value != 50 || q["confirmed"].Of != 2 || q["forms_wrong"].Measured || !q["first_answer"].Measured || q["sent_twice"].Value != 0 {
+	if q["confirmed"].Value != 50 || q["confirmed"].Of != 2 || q["matches_fitting"].Value != 50 || q["matches_fitting"].Of != 2 || q["forms_wrong"].Measured || !q["first_answer"].Measured || q["sent_twice"].Value != 0 {
 		t.Errorf("quality %+v", quality)
 	}
 }

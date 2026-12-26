@@ -52,7 +52,7 @@ var reached = map[string]int{ // forms without an open question
 }
 
 const (
-	reachedOpen    = 1583 // required questions left open
+	reachedOpen    = 1584 // required questions left open
 	reachedWrong   = 0    // answers judged wrong
 	reachedPartial = 8    // answers that are true but say less than the field asks
 )

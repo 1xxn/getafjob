@@ -68,7 +68,7 @@ var levelWords = []struct {
 	rx     *regexp.Regexp
 	lo, hi float64
 }{
-	{regexp.MustCompile(`\b(no (\w+ )?(proficiency|skills|knowledge|english|german)|(do not|don t) speak|none|keine|kein|nenhum|not at all|don t speak any)\b`), 0, 0},
+	{regexp.MustCompile(`\b(no (\w+ )?(proficiency|skills|knowledge|english|german)|niet|geen|ingen|aucune?|nessuna?|ninguno?|(do not|don t) speak|none|keine|kein|nenhum|not at all|don t speak any)\b`), 0, 0},
 	{regexp.MustCompile(`\b(but|aber) (not (speak|spoken)|nicht sprechen)\b`), 1, 3},
 	{regexp.MustCompile(`\b(not (fully )?fluent\w*|nicht fliessend)\b`), 3, 4},
 	{regexp.MustCompile(`\b(near native|nahezu muttersprach\w*|annaehernd mutter\w*|fast muttersprach\w*)\b`), 6, 6},
@@ -77,9 +77,9 @@ var levelWords = []struct {
 	{regexp.MustCompile(`\b(limited working|limited professional|conversational|conversation|intermediate mid|mittel\w*|intermediario|intermediaire|intermedio|gemiddeld|mellan\w*|middels|sredni\w*|mediu)\b`), 3, 4},
 	{regexp.MustCompile(`\b(upper intermediate|vantage)\b`), 4, 4},
 	{regexp.MustCompile(`\b(pre intermediate)\b`), 2, 2},
-	{regexp.MustCompile(`\b(verhandlungssicher\w*|business fluent|advanced|fortgeschritten\w*|sehr gut\w*|very good|avancado|professional working|business professional|professional|proficient|avance|avanzat[oa]|avanzado|avansat|gevorderd|avancerad|avanceret|avansert|zaawansowan\w*)\b`), 5, 5},
-	{regexp.MustCompile(`\b(fluent\w*|fluency|fliessend\w*|fluente\w*|sehr sicher|courant|couramment|fluido|vloeiend|flytande|flydende|flytende|biegl\w+|plynn\w+)\b`), 5, 6},
-	{regexp.MustCompile(`\b(intermediate|gut\w*|good|solide\w*|working knowledge|operational)\b`), 3, 4},
+	{regexp.MustCompile(`\b(verhandlungssicher\w*|business fluent|advanced|fortgeschritten\w*|sehr gut\w*|very good|avancado|professional working|beroepsmatig|professionnel\w*|business professional|professional|proficient|avance|avanzat[oa]|avanzado|avansat|gevorderd|avancerad|avanceret|avansert|zaawansowan\w*)\b`), 5, 5},
+	{regexp.MustCompile(`\b(fluent\w*|fluency|fliessend\w*|fluente\w*|sehr sicher|courant|couramment|fluido|vloeiend|flytande|flydende|flytende|courante?|biegl\w+|plynn\w+)\b`), 5, 6},
+	{regexp.MustCompile(`\b(intermediate|gut\w*|good|solide\w*|working knowledge|operational|goed|god|bra|bon|bonne|bueno|buono|dobry|conversatie|samtal\w*)\b`), 3, 4},
 	{regexp.MustCompile(`\b(basic\w*|beginner\w*|elementary|grundkenntnis\w*|grundlagen|anfaenger\w*|basico|debutant\w*|principiante|incepator|scolaire|notions|base|basis|beginner|grundlaggande|begynder\w*|nybegynner|podstawow\w+|a few words|little|rudimentary)\b`), 1, 2},
 }
 

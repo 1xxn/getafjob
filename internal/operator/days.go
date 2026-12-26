@@ -210,6 +210,7 @@ type QualityBasis struct {
 	Twice, Crowded      int // the same job sent twice; companies with more than two applications of a person in 30 days
 	First, ToFirst      int // accounts with a first application, median minutes to it
 	Withdrawn, Slow     int // withdrawals, and those paid back later than after two days
+	Judged, Kept        int // jobs the agent chose that a user approved or threw out themselves, and those they approved
 }
 
 // qualityPrefix begins the names under which the basis is stored: it is counted with the figures of the day, because
@@ -219,7 +220,7 @@ const qualityPrefix = "quality_"
 func (b *QualityBasis) parts() map[string]*int {
 	return map[string]*int{"forms": &b.Forms, "forms_clear": &b.FormsClear, "read": &b.Read, "reachable": &b.Reachable, "sent": &b.Sent,
 		"confirmed": &b.Confirmed, "invited": &b.Invited, "found": &b.Found, "fast": &b.Fast, "to_sent": &b.ToSent, "twice": &b.Twice,
-		"crowded": &b.Crowded, "first": &b.First, "to_first": &b.ToFirst, "withdrawn": &b.Withdrawn, "slow": &b.Slow}
+		"crowded": &b.Crowded, "first": &b.First, "to_first": &b.ToFirst, "withdrawn": &b.Withdrawn, "slow": &b.Slow, "judged": &b.Judged, "kept": &b.Kept}
 }
 
 // countQuality stores the basis over the last 30 days.
@@ -263,7 +264,7 @@ func (s *Service) Quality(ctx context.Context) ([]Quality, error) {
 		{Code: "confirmed", Value: share(b.Confirmed, b.Sent), Of: b.Sent, Goal: 95},
 		{Code: "minutes_to_sent", Value: float64(b.ToSent), Of: b.Found, Goal: 120, AtMost: true},
 		{Code: "within_a_day", Value: share(b.Fast, b.Found), Of: b.Found, Goal: 90},
-		{Code: "matches_fitting", Goal: 92}, // needs somebody to judge matches
+		{Code: "matches_fitting", Value: share(b.Kept, b.Judged), Of: b.Judged, Goal: 92}, // the users are the judges
 		{Code: "sent_twice", Value: float64(b.Twice), Of: b.Sent, AtMost: true},
 		{Code: "company_crowded", Value: float64(b.Crowded), Of: b.Sent, AtMost: true},
 		{Code: "invited", Value: share(b.Invited, b.Sent), Of: b.Sent, Goal: 5},

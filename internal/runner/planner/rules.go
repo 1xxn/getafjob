@@ -46,7 +46,7 @@ const (
 var rules = []rule{
 	// documents
 	r("cover_letter", "file", `cover ?letter|anschreiben|motivation\w*|bewerbungsschreiben|`+letterWords),
-	r("certificates", "file", `certificat|zeugnis|zertifikat|transcript|diplom|urkunde|abschluss|(reference|employment) letter|empfehlungsschreiben`),
+	r("certificates", "file", `certificat|zeugnis|zertifikat|transcript|diplom|urkunde|abschluss|(reference|employment) letter|employment reference|empfehlungsschreiben`),
 	r("cv", "file", `resume|\bcv\b|lebenslauf|curriculum|vitae|bewerbungsdossier|bewerbungsmappe|vollstaendige bewerbungsunterlagen|complete application`),
 	r("other", "file", `^(other|others|andere|anderes|sonstige\w*|weitere\w*|additional|further|zusaetzliche\w*|attachments?|anhaenge?|anlagen?|documents?|dokumente?|unterlagen|bewerbungsunterlagen)\b`),
 
@@ -72,7 +72,7 @@ var rules = []rule{
 		except(`\b(how|hear|heard|find|found|aufmerksam|tool|tools|built|build|describe|relevant links|password$|review|company website|unsere\w*|featuring|showreel|showing|demonstrat\w*)\b`),
 	r("personal.pronouns", "", `\b(pronouns?|pronomen)\b`).upTo(60).anywhere().except(`not listed`),
 	r("personal.postal_code", "", ask+`((zip|zipcode|postal|post|postcode|postleitzahl|plz|code|codice postale|cep|cap|or) ?)+((city|ort)|of (your |primary |current )*residence)?$`).upTo(10).except(`00000`),
-	r("personal.street", "", ask+`((full|home|current|street|private|postal|mailing|residential|vollstaendige\w*|aktuelle\w*) )*(address|street|adress|adresse|anschrift|wohnadresse|strasse|street name|house number|hausnummer|hausnr|house no|address line 1|address 1|indirizzo|direccion|adres|addres)( (line 1|1|name|and (house )?number|und hausnummer|hausnummer|und nummer|und hausnr|nr|hausnr))?$|^what is the first line of your address$`).
+	r("personal.street", "", ask+`((full|home|heimat|current|street|private|postal|mailing|residential|vollstaendige\w*|aktuelle\w*) )*(address|street|adress|adresse|anschrift|wohnadresse|strasse|street name|house number|hausnummer|hausnr|house no|address line 1|address 1|indirizzo|direccion|adres|addres)( (line 1|1|name|and (house )?number|und hausnummer|hausnummer|und nummer|und hausnr|nr|hausnr))?$|^what is the first line of your address$`).
 		upTo(9).with((*Planner).street),
 
 	// where the applicant lives
@@ -96,14 +96,14 @@ var rules = []rule{
 		`\b(earliest|fruehest\w*|fruehst\w*)\b.*\b(start\w*|join|begin|available|eintritt\w*|beginn\w*|anfangen)\b|^(available (from|to start)|verfuegbar ab|(your |what is your |whats your )?availability( (or|and|to) .{0,30})?|kann starten ab|periodo di disponibilita|disponibilita a partire dal|a partire da quale data saresti disponibile)$`).
 		upTo(18).except(`\b(internship program|high availability|interview|on call|shifts?|weekends?|hours|course|lessons?|training|salary|gehalt|degree|studium|graduat\w*|did you|hast du begonnen|length of|duration)\b`).with((*Planner).start),
 	r("work.salary_expectation", "", salaryWords).upTo(34).except(`you would (offer|pay)|comfortable|listed|within|aligned?|meet|negotiab|verhandelbar|on the table|current salary and|proof|history|additional (context|details|information)`).with((*Planner).salary),
-	r("work.drivers_license", "", `\bdriv\w* licen[cs]e|fuehrerschein`).upTo(14).except(`\b(truck|lorry|bus|forklift|lkw|years|since|longer|laenger|seit|jahre|revoked|lost|points)\b`).with((*Planner).license),
+	r("work.drivers_license", "", `\bdriv\w* licen[cs]e|fuehrerschein`).upTo(14).except(`\b(transport\w*|car|vehicle|auto|pkw|insurance|truck|lorry|bus|forklift|lkw|years|since|longer|laenger|seit|jahre|revoked|lost|points)\b`).with((*Planner).license),
 	r("work.heard_from", "", `^(how|where|from where)\b.*\b((hear|heard|read|find out|found out) (about|of)|(learn|learned) (about|of) (us|our|this|the)\b|(find|found|discover|come across) (us|our|this|the|about)\b|learned about [a-z0-9]+$)|`+
 		`^(wie|wo|woher|wodurch|ueber welche\w*|bzw)\b.*\b(aufmerksam|erfahren|gehoert|kennst)\b|^(wie|wo)\b.*\b(uns|stelle\w*|anzeige|job) .*\bgefunden\b|^(source|application source|quelle)$`).
 		upTo(22).except(`\b(ai|tools?|feature|bug|error|solution)\b`),
 
 	// personal details some forms ask for; empty until the user gives them
 	r("personal.salutation", "", ask+`(salutation|anrede|allgemeine anrede|title|titel|form of address)$`).with((*Planner).salutation),
-	r("personal.birth_date", "", ask+`(date of birth|birth ?date|birthday|dob|geburtsdatum|geburtstag|data di nascita|date de naissance)$`).with((*Planner).birthDate),
+	r("personal.birth_date", "", ask+`(date of birth|birth ?date|birthday|dob|geburtsdatum|geburtstag|data di nascita|date de naissance|geboortedatum|fodelsedatum|fecha de nacimiento)$`).with((*Planner).birthDate),
 	r("personal.nationality", "", ask+`((current|primary|main) )*(nationality|nationalities|citizenship|citizenships|country of citizenship|staatsangehoerigkeit\w*|staatsbuergerschaft|nationalitaet)( as .*)?$`).with((*Planner).nationality),
 }
 

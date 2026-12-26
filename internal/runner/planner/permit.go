@@ -342,7 +342,19 @@ func (p *Planner) residence(f browser.Field, q question) (v executor.Value, ok b
 	if !liveRx.MatchString(q.core) || q.followUp() || q.essay() || q.words > 32 || !q.yesNo() && !yesNoOptions(f) || !fits("bool", f.Kind) || someoneRx.MatchString(q.core) || reachRx.MatchString(q.core) {
 		return v, false
 	}
+	if canRx.MatchString(q.core) && !moveRx.MatchString(q.core) {
+		return v, false // "Are you able to work in a hybrid setup based in Stockholm?" is not about the address
+	}
 	lives := p.livesIn(q)
+	if outsideRx.MatchString(q.core) { // "Do you live outside of Germany?"
+		switch lives {
+		case yes:
+			lives = no
+		case no:
+			lives = yes
+		case unknown:
+		}
+	}
 	move, and := moveRx.MatchString(q.label), andRx.MatchString(q.core)
 	switch {
 	case lives == unknown, lives == no && move && !and, lives == yes && and:
@@ -352,6 +364,8 @@ func (p *Planner) residence(f browser.Field, q question) (v executor.Value, ok b
 }
 
 var (
+	canRx      = regexp.MustCompile(`\b(able|willing|comfortable|open|happy) to (work|commute|come)\b`)
+	outsideRx  = regexp.MustCompile(`\boutside( of)?\b|\bausserhalb\b`)
 	relocateRx = regexp.MustCompile(`\brelocat\w*|\bumzug\w*|\bumzuziehen|\bumziehen|umzugsbereit\w*`)
 	willingRx  = regexp.MustCompile(`\b(willing\w*|open|ready|prepared|happy|able|comfortable|consider|bereit\w*|moeglich|can you|umzugsbereit\w*|would you relocate)\b`)
 	moreRx     = regexp.MustCompile(`\b(own (cost|expense)|independently|timeline|assistance|support|package|need to relocate|to which|to where|which (country|city|location|of)|eigene kosten|(within|in) (\w+ )?(\w+) (days|weeks|months|tagen|wochen|monaten)|immediately|by (january|february|march|april|may|june|july|august|september|october|november|december|\d+))\b`)
