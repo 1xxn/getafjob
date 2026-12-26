@@ -253,9 +253,12 @@ func TestLinkedInPagesInTurns(t *testing.T) {
 
 // A portal stops reading when its time is up and keeps what it has.
 func TestPortalBudget(t *testing.T) {
-	rc := &recorder{page: func(*http.Request) (int, string) { return http.StatusOK, xingPage(1000, 20) }}
+	rc := &recorder{page: func(*http.Request) (int, string) {
+		time.Sleep(30 * time.Millisecond) // more than the coarsest clock (Windows)
+		return http.StatusOK, xingPage(1000, 20)
+	}}
 	s := sources.NewXING(rc.client(), []string{"Platform Engineer"}, []string{"Deutschland"})
-	s.Pause, s.Budget = 0, time.Nanosecond
+	s.Pause, s.Budget = 0, time.Millisecond
 	b, err := s.Fetch(context.Background())
 	if err != nil || len(rc.urls) > 1 || b.Complete {
 		t.Errorf("%d requests, %v", len(rc.urls), err)
