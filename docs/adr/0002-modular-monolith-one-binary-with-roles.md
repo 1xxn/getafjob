@@ -25,7 +25,8 @@ administration. It is operated by one person on one server, but runners must sca
 
 Chosen option: "Modular monolith, one binary with roles", because it keeps one build and one version while
 processes stay separate: `serve` (web UI, API v1, SSE, runner gateway), `worker` (queue jobs), `runner`
-(browser), `migrate` and `admin`. Each role is its own container; the home runner is the same binary.
+(browser), `migrate` and `admin`. Each role is its own container; the program for the
+user's own computer (`cmd/getafjob-device`) is a small binary of its own.
 
 ### Consequences
 

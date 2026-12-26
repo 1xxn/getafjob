@@ -37,6 +37,7 @@ type ExportData struct {
 	MailAddress   string                     `json:"mail_address,omitempty"`
 	Mails         []MailSummary              `json:"mails,omitempty"`
 	SiteAccounts  []SiteAccountSummary       `json:"site_accounts,omitempty"`
+	Computers     []ComputerSummary          `json:"computers,omitempty"`
 	Wishes        []WishSummary              `json:"wishes,omitempty"`
 	Support       []ConversationSummary      `json:"support,omitempty"`
 	// MailLog are the mails getafjob sent them in the last 30 days: kind, time and whether they arrived.
@@ -187,6 +188,14 @@ type SiteAccountSummary struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// ComputerSummary is a computer of the user that sends applications.
+type ComputerSummary struct {
+	Name      string    `json:"name"`
+	System    string    `json:"system"`
+	Connected time.Time `json:"connected_at"`
+	LastSeen  time.Time `json:"last_seen_at"`
+}
+
 // MailSummary is a mail from or to a company.
 type MailSummary struct {
 	ApplicationID *uuid.UUID `json:"application_id,omitempty"`
@@ -298,6 +307,7 @@ func WriteArchive(w io.Writer, data ExportData, files map[string][]byte) error {
 		"mail_address":  data.MailAddress,
 		"mails":         data.Mails,
 		"site_accounts": data.SiteAccounts,
+		"computers":     data.Computers,
 		"wishes":        data.Wishes,
 		"mail_log":      data.MailLog,
 		"passkeys":      data.Passkeys,

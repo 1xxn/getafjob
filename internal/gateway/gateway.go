@@ -78,11 +78,12 @@ type Server struct {
 	Answers Resolver
 	Shots   Screenshots
 	Secret  string // shared by the server's runners; empty: no runner can register
-	// HomeRunners accepts the keys of users' home runners (operator switch, ADR 0034); off, only the server's
-	// runners lease.
-	HomeRunners func(ctx context.Context) bool
-	Logger      *slog.Logger
-	Notify      func(ctx context.Context, userID, appID uuid.UUID)
+	// Devices connects the users' own computers, which come in over Public; DevicesOn is the operator's switch. Nil: only
+	// the server's runners lease.
+	Devices   *application.Devices
+	DevicesOn func(ctx context.Context) bool
+	Logger    *slog.Logger
+	Notify    func(ctx context.Context, userID, appID uuid.UUID)
 	// NotifyCheck tells the user who is away that checks wait for them, once until a round (nil: no notice).
 	NotifyCheck func(ctx context.Context, userID, appID uuid.UUID)
 	// NotifyApproval tells the user that a filled application waits for the approval (nil: no notice).
@@ -123,7 +124,8 @@ const (
 )
 
 // ReapLost parks, every reapEvery until ctx ends, the applications of runs whose runner stopped calling (#160).
-// After a server restart every unfinished run gets reapIdle from the start to call again.
+// After a server restart every unfinished run gets reapIdle from the start to call again. It also hands over what only a
+// user's own computer could send and none is there for.
 func (s *Server) ReapLost(ctx context.Context) {
 	since := time.Now()
 	lastSeen := func(id uuid.UUID) (time.Time, bool) {
@@ -144,6 +146,10 @@ func (s *Server) ReapLost(ctx context.Context) {
 		n, err := s.Runs.ReapLost(ctx, lastSeen, since, reapIdle)
 		if n > 0 && s.Logger != nil {
 			s.Logger.WarnContext(ctx, "parked runs whose runner stopped", "count", n)
+		}
+		if s.Devices != nil {
+			_, derr := s.Devices.LeaveToUser(ctx)
+			err = errors.Join(err, derr)
 		}
 		if err != nil && s.Logger != nil {
 			s.Logger.WarnContext(ctx, "reap lost runs", "err", err)
@@ -208,17 +214,9 @@ type runStepState struct {
 	docs    []string
 }
 
-type runnerIdentity struct {
-	kind   runnerv1.RunnerKind
-	userID uuid.UUID
-}
-
 type runnerSession struct {
-	runnerID string
-	kind     runnerv1.RunnerKind
-	userID   uuid.UUID
-	version  string
-	places   int
+	version string
+	places  int
 }
 
 // HandoffSession is the live view of one run: the runner publishes screencast frames for the whole run, any number
@@ -353,8 +351,9 @@ func bearer(h *connect.Header) string {
 	return ""
 }
 
-// runner checks the runner secret (constant time) or a user's home runner token.
-func (s *Server) runner(ctx context.Context) (runnerIdentity, error) {
+// runner checks who asks for work: on the internal address one of the server's runners by the secret (constant time), on
+// the public one a user's computer by its token. Neither is accepted at the other's.
+func (s *Server) runner(ctx context.Context) (*application.Device, error) {
 	info, _ := connect.CallInfoForServerContext(ctx)
 	var h *connect.Header
 	if info != nil {
@@ -362,21 +361,18 @@ func (s *Server) runner(ctx context.Context) (runnerIdentity, error) {
 	}
 	tok := bearer(h)
 	if tok == "" {
-		return runnerIdentity{}, connect.NewError(connect.CodeUnauthenticated, "missing token")
+		return nil, connect.NewError(connect.CodeUnauthenticated, "missing token")
+	}
+	if public(ctx) {
+		return s.device(ctx, tok)
 	}
 	if s.Secret != "" {
 		got, want := sha256.Sum256([]byte(tok)), sha256.Sum256([]byte(s.Secret))
 		if subtle.ConstantTimeCompare(got[:], want[:]) == 1 {
-			return runnerIdentity{kind: runnerv1.RunnerKind_RUNNER_KIND_SERVER}, nil
+			return nil, nil //nolint:nilnil // no device: a runner of the server
 		}
 	}
-	if s.HomeRunners != nil && s.Runs != nil && s.HomeRunners(ctx) {
-		hash := sha256.Sum256([]byte(tok))
-		if userID, err := s.Runs.UserByHomeRunnerToken(ctx, hash[:]); err == nil && userID != uuid.Nil {
-			return runnerIdentity{kind: runnerv1.RunnerKind_RUNNER_KIND_HOME, userID: userID}, nil
-		}
-	}
-	return runnerIdentity{}, connect.NewError(connect.CodeUnauthenticated, "runner not authenticated")
+	return nil, connect.NewError(connect.CodeUnauthenticated, "runner not authenticated")
 }
 
 // run returns the run of the call's token.
@@ -405,24 +401,29 @@ func callToken(ctx context.Context) string {
 	return bearer(info.RequestHeader())
 }
 
-// frameRun authorizes a screencast frame call, reusing a check of the same token from the last frameGrantTTL.
+// frameRun authorizes a screencast frame call.
 func (s *Server) frameRun(ctx context.Context) (application.RunRef, error) {
-	info, _ := connect.CallInfoForServerContext(ctx)
-	var h *connect.Header
-	if info != nil {
-		h = info.RequestHeader()
+	ref, err := s.granted(ctx, callToken(ctx))
+	if errors.Is(err, application.ErrNoRun) {
+		return ref, connect.NewError(connect.CodeUnauthenticated, err.Error())
 	}
-	key := bearer(h)
-	if v, ok := s.frameAuth.Load(key); ok && time.Now().Before(v.(frameGrant).expires) {
-		s.seen.Store(v.(frameGrant).ref.RunID, time.Now())
+	if err == nil {
+		s.seen.Store(ref.RunID, time.Now())
+	}
+	return ref, err
+}
+
+// granted returns the run of a token, reusing a check from the last frameGrantTTL.
+func (s *Server) granted(ctx context.Context, token string) (application.RunRef, error) {
+	if v, ok := s.frameAuth.Load(token); ok && time.Now().Before(v.(frameGrant).expires) {
 		return v.(frameGrant).ref, nil
 	}
-	ref, err := s.run(ctx)
+	ref, err := s.Runs.Authorize(ctx, token)
 	if err != nil {
-		s.frameAuth.Delete(key)
+		s.frameAuth.Delete(token)
 		return ref, err
 	}
-	s.frameAuth.Store(key, frameGrant{ref: ref, expires: time.Now().Add(frameGrantTTL)})
+	s.frameAuth.Store(token, frameGrant{ref: ref, expires: time.Now().Add(frameGrantTTL)})
 	return ref, nil
 }
 
@@ -449,24 +450,13 @@ func code(err error) error {
 
 // Register announces a runner; the ID only names it in logs and leases.
 func (s *Server) Register(ctx context.Context, req *runnerv1.RegisterRequest) (*runnerv1.RegisterResponse, error) {
-	ident, err := s.runner(ctx)
-	if err != nil {
+	if _, err := s.runner(ctx); err != nil {
 		return nil, err
-	}
-	kind := ident.kind
-	if req.GetKind() == runnerv1.RunnerKind_RUNNER_KIND_HOME {
-		kind = runnerv1.RunnerKind_RUNNER_KIND_HOME
 	}
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	runnerID := "runner-" + hex.EncodeToString(b)
-	s.runners.Store(runnerID, runnerSession{
-		runnerID: runnerID,
-		kind:     kind,
-		userID:   ident.userID,
-		version:  req.GetVersion(),
-		places:   int(req.GetMaxParallel()),
-	})
+	s.runners.Store(runnerID, runnerSession{version: req.GetVersion(), places: int(req.GetMaxParallel())})
 	return &runnerv1.RegisterResponse{RunnerId: runnerID,
 		HeartbeatInterval: durationpb.New(30 * time.Second)}, nil
 }
@@ -479,28 +469,27 @@ func (s *Server) Heartbeat(ctx context.Context, req *runnerv1.HeartbeatRequest) 
 	return &runnerv1.HeartbeatResponse{}, nil
 }
 
-// RunnerSeen is a runner that asks for work. After a restart of the server its version and places are not known.
+// RunnerSeen is a runner of the server that asks for work. After a restart of the server its version and places are not known.
 type RunnerSeen struct {
 	ID, Version string
-	Home        bool
 	Places      int
 }
 
-func (s *Server) sawRunner(ctx context.Context, id string, ident runnerIdentity) {
+func (s *Server) sawRunner(ctx context.Context, id string) {
 	if s.Seen == nil {
 		return
 	}
-	x := RunnerSeen{ID: id, Home: ident.kind == runnerv1.RunnerKind_RUNNER_KIND_HOME}
+	x := RunnerSeen{ID: id}
 	if v, ok := s.runners.Load(id); ok {
 		r := v.(runnerSession)
-		x.Version, x.Places, x.Home = r.version, r.places, x.Home || r.kind == runnerv1.RunnerKind_RUNNER_KIND_HOME
+		x.Version, x.Places = r.version, r.places
 	}
 	s.Seen(ctx, x)
 }
 
 // Lease hands out the next run.
 func (s *Server) Lease(ctx context.Context, req *runnerv1.LeaseRequest) (*runnerv1.LeaseResponse, error) {
-	ident, err := s.runner(ctx)
+	dev, err := s.runner(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -508,28 +497,16 @@ func (s *Server) Lease(ctx context.Context, req *runnerv1.LeaseRequest) (*runner
 	if runnerID == "" || len(runnerID) > 100 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "runner id")
 	}
-	s.sawRunner(ctx, runnerID, ident)
+	if dev == nil {
+		s.sawRunner(ctx, runnerID)
+	}
 	s.leasing.RLock()
 	defer s.leasing.RUnlock()
 	if s.draining || s.Paused != nil && s.Paused(ctx) {
 		return &runnerv1.LeaseResponse{}, nil
 	}
-	// Kind and user come from the token: a home runner leases only its own user's runs, whatever runner id it
-	// sends. Only the server secret may use a session registered as a home runner without a user.
-	choice := application.RunnerServer
-	var userPtr *uuid.UUID
-	switch ident.kind {
-	case runnerv1.RunnerKind_RUNNER_KIND_HOME:
-		if ident.userID == uuid.Nil {
-			return nil, connect.NewError(connect.CodeUnauthenticated, "home runner without a user")
-		}
-		choice, userPtr = application.RunnerHomeRunner, &ident.userID
-	default:
-		if v, ok := s.runners.Load(runnerID); ok && v.(runnerSession).kind == runnerv1.RunnerKind_RUNNER_KIND_HOME {
-			choice = application.RunnerHomeRunner
-		}
-	}
-	l, ok, err := s.Runs.Lease(ctx, runnerID, choice, userPtr)
+	// Who it is comes from the token, never from the runner ID: a computer gets only what its own user has.
+	l, ok, err := s.Runs.Lease(ctx, runnerID, dev)
 	if err != nil || !ok {
 		return &runnerv1.LeaseResponse{}, err
 	}

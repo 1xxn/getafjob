@@ -22,8 +22,8 @@ type Features struct {
 	Extension, HomeRunner, Ntfy, Mailbox, EasyApply, Billing bool
 }
 
-// Connections reports whether the settings offer another way of sending than the server.
-func (f Features) Connections() bool { return f.Extension || f.HomeRunner || f.EasyApply }
+// Connections reports whether the settings have the extension or the portals to connect.
+func (f Features) Connections() bool { return f.Extension || f.EasyApply }
 
 // Runners are the places applications can be sent from: the server, and the home runner and the extension when on.
 func (f Features) Runners() []string {

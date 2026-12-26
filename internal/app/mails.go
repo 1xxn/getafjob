@@ -49,11 +49,7 @@ func mailFrame(cfg config.Config, ops *operator.Service) func(context.Context) m
 // runnerSeen writes down that a runner is there.
 func runnerSeen(ops *operator.Service, logger *slog.Logger) func(context.Context, gateway.RunnerSeen) {
 	return func(ctx context.Context, r gateway.RunnerSeen) {
-		kind := "server"
-		if r.Home {
-			kind = "home"
-		}
-		if err := ops.Sign(ctx, operator.RunnerSign{ID: r.ID, Kind: kind, Version: r.Version, Places: r.Places}); err != nil {
+		if err := ops.Sign(ctx, operator.RunnerSign{ID: r.ID, Kind: "server", Version: r.Version, Places: r.Places}); err != nil {
 			logger.WarnContext(ctx, "runner not written down", "err", err)
 		}
 	}

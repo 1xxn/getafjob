@@ -74,14 +74,14 @@ func TestStoppedAccountSendsNothing(t *testing.T) {
 			runs := application.NewRuns(svc, st)
 			u := user(t, pool, "max@example.org")
 			first := pick(t, pool, svc, u, 1)[0]
-			l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+			l, ok, err := runs.Lease(ctx, "r1", nil)
 			if err != nil || !ok || l.AppID != first {
 				t.Fatalf("lease: %+v, %v, %v", l, ok, err)
 			}
 			if err := svc.SaveSettings(ctx, u, application.DefaultSettings); err != nil {
 				t.Fatal(err)
 			}
-			key, err := svc.GenerateHomeRunnerToken(ctx, u)
+			_, key, err := pairing(t, svc, st, u)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,14 +103,14 @@ func TestStoppedAccountSendsNothing(t *testing.T) {
 			}
 			second := pick(t, pool, svc, u, 1)[0]
 			*now = now.Add(time.Hour)
-			if l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil); ok || err != nil {
+			if l, ok, err := runs.Lease(ctx, "r1", nil); ok || err != nil {
 				t.Fatalf("a stopped account got a run: %+v, %v", l, err)
 			}
 			// The lease and the start are two steps: an account stopped in between does not start.
 			if err := svc.Start(ctx, u, second, application.ActorRunner); !errors.Is(err, application.ErrStopped) {
 				t.Fatalf("start of a stopped account: %v", err)
 			}
-			if _, err := runs.UserByHomeRunnerToken(ctx, application.HashHomeRunnerToken(key)); err == nil {
+			if _, err := application.NewDevices(svc, st).ByToken(ctx, key); !errors.Is(err, application.ErrNoDevice) {
 				t.Fatal("the key of a stopped account still opens its runs")
 			}
 			if users, err := svc.PlanUsers(ctx, 0, 1); err != nil || len(users) != 0 {
@@ -118,10 +118,10 @@ func TestStoppedAccountSendsNothing(t *testing.T) {
 			}
 
 			stop(t, pool, svc, u, false)
-			if id, err := runs.UserByHomeRunnerToken(ctx, application.HashHomeRunnerToken(key)); err != nil || id != u {
+			if id, err := application.NewDevices(svc, st).ByToken(ctx, key); err != nil || id.UserID != u {
 				t.Fatalf("key after it is allowed again: %v, %v", id, err)
 			}
-			if l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil); err != nil || !ok || l.AppID != second {
+			if l, ok, err := runs.Lease(ctx, "r1", nil); err != nil || !ok || l.AppID != second {
 				t.Fatalf("allowed again: %+v, %v, %v", l, ok, err)
 			}
 		})
@@ -154,7 +154,7 @@ func TestPlacesOfAPlan(t *testing.T) {
 	run := func() application.RunRef {
 		t.Helper()
 		*now = now.Add(application.HostGap + time.Second)
-		l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+		l, ok, err := runs.Lease(ctx, "r1", nil)
 		if err != nil || !ok {
 			t.Fatalf("lease: %v, %v", ok, err)
 		}
@@ -189,7 +189,7 @@ func TestPlacesOfAPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("dropped by the user", 1, 0, 2)
-	if _, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil); ok || err != nil {
+	if _, ok, err := runs.Lease(ctx, "r1", nil); ok || err != nil {
 		t.Fatalf("an application without a place started: %v, %v", ok, err)
 	}
 	if n, err := svc.GivePlaces(ctx, u); err != nil || n != 1 {
@@ -271,7 +271,7 @@ func TestSubmitBeyondThePlanWaits(t *testing.T) {
 	runs := application.NewRuns(svc, st)
 	u := user(t, pool, "max@example.org")
 	id := pick(t, pool, svc, u, 1)[0]
-	l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	l, ok, err := runs.Lease(ctx, "r1", nil)
 	if err != nil || !ok {
 		t.Fatalf("lease: %v, %v", ok, err)
 	}
@@ -349,5 +349,27 @@ func TestReturnedAccountKeepsWhatItSent(t *testing.T) {
 	exec(t, pool, "UPDATE returned_users SET until = $1", now.Add(-time.Hour))
 	if got := usage(t, svc, u); got.PerMonth != 5 || got.Sent != 0 {
 		t.Errorf("after the month: %+v", got)
+	}
+}
+
+// Taking back "not this job" works also where the guard would refuse another application, and plans nothing by itself.
+func TestUnskipBringsTheJobBack(t *testing.T) {
+	pool, _, svc, _ := setup(t)
+	u := user(t, pool, "undo@example.org")
+	id := pick(t, pool, svc, u, 1)[0]
+	job := mustGet(t, svc, u, id).JobID
+	for _, want := range []struct {
+		plan bool
+		st   application.State
+	}{{false, application.Matched}, {true, application.Queued}} {
+		if err := svc.SkipJob(t.Context(), u, job); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.Unskip(t.Context(), u, job, want.plan); err != nil {
+			t.Fatal(err)
+		}
+		if got := mustGet(t, svc, u, id).State; got != want.st {
+			t.Errorf("plan %v: %s, want %s", want.plan, got, want.st)
+		}
 	}
 }

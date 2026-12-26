@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"net/http"
+	"strings"
 )
 
 // CSP returns the policy of one response: only scripts carrying its nonce run, no inline code, no eval, own
@@ -52,7 +53,7 @@ func SecurityHeaders(next http.Handler, hsts bool) http.Handler {
 	})
 }
 
-// Upload allows a larger body for POST requests to one exact path.
+// Upload allows a larger body for POST requests to one path, or to all below it when it ends with a slash.
 type Upload struct {
 	Path string
 	Max  int64
@@ -65,7 +66,7 @@ func Protect(next http.Handler, maxBody int64, hsts bool, uploads ...Upload) htt
 	limited := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit := maxBody
 		for _, u := range uploads {
-			if r.Method == http.MethodPost && r.URL.Path == u.Path {
+			if r.Method == http.MethodPost && (r.URL.Path == u.Path || strings.HasSuffix(u.Path, "/") && strings.HasPrefix(r.URL.Path, u.Path)) {
 				limit = u.Max
 			}
 		}

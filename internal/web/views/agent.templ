@@ -36,6 +36,7 @@ type AgentData struct {
 	Search    string
 	Tell      *TellData // nil: wishes cannot be said in a sentence
 	Told      []Told
+	Offer     string // the application system because of which the program for the own computer is offered, once
 }
 
 // AgentCard is the one thing that needs the user.
@@ -132,6 +133,9 @@ templ AgentBody(d AgentData) {
 					@agentCard(*d.Card, d.More)
 				}
 				@agentNow(d)
+				if d.Offer != "" {
+					@ComputerOffer(d.Offer)
+				}
 				if len(d.Next) > 0 {
 					<section class="card" aria-labelledby="next-title">
 						<h2 id="next-title">{ d.NextTitle }</h2>

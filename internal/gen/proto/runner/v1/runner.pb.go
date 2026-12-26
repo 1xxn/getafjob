@@ -4,7 +4,7 @@
 // 	protoc        (unknown)
 // source: runner/v1/runner.proto
 
-// Runner gateway: runners (server runners and home runners) connect outbound to `serve` and lease work.
+// Runner gateway: runners (the server's and those on users' own computers) connect outbound to `serve` and lease work.
 // Runners never get database access; every run carries only the data it needs plus a short-lived token.
 
 package runnerv1
@@ -26,65 +26,12 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// RunnerKind tells where a runner lives.
-type RunnerKind int32
-
-const (
-	RunnerKind_RUNNER_KIND_UNSPECIFIED RunnerKind = 0
-	// A runner container next to the server (Compose service `runner`).
-	RunnerKind_RUNNER_KIND_SERVER RunnerKind = 1
-	// A home runner on the user's own machine (outbound connections only).
-	RunnerKind_RUNNER_KIND_HOME RunnerKind = 2
-)
-
-// Enum value maps for RunnerKind.
-var (
-	RunnerKind_name = map[int32]string{
-		0: "RUNNER_KIND_UNSPECIFIED",
-		1: "RUNNER_KIND_SERVER",
-		2: "RUNNER_KIND_HOME",
-	}
-	RunnerKind_value = map[string]int32{
-		"RUNNER_KIND_UNSPECIFIED": 0,
-		"RUNNER_KIND_SERVER":      1,
-		"RUNNER_KIND_HOME":        2,
-	}
-)
-
-func (x RunnerKind) Enum() *RunnerKind {
-	p := new(RunnerKind)
-	*p = x
-	return p
-}
-
-func (x RunnerKind) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (RunnerKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_runner_v1_runner_proto_enumTypes[0].Descriptor()
-}
-
-func (RunnerKind) Type() protoreflect.EnumType {
-	return &file_runner_v1_runner_proto_enumTypes[0]
-}
-
-func (x RunnerKind) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use RunnerKind.Descriptor instead.
-func (RunnerKind) EnumDescriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{0}
-}
-
 type RegisterRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// getafjob version of the runner binary.
 	Version string `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
 	// Browser product, e.g. "Chrome/157.0.8103.27".
-	Browser string     `protobuf:"bytes,2,opt,name=browser,proto3" json:"browser,omitempty"`
-	Kind    RunnerKind `protobuf:"varint,3,opt,name=kind,proto3,enum=runner.v1.RunnerKind" json:"kind,omitempty"`
+	Browser string `protobuf:"bytes,2,opt,name=browser,proto3" json:"browser,omitempty"`
 	// How many runs the runner accepts in parallel.
 	MaxParallel   int32 `protobuf:"varint,4,opt,name=max_parallel,json=maxParallel,proto3" json:"max_parallel,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -133,13 +80,6 @@ func (x *RegisterRequest) GetBrowser() string {
 		return x.Browser
 	}
 	return ""
-}
-
-func (x *RegisterRequest) GetKind() RunnerKind {
-	if x != nil {
-		return x.Kind
-	}
-	return RunnerKind_RUNNER_KIND_UNSPECIFIED
 }
 
 func (x *RegisterRequest) GetMaxParallel() int32 {
@@ -2633,12 +2573,11 @@ var File_runner_v1_runner_proto protoreflect.FileDescriptor
 
 const file_runner_v1_runner_proto_rawDesc = "" +
 	"\n" +
-	"\x16runner/v1/runner.proto\x12\trunner.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x93\x01\n" +
+	"\x16runner/v1/runner.proto\x12\trunner.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"n\n" +
 	"\x0fRegisterRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x18\n" +
-	"\abrowser\x18\x02 \x01(\tR\abrowser\x12)\n" +
-	"\x04kind\x18\x03 \x01(\x0e2\x15.runner.v1.RunnerKindR\x04kind\x12!\n" +
-	"\fmax_parallel\x18\x04 \x01(\x05R\vmaxParallel\"y\n" +
+	"\abrowser\x18\x02 \x01(\tR\abrowser\x12!\n" +
+	"\fmax_parallel\x18\x04 \x01(\x05R\vmaxParallelJ\x04\b\x03\x10\x04\"y\n" +
 	"\x10RegisterResponse\x12\x1b\n" +
 	"\trunner_id\x18\x01 \x01(\tR\brunnerId\x12H\n" +
 	"\x12heartbeat_interval\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x11heartbeatInterval\"P\n" +
@@ -2828,12 +2767,7 @@ const file_runner_v1_runner_proto_rawDesc = "" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x10\n" +
 	"\x03key\x18\x03 \x01(\tR\x03key\x12\x12\n" +
 	"\x04code\x18\x04 \x01(\tR\x04code\x127\n" +
-	"\x18windows_virtual_key_code\x18\x05 \x01(\x05R\x15windowsVirtualKeyCode*W\n" +
-	"\n" +
-	"RunnerKind\x12\x1b\n" +
-	"\x17RUNNER_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
-	"\x12RUNNER_KIND_SERVER\x10\x01\x12\x14\n" +
-	"\x10RUNNER_KIND_HOME\x10\x022\xf7\a\n" +
+	"\x18windows_virtual_key_code\x18\x05 \x01(\x05R\x15windowsVirtualKeyCode2\xf7\a\n" +
 	"\rRunnerService\x12E\n" +
 	"\bRegister\x12\x1a.runner.v1.RegisterRequest\x1a\x1b.runner.v1.RegisterResponse\"\x00\x12H\n" +
 	"\tHeartbeat\x12\x1b.runner.v1.HeartbeatRequest\x1a\x1c.runner.v1.HeartbeatResponse\"\x00\x12<\n" +
@@ -2864,106 +2798,103 @@ func file_runner_v1_runner_proto_rawDescGZIP() []byte {
 	return file_runner_v1_runner_proto_rawDescData
 }
 
-var file_runner_v1_runner_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_runner_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_runner_v1_runner_proto_goTypes = []any{
-	(RunnerKind)(0),               // 0: runner.v1.RunnerKind
-	(*RegisterRequest)(nil),       // 1: runner.v1.RegisterRequest
-	(*RegisterResponse)(nil),      // 2: runner.v1.RegisterResponse
-	(*HeartbeatRequest)(nil),      // 3: runner.v1.HeartbeatRequest
-	(*HeartbeatResponse)(nil),     // 4: runner.v1.HeartbeatResponse
-	(*LeaseRequest)(nil),          // 5: runner.v1.LeaseRequest
-	(*LeaseResponse)(nil),         // 6: runner.v1.LeaseResponse
-	(*Run)(nil),                   // 7: runner.v1.Run
-	(*WorkExperience)(nil),        // 8: runner.v1.WorkExperience
-	(*EducationStation)(nil),      // 9: runner.v1.EducationStation
-	(*Answer)(nil),                // 10: runner.v1.Answer
-	(*Text)(nil),                  // 11: runner.v1.Text
-	(*Document)(nil),              // 12: runner.v1.Document
-	(*FetchDocumentRequest)(nil),  // 13: runner.v1.FetchDocumentRequest
-	(*FetchDocumentResponse)(nil), // 14: runner.v1.FetchDocumentResponse
-	(*CheckpointRequest)(nil),     // 15: runner.v1.CheckpointRequest
-	(*CheckpointResponse)(nil),    // 16: runner.v1.CheckpointResponse
-	(*Question)(nil),              // 17: runner.v1.Question
-	(*ResolveRequest)(nil),        // 18: runner.v1.ResolveRequest
-	(*ResolveResponse)(nil),       // 19: runner.v1.ResolveResponse
-	(*Resolution)(nil),            // 20: runner.v1.Resolution
-	(*BouncedRequest)(nil),        // 21: runner.v1.BouncedRequest
-	(*BouncedResponse)(nil),       // 22: runner.v1.BouncedResponse
-	(*AskRequest)(nil),            // 23: runner.v1.AskRequest
-	(*AskResponse)(nil),           // 24: runner.v1.AskResponse
-	(*BeginSubmitRequest)(nil),    // 25: runner.v1.BeginSubmitRequest
-	(*BeginSubmitResponse)(nil),   // 26: runner.v1.BeginSubmitResponse
-	(*SubmittedRequest)(nil),      // 27: runner.v1.SubmittedRequest
-	(*SubmittedResponse)(nil),     // 28: runner.v1.SubmittedResponse
-	(*ParkRequest)(nil),           // 29: runner.v1.ParkRequest
-	(*ParkResponse)(nil),          // 30: runner.v1.ParkResponse
-	(*SiteAccountRequest)(nil),    // 31: runner.v1.SiteAccountRequest
-	(*SiteAccountResponse)(nil),   // 32: runner.v1.SiteAccountResponse
-	(*FormField)(nil),             // 33: runner.v1.FormField
-	(*ReportFormRequest)(nil),     // 34: runner.v1.ReportFormRequest
-	(*ReportFormResponse)(nil),    // 35: runner.v1.ReportFormResponse
-	(*HandoffRequest)(nil),        // 36: runner.v1.HandoffRequest
-	(*HandoffResponse)(nil),       // 37: runner.v1.HandoffResponse
-	(*HandoffEvent)(nil),          // 38: runner.v1.HandoffEvent
-	(*InputMouseEvent)(nil),       // 39: runner.v1.InputMouseEvent
-	(*InputKeyEvent)(nil),         // 40: runner.v1.InputKeyEvent
-	nil,                           // 41: runner.v1.Run.ProfileEntry
-	(*durationpb.Duration)(nil),   // 42: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil), // 43: google.protobuf.Timestamp
+	(*RegisterRequest)(nil),       // 0: runner.v1.RegisterRequest
+	(*RegisterResponse)(nil),      // 1: runner.v1.RegisterResponse
+	(*HeartbeatRequest)(nil),      // 2: runner.v1.HeartbeatRequest
+	(*HeartbeatResponse)(nil),     // 3: runner.v1.HeartbeatResponse
+	(*LeaseRequest)(nil),          // 4: runner.v1.LeaseRequest
+	(*LeaseResponse)(nil),         // 5: runner.v1.LeaseResponse
+	(*Run)(nil),                   // 6: runner.v1.Run
+	(*WorkExperience)(nil),        // 7: runner.v1.WorkExperience
+	(*EducationStation)(nil),      // 8: runner.v1.EducationStation
+	(*Answer)(nil),                // 9: runner.v1.Answer
+	(*Text)(nil),                  // 10: runner.v1.Text
+	(*Document)(nil),              // 11: runner.v1.Document
+	(*FetchDocumentRequest)(nil),  // 12: runner.v1.FetchDocumentRequest
+	(*FetchDocumentResponse)(nil), // 13: runner.v1.FetchDocumentResponse
+	(*CheckpointRequest)(nil),     // 14: runner.v1.CheckpointRequest
+	(*CheckpointResponse)(nil),    // 15: runner.v1.CheckpointResponse
+	(*Question)(nil),              // 16: runner.v1.Question
+	(*ResolveRequest)(nil),        // 17: runner.v1.ResolveRequest
+	(*ResolveResponse)(nil),       // 18: runner.v1.ResolveResponse
+	(*Resolution)(nil),            // 19: runner.v1.Resolution
+	(*BouncedRequest)(nil),        // 20: runner.v1.BouncedRequest
+	(*BouncedResponse)(nil),       // 21: runner.v1.BouncedResponse
+	(*AskRequest)(nil),            // 22: runner.v1.AskRequest
+	(*AskResponse)(nil),           // 23: runner.v1.AskResponse
+	(*BeginSubmitRequest)(nil),    // 24: runner.v1.BeginSubmitRequest
+	(*BeginSubmitResponse)(nil),   // 25: runner.v1.BeginSubmitResponse
+	(*SubmittedRequest)(nil),      // 26: runner.v1.SubmittedRequest
+	(*SubmittedResponse)(nil),     // 27: runner.v1.SubmittedResponse
+	(*ParkRequest)(nil),           // 28: runner.v1.ParkRequest
+	(*ParkResponse)(nil),          // 29: runner.v1.ParkResponse
+	(*SiteAccountRequest)(nil),    // 30: runner.v1.SiteAccountRequest
+	(*SiteAccountResponse)(nil),   // 31: runner.v1.SiteAccountResponse
+	(*FormField)(nil),             // 32: runner.v1.FormField
+	(*ReportFormRequest)(nil),     // 33: runner.v1.ReportFormRequest
+	(*ReportFormResponse)(nil),    // 34: runner.v1.ReportFormResponse
+	(*HandoffRequest)(nil),        // 35: runner.v1.HandoffRequest
+	(*HandoffResponse)(nil),       // 36: runner.v1.HandoffResponse
+	(*HandoffEvent)(nil),          // 37: runner.v1.HandoffEvent
+	(*InputMouseEvent)(nil),       // 38: runner.v1.InputMouseEvent
+	(*InputKeyEvent)(nil),         // 39: runner.v1.InputKeyEvent
+	nil,                           // 40: runner.v1.Run.ProfileEntry
+	(*durationpb.Duration)(nil),   // 41: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil), // 42: google.protobuf.Timestamp
 }
 var file_runner_v1_runner_proto_depIdxs = []int32{
-	0,  // 0: runner.v1.RegisterRequest.kind:type_name -> runner.v1.RunnerKind
-	42, // 1: runner.v1.RegisterResponse.heartbeat_interval:type_name -> google.protobuf.Duration
-	7,  // 2: runner.v1.LeaseResponse.run:type_name -> runner.v1.Run
-	43, // 3: runner.v1.Run.expires_at:type_name -> google.protobuf.Timestamp
-	41, // 4: runner.v1.Run.profile:type_name -> runner.v1.Run.ProfileEntry
-	10, // 5: runner.v1.Run.answers:type_name -> runner.v1.Answer
-	11, // 6: runner.v1.Run.texts:type_name -> runner.v1.Text
-	12, // 7: runner.v1.Run.documents:type_name -> runner.v1.Document
-	8,  // 8: runner.v1.Run.work_experiences:type_name -> runner.v1.WorkExperience
-	9,  // 9: runner.v1.Run.educations:type_name -> runner.v1.EducationStation
-	17, // 10: runner.v1.ResolveRequest.questions:type_name -> runner.v1.Question
-	20, // 11: runner.v1.ResolveResponse.resolutions:type_name -> runner.v1.Resolution
-	17, // 12: runner.v1.AskRequest.questions:type_name -> runner.v1.Question
-	33, // 13: runner.v1.ReportFormRequest.fields:type_name -> runner.v1.FormField
-	38, // 14: runner.v1.HandoffResponse.events:type_name -> runner.v1.HandoffEvent
-	39, // 15: runner.v1.HandoffEvent.mouse:type_name -> runner.v1.InputMouseEvent
-	40, // 16: runner.v1.HandoffEvent.key:type_name -> runner.v1.InputKeyEvent
-	10, // 17: runner.v1.HandoffEvent.answers:type_name -> runner.v1.Answer
-	1,  // 18: runner.v1.RunnerService.Register:input_type -> runner.v1.RegisterRequest
-	3,  // 19: runner.v1.RunnerService.Heartbeat:input_type -> runner.v1.HeartbeatRequest
-	5,  // 20: runner.v1.RunnerService.Lease:input_type -> runner.v1.LeaseRequest
-	13, // 21: runner.v1.RunnerService.FetchDocument:input_type -> runner.v1.FetchDocumentRequest
-	15, // 22: runner.v1.RunnerService.Checkpoint:input_type -> runner.v1.CheckpointRequest
-	18, // 23: runner.v1.RunnerService.Resolve:input_type -> runner.v1.ResolveRequest
-	23, // 24: runner.v1.RunnerService.Ask:input_type -> runner.v1.AskRequest
-	25, // 25: runner.v1.RunnerService.BeginSubmit:input_type -> runner.v1.BeginSubmitRequest
-	21, // 26: runner.v1.RunnerService.Bounced:input_type -> runner.v1.BouncedRequest
-	27, // 27: runner.v1.RunnerService.Submitted:input_type -> runner.v1.SubmittedRequest
-	29, // 28: runner.v1.RunnerService.Park:input_type -> runner.v1.ParkRequest
-	31, // 29: runner.v1.RunnerService.SiteAccount:input_type -> runner.v1.SiteAccountRequest
-	34, // 30: runner.v1.RunnerService.ReportForm:input_type -> runner.v1.ReportFormRequest
-	36, // 31: runner.v1.RunnerService.Handoff:input_type -> runner.v1.HandoffRequest
-	2,  // 32: runner.v1.RunnerService.Register:output_type -> runner.v1.RegisterResponse
-	4,  // 33: runner.v1.RunnerService.Heartbeat:output_type -> runner.v1.HeartbeatResponse
-	6,  // 34: runner.v1.RunnerService.Lease:output_type -> runner.v1.LeaseResponse
-	14, // 35: runner.v1.RunnerService.FetchDocument:output_type -> runner.v1.FetchDocumentResponse
-	16, // 36: runner.v1.RunnerService.Checkpoint:output_type -> runner.v1.CheckpointResponse
-	19, // 37: runner.v1.RunnerService.Resolve:output_type -> runner.v1.ResolveResponse
-	24, // 38: runner.v1.RunnerService.Ask:output_type -> runner.v1.AskResponse
-	26, // 39: runner.v1.RunnerService.BeginSubmit:output_type -> runner.v1.BeginSubmitResponse
-	22, // 40: runner.v1.RunnerService.Bounced:output_type -> runner.v1.BouncedResponse
-	28, // 41: runner.v1.RunnerService.Submitted:output_type -> runner.v1.SubmittedResponse
-	30, // 42: runner.v1.RunnerService.Park:output_type -> runner.v1.ParkResponse
-	32, // 43: runner.v1.RunnerService.SiteAccount:output_type -> runner.v1.SiteAccountResponse
-	35, // 44: runner.v1.RunnerService.ReportForm:output_type -> runner.v1.ReportFormResponse
-	37, // 45: runner.v1.RunnerService.Handoff:output_type -> runner.v1.HandoffResponse
-	32, // [32:46] is the sub-list for method output_type
-	18, // [18:32] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	41, // 0: runner.v1.RegisterResponse.heartbeat_interval:type_name -> google.protobuf.Duration
+	6,  // 1: runner.v1.LeaseResponse.run:type_name -> runner.v1.Run
+	42, // 2: runner.v1.Run.expires_at:type_name -> google.protobuf.Timestamp
+	40, // 3: runner.v1.Run.profile:type_name -> runner.v1.Run.ProfileEntry
+	9,  // 4: runner.v1.Run.answers:type_name -> runner.v1.Answer
+	10, // 5: runner.v1.Run.texts:type_name -> runner.v1.Text
+	11, // 6: runner.v1.Run.documents:type_name -> runner.v1.Document
+	7,  // 7: runner.v1.Run.work_experiences:type_name -> runner.v1.WorkExperience
+	8,  // 8: runner.v1.Run.educations:type_name -> runner.v1.EducationStation
+	16, // 9: runner.v1.ResolveRequest.questions:type_name -> runner.v1.Question
+	19, // 10: runner.v1.ResolveResponse.resolutions:type_name -> runner.v1.Resolution
+	16, // 11: runner.v1.AskRequest.questions:type_name -> runner.v1.Question
+	32, // 12: runner.v1.ReportFormRequest.fields:type_name -> runner.v1.FormField
+	37, // 13: runner.v1.HandoffResponse.events:type_name -> runner.v1.HandoffEvent
+	38, // 14: runner.v1.HandoffEvent.mouse:type_name -> runner.v1.InputMouseEvent
+	39, // 15: runner.v1.HandoffEvent.key:type_name -> runner.v1.InputKeyEvent
+	9,  // 16: runner.v1.HandoffEvent.answers:type_name -> runner.v1.Answer
+	0,  // 17: runner.v1.RunnerService.Register:input_type -> runner.v1.RegisterRequest
+	2,  // 18: runner.v1.RunnerService.Heartbeat:input_type -> runner.v1.HeartbeatRequest
+	4,  // 19: runner.v1.RunnerService.Lease:input_type -> runner.v1.LeaseRequest
+	12, // 20: runner.v1.RunnerService.FetchDocument:input_type -> runner.v1.FetchDocumentRequest
+	14, // 21: runner.v1.RunnerService.Checkpoint:input_type -> runner.v1.CheckpointRequest
+	17, // 22: runner.v1.RunnerService.Resolve:input_type -> runner.v1.ResolveRequest
+	22, // 23: runner.v1.RunnerService.Ask:input_type -> runner.v1.AskRequest
+	24, // 24: runner.v1.RunnerService.BeginSubmit:input_type -> runner.v1.BeginSubmitRequest
+	20, // 25: runner.v1.RunnerService.Bounced:input_type -> runner.v1.BouncedRequest
+	26, // 26: runner.v1.RunnerService.Submitted:input_type -> runner.v1.SubmittedRequest
+	28, // 27: runner.v1.RunnerService.Park:input_type -> runner.v1.ParkRequest
+	30, // 28: runner.v1.RunnerService.SiteAccount:input_type -> runner.v1.SiteAccountRequest
+	33, // 29: runner.v1.RunnerService.ReportForm:input_type -> runner.v1.ReportFormRequest
+	35, // 30: runner.v1.RunnerService.Handoff:input_type -> runner.v1.HandoffRequest
+	1,  // 31: runner.v1.RunnerService.Register:output_type -> runner.v1.RegisterResponse
+	3,  // 32: runner.v1.RunnerService.Heartbeat:output_type -> runner.v1.HeartbeatResponse
+	5,  // 33: runner.v1.RunnerService.Lease:output_type -> runner.v1.LeaseResponse
+	13, // 34: runner.v1.RunnerService.FetchDocument:output_type -> runner.v1.FetchDocumentResponse
+	15, // 35: runner.v1.RunnerService.Checkpoint:output_type -> runner.v1.CheckpointResponse
+	18, // 36: runner.v1.RunnerService.Resolve:output_type -> runner.v1.ResolveResponse
+	23, // 37: runner.v1.RunnerService.Ask:output_type -> runner.v1.AskResponse
+	25, // 38: runner.v1.RunnerService.BeginSubmit:output_type -> runner.v1.BeginSubmitResponse
+	21, // 39: runner.v1.RunnerService.Bounced:output_type -> runner.v1.BouncedResponse
+	27, // 40: runner.v1.RunnerService.Submitted:output_type -> runner.v1.SubmittedResponse
+	29, // 41: runner.v1.RunnerService.Park:output_type -> runner.v1.ParkResponse
+	31, // 42: runner.v1.RunnerService.SiteAccount:output_type -> runner.v1.SiteAccountResponse
+	34, // 43: runner.v1.RunnerService.ReportForm:output_type -> runner.v1.ReportFormResponse
+	36, // 44: runner.v1.RunnerService.Handoff:output_type -> runner.v1.HandoffResponse
+	31, // [31:45] is the sub-list for method output_type
+	17, // [17:31] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_runner_v1_runner_proto_init() }
@@ -2983,14 +2914,13 @@ func file_runner_v1_runner_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_runner_v1_runner_proto_rawDesc), len(file_runner_v1_runner_proto_rawDesc)),
-			NumEnums:      1,
+			NumEnums:      0,
 			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_runner_v1_runner_proto_goTypes,
 		DependencyIndexes: file_runner_v1_runner_proto_depIdxs,
-		EnumInfos:         file_runner_v1_runner_proto_enumTypes,
 		MessageInfos:      file_runner_v1_runner_proto_msgTypes,
 	}.Build()
 	File_runner_v1_runner_proto = out.File

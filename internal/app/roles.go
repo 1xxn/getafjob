@@ -24,7 +24,6 @@ import (
 	"github.com/1xxn/getafjob/internal/discovery/adapters/sources"
 	"github.com/1xxn/getafjob/internal/discovery/urlimport"
 	"github.com/1xxn/getafjob/internal/gateway"
-	runnerv1 "github.com/1xxn/getafjob/internal/gen/proto/runner/v1"
 	"github.com/1xxn/getafjob/internal/gen/proto/runner/v1/runnerv1connect"
 	"github.com/1xxn/getafjob/internal/identity"
 	identitystore "github.com/1xxn/getafjob/internal/identity/adapters/pgstore"
@@ -166,6 +165,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		fixture: devFixtureHost(cfg, logger)}
 	data.made = newDocuments(pool, env, data)
 	here := &presence.Tracker{}
+	devices := application.NewDevices(apps.WithDevices(deviceRules(ops)), astore)
 	var gw *gateway.Server
 	var formsAhead web.Foresight // nil without a runner
 	if cfg.RunnerSecret != "" {
@@ -182,7 +182,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		forms := newForesight(pool, env, desk, nil)
 		appNotifier.mayAsk, formsAhead = forms.MayPush, forms
 		gw = &gateway.Server{Runs: application.NewRuns(apps, astore), Apps: apps, Shots: sealedFiles,
-			Secret: cfg.RunnerSecret.Reveal(), HomeRunners: ops.On(operator.FeatureHomeRunner), Logger: logger, Notify: appNotifier.YourTurn, NotifyApproval: appNotifier.ApprovalAsked, ATSMetrics: atsMetrics,
+			Secret: cfg.RunnerSecret.Reveal(), Devices: devices, DevicesOn: ops.On(operator.FeatureHomeRunner), Logger: logger, Notify: appNotifier.YourTurn, NotifyApproval: appNotifier.ApprovalAsked, ATSMetrics: atsMetrics,
 			Portals: portalsSvc, Paused: maint.Held, Ended: next.Ended,
 			Accounts: sites, Presence: here, NotifyCheck: appNotifier.CheckWaits, ReadsMail: trackingSvc.ReadsCodes,
 			Forms: formSink{forms}, Data: data, Seen: runnerSeen(ops, logger), Answers: desk}
@@ -205,7 +205,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	stations := profile.NewStations(pstore, env)
 	privacySvc := privacy.NewService(ids, profiles, items, docs, apps, listings, env, sealedFiles).WithStations(stations).
 		WithExtras(privacy.Extras{MailLog: mailLog(ops), Notes: apps, Made: data.made, Searches: matching.NewSavedSearches(mstore, listings), Blocklist: listings,
-			Notify: notifySvc, Mailbox: trackingSvc, Sites: sites, Wishes: exportedWishes{told}, Support: supportExport{help}})
+			Notify: notifySvc, Mailbox: trackingSvc, Sites: sites, Computers: devices, Wishes: exportedWishes{told}, Support: supportExport{help}})
 	crawlQueue := NewCrawlQueue(inserter, pool)
 	evaluator := NewMatchEvaluator(profileCriteria{svc: profiles, store: pstore}, mstore)
 	discoverySvc := urlimport.NewService(urlimport.Options{
@@ -228,11 +228,17 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	importer := cvimport.NewImporter(docs, profiles, stations, extractor)
 	visitors := preview.NewService(previewstore.New(pool), importer, emb)
 	go visitors.Sweep(ctx, logger)
+	if gw != nil {
+		public := gw.Public()
+		for _, p := range gateway.PublicPaths {
+			mux.Handle("POST "+p, public)
+		}
+	}
 	apiv1.Mount(mux, extension, discoverySvc, ops.On(operator.FeatureExtension))
 	(&web.Server{Identity: ids, Logger: logger, Profile: profiles, Documents: docs, Items: items, Stations: stations,
 		Importer: importer, Jobs: listings, Searches: matching.NewSavedSearches(mstore, listings), Discovery: discoverySvc,
 		PushStore: webpush.NewStore(pool), VAPIDPublicKey: vapidPub, Apps: apps, Tracking: trackingSvc, Mail: trackingSvc, SiteAccounts: sites, Papers: data.made, Looks: looks, Wishes: told, Notify: notifySvc, Assist: extension, Portals: portalsSvc, Privacy: privacySvc, Shots: sealedFiles, Handoffs: gw, Found: answers.NewService(answersstore.New(pool), env), Events: liveEvents, Foresight: formsAhead, Presence: here, TimeZone: cfg.TimeZone,
-		System: systemFacts{pool: pool, cfg: cfg}, Ops: adminOps{pool: pool, queue: inserter}, Operator: ops,
+		System: systemFacts{pool: pool, cfg: cfg}, Ops: adminOps{pool: pool, queue: inserter}, Operator: ops, Devices: devices,
 		Features:    views.Features{Billing: plans.Enabled()},
 		Maintenance: newMaintenanceControl(pool, maint),
 		Public:      web.Public{Facts: currentFacts(cfg, ops), Base: cfg.PublicURL, Preview: visitors, Google: newGoogle(cfg)},
@@ -240,7 +246,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 
 	h := httpx.Instrument(httpx.RequestLog(httpx.Protect(maintenanceAPI(maint, httpx.Routes(mux)), maxBody, cfg.PublicURL.Scheme == "https",
 		httpx.Upload{Path: "/documents", Max: web.MaxUpload}, httpx.Upload{Path: "/setup/cv", Max: web.MaxUpload},
-		httpx.Upload{Path: "/help/messages", Max: support.MaxFiles*support.MaxFile + 64<<10}, httpx.Upload{Path: "/admin/messages/send", Max: support.MaxFiles*support.MaxFile + 64<<10}, httpx.Upload{Path: "/preview", Max: preview.MaxFile + 64<<10}), logger))
+		httpx.Upload{Path: "/help/messages", Max: support.MaxFiles*support.MaxFile + 64<<10}, httpx.Upload{Path: "/admin/messages/send", Max: support.MaxFiles*support.MaxFile + 64<<10}, httpx.Upload{Path: "/preview", Max: preview.MaxFile + 64<<10}, httpx.Upload{Path: gateway.PublicPaths[0], Max: gateway.MaxMessage}), logger))
 
 	// UI and gateway keep answering until nothing is being sent any more, then they stop together: when one fails, the
 	// other is shut down.
@@ -442,12 +448,8 @@ func runner(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	transport := connecthttp.NewTransport(&http.Client{Timeout: 2 * time.Minute}, strings.TrimSuffix(cfg.GatewayURL.String(), "/"),
 		connecthttp.WithReadMaxBytes(gateway.MaxMessage), connecthttp.WithSendMaxBytes(gateway.MaxMessage))
 	client := runnerv1connect.NewRunnerServiceClient(connect.NewClient(transport))
-	kind := runnerv1.RunnerKind_RUNNER_KIND_SERVER
-	if cfg.RunnerKind == "home" {
-		kind = runnerv1.RunnerKind_RUNNER_KIND_HOME
-	}
 	a := &agent.Agent{Client: client, Secret: cfg.RunnerSecret.Reveal(), Logger: logger,
-		Kind: kind, Parallel: cfg.RunnerParallel, QuestionHold: cfg.QuestionHold, Browser: browser.Options{Bin: cfg.BrowserBin, Proxy: cfg.EgressProxy}}
+		Parallel: cfg.RunnerParallel, QuestionHold: cfg.QuestionHold, Browser: browser.Options{Bin: cfg.BrowserBin, Proxy: cfg.EgressProxy}}
 	ctx, stop := afterDrain(ctx, a, cfg.DrainTimeout, logger)
 	defer stop()
 	done := make(chan error, 1)

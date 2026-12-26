@@ -159,6 +159,12 @@ linters:
       - path: internal/answers/
         linters:
           - misspell
+      # gosec follows only 32 callers of a function and picks others each time, so in this package it reports some places in
+      # one run and not in the next. Their explanations stay.
+      - path: internal/web/
+        linters:
+          - nolintlint
+        text: 'is unused for linter "gosec"'
       # templ components receive the context in Render, not in the constructor.
       - linters:
           - contextcheck

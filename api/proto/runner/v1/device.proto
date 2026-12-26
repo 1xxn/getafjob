@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+// The program on a user's own computer: connecting it, and telling that it is there. Its runs use RunnerService with the
+// token of the device. Both are served on the public address (gateway.Server.Public).
+package runner.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/1xxn/getafjob/internal/gen/proto/runner/v1;runnerv1";
+
+service DeviceService {
+  // Pair connects a computer with a code from the app; the only call without a token.
+  rpc Pair(PairRequest) returns (PairResponse) {}
+  // Report tells that the device is there and returns what its page shows.
+  rpc Report(ReportRequest) returns (ReportResponse) {}
+  // Leave disconnects the device.
+  rpc Leave(LeaveRequest) returns (LeaveResponse) {}
+}
+
+message PairRequest {
+  string code = 1;
+  // Name of the computer, shown to the user.
+  string name = 2;
+  // windows, macos or linux.
+  string system = 3;
+  string version = 4;
+}
+
+message PairResponse {
+  string token = 1;
+}
+
+message ReportRequest {
+  string version = 1;
+  // The user paused it on the computer: nothing waits for it.
+  bool paused = 2;
+}
+
+message ReportResponse {
+  google.protobuf.Duration again_in = 1;
+  // Unset: it has not worked on any yet.
+  DeviceWork last = 2;
+}
+
+message DeviceWork {
+  string title = 1;
+  string company = 2;
+  // State of the application.
+  string state = 3;
+  google.protobuf.Timestamp at = 4;
+  bool running = 5;
+}
+
+message LeaveRequest {}
+
+message LeaveResponse {}

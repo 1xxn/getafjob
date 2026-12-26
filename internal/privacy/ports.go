@@ -47,6 +47,7 @@ type Extras struct {
 	Notify    NotifyReader
 	Mailbox   MailboxReader
 	Sites     SiteAccountLister
+	Computers ComputerLister
 	Wishes    WishLister
 	Support   SupportReader
 	MailLog   func(ctx context.Context, userID uuid.UUID) ([]MailLogSummary, error)
@@ -101,6 +102,11 @@ type MailboxReader interface {
 // SiteAccountLister lists the user's accounts with employers' sites.
 type SiteAccountLister interface {
 	List(ctx context.Context, userID uuid.UUID) ([]portals.SiteAccount, error)
+}
+
+// ComputerLister lists the user's computers that send applications.
+type ComputerLister interface {
+	List(ctx context.Context, userID uuid.UUID) ([]application.Device, error)
 }
 
 // ItemService supplies answer bank and text blocks.

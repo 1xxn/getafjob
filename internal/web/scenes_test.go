@@ -49,7 +49,7 @@ type scenery struct {
 	apps  *labApps
 }
 
-var scenes = []string{"week", "first", "nothing", "paused", "limit", "used", "waits", "off", "new", "bare", "many", "ask", "round", "calm", "still", "held", "bad", "empty", "desk", "none", "mails", "silent", "account", "chat", "solved", "gate", "banner", "pass", "due", "sending"}
+var scenes = []string{"week", "first", "nothing", "paused", "limit", "used", "waits", "off", "new", "bare", "many", "ask", "round", "calm", "still", "held", "bad", "empty", "desk", "none", "mails", "silent", "account", "chat", "solved", "gate", "banner", "pass", "due", "sending", "offer", "away"}
 
 var labOwner = legal.Operator{Name: "Max Mustermann", Email: "post@example.org", Address: []string{"Musterstr. 1", "12345 Berlin"}}
 
@@ -88,7 +88,11 @@ func newScenery(name string, l i18n.Locale) scenery {
 	}
 	items := &fakeItemStore{items: map[string][]profile.StoredItem{}}
 	itemSvc := profile.NewItems(items, seal)
-	apps := newLabApps(uid, now, name)
+	labName := name
+	if name == "away" || name == "offer" {
+		labName = "week"
+	}
+	apps := newLabApps(uid, now, labName)
 	srv := &Server{Identity: ids, Profile: profile.NewService(pstore, seal), Items: itemSvc, Stations: profile.NewStations(newLabStations(l, name != "new"), seal),
 		Documents: profile.NewDocuments(newLabDocs(name != "new"), labFiles{}, seal), Jobs: matching.NewListings(labJobs{now: now, empty: name == "nothing" || name == "first" || name == "new", early: name == "first" || name == "new", apps: apps}),
 		Discovery: &labDiscovery{first: name == "first"}, Apps: application.NewService(apps), Notify: labNotify{apps: apps, now: now}, Tracking: &fakeTrackingSvc{},
@@ -98,11 +102,14 @@ func newScenery(name string, l i18n.Locale) scenery {
 	srv.Billing = newLabBilling(name, now)
 	srv.Public.Legal = legal.Facts{Operator: legal.Operator{Name: "Max Mustermann", Email: "post@example.org", Address: []string{"Musterstr. 1", "12345 Berlin"}}, Billing: true, Inbox: true, Years: 8}
 	if name != "bare" {
-		srv.Foresight = labForesight{l: l, quiet: name != "week" && name != "many" && name != "ask"}
+		srv.Foresight = labForesight{l: l, quiet: labName != "week" && name != "many" && name != "ask"}
 		srv.Papers = labPapers{l: l, apps: apps}
 		srv.Mail, srv.SiteAccounts = labMail{l: l, now: now, apps: apps}, &labSites{now: now}
 		srv.Looks = labLook{prefs: prefs}
 		srv.Wishes = wishes.NewService(&labWishes{}, srv.Looks, seal)
+	}
+	if name == "away" || name == "offer" { // applications that go out from the user's own computer
+		srv.computers(name, apps, uid, now)
 	}
 	switch name {
 	case "none": // a visitor
@@ -286,7 +293,7 @@ func newLabApps(uid uuid.UUID, now time.Time, scene string) *labApps {
 		run := add("run", "Musterwerk Software", "Senior Platform Engineer", "Berlin", application.Running, 2*time.Minute, "")
 		a.ev[run] = application.Evidence{Fields: []application.EvidenceField{{Label: "Name", Value: "Max Mustermann", Source: "profile.personal.first_name"}, {Label: "Notice period", Value: "3 months", Source: "profile.work.notice_period"},
 			{Label: "Years of experience with Kubernetes", Value: "5", Source: "resolved#1"}, {Label: "Why do you want to work with us?", Value: "Moving to your own platform is what I did last at Beispiel Cloud.", Source: "resolved#2"}}}
-		add("", "Beispielbank IT", "Go Entwickler, Zahlungsverkehr", "Hamburg", application.Queued, 10*time.Minute, "")
+		add("next", "Beispielbank IT", "Go Entwickler, Zahlungsverkehr", "Hamburg", application.Queued, 10*time.Minute, "")
 		add("", "Windpark Digital", "Site Reliability Engineer", "Remote (Germany)", application.Queued, 11*time.Minute, "")
 		add("", "Fichtenhain Services", "Backend Engineer, Datenplattform", "Leipzig", application.Queued, 12*time.Minute, "")
 	} else {

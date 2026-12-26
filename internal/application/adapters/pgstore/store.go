@@ -762,12 +762,16 @@ var _ application.RunStore = (*Store)(nil)
 
 // LeaseNext leases the next application in the system role: one lease at a time (advisory lock), so the
 // per-host check holds across runners.
-func (s *Store) LeaseNext(ctx context.Context, runnerID string, tokenHash []byte, runnerChoice string, userID *uuid.UUID,
+func (s *Store) LeaseNext(ctx context.Context, runnerID string, tokenHash []byte, dev *application.Device,
 	lim application.LeaseLimits,
 ) (l application.Lease, ok bool, err error) {
 	systems, err := json.Marshal(application.SystemIndex(lim.Systems))
 	if err != nil {
 		return l, false, err
+	}
+	var userID, deviceID *uuid.UUID
+	if dev != nil {
+		userID, deviceID = &dev.UserID, &dev.ID
 	}
 	err = db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
 		qs := q.New(tx)
@@ -775,7 +779,7 @@ func (s *Store) LeaseNext(ctx context.Context, runnerID string, tokenHash []byte
 			return err
 		}
 		c, err := qs.LeaseCandidate(ctx, q.LeaseCandidateParams{Now: lim.Now, GapStart: lim.GapStart,
-			PortalGapStart: lim.PortalGapStart, HostParallel: int64(lim.HostParallel), RunnerChoice: runnerChoice, UserID: userID,
+			PortalGapStart: lim.PortalGapStart, HostParallel: int64(lim.HostParallel), Home: dev != nil, Away: lim.Away, UserID: userID,
 			Systems: systems, ExpressLimit: int64(lim.ExpressLimit), Rules: int32(lim.Rules)}) //nolint:gosec // a small version number
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -785,7 +789,7 @@ func (s *Store) LeaseNext(ctx context.Context, runnerID string, tokenHash []byte
 		}
 		id, err := qs.InsertRun(ctx, q.InsertRunParams{ApplicationID: c.ID, UserID: c.UserID, RunnerID: runnerID,
 			Host: c.Host, TokenHash: tokenHash, LeasedAt: lim.Now, ExpiresAt: lim.Expires, Portal: c.Portal,
-			System: c.System, Picked: c.Urgent, Home: runnerChoice != string(application.RunnerServer)})
+			System: c.System, Picked: c.Urgent, Home: dev != nil, DeviceID: deviceID})
 		if err != nil {
 			return err
 		}
@@ -929,29 +933,6 @@ func (s *Store) SaveSettings(ctx context.Context, userID uuid.UUID, st applicati
 // LookedAt counts one of the first applications the user wanted to see.
 func (s *Store) LookedAt(ctx context.Context, userID uuid.UUID) error {
 	return s.user(ctx, userID, func(qs *q.Queries) error { return qs.LookedAt(ctx, userID) })
-}
-
-// SaveHomeRunnerToken stores the home runner token hash for the user.
-func (s *Store) SaveHomeRunnerToken(ctx context.Context, userID uuid.UUID, hash []byte, at time.Time) error {
-	return s.user(ctx, userID, func(qs *q.Queries) error {
-		return qs.SaveHomeRunnerToken(ctx, q.SaveHomeRunnerTokenParams{UserID: userID, HomeRunnerTokenHash: hash, UpdatedAt: at})
-	})
-}
-
-// UserByHomeRunnerToken finds the user ID associated with a home runner token hash (system role).
-func (s *Store) UserByHomeRunnerToken(ctx context.Context, hash []byte) (userID uuid.UUID, err error) {
-	err = db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
-		id, err := q.New(tx).UserByHomeRunnerToken(ctx, hash)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return application.ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		userID = id
-		return nil
-	})
-	return userID, err
 }
 
 // RuleInput collects what the rule needs before the submit of a run.
@@ -1520,7 +1501,8 @@ func (s *Store) QueueItems(ctx context.Context, userID uuid.UUID) ([]application
 		rows, err := qs.QueuedApplications(ctx, userID)
 		for _, r := range rows {
 			out = append(out, application.QueueItem{ID: r.ID, JobID: r.JobID, Title: r.Title, Company: r.Company,
-				Paused: r.QueuePaused, StartAt: r.StartAt, NoPlace: r.NoPlace})
+				Paused: r.QueuePaused, StartAt: r.StartAt, NoPlace: r.NoPlace,
+				FormURL: r.FormUrl, Source: r.Source})
 		}
 		return err
 	})

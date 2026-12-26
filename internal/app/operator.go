@@ -36,6 +36,8 @@ func newOperator(cfg config.Config, pool *pgxpool.Pool, apps func() *application
 		Features: map[string]bool{operator.FeatureExtension: cfg.ExtensionEnabled, operator.FeatureHomeRunner: cfg.HomeRunnerEnabled,
 			operator.FeatureNtfy: cfg.NtfyEnabled, operator.FeatureMailbox: cfg.MailboxEnabled, operator.FeatureEasyApply: cfg.EasyApplyEnabled},
 		Sources: map[string]bool{},
+		// They take applications of several people from one address for fraud (docs/deployment.md).
+		Devices: map[string]string{"greenhouse": operator.DevicePreferred, "ashby": operator.DevicePreferred},
 		Operator: operator.Texts{Name: cfg.Operator.Name, Address: cfg.Operator.Address, Email: cfg.Operator.Email, Phone: cfg.Operator.Phone,
 			Details: cfg.Operator.Details, Processors: cfg.Operator.Processors}}
 	if billingOn(cfg) && cfg.PerMonth == 0 && cfg.FirstMonth == 0 {
@@ -67,7 +69,7 @@ func currentFacts(cfg config.Config, ops *operator.Service) func(context.Context
 		f := legalFacts(cfg)
 		x, _ := ops.Settings(ctx) // the last known ones when the database does not answer
 		o := x.Operator
-		f.Mailbox, f.Years = x.Features[operator.FeatureMailbox], x.ContractYears
+		f.Mailbox, f.Computer, f.Years = x.Features[operator.FeatureMailbox], x.Features[operator.FeatureHomeRunner], x.ContractYears
 		f.Operator = legal.Operator{Name: o.Name, Email: o.Email, Phone: o.Phone, Address: lines(o.Address), Details: lines(o.Details), Processors: lines(o.Processors)}
 		return f
 	}
@@ -101,6 +103,22 @@ func newIdentityStore(ctx context.Context, pool *pgxpool.Pool, env *crypto.Envel
 		return nil, err
 	}
 	return pgstore.New(pool).WithAddressKey(key), nil
+}
+
+// deviceRules are the operator's rules which systems get applications from the user's own computer; none while the
+// program is switched off.
+func deviceRules(ops *operator.Service) func(context.Context) map[string]application.DeviceRule {
+	return func(ctx context.Context) map[string]application.DeviceRule {
+		c, _ := ops.Settings(ctx) // the last known ones when they cannot be read
+		if !c.Features[operator.FeatureHomeRunner] {
+			return nil
+		}
+		out := make(map[string]application.DeviceRule, len(c.Devices))
+		for k, v := range c.Devices {
+			out[k] = application.DeviceRule(v)
+		}
+		return out
+	}
 }
 
 // settingNames are the environment variables behind the settings.

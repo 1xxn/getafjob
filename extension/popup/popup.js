@@ -1,136 +1,110 @@
-document.addEventListener('DOMContentLoaded', async () => {
-  const unpairedView = document.getElementById('unpaired-view');
-  const pairedView = document.getElementById('paired-view');
-  const statusBadge = document.getElementById('status-badge');
-  const userNameEl = document.getElementById('user-name');
-  const serverUrlEl = document.getElementById('connected-server');
-  const pairForm = document.getElementById('pair-form');
-  const pairError = document.getElementById('pair-error');
-  const pairBtn = document.getElementById('pair-btn');
-  const inspectBtn = document.getElementById('inspect-btn');
-  const addJobBtn = document.getElementById('add-job-btn');
-  const addJobResult = document.getElementById('add-job-result');
-  const t = (key) => chrome.i18n.getMessage(key);
-  addJobBtn.textContent = t('addJob');
-  const dashboardBtn = document.getElementById('dashboard-btn');
-  const unpairBtn = document.getElementById('unpair-btn');
+const t = (key, ...args) => chrome.i18n.getMessage(key, args);
+const el = (id) => document.getElementById(id);
+const ask = (msg) => chrome.runtime.sendMessage(msg);
 
-  function updateStatus(isPaired, auth) {
-    if (isPaired) {
-      statusBadge.textContent = 'Connected';
-      statusBadge.className = 'badge connected';
-      userNameEl.textContent = auth.userName || 'User';
-      serverUrlEl.textContent = auth.serverUrl || '';
-      unpairedView.hidden = true;
-      pairedView.hidden = false;
-    } else {
-      statusBadge.textContent = 'Disconnected';
-      statusBadge.className = 'badge disconnected';
-      unpairedView.hidden = false;
-      pairedView.hidden = true;
-    }
-  }
+document.documentElement.lang = chrome.i18n.getUILanguage();
+for (const e of document.querySelectorAll('[data-t]')) e.textContent = t(e.dataset.t);
 
-  // Check initial state
-  chrome.runtime.sendMessage({ type: 'GET_STATUS' }, (res) => {
-    if (res && res.success) {
-      updateStatus(res.paired, res.auth);
-    }
-  });
+function show(auth) {
+  const on = Boolean(auth && auth.token);
+  el('unpaired-view').hidden = on;
+  el('paired-view').hidden = !on;
+  if (on) el('connected-as').textContent = t('connectedAs', auth.userName || '', new URL(auth.serverUrl).host);
+}
 
-  pairForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    pairError.hidden = true;
-    pairBtn.disabled = true;
-    pairBtn.textContent = 'Connecting...';
+ask({ type: 'GET_STATUS' }).then((res) => show(res.auth));
 
-    const serverUrl = document.getElementById('server-url').value.trim();
-    const code = document.getElementById('pair-code').value.trim();
+// Only a server on this computer may do without encryption.
+function origin(text) {
+  const u = new URL(text.includes('://') ? text : `https://${text}`);
+  if (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname)) throw new Error('https');
+  return u.origin;
+}
 
-    chrome.runtime.sendMessage({ type: 'PAIR', serverUrl, code }, (res) => {
-      pairBtn.disabled = false;
-      pairBtn.textContent = 'Connect Extension';
-
-      if (res && res.success) {
-        chrome.runtime.sendMessage({ type: 'GET_STATUS' }, (st) => {
-          updateStatus(true, st.auth);
-        });
-      } else {
-        pairError.textContent = res ? res.error : 'Connection failed';
-        pairError.hidden = false;
-      }
-    });
-  });
-
-  // Sends the job open in the active tab (#686): the content script collects only its job markup.
-  const jobErrors = {
-    'import.no_job': 'jobNone',
-    'import.invalid_url': 'jobInvalid',
-    'import.page_too_large': 'jobTooLarge',
-    too_large: 'jobTooLarge',
+el('pair-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fail = (key) => {
+    el('pair-error').textContent = t(key);
+    el('pair-error').hidden = false;
+    el('pair-btn').disabled = false;
   };
-  function showJobResult(key, ok) {
-    addJobResult.textContent = t(key);
-    addJobResult.className = ok ? 'result-msg' : 'error-msg';
-    addJobResult.hidden = false;
+  el('pair-error').hidden = true;
+  el('pair-btn').disabled = true;
+  let serverUrl;
+  try {
+    serverUrl = origin(el('server-url').value.trim());
+  } catch {
+    fail('badAddress');
+    return;
   }
-  addJobBtn.addEventListener('click', async () => {
-    addJobBtn.disabled = true;
-    addJobBtn.textContent = t('addJobBusy');
-    addJobResult.hidden = true;
-    const done = (key, ok) => {
-      addJobBtn.disabled = false;
-      addJobBtn.textContent = t('addJob');
-      showJobResult(key, ok);
-    };
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab || !tab.id) {
-      done('jobNone', false);
-      return;
-    }
-    chrome.tabs.sendMessage(tab.id, { type: 'COLLECT_JOB' }, (job) => {
-      if (chrome.runtime.lastError || !job) {
-        done('jobNone', false);
-        return;
-      }
-      if (!job.success) {
-        done(jobErrors[job.error] || 'jobFailed', false);
-        return;
-      }
-      chrome.runtime.sendMessage({ type: 'IMPORT_JOB', url: job.url, page: job.page }, (res) => {
-        if (res && res.success) {
-          const outcome = { new: 'jobNew', known: 'jobKnown', hidden: 'jobHidden' }[res.data.outcome];
-          done(outcome || 'jobFailed', Boolean(outcome));
-          return;
-        }
-        const code = res && res.error ? res.error.split(' ')[0] : '';
-        done(jobErrors[code] || 'jobFailed', false);
-      });
-    });
-  });
+  // The browser asks the user whether the extension may talk to this one address.
+  if (!(await chrome.permissions.request({ origins: [`${serverUrl}/*`] }))) {
+    fail('notAllowed');
+    return;
+  }
+  const res = await ask({ type: 'PAIR', serverUrl, code: el('pair-code').value.trim() });
+  if (!res.success) {
+    fail('badCode');
+    return;
+  }
+  show((await ask({ type: 'GET_STATUS' })).auth);
+});
 
-  inspectBtn.addEventListener('click', async () => {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab && tab.id) {
-      chrome.tabs.sendMessage(tab.id, { type: 'TRIGGER_INSPECT' }, () => {
-        window.close();
-      });
-    }
-  });
+// The page the user is on; the click gives access to it (activeTab), and only to it.
+async function inPage(msg) {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content/content.js'] });
+  return chrome.tabs.sendMessage(tab.id, msg);
+}
 
-  dashboardBtn.addEventListener('click', async () => {
-    chrome.runtime.sendMessage({ type: 'GET_STATUS' }, (res) => {
-      if (res && res.auth && res.auth.serverUrl) {
-        chrome.tabs.create({ url: res.auth.serverUrl });
-      }
-    });
-  });
+// Sends the job open in the active tab (#686): the content script collects only its job markup.
+const outcomes = { new: 'jobNew', known: 'jobKnown', hidden: 'jobHidden' };
+const errors = { 'import.no_job': 'jobNone', 'import.invalid_url': 'jobInvalid', 'import.page_too_large': 'jobTooLarge', too_large: 'jobTooLarge' };
 
-  unpairBtn.addEventListener('click', () => {
-    if (confirm('Disconnect from this getafjob instance?')) {
-      chrome.runtime.sendMessage({ type: 'UNPAIR' }, () => {
-        updateStatus(false, {});
-      });
-    }
-  });
+async function addJob() {
+  let job;
+  try {
+    job = await inPage({ type: 'COLLECT_JOB' });
+  } catch {
+    return ['jobNone', false]; // a page of the browser itself
+  }
+  if (!job.success) return [errors[job.error] || 'jobFailed', false];
+  const res = await ask({ type: 'IMPORT_JOB', url: job.url, page: job.page });
+  if (res.success) return outcomes[res.data.outcome] ? [outcomes[res.data.outcome], true] : ['jobFailed', false];
+  return [errors[res.error.split(' ')[0]] || 'jobFailed', false];
+}
+
+el('add-job-btn').addEventListener('click', async () => {
+  const b = el('add-job-btn');
+  const out = el('add-job-result');
+  b.disabled = true;
+  b.textContent = t('addJobBusy');
+  out.hidden = true;
+  const [key, ok] = await addJob();
+  b.disabled = false;
+  b.textContent = t('addJob');
+  out.textContent = t(key);
+  out.className = ok ? '' : 'error';
+  out.hidden = false;
+});
+
+el('inspect-btn').addEventListener('click', async () => {
+  try {
+    await inPage({ type: 'TRIGGER_INSPECT' });
+    window.close();
+  } catch {
+    el('add-job-result').textContent = t('noPage');
+    el('add-job-result').className = 'error';
+    el('add-job-result').hidden = false;
+  }
+});
+
+el('dashboard-btn').addEventListener('click', async () => {
+  const { auth } = await ask({ type: 'GET_STATUS' });
+  chrome.tabs.create({ url: auth.serverUrl });
+});
+
+el('unpair-btn').addEventListener('click', async () => {
+  await ask({ type: 'UNPAIR' });
+  show(null);
 });

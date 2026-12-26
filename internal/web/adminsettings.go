@@ -68,6 +68,11 @@ func (s *Server) settingsSave(w http.ResponseWriter, r *http.Request, u *identit
 				x.Features[n] = r.PostFormValue("feature."+n) == "on"
 			}
 		},
+		"devices": func(x *operator.Settings) {
+			for _, n := range operator.Systems {
+				x.Devices[n] = r.PostFormValue("device." + n)
+			}
+		},
 		"portals": func(x *operator.Settings) {
 			for _, n := range operator.Sources {
 				x.Sources[n] = r.PostFormValue("source."+n) == "on"

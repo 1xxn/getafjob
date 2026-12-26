@@ -62,7 +62,7 @@ func setupWithServer(t *testing.T, opts ...func(*gateway.Server)) (*pgxpool.Pool
 	apps := application.NewService(st)
 	sh := &shots{}
 	srv := &gateway.Server{Runs: application.NewRuns(apps, st), Apps: apps, Data: data{}, Shots: sh, Secret: secret,
-		HomeRunners: func(context.Context) bool { return true }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		Devices: application.NewDevices(apps, st), DevicesOn: func(context.Context) bool { return true }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	for _, o := range opts {
 		o(srv)
 	}
@@ -285,112 +285,6 @@ func TestGatewayAskQuestionsSurviveRestartAndStreamHandoff(t *testing.T) {
 	}
 	if _, ok := srv.SessionFor(appID); ok {
 		t.Fatal("the live view stays after the end")
-	}
-}
-
-func TestGatewayHomeRunnerAuthenticationAndLeasing(t *testing.T) {
-	pool, apps, c, _ := setup(t)
-	ctx := t.Context()
-
-	u := queue(t, pool, apps)
-	if err := apps.SaveSettings(ctx, u, application.Settings{
-		Level:        application.LevelAutonomous,
-		RunnerChoice: application.RunnerHomeRunner,
-		DailyLimit:   10,
-		MinScore:     0,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	token, err := apps.GenerateHomeRunnerToken(ctx, u)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Invalid home runner token is rejected.
-	if _, err := c.Register(with(ctx, "invalid-token-1234567890"), &runnerv1.RegisterRequest{
-		Version: "test",
-		Kind:    runnerv1.RunnerKind_RUNNER_KIND_HOME,
-	}); codeOf(err) != connect.CodeUnauthenticated {
-		t.Fatalf("register with bad token: %v", err)
-	}
-
-	// Register home runner with valid token.
-	hreg, err := c.Register(with(ctx, token), &runnerv1.RegisterRequest{
-		Version: "test",
-		Kind:    runnerv1.RunnerKind_RUNNER_KIND_HOME,
-	})
-	if err != nil || hreg.GetRunnerId() == "" {
-		t.Fatalf("register home runner: %v", err)
-	}
-	hrunnerID := hreg.GetRunnerId()
-
-	// Register server runner with shared secret.
-	sreg, err := c.Register(with(ctx, secret), &runnerv1.RegisterRequest{
-		Version: "test",
-		Kind:    runnerv1.RunnerKind_RUNNER_KIND_SERVER,
-	})
-	if err != nil || sreg.GetRunnerId() == "" {
-		t.Fatalf("register server runner: %v", err)
-	}
-	srunnerID := sreg.GetRunnerId()
-
-	// Server runner must NOT receive the application because runner_choice is home_runner.
-	sl, err := c.Lease(with(ctx, secret), &runnerv1.LeaseRequest{RunnerId: srunnerID})
-	if err != nil || sl.GetRun() != nil {
-		t.Fatalf("server runner leased home runner job: %v, %+v", err, sl.GetRun())
-	}
-
-	// Home runner receives the user's application.
-	hl, err := c.Lease(with(ctx, token), &runnerv1.LeaseRequest{RunnerId: hrunnerID})
-	if err != nil || hl.GetRun() == nil {
-		t.Fatalf("home runner lease: %v", err)
-	}
-	if hl.GetRun().GetProfile()["personal.first_name"] != "Max" {
-		t.Fatalf("unexpected profile: %+v", hl.GetRun().GetProfile())
-	}
-}
-
-// A home runner token leases only its own user's runs, also when it sends the server runner's id.
-func TestGatewayHomeRunnerCannotUseAnotherRunnerID(t *testing.T) {
-	pool, apps, c, _ := setup(t)
-	ctx := t.Context()
-	queue(t, pool, apps) // Max's run for the server runner
-	var erika uuid.UUID
-	if err := db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "INSERT INTO users (email) VALUES ('erika@example.org') RETURNING id").Scan(&erika)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := apps.SaveSettings(ctx, erika, application.Settings{Level: application.LevelAutonomous,
-		RunnerChoice: application.RunnerHomeRunner, DailyLimit: 10}); err != nil {
-		t.Fatal(err)
-	}
-	token, err := apps.GenerateHomeRunnerToken(ctx, erika)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sreg, err := c.Register(with(ctx, secret), &runnerv1.RegisterRequest{Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	l, err := c.Lease(with(ctx, token), &runnerv1.LeaseRequest{RunnerId: sreg.GetRunnerId()})
-	if err != nil || l.GetRun() != nil {
-		t.Fatalf("home runner leased with the server runner id: %v, %+v", err, l.GetRun())
-	}
-}
-
-// With the home runner switched off (ADR 0034) a user's key opens nothing.
-func TestGatewayHomeRunnersSwitchedOff(t *testing.T) {
-	pool, apps, c, _, _ := setupWithServer(t, func(s *gateway.Server) { s.HomeRunners = nil })
-	ctx := t.Context()
-	u := queue(t, pool, apps)
-	token, err := apps.GenerateHomeRunnerToken(ctx, u)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.Register(with(ctx, token), &runnerv1.RegisterRequest{Version: "test", Kind: runnerv1.RunnerKind_RUNNER_KIND_HOME}); codeOf(err) != connect.CodeUnauthenticated {
-		t.Fatalf("home runner registered while switched off: %v", err)
 	}
 }
 

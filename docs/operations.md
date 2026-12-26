@@ -93,6 +93,7 @@ The old cluster stays in the volume as `docker-before-<time>`. Remove it when al
 | `db_*_password` | Write a new value into the file. Owner (`db_password`): first `ALTER ROLE getafjob PASSWORD '...'` in the database. Then `getafjob compose up -d --force-recreate` |
 | `runner_secret`, `reader_secret` | Write a new value into the file, then `getafjob compose up -d --force-recreate serve worker runner reader` |
 | `smtp_url`, Stripe, Google | Make a new one at the provider, write it into the file, recreate `serve` and `worker`, delete the old one there |
+| `DEVICE_SIGN_KEY` (GitHub secret) | Signs the updates of the program for the own computer. `go run ./internal/device/sign key` makes a pair: the secret line becomes the GitHub secret, with a copy offline, the public one goes into `internal/device/update.pub`. As long as that file is empty, no program updates itself. Programs in use trust only the key they were built with: release once with the new public key, signed with the old key, then change the secret |
 
 `getafjob admin gen-secret` prints a new value. The directory belongs to root alone (0700); the files in it are readable (0444), because the services do not run as root.
 
@@ -111,3 +112,17 @@ It is on GitHub Pages, away from the server, and costs nothing:
 3. Actions, Status page, Run workflow.
 
 Every ten minutes the workflow opens the site and writes the page. After two failed checks in a row its run fails, and GitHub mails you. To say something, also when the server is off, open an issue with the label `incident`: title and text show on the page until you close it, and two weeks more as solved. Only issues of people who run the repository count. GitHub starts such workflows late at busy times, and stops them after 60 days without a commit in the repository; it writes a mail before.
+
+## How many people at the same time
+
+Measured on 2026-12-26 with two cores each for `serve` and PostgreSQL, live events open, a new page every 10 seconds, one
+account with 2,500 rated jobs for everybody:
+
+| People at the same time | Half of the pages within | 95 % within | Failed |
+|---|---|---|---|
+| 100 | 15 ms | 22 ms | 0 of 402 |
+| 1,000 | 15 ms | 23 ms | 0 of 4,009 |
+
+Everybody used the same account, so the database had less to read than with a thousand different ones. Repeat it with
+`getafjob admin load-test -email … -users 1000 -think 10s -duration 40s -stream`. How many applications go out depends on the
+application systems and the runners instead, see the operation page of the console.

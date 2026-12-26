@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -18,7 +17,6 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/google/uuid"
-	"golang.org/x/time/rate"
 
 	"github.com/1xxn/getafjob/internal/application"
 	"github.com/1xxn/getafjob/internal/assist"
@@ -124,29 +122,30 @@ type Server struct {
 	SiteAccounts   SiteAccounts
 	Wishes         Wishes
 	Looks          wishes.Looks
-	Features       views.Features     // optional features the operator switched on (ADR 0034)
-	TimeZone       *time.Location     // instance time zone of UI times, summaries and quiet hours
-	System         SystemService      // nil: the system page shows the build only
-	Operator       *operator.Service  // settings, log and figures of the console
-	Ops            AdminOps           // nil: no runner, source and queue pages
-	Maintenance    MaintenanceService // nil: no maintenance mode
-	Public         Public             // pages and sign-up for visitors
-	Billing        *billing.Service   // plans; nil or without a provider: none are sold
-	Support        *support.Service   // nil or without an operator: nobody to write to
+	Features       views.Features       // optional features the operator switched on (ADR 0034)
+	TimeZone       *time.Location       // instance time zone of UI times, summaries and quiet hours
+	System         SystemService        // nil: the system page shows the build only
+	Devices        *application.Devices // the users' own computers; nil: none
+	Operator       *operator.Service    // settings, log and figures of the console
+	Ops            AdminOps             // nil: no runner, source and queue pages
+	Maintenance    MaintenanceService   // nil: no maintenance mode
+	Public         Public               // pages and sign-up for visitors
+	Billing        *billing.Service     // plans; nil or without a provider: none are sold
+	Support        *support.Service     // nil or without an operator: nobody to write to
 	PushStore      webpush.Store
 	VAPIDPublicKey string
 	Logger         *slog.Logger
-	limiter        *limiter
-	uploads        *limiter // CVs of visitors
-	declared       *limiter // cancellations and withdrawals without sign-in
-	codes          *limiter // tries of coupon codes
-	terms          sync.Map // user to the version of the terms they are known to have agreed to
-	asks           *limiter // messages of visitors to support
+	limiter        *httpx.Limiter
+	uploads        *httpx.Limiter // CVs of visitors
+	declared       *httpx.Limiter // cancellations and withdrawals without sign-in
+	codes          *httpx.Limiter // tries of coupon codes
+	terms          sync.Map       // user to the version of the terms they are known to have agreed to
+	asks           *httpx.Limiter // messages of visitors to support
 }
 
 // Register adds all UI routes to mux.
 func (s *Server) Register(mux *http.ServeMux) {
-	s.limiter = newLimiter(rate.Every(6*time.Second), 10)
+	s.limiter = httpx.NewLimiter(6*time.Second, 10)
 	sub, _ := fs.Sub(staticFiles, "static")
 	if err := views.SetAssets(sub); err != nil && s.Logger != nil {
 		s.Logger.Error("static file versions", "err", err)
@@ -256,7 +255,11 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /settings/accounts/password", s.limited(s.page(s.sitePassword)))
 	mux.Handle("POST /settings/connections", s.page(s.connectionsSave))
 	mux.Handle("POST /settings/connections/extension", s.page(s.assistPair))
-	mux.Handle("POST /settings/connections/computer", s.page(s.runnerToken))
+	mux.Handle("POST /settings/computer", s.page(s.computerSave))
+	mux.Handle("GET /settings/computer/list", s.page(s.computerList))
+	mux.Handle("POST /settings/computer/code", s.page(s.computerCode))
+	mux.Handle("POST /settings/computer/later", s.page(s.computerLater))
+	mux.Handle("POST /settings/computer/{id}/remove", s.page(s.computerRemove))
 	mux.Handle("POST /settings/theme", s.page(s.setTheme))
 	mux.Handle("POST /settings/language", s.page(s.setLanguage))
 	// Addresses of earlier versions, for bookmarks and links in mails.
@@ -415,58 +418,9 @@ func (s *Server) notFound(w http.ResponseWriter, r *http.Request, u *identity.Us
 	s.problem(w, r, u, http.StatusNotFound, "error.not_found.title", views.T(r.Context(), "error.not_found.text"))
 }
 
-// limiter is a token bucket per client address.
-type limiter struct {
-	mu      sync.Mutex
-	limit   rate.Limit
-	burst   int
-	buckets map[string]*bucket
-}
-
-type bucket struct {
-	lim  *rate.Limiter
-	seen time.Time
-}
-
-func newLimiter(l rate.Limit, burst int) *limiter {
-	return &limiter{limit: l, burst: burst, buckets: map[string]*bucket{}}
-}
-
-func (l *limiter) allow(key string, now time.Time) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if len(l.buckets) > 10000 {
-		for k, b := range l.buckets {
-			if now.Sub(b.seen) > 10*time.Minute {
-				delete(l.buckets, k)
-			}
-		}
-	}
-	b, ok := l.buckets[key]
-	if !ok {
-		b = &bucket{lim: rate.NewLimiter(l.limit, l.burst)}
-		l.buckets[key] = b
-	}
-	b.seen = now
-	return b.lim.AllowN(now, 1)
-}
-
-// clientIP is the address Caddy reports (it replaces untrusted X-Forwarded-For); serve is reachable only via Caddy.
-func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		return strings.TrimSpace(parts[len(parts)-1])
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
 func (s *Server) limited(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.limiter.allow(clientIP(r), time.Now()) {
+		if !s.limiter.Allow(httpx.ClientIP(r), time.Now()) {
 			ctx := views.WithLocale(r.Context(), i18n.FromAcceptLanguage(r.Header.Get("Accept-Language")))
 			r = r.WithContext(ctx)
 			s.problem(w, r, nil, http.StatusTooManyRequests, "error.generic.title", views.T(ctx, "error.rate_limited"))

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{.Title}} · getafjob</title>
+<link rel="stylesheet" href="/page.css">
+{{if .Refresh}}<script src="/page.js" defer></script>{{end}}
+</head>
+<body>
+<main>
+<p class="brand">getafjob <span>{{.T "device.here"}}</span></p>
+<header>
+<h1{{if .Trouble}} class="trouble"{{end}}>{{.Title}}</h1>
+{{with .Lead}}<p>{{.}}</p>{{end}}
+</header>
+{{if or .Gone .Locked}}{{else}}
+{{with .Note}}<p class="note" role="status">{{.}}</p>{{end}}
+{{if .Connected}}
+{{if .Error}}<p class="error" role="alert">{{.T .Error}}</p>{{end}}
+<section class="card">
+{{with .Last}}<p>{{.}}</p>{{end}}
+<div class="actions">
+{{if .Paused}}<form method="post" action="/continue"><button class="primary">{{.T "device.do.continue"}}</button></form>
+{{else}}<form method="post" action="/pause"><button>{{.T "device.do.pause"}}</button></form>{{end}}
+<form method="post" action="/disconnect"><button class="link">{{.T "device.do.disconnect"}}</button></form>
+</div>
+</section>
+{{else}}
+<form class="card" method="post" action="/connect">
+<label for="address">{{.T "device.address"}}</label>
+<input id="address" name="address" value="{{.Address}}" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.org"{{if .AtAddress}} aria-invalid="true" aria-describedby="error"{{end}}>
+<label for="code">{{.T "device.code"}}</label>
+<input id="code" class="code" name="code" value="{{.Code}}" required maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false"{{if and .Error (not .AtAddress)}} aria-invalid="true"{{end}} aria-describedby="code-hint{{if .Error}} error{{end}}">
+<p id="code-hint" class="hint">{{.T "device.code_hint"}}{{with .Help}} <a href="{{.}}" target="_blank" rel="noopener noreferrer">{{$.T "device.code_link"}}</a>{{end}}</p>
+{{if .Error}}<p id="error" class="error" role="alert">{{.T .Error}}</p>{{end}}
+<div class="actions"><button class="primary">{{.T "device.do.connect"}}</button></div>
+</form>
+{{end}}
+<section class="card row">
+{{if .Auto}}<form method="post" action="/start">
+<input type="hidden" name="on" value="{{if .AutoOn}}false{{else}}true{{end}}">
+<p>{{if .AutoOn}}{{.T "device.auto_on"}}{{else}}{{.T "device.auto_off"}}{{end}}</p>
+<button>{{if .AutoOn}}{{.T "device.do.auto_off"}}{{else}}{{.T "device.do.auto_on"}}{{end}}</button>
+</form>{{end}}
+<form method="post" action="/quit">
+<p>{{.T "device.quit_text"}}</p>
+<button>{{.T "device.do.quit"}}</button>
+</form>
+</section>
+<p class="hint">{{.Version}}</p>
+{{end}}
+</main>
+</body>
+</html>

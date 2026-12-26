@@ -1,51 +1,34 @@
 <!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>getafjob Assist</title>
+  <title>getafjob</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <div class="header">
-    <div class="logo">
-      <span class="icon">💼</span>
-      <span class="title">getafjob Assist</span>
-    </div>
-    <div id="status-badge" class="badge disconnected">Disconnected</div>
-  </div>
+  <h1><img src="../icons/32.png" alt="" width="24" height="24"> getafjob</h1>
 
-  <div id="unpaired-view" class="view">
-    <p class="desc">Pair this extension with your getafjob instance using a pairing code from <strong>Preferences</strong>.</p>
+  <main id="unpaired-view" hidden>
+    <p data-t="connectText"></p>
     <form id="pair-form">
-      <div class="field">
-        <label for="server-url">Server URL</label>
-        <input id="server-url" type="url" required value="http://localhost:8080" placeholder="https://getafjob.example.com">
-      </div>
-      <div class="field">
-        <label for="pair-code">Pairing Code</label>
-        <input id="pair-code" type="text" required placeholder="GAJ-XXXX-XXXX" maxlength="16" autocomplete="off" autocorrect="off" autocapitalize="characters">
-      </div>
-      <div id="pair-error" class="error-msg" hidden></div>
-      <button id="pair-btn" type="submit" class="btn primary">Connect Extension</button>
+      <label for="server-url" data-t="address"></label>
+      <input id="server-url" type="text" inputmode="url" required placeholder="example.org" autocomplete="off" spellcheck="false">
+      <label for="pair-code" data-t="code"></label>
+      <input id="pair-code" type="text" required maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="code-hint">
+      <p id="code-hint" class="hint" data-t="codeHint"></p>
+      <p id="pair-error" class="error" role="alert" hidden></p>
+      <button id="pair-btn" type="submit" class="primary" data-t="connect"></button>
     </form>
-  </div>
+  </main>
 
-  <div id="paired-view" class="view" hidden>
-    <div class="user-info">
-      <span class="label">Connected as</span>
-      <span id="user-name" class="value">User</span>
-      <span id="connected-server" class="server-url"></span>
-    </div>
-
-    <div class="actions">
-      <button id="add-job-btn" class="btn primary"></button>
-      <div id="add-job-result" class="result-msg" role="status" hidden></div>
-      <button id="inspect-btn" class="btn secondary">Inspect Active Form</button>
-      <button id="dashboard-btn" class="btn secondary">Open getafjob</button>
-      <button id="unpair-btn" class="btn danger">Disconnect</button>
-    </div>
-  </div>
+  <main id="paired-view" hidden>
+    <button id="add-job-btn" class="primary" data-t="addJob"></button>
+    <p id="add-job-result" role="status" hidden></p>
+    <button id="inspect-btn" data-t="fillForm"></button>
+    <button id="dashboard-btn" data-t="open"></button>
+    <p class="hint"><span id="connected-as"></span> <button id="unpair-btn" class="link" data-t="disconnect"></button></p>
+  </main>
 
   <script src="popup.js"></script>
 </body>

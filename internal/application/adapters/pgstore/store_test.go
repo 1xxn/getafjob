@@ -292,7 +292,7 @@ func TestEvidenceAndScreenshotRetention(t *testing.T) {
 	if _, err := svc.Fire(ctx, max, appID, application.EvQueue, application.ActorWorker, nil); err != nil {
 		t.Fatal(err)
 	}
-	lease, ok, err := runs.Lease(ctx, "runner-1", application.RunnerServer, nil)
+	lease, ok, err := runs.Lease(ctx, "runner-1", nil)
 	if err != nil || !ok {
 		t.Fatalf("lease: %v, %v", ok, err)
 	}
@@ -424,7 +424,7 @@ func TestSealOlderSteps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, _, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	l, _, err := runs.Lease(ctx, "r1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -695,7 +695,7 @@ func TestKeptValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, ok, err := runs.Lease(t.Context(), "r1", application.RunnerServer, nil)
+	l, ok, err := runs.Lease(t.Context(), "r1", nil)
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}

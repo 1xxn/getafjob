@@ -95,6 +95,8 @@ type AppDetail struct {
 	Title, Company, Location string
 	State                    string
 	Key                      string // where it stands (status.go)
+	DeviceUntil              time.Time // it waits for the user's computer until then, zero: until it is back
+	NoDevice                 bool // only the user's own computer could send it
 	Headline, Lead, Next     string
 	Reasons                  []string // why the user should look before it is sent
 	Watchable, CanRetry      bool
@@ -258,6 +260,11 @@ templ appNext(d AppDetail) {
 					}
 					@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "link"})
 				</div>
+			case "waits_device":
+				<div class="actions">
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "computer.offer.look"), Href: "/settings/computer", Size: "sm"})
+					@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "link"})
+				</div>
 			case "waits_plan":
 				@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "link"})
 			case "held":
@@ -275,6 +282,11 @@ templ appNext(d AppDetail) {
 					}
 				</div>
 			case "unfinished", "by_hand":
+				if d.NoDevice {
+					<div class="actions">
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "computer.offer.look"), Href: "/settings/computer", Size: "sm"})
+					</div>
+				}
 				if d.Kit != nil {
 					@handKit(d)
 				}

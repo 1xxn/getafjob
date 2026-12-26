@@ -18,7 +18,7 @@ func TestNavCountsWaitingAnswers(t *testing.T) {
 	max := user(t, pool, "max@example.org")
 	autopilot(t, svc, max)
 	id := queued(t, svc, max, jobAt(t, pool, "https://a.example.org/1", "Muster", "muster|go"))
-	l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	l, ok, err := runs.Lease(ctx, "r1", nil)
 	if err != nil || !ok {
 		t.Fatalf("lease: %v, %v", ok, err)
 	}
@@ -46,7 +46,7 @@ func TestNavCountsStopped(t *testing.T) {
 	max := user(t, pool, "max@example.org")
 	autopilot(t, svc, max)
 	queued(t, svc, max, jobAt(t, pool, "https://a.example.org/1", "Muster", "muster|go"))
-	l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	l, ok, err := runs.Lease(ctx, "r1", nil)
 	if err != nil || !ok {
 		t.Fatalf("lease: %v, %v", ok, err)
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/operator"
+	"github.com/1xxn/getafjob/internal/platform/httpx"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
 	"github.com/1xxn/getafjob/internal/preview"
 	"github.com/1xxn/getafjob/internal/profile"
@@ -68,7 +69,7 @@ func (s *Server) previewUpload(w http.ResponseWriter, r *http.Request, u *identi
 		return
 	}
 	ctx := r.Context()
-	if !s.uploads.allow(clientIP(r), time.Now()) {
+	if !s.uploads.Allow(httpx.ClientIP(r), time.Now()) {
 		s.landing(w, r, http.StatusTooManyRequests, views.T(ctx, "preview.error.often"))
 		return
 	}
@@ -279,7 +280,7 @@ func (s *Server) googleBack(w http.ResponseWriter, r *http.Request, _ *identity.
 	u, session, created, err := s.Identity.SignInExternal(ctx, x, s.signUp(r.Context()) == "open")
 	if errors.Is(err, identity.ErrProveAddress) {
 		if s.signUp(r.Context()) == "open" {
-			err = s.Identity.SignUp(ctx, identity.SignUpRequest{Email: x.Email, Locale: x.Locale, Client: clientIP(r)})
+			err = s.Identity.SignUp(ctx, identity.SignUpRequest{Email: x.Email, Locale: x.Locale, Client: httpx.ClientIP(r)})
 		} else {
 			err = s.Identity.RequestMagicLink(ctx, x.Email)
 		}

@@ -1,6 +1,7 @@
 package operator
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,21 @@ var (
 	Sources  = []string{"linkedin", "xing", "stepstone"}
 )
 
+// From where applications to a system go out: from the server, from the user's own computer while there is one, or only
+// from there.
+const (
+	DeviceAny       = "any"
+	DevicePreferred = "preferred"
+	DeviceOnly      = "only"
+)
+
+// DeviceRules are the choices per system, Systems the application systems that have one.
+var (
+	DeviceRules = []string{DeviceAny, DevicePreferred, DeviceOnly}
+	Systems     = []string{"greenhouse", "lever", "ashby", "workday", "smartrecruiters", "successfactors", "personio", "workable", "recruitee", "teamtailor",
+		"icims", "softgarden", "join", "rexx", "dvinci", "onlyfy", "umantis", "concludis", "coveto", "heyrecruit"}
+)
+
 // Settings are what the operator changes while the service runs. The environment gives the defaults, a stored value wins.
 type Settings struct {
 	SignUp        string // closed, waitlist or open
@@ -42,7 +58,8 @@ type Settings struct {
 	FirstMonth    int    // the same in the first 30 days of an account; 0: as in every month
 	ContractYears int    // how long the record of the contracts of a deleted account stays
 	Features      map[string]bool
-	Sources       map[string]bool // job portals that are searched
+	Sources       map[string]bool   // job portals that are searched
+	Devices       map[string]string // per system one of DeviceRules; nothing: DeviceAny
 	Operator      Texts
 }
 
@@ -163,6 +180,11 @@ func (x Settings) clone() Settings {
 		return out
 	}
 	x.Features, x.Sources = full(x.Features, Features), full(x.Sources, Sources)
+	devices := make(map[string]string, len(Systems))
+	for _, n := range Systems {
+		devices[n] = cmp.Or(x.Devices[n], DeviceAny)
+	}
+	x.Devices = devices
 	return x
 }
 
@@ -222,6 +244,19 @@ var fields = func() []field {
 	for _, n := range Sources {
 		out = append(out, flag("source."+n, n, func(x *Settings) map[string]bool { return x.Sources }))
 	}
+	for _, n := range Systems {
+		out = append(out, field{key: "device." + n, get: func(x *Settings) any { return x.Devices[n] }, set: func(x *Settings, v json.RawMessage) error {
+			var rule string
+			if err := json.Unmarshal(v, &rule); err != nil {
+				return err
+			}
+			if !slices.Contains(DeviceRules, rule) {
+				return &InvalidError{"device." + n, ReasonUnknown}
+			}
+			x.Devices[n] = rule
+			return nil
+		}})
+	}
 	return append(out,
 		value("operator.name", func(x *Settings) *string { return &x.Operator.Name }),
 		value("operator.address", func(x *Settings) *string { return &x.Operator.Address }),
@@ -274,6 +309,11 @@ func (s *Service) check(x Settings) error {
 			if !slices.Contains(m.known, n) {
 				return &InvalidError{m.key + n, ReasonUnknown}
 			}
+		}
+	}
+	for n, rule := range x.Devices {
+		if !slices.Contains(Systems, n) || !slices.Contains(DeviceRules, rule) {
+			return &InvalidError{"device." + n, ReasonUnknown}
 		}
 	}
 	for _, f := range fields {

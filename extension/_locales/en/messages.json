@@ -1,11 +1,107 @@
 {
+  "appName": {
+    "message": "getafjob",
+    "description": "Name of the extension"
+  },
+  "appDescription": {
+    "message": "Save a job from any page to your getafjob list, and fill in applications with your own answers.",
+    "description": "Short description in the store, at most 132 characters"
+  },
   "addJob": {
-    "message": "Add this job",
-    "description": "Popup button: send the job open in the tab to getafjob"
+    "message": "Save this job",
+    "description": "Popup button and menu entry: send the job open in the tab to getafjob"
   },
   "addJobBusy": {
-    "message": "Adding the job...",
+    "message": "Saving the job...",
     "description": "While the job is sent"
+  },
+  "connectText": {
+    "message": "Connect the extension with your getafjob account.",
+    "description": "First view of the popup"
+  },
+  "address": {
+    "message": "Address of your site",
+    "description": "Label"
+  },
+  "code": {
+    "message": "Code",
+    "description": "Label"
+  },
+  "codeHint": {
+    "message": "In the settings under \"Advanced\", button \"Connect the browser extension\".",
+    "description": "Where the code is"
+  },
+  "connect": {
+    "message": "Connect",
+    "description": "Button"
+  },
+  "connectedAs": {
+    "message": "Connected as $NAME$ with $SITE$.",
+    "description": "Who is connected",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "site": {
+        "content": "$2"
+      }
+    }
+  },
+  "disconnect": {
+    "message": "Disconnect",
+    "description": "Button"
+  },
+  "fillForm": {
+    "message": "Fill in the form on this page",
+    "description": "Button"
+  },
+  "open": {
+    "message": "Open getafjob",
+    "description": "Button"
+  },
+  "badAddress": {
+    "message": "That is not the address of a site.",
+    "description": "Error"
+  },
+  "notAllowed": {
+    "message": "Without your permission the extension cannot talk to your site.",
+    "description": "Error"
+  },
+  "badCode": {
+    "message": "That did not work. The code may be old: get a new one.",
+    "description": "Error"
+  },
+  "notConnected": {
+    "message": "Connect the extension first: click its icon.",
+    "description": "Error"
+  },
+  "noPage": {
+    "message": "The extension cannot read this page.",
+    "description": "Error"
+  },
+  "minimize": {
+    "message": "Make small",
+    "description": "Button of the panel in the page"
+  },
+  "noFields": {
+    "message": "This page has no application form.",
+    "description": "Panel in the page"
+  },
+  "missing": {
+    "message": "Still missing:",
+    "description": "Panel in the page"
+  },
+  "fill": {
+    "message": "Fill these in",
+    "description": "Button of the panel in the page"
+  },
+  "fillNote": {
+    "message": "Nothing is sent. You look at the form and send it yourself.",
+    "description": "Panel in the page"
+  },
+  "filled": {
+    "message": "Filled in. Look at the form and send it yourself.",
+    "description": "Panel in the page"
   },
   "jobNew": {
     "message": "Added. getafjob did not know this job yet.",

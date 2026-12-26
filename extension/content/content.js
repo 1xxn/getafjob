@@ -1,4 +1,4 @@
-// getafjob Assist Content Script
+// Content script of the getafjob extension.
 // Enforces: Closed Shadow DOM, Approval before Submit, Trusted Clicks Only, and CAPTCHA isolation.
 
 (() => {
@@ -11,6 +11,13 @@
     return;
   }
 
+  // It comes into a page only after a click in the popup or the menu (activeTab), and once.
+  if (globalThis.getafjobHere) {
+    return;
+  }
+  globalThis.getafjobHere = true;
+
+  const t = (key) => chrome.i18n.getMessage(key);
   let hostEl = null;
   let shadowRoot = null;
   let inspectedData = null;
@@ -163,7 +170,7 @@
 
     const btn = document.createElement('button');
     btn.className = 'fab';
-    btn.innerHTML = '<span>💼</span> getafjob Assist';
+    btn.textContent = 'getafjob';
     btn.addEventListener('click', (e) => {
       // 3. Trusted Clicks Only: verify user initiated
       if (!e.isTrusted) return;
@@ -264,8 +271,8 @@
     const header = document.createElement('div');
     header.className = 'dock-header';
     header.innerHTML = `
-      <div class="dock-title"><span>💼</span> getafjob Assist</div>
-      <button class="dock-close" title="Minimize">✕</button>
+      <div class="dock-title">getafjob</div>
+      <button class="dock-close" aria-label="${escapeHTML(t('minimize'))}">✕</button>
     `;
     header.querySelector('.dock-close').addEventListener('click', renderFloatingButton);
     dock.appendChild(header);
@@ -274,12 +281,12 @@
     body.className = 'dock-body';
 
     if (data.empty) {
-      body.innerHTML = `<p style="color: #94a3b8; text-align: center;">No application form fields detected on this page.</p>`;
+      body.innerHTML = `<p style="color: #cbd5e1; text-align: center;">${escapeHTML(t('noFields'))}</p>`;
     } else {
       if (data.missing_required && data.missing_required.length > 0) {
         const warn = document.createElement('div');
         warn.className = 'warning-box';
-        warn.innerHTML = `<strong>Missing required fields:</strong><br>${data.missing_required.map(m => `• ${escapeHTML(m)}`).join('<br>')}`;
+        warn.innerHTML = `<strong>${escapeHTML(t('missing'))}</strong><br>${data.missing_required.map(m => `• ${escapeHTML(m)}`).join('<br>')}`;
         body.appendChild(warn);
       }
 
@@ -306,7 +313,7 @@
     if (data.matches && data.matches.length > 0 && !isApproved) {
       const fillBtn = document.createElement('button');
       fillBtn.className = 'btn btn-primary';
-      fillBtn.textContent = 'Approve & Fill Form';
+      fillBtn.textContent = t('fill');
       fillBtn.addEventListener('click', (e) => {
         // 4. Trusted Clicks Only: require human interaction
         if (!e.isTrusted) return;
@@ -318,13 +325,13 @@
 
       const note = document.createElement('div');
       note.className = 'trusted-note';
-      note.textContent = 'Requires explicit approval before filling. You review and click submit yourself.';
+      note.textContent = t('fillNote');
       footer.appendChild(note);
     } else if (isApproved) {
       const filledNote = document.createElement('div');
       filledNote.className = 'trusted-note';
       filledNote.style.color = '#34d399';
-      filledNote.innerHTML = '<strong>✓ Values filled with your approval.</strong><br>Please review the form and submit it yourself.';
+      filledNote.textContent = t('filled');
       footer.appendChild(filledNote);
     }
 
@@ -340,8 +347,8 @@
     dock.className = 'dock';
     dock.innerHTML = `
       <div class="dock-header">
-        <div class="dock-title">getafjob Assist</div>
-        <button class="dock-close">✕</button>
+        <div class="dock-title">getafjob</div>
+        <button class="dock-close" aria-label="${escapeHTML(t('minimize'))}">✕</button>
       </div>
       <div class="dock-body">
         <div class="warning-box">${escapeHTML(msg)}</div>
@@ -405,7 +412,7 @@
       title: document.title,
       fieldsFilled: inspectedData.matches ? inspectedData.matches.length : 0,
       approved: true,
-      notes: 'Submitted via getafjob Assist extension with trusted human click',
+      notes: 'Submitted by the user with the browser extension',
     });
   }, true);
 
@@ -464,12 +471,4 @@
       sendResponse(collectJob());
     }
   });
-
-  // Automatically show floating button if application fields are present
-  setTimeout(() => {
-    const fields = findFieldsOnPage();
-    if (fields.length >= 2) {
-      renderFloatingButton();
-    }
-  }, 1000);
 })();

@@ -1,4 +1,4 @@
-// getafjob Assist background service worker (MV3)
+// Service worker of the getafjob extension: talks to the server, and saves a job from the menu of a page.
 
 async function getAuth() {
   const data = await chrome.storage.local.get(['serverUrl', 'token', 'userId', 'userName']);
@@ -44,6 +44,51 @@ async function apiRequest(endpoint, method = 'GET', body = null) {
   return res.json();
 }
 
+// The name of this browser in the settings, e.g. "Microsoft Edge, Windows". The user agent is longer than the server takes.
+function browserName() {
+  const data = navigator.userAgentData;
+  const brand = data && data.brands.map((b) => b.brand).find((b) => b !== 'Chromium' && !/not/i.test(b));
+  return [brand || 'Chromium', data && data.platform].filter(Boolean).join(', ').slice(0, 100);
+}
+
+const saveJob = (url, page) => apiRequest('/assist/jobs', 'POST', { url, page });
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({ id: 'save-job', title: chrome.i18n.getMessage('addJob'), contexts: ['page', 'selection'],
+    documentUrlPatterns: ['https://*/*', 'http://*/*'] });
+});
+
+// The answer to a job saved from the menu, on the icon for a few seconds.
+async function badge(tabId, key, ok) {
+  await chrome.action.setBadgeBackgroundColor({ tabId, color: ok ? '#4a46c8' : '#b3261e' });
+  await chrome.action.setBadgeText({ tabId, text: ok ? '\u2713' : '!' });
+  await chrome.action.setTitle({ tabId, title: chrome.i18n.getMessage(key) });
+  setTimeout(() => chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {}), 6000);
+}
+
+const JOB_OUTCOMES = { new: 'jobNew', known: 'jobKnown', hidden: 'jobHidden' };
+const JOB_ERRORS = { 'import.no_job': 'jobNone', 'import.invalid_url': 'jobInvalid', 'import.page_too_large': 'jobTooLarge' };
+
+// Saves the job of the page in a tab and returns what came of it, as the key of a text.
+async function saveFromPage(tab) {
+  if (!(await getAuth()).token) return 'notConnected';
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content/content.js'] });
+    const job = await chrome.tabs.sendMessage(tab.id, { type: 'COLLECT_JOB' });
+    if (!job.success) return 'jobTooLarge';
+    const res = await saveJob(job.url, job.page);
+    return JOB_OUTCOMES[res.outcome] || 'jobFailed';
+  } catch (err) {
+    return JOB_ERRORS[String(err.message).split(' ')[0]] || 'jobFailed';
+  }
+}
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId !== 'save-job' || !tab || !tab.id) return;
+  const key = await saveFromPage(tab);
+  await badge(tab.id, key, Object.values(JOB_OUTCOMES).includes(key));
+});
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     try {
@@ -65,7 +110,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             },
             body: JSON.stringify({
               code: msg.code,
-              client_name: msg.clientName || navigator.userAgent,
+              client_name: browserName(),
             }),
           });
 
@@ -91,7 +136,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
 
         case 'UNPAIR': {
+          const { serverUrl } = await getAuth();
           await chrome.storage.local.remove(['serverUrl', 'token', 'userId', 'userName']);
+          if (serverUrl) await chrome.permissions.remove({ origins: [`${new URL(serverUrl).origin}/*`] }).catch(() => {});
           sendResponse({ success: true });
           break;
         }
@@ -125,7 +172,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             sendResponse({ success: false, error: 'not_allowed' });
             break;
           }
-          const res = await apiRequest('/assist/jobs', 'POST', { url: msg.url, page: msg.page });
+          const res = await saveJob(msg.url, msg.page);
           sendResponse({ success: true, data: res });
           break;
         }

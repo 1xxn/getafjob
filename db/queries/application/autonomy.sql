@@ -27,13 +27,6 @@ ON CONFLICT (user_id) DO UPDATE SET
 -- The user has looked at one of the first applications.
 UPDATE autonomy_settings SET first_look = first_look - 1 WHERE user_id = $1 AND first_look > 0;
 
--- name: SaveHomeRunnerToken :exec
-UPDATE autonomy_settings SET home_runner_token_hash = $2, updated_at = $3 WHERE user_id = $1;
-
--- name: UserByHomeRunnerToken :one
--- The key of an account that may not send opens nothing.
-SELECT user_id FROM autonomy_settings WHERE home_runner_token_hash = $1 AND may_send(user_id);
-
 -- name: AskApproval :exec
 -- Puts an application on the approval list; a former approval no longer counts.
 UPDATE applications SET approval_asked_at = sqlc.arg(at), approval_reasons = sqlc.arg(reasons)::text[], approved_at = NULL

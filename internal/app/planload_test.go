@@ -119,7 +119,7 @@ func TestPlanLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	begin := time.Now()
-	if _, ok, err := application.NewRuns(apps, astore).Lease(ctx, "r1", application.RunnerServer, nil); err != nil || !ok {
+	if _, ok, err := application.NewRuns(apps, astore).Lease(ctx, "r1", nil); err != nil || !ok {
 		t.Fatalf("lease: %v, %v", ok, err)
 	}
 	t.Logf("a lease with all of them due: %v", time.Since(begin).Round(time.Millisecond))

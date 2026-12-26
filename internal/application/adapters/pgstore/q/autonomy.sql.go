@@ -341,21 +341,6 @@ func (q *Queries) RunCheckpoints(ctx context.Context, arg RunCheckpointsParams) 
 	return items, nil
 }
 
-const saveHomeRunnerToken = `-- name: SaveHomeRunnerToken :exec
-UPDATE autonomy_settings SET home_runner_token_hash = $2, updated_at = $3 WHERE user_id = $1
-`
-
-type SaveHomeRunnerTokenParams struct {
-	UserID              uuid.UUID
-	HomeRunnerTokenHash []byte
-	UpdatedAt           time.Time
-}
-
-func (q *Queries) SaveHomeRunnerToken(ctx context.Context, arg SaveHomeRunnerTokenParams) error {
-	_, err := q.db.Exec(ctx, saveHomeRunnerToken, arg.UserID, arg.HomeRunnerTokenHash, arg.UpdatedAt)
-	return err
-}
-
 const saveSettings = `-- name: SaveSettings :exec
 INSERT INTO autonomy_settings (user_id, level, min_score, daily_limit, runner_choice, easy_apply_enabled,
   easy_apply_terms_accepted_at, mandate_at, paused_at, paused_until, assist_at, accounts, updated_at, first_look)
@@ -442,16 +427,4 @@ func (q *Queries) SubmitsSince(ctx context.Context, arg SubmitsSinceParams) (int
 	var count int64
 	err := row.Scan(&count)
 	return count, err
-}
-
-const userByHomeRunnerToken = `-- name: UserByHomeRunnerToken :one
-SELECT user_id FROM autonomy_settings WHERE home_runner_token_hash = $1 AND may_send(user_id)
-`
-
-// The key of an account that may not send opens nothing.
-func (q *Queries) UserByHomeRunnerToken(ctx context.Context, homeRunnerTokenHash []byte) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, userByHomeRunnerToken, homeRunnerTokenHash)
-	var user_id uuid.UUID
-	err := row.Scan(&user_id)
-	return user_id, err
 }

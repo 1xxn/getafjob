@@ -71,7 +71,7 @@ func TestAutonomySettingsAndApprovals(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	lease, ok, err := runs.Lease(ctx, "runner-1", application.RunnerServer, nil)
+	lease, ok, err := runs.Lease(ctx, "runner-1", nil)
 	if err != nil || !ok {
 		t.Fatalf("Lease() = %v, %v", ok, err)
 	}
@@ -136,7 +136,7 @@ func TestAutonomySettingsAndApprovals(t *testing.T) {
 	_ = toState
 }
 
-func TestRunnerChoiceAndHomeRunnerTokens(t *testing.T) {
+func TestRunnerChoice(t *testing.T) {
 	ctx := context.Background()
 	pool, st, svc, now := setup(t)
 	runs := application.NewRuns(svc, st)
@@ -173,16 +173,7 @@ func TestRunnerChoiceAndHomeRunnerTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Home runner token generation & lookup for Bob
-	bobToken, err := svc.GenerateHomeRunnerToken(ctx, bob)
-	if err != nil || bobToken == "" {
-		t.Fatalf("GenerateHomeRunnerToken() err = %v, token = %q", err, bobToken)
-	}
-	bobHash := application.HashHomeRunnerToken(bobToken)
-	foundUser, err := st.UserByHomeRunnerToken(ctx, bobHash)
-	if err != nil || foundUser != bob {
-		t.Fatalf("UserByHomeRunnerToken() = %v, err = %v, want %v", foundUser, err, bob)
-	}
+	bobs, carols := pair(t, svc, st, bob), pair(t, svc, st, carol)
 
 	// Queue applications
 	jAlice := jobAt(t, pool, "https://alice.example.org/1", "Acme", "match-alice")
@@ -200,29 +191,29 @@ func TestRunnerChoiceAndHomeRunnerTokens(t *testing.T) {
 	_, _, _ = svc.Queue(ctx, carol, jCarol)
 
 	// 1. Server runner leases: must lease Alice's job only
-	leaseServer, ok, err := runs.Lease(ctx, "srv-1", application.RunnerServer, nil)
+	leaseServer, ok, err := runs.Lease(ctx, "srv-1", nil)
 	if err != nil || !ok || leaseServer.AppID != aAlice {
 		t.Fatalf("server runner lease: %+v, ok=%v, err=%v, want AppID=%v", leaseServer, ok, err, aAlice)
 	}
 
 	// Second server runner lease finds nothing
-	if _, ok, err := runs.Lease(ctx, "srv-2", application.RunnerServer, nil); ok || err != nil {
+	if _, ok, err := runs.Lease(ctx, "srv-2", nil); ok || err != nil {
 		t.Fatalf("server runner second lease found unexpected run: ok=%v, err=%v", ok, err)
 	}
 
 	// 2. Bob's home runner leases: must lease Bob's job only
-	leaseBob, ok, err := runs.Lease(ctx, "home-bob", application.RunnerHomeRunner, &bob)
+	leaseBob, ok, err := runs.Lease(ctx, "home-bob", &bobs)
 	if err != nil || !ok || leaseBob.AppID != aBob {
 		t.Fatalf("bob home runner lease: %+v, ok=%v, err=%v, want AppID=%v", leaseBob, ok, err, aBob)
 	}
 
 	// Bob's home runner second lease finds nothing
-	if _, ok, err := runs.Lease(ctx, "home-bob", application.RunnerHomeRunner, &bob); ok || err != nil {
+	if _, ok, err := runs.Lease(ctx, "home-bob", &bobs); ok || err != nil {
 		t.Fatalf("bob home runner second lease found unexpected run: ok=%v, err=%v", ok, err)
 	}
 
 	// 3. Carol's home runner (she chose extension, so home runner has nothing)
-	if _, ok, err := runs.Lease(ctx, "home-carol", application.RunnerHomeRunner, &carol); ok || err != nil {
+	if _, ok, err := runs.Lease(ctx, "home-carol", &carols); ok || err != nil {
 		t.Fatalf("carol home runner found run but choice is extension: ok=%v, err=%v", ok, err)
 	}
 
@@ -237,7 +228,7 @@ func TestRunnerChoiceAndHomeRunnerTokens(t *testing.T) {
 	}
 
 	// Now server runner can lease Carol's job
-	leaseCarol, ok, err := runs.Lease(ctx, "srv-3", application.RunnerServer, nil)
+	leaseCarol, ok, err := runs.Lease(ctx, "srv-3", nil)
 	if err != nil || !ok || leaseCarol.AppID != aCarol {
 		t.Fatalf("carol switched to server: lease=%+v, ok=%v, err=%v, want AppID=%v", leaseCarol, ok, err, aCarol)
 	}

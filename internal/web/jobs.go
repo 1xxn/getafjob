@@ -398,7 +398,7 @@ func (s *Server) jobLeave(w http.ResponseWriter, r *http.Request, u *identity.Us
 	switch {
 	case err != nil:
 	case undo:
-		key, err = "flash.jobs.back", s.unskip(ctx, u, j)
+		key, err = s.unskip(ctx, u, j, true)
 	default:
 		err = s.Apps.SkipJob(ctx, u.ID, id)
 	}
@@ -450,7 +450,7 @@ func (s *Server) jobsMany(w http.ResponseWriter, r *http.Request, u *identity.Us
 					key, err = s.jobApply(ctx, u, j)
 				}
 			case "undo":
-				key, err = "flash.jobs.back", s.unskip(ctx, u, j)
+				key, err = s.unskip(ctx, u, j, false)
 			default:
 				key, err = "flash.jobs.left", s.Apps.SkipJob(ctx, u.ID, id)
 			}
@@ -488,11 +488,11 @@ func manyWords(ctx context.Context, count map[string]int, last string) string {
 	var out []string
 	other := 0
 	for key, n := range count {
-		if !slices.Contains([]string{"flash.jobs.started", "flash.jobs.waits_plan", "flash.jobs.left", "flash.jobs.back"}, key) {
+		if !slices.Contains([]string{"flash.jobs.started", "flash.jobs.waits_plan", "flash.jobs.left", "flash.jobs.listed"}, key) {
 			other += n
 		}
 	}
-	for _, k := range []string{"started", "waits_plan", "left", "back"} {
+	for _, k := range []string{"started", "waits_plan", "left", "listed"} {
 		if n := count["flash.jobs."+k]; n > 0 {
 			out = append(out, T(ctx, "jobs.many."+k, "n", n))
 		}
@@ -504,15 +504,14 @@ func manyWords(ctx context.Context, count map[string]int, last string) string {
 }
 
 // unskip lets the agent take a job again that the user had dropped.
-func (s *Server) unskip(ctx context.Context, u *identity.User, j matching.Detail) error {
-	if err := s.Apps.CheckGuard(ctx, u.ID, j.JobID); err != nil {
-		return application.ErrTransition
+func (s *Server) unskip(ctx context.Context, u *identity.User, j matching.Detail, plan bool) (key string, err error) {
+	if key = "flash.jobs.back"; !plan || s.Apps.CheckGuard(ctx, u.ID, j.JobID) != nil {
+		key, plan = "flash.jobs.listed", false
 	}
-	err := s.Apps.Unskip(ctx, u.ID, j.JobID)
-	if errors.Is(err, application.ErrNotFound) {
-		return application.ErrTransition // it was never left out
+	if err = s.Apps.Unskip(ctx, u.ID, j.JobID, plan); errors.Is(err, application.ErrNotFound) {
+		err = application.ErrTransition // it was never left out
 	}
-	return err
+	return key, err
 }
 
 // jobHand makes the folder for a site that only lets people in: an application the user sends by hand.

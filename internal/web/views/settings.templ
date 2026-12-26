@@ -58,6 +58,7 @@ type SettingsData struct {
 	RunnerOff  bool // the user's way of sending was switched off by the operator
 	Exportable bool
 	Theme      string
+	Computer   ComputerData
 }
 
 // The settings have one page per topic; the overview says where each stands.
@@ -114,6 +115,8 @@ templ SettingsTopic(d SettingsData) {
 						@settingsLook(d)
 					case "data":
 						@settingsData(d)
+					case "computer":
+						@settingsComputer(d)
 					case "advanced":
 						@settingsAdvanced(d)
 				}
@@ -410,12 +413,20 @@ func (s SessionRow) Seen(ctx context.Context) string {
 // AdvancedOn reports that something technical can be set; most people never open that page.
 func (d SettingsData) AdvancedOn(ctx context.Context) bool {
 	f := Enabled(ctx)
-	return f.Connections() || f.Mailbox || f.Ntfy || d.RunnerOff
+	return f.Connections() || f.Mailbox || f.Ntfy
 }
+
+// ComputerOn reports that there is another way to send than from the server.
+func (d SettingsData) ComputerOn(ctx context.Context) bool {
+	return len(Enabled(ctx).Runners()) > 1 || d.RunnerOff
+}
+
+// ComputerState is how the overview puts the user's computer.
+func (d SettingsData) ComputerState(ctx context.Context) string { return d.Computer.state(ctx) }
 
 templ settingsAdvanced(d SettingsData) {
 	<p class="card-note">{ T(ctx, "settings.advanced_text") }</p>
-	if Enabled(ctx).Connections() || d.RunnerOff {
+	if Enabled(ctx).Connections() {
 		@settingsConnections(d)
 	}
 	if Enabled(ctx).Mailbox {
@@ -456,14 +467,8 @@ templ settingsAdvanced(d SettingsData) {
 
 templ settingsConnections(d SettingsData) {
 	@setting("connections") {
-		<form method="post" action="/settings/connections" class="form" novalidate>
-			if len(Enabled(ctx).Runners()) > 1 || d.RunnerOff {
-				if d.RunnerOff {
-					@ui.Alert(ui.AlertProps{Tone: ui.Warning, Text: T(ctx, "settings.runner_off")})
-				}
-				@ui.Picks(d.Form.picks(ctx, "runner_choice", "settings.runner.", Enabled(ctx).Runners()...))
-			}
-			if Enabled(ctx).EasyApply {
+		if Enabled(ctx).EasyApply {
+			<form method="post" action="/settings/connections" class="form" novalidate>
 				@ui.Checkbox(switched(d.Form.check(ctx, "easy_apply_enabled")))
 				@ui.Checkbox(d.Form.check(ctx, "easy_apply_terms_accepted"))
 				for _, p := range d.Portals {
@@ -472,21 +477,14 @@ templ settingsConnections(d SettingsData) {
 						@ui.Button(ui.ButtonProps{Label: T(ctx, "settings.portal_disconnect"), Type: "submit", Variant: "link", Attrs: templ.Attributes{"name": "disconnect_portal", "value": p.Key}})
 					</div>
 				}
-			}
-			@settingsSave()
-		</form>
-		<div class="actions">
-			if Enabled(ctx).Extension {
-				<form method="post" action="/settings/connections/extension">
-					@ui.Button(ui.ButtonProps{Label: T(ctx, "settings.extension"), Type: "submit", Size: "sm"})
-				</form>
-			}
-			if Enabled(ctx).HomeRunner {
-				<form method="post" action="/settings/connections/computer">
-					@ui.Button(ui.ButtonProps{Label: T(ctx, "settings.computer"), Type: "submit", Size: "sm"})
-				</form>
-			}
-		</div>
+				@settingsSave()
+			</form>
+		}
+		if Enabled(ctx).Extension {
+			<form method="post" action="/settings/connections/extension" class="actions">
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "settings.extension"), Type: "submit", Size: "sm"})
+			</form>
+		}
 	}
 }
 

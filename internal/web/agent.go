@@ -79,6 +79,7 @@ type scene struct {
 	reasons  map[uuid.UUID]string
 	perDay   map[time.Time]int
 	queue    []application.QueueItem
+	device   application.DeviceWait // which of them wait for the user's computer
 	needs    views.Needs
 	fits     matching.List // the best fitting jobs
 	ranked   bool          // jobs were compared at all
@@ -99,6 +100,7 @@ func (s *Server) agent(r *http.Request, u *identity.User) (views.AgentData, erro
 	}
 	sc.search = searchSentence(ctx, look)
 	d.Search = sc.search
+	d.Offer = s.computerOffer(ctx, u, sc.queue)
 	d.First, d.Fits = sc.first, sc.fits.Total
 	if err := s.nowWorking(ctx, u, sc, &d); err != nil {
 		return d, err
@@ -154,6 +156,7 @@ func (s *Server) scene(ctx context.Context, u *identity.User) (scene, error) {
 		sc.queue = slices.DeleteFunc(slices.Clone(sc.queue), func(q application.QueueItem) bool { // these are not to come, they go out now
 			return slices.ContainsFunc(sc.apps, func(a application.PipelineApplication) bool { return a.ID == q.ID && sc.goesOut(a) })
 		})
+		sc.device = s.deviceWaits(ctx, u, sc.queue)
 		if sc.needs, err = s.needs(ctx, u); err != nil {
 			return sc, err
 		}
@@ -363,6 +366,8 @@ func idle(ctx context.Context, sc scene, c *views.AgentCard) string {
 		return T(ctx, "agent.idle.done", "n", sc.run.Limit)
 	case sc.first != nil:
 		return T(ctx, "agent.idle.first")
+	case len(sc.queue) > 0 && sc.device.Apps[sc.queue[0].ID]:
+		return T(ctx, "agent.idle.device")
 	case len(sc.queue) > 0:
 		if at := sc.queue[0].StartAt; at != nil && at.After(time.Now()) {
 			return T(ctx, "agent.idle.at", "when", startWords(ctx, *at))
@@ -594,6 +599,9 @@ func (s *Server) comesNext(ctx context.Context, u *identity.User, sc scene) ([]v
 			}
 		} else if i == 0 && open {
 			p.When = T(ctx, "agent.at.soon")
+		}
+		if sc.device.Apps[q.ID] {
+			p.When = T(ctx, "apps.is.waits_device")
 		}
 		out = append(out, p)
 	}

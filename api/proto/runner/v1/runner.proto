@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-// Runner gateway: runners (server runners and home runners) connect outbound to `serve` and lease work.
+// Runner gateway: runners (the server's and those on users' own computers) connect outbound to `serve` and lease work.
 // Runners never get database access; every run carries only the data it needs plus a short-lived token.
 package runner.v1;
 
@@ -45,21 +45,12 @@ service RunnerService {
   rpc Handoff(HandoffRequest) returns (HandoffResponse) {}
 }
 
-// RunnerKind tells where a runner lives.
-enum RunnerKind {
-  RUNNER_KIND_UNSPECIFIED = 0;
-  // A runner container next to the server (Compose service `runner`).
-  RUNNER_KIND_SERVER = 1;
-  // A home runner on the user's own machine (outbound connections only).
-  RUNNER_KIND_HOME = 2;
-}
-
 message RegisterRequest {
   // getafjob version of the runner binary.
   string version = 1;
   // Browser product, e.g. "Chrome/157.0.8103.27".
   string browser = 2;
-  RunnerKind kind = 3;
+  reserved 3; // the kind, now told by the token
   // How many runs the runner accepts in parallel.
   int32 max_parallel = 4;
 }
