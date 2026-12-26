@@ -146,6 +146,9 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			code := "application." + string(c) + map[bool]string{true: "_given", false: "_withdrawn"}[given]
 			return ids.Record(ctx, userID, code, map[string]any{"version": application.MandateVersion})
 		})
+	if !cfg.Pace {
+		apps.WithoutGap()
+	}
 	items := profile.NewItems(pstore, env).WithOnChange(next.Answered)
 	appNotifier := newNotifyAppNotifier(notifySvc, apps, cfg.TimeZone)
 	portalsStore := portalsstore.New(pool)

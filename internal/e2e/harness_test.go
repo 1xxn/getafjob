@@ -1,7 +1,7 @@
 //go:build e2e
 
 // Package e2e drives the running stack (go tool task test:e2e) with the runner's Chromium: sandbox and site
-// isolation on, no certificate errors ignored. Chromium reaches Caddy as https://localhost through a host resolver
+// isolation on, no certificate errors ignored. Chromium reaches Caddy as https://localhost:8443 through a host resolver
 // rule and trusts only the key of Caddy's local intermediate CA (SPKI pin). One invitation signs in a fresh user
 // per run; every journey opens its own tab and fails on console errors, CSP violations and script exceptions.
 package e2e
@@ -29,7 +29,7 @@ import (
 )
 
 var (
-	base   = "https://localhost"
+	base   = "https://localhost:8443" // the public address: a passkey holds for this one only
 	outDir string
 	shared *browser.Browser
 )
@@ -72,7 +72,7 @@ func run(m *testing.M, invite string) (int, error) {
 	b, err := browser.Launch(ctx, browser.Options{
 		Bin: os.Getenv("GETAFJOB_BROWSER_BIN"),
 		ExtraFlags: map[string]string{
-			"host-resolver-rules":                 "MAP localhost " + host,
+			"host-resolver-rules":                 "MAP localhost:8443 " + host + ":443",
 			"ignore-certificate-errors-spki-list": pin,
 		},
 	})
