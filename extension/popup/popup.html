@@ -10,26 +10,36 @@
   <h1><img src="../icons/32.png" alt="" width="24" height="24"> getafjob</h1>
 
   <main id="unpaired-view" hidden>
-    <p data-t="connectText"></p>
+    <p id="connect-text"></p>
+    <button id="connect-btn" class="primary" hidden></button>
+    <p id="connect-error" class="error" role="alert" hidden></p>
+    <details id="with-code">
+    <summary data-t="withCode"></summary>
     <form id="pair-form">
       <label for="server-url" data-t="address"></label>
       <input id="server-url" type="text" inputmode="url" required placeholder="example.org" autocomplete="off" spellcheck="false">
       <label for="pair-code" data-t="code"></label>
       <input id="pair-code" type="text" required maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="code-hint">
       <p id="code-hint" class="hint" data-t="codeHint"></p>
-      <p id="pair-error" class="error" role="alert" hidden></p>
-      <button id="pair-btn" type="submit" class="primary" data-t="connect"></button>
+      <button id="pair-btn" type="submit" data-t="connect"></button>
     </form>
+    </details>
   </main>
 
   <main id="paired-view" hidden>
+    <section id="now" role="status">
+      <p id="now-state"></p>
+      <p id="now-last" class="hint"></p>
+    </section>
+    <button id="show-btn" class="primary" data-t="showPage" hidden></button>
     <button id="add-job-btn" class="primary" data-t="addJob"></button>
     <p id="add-job-result" role="status" hidden></p>
     <button id="inspect-btn" data-t="fillForm"></button>
     <button id="dashboard-btn" data-t="open"></button>
+    <button id="pause-btn"></button>
     <p class="hint"><span id="connected-as"></span> <button id="unpair-btn" class="link" data-t="disconnect"></button></p>
   </main>
 
-  <script src="popup.js"></script>
+  <script type="module" src="popup.js"></script>
 </body>
 </html>

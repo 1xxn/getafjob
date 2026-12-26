@@ -10,7 +10,10 @@ import (
 
 // ComputerData is the page of the user's own computers and from where their applications go out.
 type ComputerData struct {
-	On        bool // the operator offers the program
+	On        bool // the operator offers the extension or the program
+	Sends     bool // applications can go out from there
+	Store     string // where the extension is offered; empty: it is loaded by hand
+	Phone     bool
 	Computers []ComputerRow
 	Most      bool     // no more can be connected
 	Systems   []string // names of the application systems that get applications from the own computer
@@ -23,7 +26,8 @@ type ComputerData struct {
 
 // ComputerRow is a connected computer.
 type ComputerRow struct {
-	ID, Name, System string // system: windows, macos or linux
+	ID, Name, System string // system: windows, macos, linux or chromeos
+	Kind             string // program or extension
 	Version          string
 	Seen             time.Time
 	Online, Paused   bool
@@ -75,16 +79,20 @@ templ settingsComputer(d SettingsData) {
 	if c.On {
 		<section class="card" id="computer" aria-labelledby="computer-title">
 			<h2 id="computer-title">{ T(ctx, "computer.title") }</h2>
-			<p>{ T(ctx, "computer.why", "systems", c.systems(ctx)) }</p>
+			if c.Sends {
+				<p>{ T(ctx, "computer.why", "systems", c.systems(ctx)) }</p>
+			} else {
+				<p>{ T(ctx, "extension.only_saves") }</p>
+			}
 			<div { poll(ctx, c)... }>
 				@Computers(c.Computers)
 			</div>
 			if len(c.Computers) == 0 {
-				@computerSteps(c)
+				@extensionSteps(c)
 			} else if !c.Most {
 				<details class="fold" open?={ c.Code != "" }>
 					<summary>{ T(ctx, "computer.another") }</summary>
-					@computerSteps(c)
+					@extensionSteps(c)
 				</details>
 			}
 		</section>
@@ -126,7 +134,7 @@ templ Computers(list []ComputerRow) {
 			for _, c := range list {
 				<li>
 					<div class="doc">
-						<p><b>{ c.Name }</b><small>{ joinDot(c.state(ctx), T(ctx, "computer.system."+c.System)) }</small></p>
+						<p><b>{ c.Name }</b><small>{ joinDot(c.state(ctx), T(ctx, "computer.kind."+c.Kind), T(ctx, "computer.system."+c.System)) }</small></p>
 						<form method="post" action={ templ.URL("/settings/computer/" + c.ID + "/remove") }>
 							<button type="submit" class="ui-btn ui-btn-link">{ T(ctx, "computer.remove") }<span class="ui-sr">: { c.Name }</span></button>
 						</form>
@@ -143,6 +151,48 @@ templ computerCode(c ComputerData) {
 		<p class="pair-code"><code>{ c.Code }</code></p>
 		<p class="card-note">{ T(ctx, "computer.code_until", "when", Clock(ctx, c.Until)) } { T(ctx, "computer.code_address") } <code>{ c.Address }</code></p>
 	</div>
+}
+
+// extensionSteps add the extension and connect it with a click: it looks for the form of this page (extension/popup/popup.js).
+templ extensionSteps(c ComputerData) {
+	if c.Phone {
+		<p>{ T(ctx, "extension.phone") }</p>
+	}
+	<ol class="pair">
+		<li>
+			<b>{ T(ctx, "extension.step.add") }</b>
+			if c.Store != "" {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "extension.add"), Href: c.Store, Variant: "primary", Attrs: templ.Attributes{"rel": "noopener", "target": "_blank"}})
+				<p class="card-note">{ T(ctx, "extension.browsers") }</p>
+			} else {
+				<p class="card-note">{ T(ctx, "extension.by_hand") }</p>
+				<p><code>go run ./internal/device/extension -site https://{ c.Address }</code></p>
+			}
+		</li>
+		<li>
+			<b>{ T(ctx, "extension.step.connect") }</b>
+			<p class="card-note">{ T(ctx, "extension.connect_text") }</p>
+			<form method="post" action="/settings/computer/code" data-getafjob-connect hidden></form>
+		</li>
+	</ol>
+	<p class="card-note">{ T(ctx, "extension.promise") }</p>
+	<details class="fold" open?={ c.Code != "" }>
+		<summary>{ T(ctx, "computer.step.code") }</summary>
+		if c.Code != "" {
+			@computerCode(c)
+		} else {
+			<form method="post" action="/settings/computer/code">
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "computer.show_code"), Type: "submit", Size: "sm"})
+			</form>
+		}
+	</details>
+	if c.Sends {
+		<details class="fold">
+			<summary>{ T(ctx, "computer.program") }</summary>
+			<p>{ T(ctx, "computer.program_text") }</p>
+			@computerSteps(c)
+		</details>
+	}
 }
 
 templ computerSteps(c ComputerData) {
@@ -170,18 +220,12 @@ templ computerSteps(c ComputerData) {
 		</li>
 		<li>
 			<b>{ T(ctx, "computer.step.code") }</b>
-			if c.Code != "" {
-				@computerCode(c)
-			} else {
-				<form method="post" action="/settings/computer/code">
-					@ui.Button(ui.ButtonProps{Label: T(ctx, "computer.show_code"), Type: "submit", Variant: "primary"})
-				</form>
-			}
+			<p class="card-note">{ T(ctx, "computer.step.code_text") }</p>
 		</li>
 	</ol>
 }
 
-// ComputerOffer tells once that the program exists, and why it helps with this system.
+// ComputerOffer tells once that the extension exists, and why it helps with this system.
 templ ComputerOffer(system string) {
 	<section class="card" id="computer-offer" aria-labelledby="computer-offer-title">
 		<h2 id="computer-offer-title">{ T(ctx, "computer.offer.title") }</h2>

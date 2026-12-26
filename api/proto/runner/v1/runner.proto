@@ -26,6 +26,8 @@ service RunnerService {
   rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse) {}
   // Lease hands out the next run, if any, with only the data it needs and a token for its other calls.
   rpc Lease(LeaseRequest) returns (LeaseResponse) {}
+  // Printed returns a page of LeaseResponse.print as a PDF.
+  rpc Printed(PrintedRequest) returns (PrintedResponse) {}
 
   // The calls below belong to one run and carry its token ("Authorization: Bearer <token>").
 
@@ -79,12 +81,30 @@ message HeartbeatResponse {}
 
 message LeaseRequest {
   string runner_id = 1;
+  // The runner takes pages to print.
+  bool prints = 2;
 }
 
 message LeaseResponse {
   // Unset when there is nothing to do.
   Run run = 1;
+  // A page to print instead of a run; only for the server's runners.
+  Print print = 2;
 }
+
+// Print is a document for a run in a user's own browser: the server has none to print it with.
+message Print {
+  string id = 1;
+  string page = 2;
+}
+
+message PrintedRequest {
+  string id = 1;
+  // Empty: it could not be printed.
+  bytes pdf = 2;
+}
+
+message PrintedResponse {}
 
 // Run is one application run: where to go, what may be filled and with what.
 message Run {

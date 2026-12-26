@@ -4,6 +4,7 @@ package gateway
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -82,8 +83,10 @@ type Server struct {
 	// the server's runners lease.
 	Devices   *application.Devices
 	DevicesOn func(ctx context.Context) bool
-	Logger    *slog.Logger
-	Notify    func(ctx context.Context, userID, appID uuid.UUID)
+	// ExtensionOn lets extensions connect that only save jobs and fill in forms, also while DevicesOn is off (nil: no).
+	ExtensionOn func(ctx context.Context) bool
+	Logger      *slog.Logger
+	Notify      func(ctx context.Context, userID, appID uuid.UUID)
 	// NotifyCheck tells the user who is away that checks wait for them, once until a round (nil: no notice).
 	NotifyCheck func(ctx context.Context, userID, appID uuid.UUID)
 	// NotifyApproval tells the user that a filled application waits for the approval (nil: no notice).
@@ -114,6 +117,10 @@ type Server struct {
 	frameAuth sync.Map     // map[string]frameGrant, token -> run for screencast frames
 	seen      sync.Map     // map[uuid.UUID]time.Time, run -> last call of its runner
 	sessionOf sync.Map     // map[string]uuid.UUID, run token -> application of its live session
+	homes     sync.Map     // map[uuid.UUID]*homeRun, device -> its run
+	printing  sync.Mutex
+	prints    []*printJob // behind printing: nobody took them yet
+	printed   sync.Map    // map[string]*printJob, taken by a runner
 }
 
 // Lost runs: a runner calls at least every keepalive interval (agent: 20 s); after reapIdle without a call the
@@ -223,6 +230,7 @@ type runnerSession struct {
 // of viewers subscribe, and viewer input reaches the runner while it waits for the user.
 type HandoffSession struct {
 	UserID uuid.UUID
+	AtHome bool // its page is in the user's own browser: there is no picture of it
 	Input  chan *runnerv1.HandoffEvent
 	Done   chan struct{}
 	once   sync.Once
@@ -500,21 +508,39 @@ func (s *Server) Lease(ctx context.Context, req *runnerv1.LeaseRequest) (*runner
 	if dev == nil {
 		s.sawRunner(ctx, runnerID)
 	}
+	if dev != nil && dev.Kind == application.DeviceExtension {
+		return nil, connect.NewError(connect.CodePermissionDenied, "the extension gets its steps from ExtensionService")
+	}
+	if dev == nil && req.GetPrints() {
+		if p := s.nextPrint(); p != nil {
+			return &runnerv1.LeaseResponse{Print: p}, nil
+		}
+	}
+	run, _, err := s.lease(ctx, runnerID, dev)
+	return &runnerv1.LeaseResponse{Run: run}, err
+}
+
+// lease hands out the next run; nil when there is none.
+func (s *Server) lease(ctx context.Context, runnerID string, dev *application.Device) (*runnerv1.Run, application.RunRef, error) {
+	none := application.RunRef{}
 	s.leasing.RLock()
 	defer s.leasing.RUnlock()
 	if s.draining || s.Paused != nil && s.Paused(ctx) {
-		return &runnerv1.LeaseResponse{}, nil
+		return nil, none, nil
 	}
 	// Who it is comes from the token, never from the runner ID: a computer gets only what its own user has.
 	l, ok, err := s.Runs.Lease(ctx, runnerID, dev)
 	if err != nil || !ok {
-		return &runnerv1.LeaseResponse{}, err
+		return nil, none, err
 	}
 	ref := application.RunRef{RunID: l.RunID, AppID: l.AppID, UserID: l.UserID}
 	run, err := s.Data.RunData(ctx, l.UserID, l.JobID)
 	if err != nil {
 		_ = s.Runs.Park(ctx, ref, "run data: "+err.Error(), "")
-		return nil, err
+		return nil, none, err
+	}
+	if dev != nil && dev.Kind == application.DeviceExtension {
+		run.StartUrl = cmp.Or(ats.OwnAddress(l.Source, l.FormURL), run.GetStartUrl())
 	}
 	run.RunId, run.Token, run.ExpiresAt = l.RunID.String(), l.Token, timestamppb.New(l.ExpiresAt)
 	urls := append([]string{run.GetStartUrl()}, run.GetOrigins()...)
@@ -526,7 +552,7 @@ func (s *Server) Lease(ctx context.Context, req *runnerv1.LeaseRequest) (*runner
 	}
 	s.runSteps.Store(ref.RunID, runStepState{at: time.Now(), job: l.JobID, adapter: adapter, portal: run.GetPortal(), docs: docIDs})
 	s.Logger.InfoContext(ctx, "run leased", "run", l.RunID, "runner", runnerID, "host", l.Host)
-	return &runnerv1.LeaseResponse{Run: run}, nil
+	return run, ref, nil
 }
 
 // FetchDocument returns a document that belongs to the run.

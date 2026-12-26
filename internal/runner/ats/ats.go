@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -335,6 +336,19 @@ func Origins(source string, urls ...string) []string {
 		}
 	}
 	return out
+}
+
+var greenhouseJobRx = regexp.MustCompile(`[?&]gh_jid=([0-9]{1,20})`)
+
+// OwnAddress is the address of a Greenhouse form on Greenhouse itself when the employer shows it inside a page of its own,
+// "" otherwise.
+func OwnAddress(source, rawURL string) string {
+	kind, slug, _ := strings.Cut(strings.ToLower(strings.TrimSpace(source)), ":")
+	job := greenhouseJobRx.FindStringSubmatch(rawURL)
+	if kind != Greenhouse || cleanSlug(slug) == "" || job == nil || Detect("", rawURL) == Greenhouse {
+		return ""
+	}
+	return "https://boards.greenhouse.io/embed/job_app?for=" + cleanSlug(slug) + "&token=" + job[1]
 }
 
 // IsKnownOrigin reports whether rawOrigin belongs to a known ATS adapter host.

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 
@@ -106,6 +107,28 @@ func (r assistUserReader) GetUserName(ctx context.Context, userID uuid.UUID) (st
 		name = "User"
 	}
 	return name, nil
+}
+
+// extensionAccess lets the extension in with the token of its device, so that one connection opens everything and
+// disconnecting ends it.
+type extensionAccess struct {
+	*assist.Service
+	devices *application.Devices
+}
+
+// Authenticate implements apiv1.AssistService.
+func (x extensionAccess) Authenticate(ctx context.Context, token string) (assist.Token, error) {
+	d, err := x.devices.ByToken(ctx, token)
+	if errors.Is(err, application.ErrNoDevice) {
+		return x.Service.Authenticate(ctx, token)
+	}
+	if err != nil {
+		return assist.Token{}, err
+	}
+	if d.Kind != application.DeviceExtension {
+		return assist.Token{}, assist.ErrInvalidToken
+	}
+	return assist.Token{ID: d.ID, UserID: d.UserID, ClientName: d.Name, CreatedAt: d.Created}, nil
 }
 
 func newAssistService(pool *pgxpool.Pool, profiles *profile.Service, items *profile.Items, docs *profile.Documents, apps *application.Service, logger *slog.Logger) *assist.Service {

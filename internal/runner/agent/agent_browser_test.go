@@ -591,8 +591,8 @@ func TestTypedValuesAreKept(t *testing.T) {
 	if err := p.WaitLoad(); err != nil {
 		t.Fatal(err)
 	}
-	w := &worker{agent: a, run: run(site.URL), page: p}
-	before := typed(p)
+	w := &worker{agent: a, run: run(site.URL), page: browser.Of(p)}
+	before := typed(browser.Of(p))
 	w.keep(t.Context(), before)
 	if g.kept != "" {
 		t.Fatalf("nothing was typed, kept %s", g.kept)

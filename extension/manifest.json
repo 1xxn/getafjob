@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "__MSG_appName__",
   "short_name": "getafjob",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "default_locale": "en",
   "description": "__MSG_appDescription__",
   "minimum_chrome_version": "116",
@@ -16,12 +16,15 @@
     "storage",
     "activeTab",
     "scripting",
-    "contextMenus"
+    "contextMenus",
+    "alarms",
+    "notifications"
   ],
   "optional_host_permissions": [
-    "https://*/*",
     "http://localhost/*",
-    "http://127.0.0.1/*"
+    "http://127.0.0.1/*",
+    "https://*.greenhouse.io/*",
+    "https://*.ashbyhq.com/*"
   ],
   "action": {
     "default_popup": "popup/popup.html",

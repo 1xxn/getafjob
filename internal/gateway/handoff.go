@@ -71,7 +71,7 @@ func (s *Server) DeliverCode(ctx context.Context, userID, appID uuid.UUID, code 
 	if i < 0 {
 		return ErrNotWaiting
 	}
-	return s.resume(ctx, userID, appID, sess, &runnerv1.HandoffEvent{Msg: &runnerv1.HandoffEvent_Resume{Resume: true},
+	return s.resume(ctx, userID, appID, sess, "mail", &runnerv1.HandoffEvent{Msg: &runnerv1.HandoffEvent_Resume{Resume: true},
 		Answers: []*runnerv1.Answer{{Question: qs[i].Label, Answer: code}}})
 }
 
@@ -86,7 +86,7 @@ func (s *Server) DeliverLink(ctx context.Context, userID, appID uuid.UUID, link 
 	if len(link) > 4000 || !ats.SameSite(link, turn.Page) {
 		return ErrNotWaiting
 	}
-	return s.resume(ctx, userID, appID, sess, &runnerv1.HandoffEvent{Msg: &runnerv1.HandoffEvent_OpenLink{OpenLink: link}})
+	return s.resume(ctx, userID, appID, sess, "mail", &runnerv1.HandoffEvent{Msg: &runnerv1.HandoffEvent_OpenLink{OpenLink: link}})
 }
 
 func (s *Server) waitingFor(userID, appID uuid.UUID, kind string) (*HandoffSession, Turn, error) {
@@ -101,8 +101,8 @@ func (s *Server) waitingFor(userID, appID uuid.UUID, kind string) (*HandoffSessi
 }
 
 // resume moves the application on and hands the event to its runner.
-func (s *Server) resume(ctx context.Context, userID, appID uuid.UUID, sess *HandoffSession, ev *runnerv1.HandoffEvent) error {
-	if _, err := s.Apps.Fire(ctx, userID, appID, application.EvAnswer, application.ActorSystem, map[string]any{"via": "mail"}); err != nil {
+func (s *Server) resume(ctx context.Context, userID, appID uuid.UUID, sess *HandoffSession, via string, ev *runnerv1.HandoffEvent) error {
+	if _, err := s.Apps.Fire(ctx, userID, appID, application.EvAnswer, application.ActorSystem, map[string]any{"via": via}); err != nil {
 		if errors.Is(err, application.ErrTransition) || errors.Is(err, application.ErrConflict) {
 			return ErrNotWaiting
 		}

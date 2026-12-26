@@ -22,9 +22,11 @@ message PairRequest {
   string code = 1;
   // Name of the computer, shown to the user.
   string name = 2;
-  // windows, macos or linux.
+  // windows, macos, linux or, for the extension, chromeos.
   string system = 3;
   string version = 4;
+  // The extension of a browser, which works through ExtensionService only.
+  bool extension = 5;
 }
 
 message PairResponse {
@@ -55,3 +57,49 @@ message DeviceWork {
 message LeaveRequest {}
 
 message LeaveResponse {}
+
+// ExtensionService lets the server work on a form in the user's own browser. The server decides every step, the extension
+// carries out one after the other and tells what came of it. Its token is that of a device with PairRequest.extension.
+service ExtensionService {
+  // Next takes the result of the last step and returns the next one. It waits a while for one; without a run it asks for
+  // an application.
+  rpc Next(NextRequest) returns (NextResponse) {}
+  // File returns a file of the run that the present step puts into the form.
+  rpc File(FileRequest) returns (FileResponse) {}
+}
+
+message NextRequest {
+  // The run whose page is open; empty: none is. A run of before ends then.
+  string run = 1;
+  // Number of the step that was carried out; 0: none yet.
+  int32 step = 2;
+  // What it returned, as JSON.
+  string result_json = 3;
+  // Why it was not carried out: closed (the user closed the page), address (not a page the extension may open), or a
+  // message.
+  string error = 4;
+  bool paused = 5;
+  string version = 6;
+}
+
+message NextResponse {
+  // Empty: there is no run (any more), and its page can be closed.
+  string run = 1;
+  // 0: nothing to do yet, ask again.
+  int32 step = 2;
+  // The step as JSON (browser.FarStep).
+  string step_json = 3;
+  // Without a run: when to ask again.
+  google.protobuf.Duration again_in = 4;
+  // Unset: it has not worked on any yet.
+  DeviceWork last = 5;
+}
+
+message FileRequest {
+  string run = 1;
+  string name = 2;
+}
+
+message FileResponse {
+  bytes content = 1;
+}

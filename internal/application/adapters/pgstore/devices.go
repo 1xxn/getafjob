@@ -35,7 +35,7 @@ func (s *Store) PairDevice(ctx context.Context, code []byte, d application.Devic
 			return err
 		}
 		d.UserID = u
-		d.ID, err = qs.AddDevice(ctx, q.AddDeviceParams{UserID: u, Name: d.Name, System: d.System, Version: d.Version,
+		d.ID, err = qs.AddDevice(ctx, q.AddDeviceParams{UserID: u, Name: d.Name, System: d.System, Version: d.Version, Kind: string(d.Kind),
 			TokenHash: token, Now: d.Created, Most: int64(most)})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return application.ErrDeviceLimit
@@ -53,7 +53,7 @@ func (s *Store) DeviceByToken(ctx context.Context, token []byte) (d application.
 			return application.ErrNoDevice
 		}
 		d = application.Device{ID: r.ID, UserID: r.UserID, Name: r.Name, System: r.System, Version: r.Version,
-			Created: r.CreatedAt, SeenAt: r.SeenAt, Paused: r.Paused}
+			Created: r.CreatedAt, SeenAt: r.SeenAt, Paused: r.Paused, Kind: application.DeviceKind(r.Kind)}
 		return err
 	})
 	return d, err
@@ -73,7 +73,7 @@ func (s *Store) Devices(ctx context.Context, userID uuid.UUID) ([]application.De
 		rows, err := qs.Devices(ctx, userID)
 		for _, r := range rows {
 			out = append(out, application.Device{ID: r.ID, UserID: r.UserID, Name: r.Name, System: r.System, Version: r.Version,
-				Created: r.CreatedAt, SeenAt: r.SeenAt, Paused: r.Paused})
+				Created: r.CreatedAt, SeenAt: r.SeenAt, Paused: r.Paused, Kind: application.DeviceKind(r.Kind)})
 		}
 		return err
 	})

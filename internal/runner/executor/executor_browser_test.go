@@ -72,7 +72,7 @@ func (f *form) state() *browser.State {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		var err error
-		st, err = browser.Extract(f.page)
+		st, err = browser.Extract(browser.Of(f.page))
 		if err == nil && len(st.Frames) >= 2 && len(st.Frames[1].Fields) > 0 {
 			return st
 		}
@@ -184,7 +184,7 @@ func TestFillRefuses(t *testing.T) {
 	}
 }
 
-func extract(f *form) (*browser.State, error) { return browser.Extract(f.page) }
+func extract(f *form) (*browser.State, error) { return browser.Extract(browser.Of(f.page)) }
 
 func mustButton(t *testing.T, st *browser.State, id string) browser.Button {
 	t.Helper()

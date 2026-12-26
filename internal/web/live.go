@@ -30,6 +30,12 @@ func (s *Server) session(appID uuid.UUID) (*gateway.HandoffSession, bool) {
 	return s.Handoffs.SessionFor(appID)
 }
 
+// atHome reports whether the page of an application is open in the user's own browser.
+func (s *Server) atHome(appID uuid.UUID) bool {
+	sess, ok := s.session(appID)
+	return ok && sess.AtHome
+}
+
 type screenInputMsg struct {
 	Type                  string  `json:"type"`
 	Action                string  `json:"action"`

@@ -89,7 +89,7 @@ func TestNoFieldEndsTheRun(t *testing.T) {
 	k.Profile["work.drivers_license"] = "B"
 	c := &server{}
 	e, pl, p, sent := startRun(t, "stubborn.html", k, c)
-	if err := e.Run(t.Context(), p); !errors.Is(err, engine.ErrAsked) {
+	if err := e.Run(t.Context(), browser.Of(p)); !errors.Is(err, engine.ErrAsked) {
 		t.Fatalf("run: %v", err)
 	}
 	if len(c.asked) != 1 || c.asked[0].Label != "Notice period" || !slices.Equal(c.asked[0].Options, []string{"Within two weeks", "Between one and two months", "Later than that"}) {
@@ -103,7 +103,7 @@ func TestNoFieldEndsTheRun(t *testing.T) {
 		t.Fatalf("filled before asking: %q", got)
 	}
 	pl.K.Answers = append([]Answer{{Question: "Notice period *", Answer: "Later than that"}}, pl.K.Answers...)
-	if err := e.Run(t.Context(), p); err != nil || !c.submitted {
+	if err := e.Run(t.Context(), browser.Of(p)); err != nil || !c.submitted {
 		t.Fatalf("after the answer: %v, asked %+v", err, c.asked)
 	}
 	want := map[string]any{"name": "Max Mustermann", "phone": "", "country": "", "notice": "Later than that", "visa": "No", "car": "y", "city": "Berlin"}
@@ -122,12 +122,12 @@ func TestSecurityCodeAsText(t *testing.T) {
 	c := &bouncing{}
 	e, pl, p, sent := startRun(t, "code_boxes.html", know, c)
 	for i, code := range []string{"WRNG", "A1B2"} {
-		if err := e.Run(t.Context(), p); !errors.Is(err, engine.ErrAsked) || len(c.asked) != 1 || c.asked[0].Kind != "security_code" {
+		if err := e.Run(t.Context(), browser.Of(p)); !errors.Is(err, engine.ErrAsked) || len(c.asked) != 1 || c.asked[0].Kind != "security_code" {
 			t.Fatalf("run %d: %v, asked %+v", i, err, c.asked)
 		}
 		pl.K.Code = code
 	}
-	if err := e.Run(t.Context(), p); err != nil || !c.submitted {
+	if err := e.Run(t.Context(), browser.Of(p)); err != nil || !c.submitted {
 		t.Fatalf("with the code: %v, asked %+v", err, c.asked)
 	}
 	if got := sent()["tries"]; got != "WRNG,A1B2" {

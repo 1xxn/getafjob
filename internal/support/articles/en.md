@@ -24,6 +24,26 @@ Yes. In the [settings](/settings/apply) you choose whether each application wait
 
 An application that waits shows every answer, the letter and the CV. You can change them before you send it.
 
+== own-browser
+topic: agent
+words: extension browser greenhouse ashby fraud ip address connection chrome edge store
+? What does the browser extension do?
+Some application systems, above all Greenhouse and Ashby, look at where an application comes from. When several people apply from the same internet connection, they can take that for fraud. With the extension your applications to these systems go out from your own browser.
+
+Add it under [Your browser](/settings/computer) and connect it with one click. From then on it opens a form in a tab in the background, fills it in, sends it and closes the tab. The page in front of you stays where it is.
+
+It works only with Greenhouse, Ashby and this site. It does not read your other tabs, your history or your sign-ins.
+
+== browser-closed
+topic: agent
+words: extension waits closed browser off paused notice
+? What happens when my browser is closed, or a page wants something from me?
+When your browser is closed, these applications wait, up to a day. After that they go out from here, unless the company's system takes them only from your own connection.
+
+Sometimes a page wants to know that a person is there, or asks for a code. Then the extension tells you, and "Show the page" brings it to you. Do what the page asks, the rest goes on by itself.
+
+With "Pause" in the extension nothing goes out from your browser until you continue. With "Disconnect" it forgets your account.
+
 == which-jobs
 topic: agent
 words: search criteria titles remote place location wrong unsuitable salary

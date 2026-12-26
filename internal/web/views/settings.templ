@@ -481,9 +481,7 @@ templ settingsConnections(d SettingsData) {
 			</form>
 		}
 		if Enabled(ctx).Extension {
-			<form method="post" action="/settings/connections/extension" class="actions">
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "settings.extension"), Type: "submit", Size: "sm"})
-			</form>
+			<p><a href="/settings/computer">{ T(ctx, "settings.extension") }</a></p>
 		}
 	}
 }

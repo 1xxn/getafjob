@@ -75,7 +75,7 @@ func TestClickInOutOfProcessIframe(t *testing.T) {
 	var st *State
 	eventually(t, 10*time.Second, func() error {
 		var err error
-		if st, err = Extract(s.page); err != nil {
+		if st, err = Extract(Of(s.page)); err != nil {
 			return err
 		}
 		if len(st.Frames) < 2 || len(st.Frames[1].Buttons) == 0 {
@@ -123,7 +123,7 @@ func TestLostClickIsSentOnceMore(t *testing.T) {
 	var st *State
 	eventually(t, 5*time.Second, func() error {
 		var err error
-		if st, err = Extract(s.page); err != nil {
+		if st, err = Extract(Of(s.page)); err != nil {
 			return err
 		}
 		if len(st.Buttons()) == 0 {
@@ -151,7 +151,7 @@ func TestFramesInsideOutOfProcessIframe(t *testing.T) {
 	var st *State
 	eventually(t, 10*time.Second, func() error {
 		var err error
-		if st, err = Extract(s.page); err != nil {
+		if st, err = Extract(Of(s.page)); err != nil {
 			return err
 		}
 		if len(st.Frames) < 4 {

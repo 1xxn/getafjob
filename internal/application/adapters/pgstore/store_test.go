@@ -344,7 +344,7 @@ func TestEvidenceAndScreenshotRetention(t *testing.T) {
 		Step:       "verify",
 		Page:       1,
 		URL:        "https://jobs.example.org/apply/thank-you",
-		Data:       []byte(`{}`),
+		Data:       []byte(`{"said":"Thank you for applying."}`),
 		Screenshot: "runs/1/confirm.png",
 	}); err != nil {
 		t.Fatal(err)
@@ -371,7 +371,7 @@ func TestEvidenceAndScreenshotRetention(t *testing.T) {
 	if ev.BeforeSubmitCheckpointID <= 0 || ev.ConfirmationCheckpointID <= 0 {
 		t.Fatalf("checkpoint IDs = before:%d confirm:%d", ev.BeforeSubmitCheckpointID, ev.ConfirmationCheckpointID)
 	}
-	if !ev.Confirmed || ev.ConfirmationURL != "https://jobs.example.org/apply/thank-you" {
+	if !ev.Confirmed || ev.ConfirmationURL != "https://jobs.example.org/apply/thank-you" || ev.ConfirmationText != "Thank you for applying." {
 		t.Fatalf("confirmation = %v, %q", ev.Confirmed, ev.ConfirmationURL)
 	}
 	if len(ev.Timeline) < 6 {

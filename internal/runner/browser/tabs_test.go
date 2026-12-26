@@ -39,7 +39,7 @@ func TestNewTabIsAdopted(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Stop()
-	tab, err := Extract(p)
+	tab, err := Extract(Of(p))
 	if err != nil || !strings.HasSuffix(tab.Frames[0].URL, "/posting.html") {
 		t.Fatalf("tab: %+v, %v", tab, err)
 	}
@@ -47,7 +47,7 @@ func TestNewTabIsAdopted(t *testing.T) {
 
 func TestDialogsAreAnsweredAndRecorded(t *testing.T) {
 	s := newSpike(t, "dialogs.html")
-	d := GuardDialogs(s.page)
+	d := GuardDialogs(Of(s.page))
 	defer d.Stop()
 	st := s.extract()
 	for _, b := range []string{"Save draft", "Withdraw"} {

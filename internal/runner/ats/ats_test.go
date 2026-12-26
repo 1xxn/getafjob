@@ -246,3 +246,17 @@ func TestIsKnownOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestOwnAddress(t *testing.T) {
+	for _, c := range [][3]string{
+		{"greenhouse:acme", "https://careers.acme.example/job?gh_jid=42", "https://boards.greenhouse.io/embed/job_app?for=acme&token=42"},
+		{"greenhouse:acme", "https://job-boards.greenhouse.io/acme/jobs/42?gh_jid=42", ""},
+		{"greenhouse:", "https://careers.acme.example/job?gh_jid=42", ""},
+		{"greenhouse:acme", "https://careers.acme.example/job", ""},
+		{"ashby:acme", "https://careers.acme.example/job?gh_jid=42", ""},
+	} {
+		if got := OwnAddress(c[0], c[1]); got != c[2] {
+			t.Errorf("OwnAddress(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+}

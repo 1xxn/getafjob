@@ -52,3 +52,4 @@ What is true now, in one table: [what holds today](../today.md).
 | [0042](0042-autopilot.md) | The autopilot applies on its own | accepted, levels superseded by 0044 |
 | [0043](0043-open-sign-up.md) | Open sign-up where the operator allows it | accepted |
 | [0044](0044-agent-without-a-language-model.md) | An agent that needs neither its user nor a language model | accepted |
+| [0045](0045-browser-extension-sends-from-the-users-connection.md) | The browser extension sends from the user's own connection | accepted |

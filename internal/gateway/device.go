@@ -10,7 +10,6 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"google.golang.org/protobuf/types/known/durationpb"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/1xxn/getafjob/internal/application"
 	runnerv1 "github.com/1xxn/getafjob/internal/gen/proto/runner/v1"
@@ -19,7 +18,10 @@ import (
 )
 
 // PublicPaths are where Public has to be mounted.
-var PublicPaths = []string{"/" + runnerv1connect.RunnerServiceName + "/", "/" + runnerv1connect.DeviceServiceName + "/"}
+var PublicPaths = []string{"/" + runnerv1connect.RunnerServiceName + "/", "/" + runnerv1connect.DeviceServiceName + "/", ExtensionPath}
+
+// ExtensionPath is the part of them for the extension.
+const ExtensionPath = "/" + runnerv1connect.ExtensionServiceName + "/"
 
 const (
 	reportEvery = 30 * time.Second
@@ -37,10 +39,13 @@ func (s *Server) Public() http.Handler {
 	srv := connect.NewServer()
 	runnerv1connect.RegisterRunnerServiceHandler(srv, s)
 	runnerv1connect.RegisterDeviceServiceHandler(srv, deviceService{s})
+	runnerv1connect.RegisterExtensionServiceHandler(srv, extensionService{s})
 	connecthttp.Mount(mux, srv, connecthttp.WithReadMaxBytes(MaxMessage))
 	pairs := httpx.NewLimiter(6*time.Second, 10)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.Devices == nil || s.DevicesOn == nil || !s.DevicesOn(r.Context()) {
+		on := s.DevicesOn != nil && s.DevicesOn(r.Context()) ||
+			s.ExtensionOn != nil && s.ExtensionOn(r.Context()) && !strings.HasPrefix(r.URL.Path, PublicPaths[0])
+		if s.Devices == nil || !on {
 			http.NotFound(w, r)
 			return
 		}
@@ -50,9 +55,15 @@ func (s *Server) Public() http.Handler {
 		}
 		if r.ContentLength < 0 || r.ContentLength > smallCall {
 			tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if _, err := s.granted(r.Context(), tok); err != nil {
-				r.Body = http.MaxBytesReader(w, r.Body, smallCall)
+			limit := int64(smallCall)
+			if strings.HasPrefix(r.URL.Path, ExtensionPath) {
+				if _, err := s.device(r.Context(), tok); err == nil {
+					limit = maxStep
+				}
+			} else if _, err := s.granted(r.Context(), tok); err == nil {
+				limit = MaxMessage
 			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), publicKey{}, true)))
 	})
@@ -76,7 +87,11 @@ var _ runnerv1connect.DeviceServiceHandler = deviceService{}
 
 // Pair implements the service.
 func (x deviceService) Pair(ctx context.Context, req *runnerv1.PairRequest) (*runnerv1.PairResponse, error) {
-	_, token, err := x.s.Devices.Pair(ctx, req.GetCode(), application.Device{Name: req.GetName(), System: req.GetSystem(), Version: req.GetVersion()})
+	kind := application.DeviceProgram
+	if req.GetExtension() {
+		kind = application.DeviceExtension
+	}
+	_, token, err := x.s.Devices.Pair(ctx, req.GetCode(), application.Device{Name: req.GetName(), System: req.GetSystem(), Version: req.GetVersion(), Kind: kind})
 	switch {
 	case errors.Is(err, application.ErrDeviceCode):
 		return nil, connect.NewError(connect.CodeNotFound, err.Error())
@@ -106,12 +121,7 @@ func (x deviceService) Report(ctx context.Context, req *runnerv1.ReportRequest) 
 	if err != nil {
 		return nil, err
 	}
-	out := &runnerv1.ReportResponse{AgainIn: durationpb.New(reportEvery)}
-	if last != nil {
-		out.Last = &runnerv1.DeviceWork{Title: last.Title, Company: last.Company, State: string(last.State),
-			At: timestamppb.New(last.At), Running: last.Running}
-	}
-	return out, nil
+	return &runnerv1.ReportResponse{AgainIn: durationpb.New(reportEvery), Last: deviceWork(last)}, nil
 }
 
 // Leave implements the service.

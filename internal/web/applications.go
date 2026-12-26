@@ -315,7 +315,7 @@ func (s *Server) appDetail(ctx context.Context, u *identity.User, id uuid.UUID) 
 		return views.AppDetail{}, err
 	}
 	d := views.AppDetail{Name: u.DisplayName, ID: id.String(), JobID: app.JobID, State: string(app.State),
-		Watchable: liveStates[app.State] && app.State != application.Queued, Moves: movesFrom(app.State)}
+		Watchable: liveStates[app.State] && app.State != application.Queued && !s.atHome(app.ID), Moves: movesFrom(app.State)}
 	st := stand{State: app.State, Reason: reason, RetryAt: app.RetryAt, Review: app.AwaitingApproval(), Approved: app.Approved != nil,
 		NoPlace: app.State == application.Queued && app.PlaceAt == nil}
 	var queue []application.QueueItem
@@ -500,6 +500,7 @@ func (s *Server) appProof(ctx context.Context, u *identity.User, id uuid.UUID, d
 		d.Fields = append(d.Fields, sentField(f.Label, f.Value, f.Source, f.Kind, r.Answer.Method, r.Answer.Basis, r.Question.Options))
 	}
 	d.BeforeShot, d.AfterShot, d.ConfirmationURL = shot(ev.BeforeSubmitCheckpointID), shot(ev.ConfirmationCheckpointID), webLink(ev.ConfirmationURL)
+	d.ConfirmationText = ev.ConfirmationText
 	d.Confirmed = ev.Confirmed || d.State == string(application.Confirmed)
 	for _, t := range ev.Timeline {
 		if t.Kind != "event" {

@@ -10,21 +10,21 @@ DELETE FROM device_codes WHERE code_hash = $1 AND expires_at > sqlc.arg(now)::ti
 
 -- name: AddDevice :one
 -- System role. Nothing when the user has as many as allowed.
-INSERT INTO devices (user_id, name, system, version, token_hash, created_at, seen_at)
-SELECT sqlc.arg(user_id)::uuid, sqlc.arg(name)::text, sqlc.arg(system)::text, sqlc.arg(version)::text, sqlc.arg(token_hash)::bytea,
+INSERT INTO devices (user_id, name, system, version, kind, token_hash, created_at, seen_at)
+SELECT sqlc.arg(user_id)::uuid, sqlc.arg(name)::text, sqlc.arg(system)::text, sqlc.arg(version)::text, sqlc.arg(kind)::text, sqlc.arg(token_hash)::bytea,
   sqlc.arg(now)::timestamptz, sqlc.arg(now)::timestamptz
 WHERE (SELECT count(*) FROM devices d WHERE d.user_id = sqlc.arg(user_id)::uuid) < sqlc.arg(most)::bigint
 RETURNING id;
 
 -- name: DeviceByToken :one
 -- System role. The key of an account that may not send opens nothing.
-SELECT id, user_id, name, system, version, created_at, seen_at, paused FROM devices WHERE token_hash = $1 AND may_send(user_id);
+SELECT id, user_id, name, system, version, created_at, seen_at, paused, kind FROM devices WHERE token_hash = $1 AND may_send(user_id);
 
 -- name: SeeDevice :exec
 UPDATE devices SET seen_at = $3, paused = $4, version = $5 WHERE id = $1 AND user_id = $2;
 
 -- name: Devices :many
-SELECT id, user_id, name, system, version, created_at, seen_at, paused FROM devices WHERE user_id = $1 ORDER BY created_at;
+SELECT id, user_id, name, system, version, created_at, seen_at, paused, kind FROM devices WHERE user_id = $1 ORDER BY created_at;
 
 -- name: RemoveDevice :execrows
 DELETE FROM devices WHERE id = $1 AND user_id = $2;
@@ -37,12 +37,14 @@ WHERE r.device_id = $1 AND r.user_id = $2 ORDER BY r.leased_at DESC LIMIT 1;
 
 -- name: WithoutDevice :many
 -- System role: queued applications to systems that take one only from the user's own computer (strict: system or domain ->
--- anything), of users whose computer was not there since away.
+-- anything), of users whose computer was not there since away. The extension counts where it can send (LeaseCandidate).
 SELECT a.id, a.user_id FROM applications a JOIN jobs j ON j.id = a.job_id
 CROSS JOIN LATERAL (SELECT lower(coalesce(substring(coalesce(nullif(j.apply_url, ''), j.url) from '^[a-zA-Z]+://([^/:?#]+)'), '')) AS host OFFSET 0) h
 WHERE a.state = 'queued' AND NOT a.queue_paused AND (a.urgent OR a.start_at IS NULL OR a.start_at <= sqlc.arg(now)::timestamptz)
   AND coalesce(sqlc.arg(strict)::jsonb->substring(h.host from '[^.]+\.[^.]+$'), sqlc.arg(strict)::jsonb->lower(split_part(j.source, ':', 1))) IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.user_id = a.user_id AND d.seen_at > sqlc.arg(away)::timestamptz)
+  AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.user_id = a.user_id AND d.seen_at > sqlc.arg(away)::timestamptz
+    AND (d.kind = 'program' OR coalesce(((sqlc.arg(strict)::jsonb->substring(h.host from '[^.]+\.[^.]+$'))->>'extension' = 'true'
+    OR lower(j.source) LIKE 'greenhouse:%' AND coalesce(nullif(j.apply_url, ''), j.url) ~ '[?&]gh_jid=[0-9]+'), false)))
 ORDER BY a.id LIMIT 500;
 
 -- name: DeviceOffered :one

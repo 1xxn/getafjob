@@ -74,7 +74,7 @@ func TestUploadThroughDropZoneInOutOfProcessIframe(t *testing.T) {
 	var st *State
 	eventually(t, 10*time.Second, func() error {
 		var err error
-		if st, err = Extract(s.page); err != nil {
+		if st, err = Extract(Of(s.page)); err != nil {
 			return err
 		}
 		if len(st.Frames) < 2 || len(st.Frames[1].Fields) == 0 {

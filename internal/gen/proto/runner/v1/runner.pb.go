@@ -293,8 +293,10 @@ func (*HeartbeatResponse) Descriptor() ([]byte, []int) {
 }
 
 type LeaseRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RunnerId      string                 `protobuf:"bytes,1,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	RunnerId string                 `protobuf:"bytes,1,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
+	// The runner takes pages to print.
+	Prints        bool `protobuf:"varint,2,opt,name=prints,proto3" json:"prints,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -336,10 +338,19 @@ func (x *LeaseRequest) GetRunnerId() string {
 	return ""
 }
 
+func (x *LeaseRequest) GetPrints() bool {
+	if x != nil {
+		return x.Prints
+	}
+	return false
+}
+
 type LeaseResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Unset when there is nothing to do.
-	Run           *Run `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	Run *Run `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	// A page to print instead of a run; only for the server's runners.
+	Print         *Print `protobuf:"bytes,2,opt,name=print,proto3" json:"print,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -381,6 +392,155 @@ func (x *LeaseResponse) GetRun() *Run {
 	return nil
 }
 
+func (x *LeaseResponse) GetPrint() *Print {
+	if x != nil {
+		return x.Print
+	}
+	return nil
+}
+
+// Print is a document for a run in a user's own browser: the server has none to print it with.
+type Print struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Page          string                 `protobuf:"bytes,2,opt,name=page,proto3" json:"page,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Print) Reset() {
+	*x = Print{}
+	mi := &file_runner_v1_runner_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Print) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Print) ProtoMessage() {}
+
+func (x *Print) ProtoReflect() protoreflect.Message {
+	mi := &file_runner_v1_runner_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Print.ProtoReflect.Descriptor instead.
+func (*Print) Descriptor() ([]byte, []int) {
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *Print) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Print) GetPage() string {
+	if x != nil {
+		return x.Page
+	}
+	return ""
+}
+
+type PrintedRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Empty: it could not be printed.
+	Pdf           []byte `protobuf:"bytes,2,opt,name=pdf,proto3" json:"pdf,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrintedRequest) Reset() {
+	*x = PrintedRequest{}
+	mi := &file_runner_v1_runner_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrintedRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrintedRequest) ProtoMessage() {}
+
+func (x *PrintedRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_runner_v1_runner_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrintedRequest.ProtoReflect.Descriptor instead.
+func (*PrintedRequest) Descriptor() ([]byte, []int) {
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *PrintedRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *PrintedRequest) GetPdf() []byte {
+	if x != nil {
+		return x.Pdf
+	}
+	return nil
+}
+
+type PrintedResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrintedResponse) Reset() {
+	*x = PrintedResponse{}
+	mi := &file_runner_v1_runner_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrintedResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrintedResponse) ProtoMessage() {}
+
+func (x *PrintedResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_runner_v1_runner_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrintedResponse.ProtoReflect.Descriptor instead.
+func (*PrintedResponse) Descriptor() ([]byte, []int) {
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{8}
+}
+
 // Run is one application run: where to go, what may be filled and with what.
 type Run struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -414,7 +574,7 @@ type Run struct {
 
 func (x *Run) Reset() {
 	*x = Run{}
-	mi := &file_runner_v1_runner_proto_msgTypes[6]
+	mi := &file_runner_v1_runner_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -426,7 +586,7 @@ func (x *Run) String() string {
 func (*Run) ProtoMessage() {}
 
 func (x *Run) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[6]
+	mi := &file_runner_v1_runner_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -439,7 +599,7 @@ func (x *Run) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Run.ProtoReflect.Descriptor instead.
 func (*Run) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{6}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Run) GetRunId() string {
@@ -565,7 +725,7 @@ type WorkExperience struct {
 
 func (x *WorkExperience) Reset() {
 	*x = WorkExperience{}
-	mi := &file_runner_v1_runner_proto_msgTypes[7]
+	mi := &file_runner_v1_runner_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -577,7 +737,7 @@ func (x *WorkExperience) String() string {
 func (*WorkExperience) ProtoMessage() {}
 
 func (x *WorkExperience) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[7]
+	mi := &file_runner_v1_runner_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -590,7 +750,7 @@ func (x *WorkExperience) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkExperience.ProtoReflect.Descriptor instead.
 func (*WorkExperience) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{7}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *WorkExperience) GetId() string {
@@ -680,7 +840,7 @@ type EducationStation struct {
 
 func (x *EducationStation) Reset() {
 	*x = EducationStation{}
-	mi := &file_runner_v1_runner_proto_msgTypes[8]
+	mi := &file_runner_v1_runner_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -692,7 +852,7 @@ func (x *EducationStation) String() string {
 func (*EducationStation) ProtoMessage() {}
 
 func (x *EducationStation) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[8]
+	mi := &file_runner_v1_runner_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -705,7 +865,7 @@ func (x *EducationStation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EducationStation.ProtoReflect.Descriptor instead.
 func (*EducationStation) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{8}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *EducationStation) GetId() string {
@@ -782,7 +942,7 @@ type Answer struct {
 
 func (x *Answer) Reset() {
 	*x = Answer{}
-	mi := &file_runner_v1_runner_proto_msgTypes[9]
+	mi := &file_runner_v1_runner_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -794,7 +954,7 @@ func (x *Answer) String() string {
 func (*Answer) ProtoMessage() {}
 
 func (x *Answer) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[9]
+	mi := &file_runner_v1_runner_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -807,7 +967,7 @@ func (x *Answer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Answer.ProtoReflect.Descriptor instead.
 func (*Answer) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{9}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Answer) GetId() string {
@@ -844,7 +1004,7 @@ type Text struct {
 
 func (x *Text) Reset() {
 	*x = Text{}
-	mi := &file_runner_v1_runner_proto_msgTypes[10]
+	mi := &file_runner_v1_runner_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -856,7 +1016,7 @@ func (x *Text) String() string {
 func (*Text) ProtoMessage() {}
 
 func (x *Text) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[10]
+	mi := &file_runner_v1_runner_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -869,7 +1029,7 @@ func (x *Text) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Text.ProtoReflect.Descriptor instead.
 func (*Text) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{10}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Text) GetId() string {
@@ -913,7 +1073,7 @@ type Document struct {
 
 func (x *Document) Reset() {
 	*x = Document{}
-	mi := &file_runner_v1_runner_proto_msgTypes[11]
+	mi := &file_runner_v1_runner_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -925,7 +1085,7 @@ func (x *Document) String() string {
 func (*Document) ProtoMessage() {}
 
 func (x *Document) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[11]
+	mi := &file_runner_v1_runner_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -938,7 +1098,7 @@ func (x *Document) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Document.ProtoReflect.Descriptor instead.
 func (*Document) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{11}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Document) GetId() string {
@@ -978,7 +1138,7 @@ type FetchDocumentRequest struct {
 
 func (x *FetchDocumentRequest) Reset() {
 	*x = FetchDocumentRequest{}
-	mi := &file_runner_v1_runner_proto_msgTypes[12]
+	mi := &file_runner_v1_runner_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -990,7 +1150,7 @@ func (x *FetchDocumentRequest) String() string {
 func (*FetchDocumentRequest) ProtoMessage() {}
 
 func (x *FetchDocumentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[12]
+	mi := &file_runner_v1_runner_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1003,7 +1163,7 @@ func (x *FetchDocumentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchDocumentRequest.ProtoReflect.Descriptor instead.
 func (*FetchDocumentRequest) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{12}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *FetchDocumentRequest) GetDocumentId() string {
@@ -1022,7 +1182,7 @@ type FetchDocumentResponse struct {
 
 func (x *FetchDocumentResponse) Reset() {
 	*x = FetchDocumentResponse{}
-	mi := &file_runner_v1_runner_proto_msgTypes[13]
+	mi := &file_runner_v1_runner_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1034,7 +1194,7 @@ func (x *FetchDocumentResponse) String() string {
 func (*FetchDocumentResponse) ProtoMessage() {}
 
 func (x *FetchDocumentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[13]
+	mi := &file_runner_v1_runner_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1047,7 +1207,7 @@ func (x *FetchDocumentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchDocumentResponse.ProtoReflect.Descriptor instead.
 func (*FetchDocumentResponse) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{13}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *FetchDocumentResponse) GetContent() []byte {
@@ -1073,7 +1233,7 @@ type CheckpointRequest struct {
 
 func (x *CheckpointRequest) Reset() {
 	*x = CheckpointRequest{}
-	mi := &file_runner_v1_runner_proto_msgTypes[14]
+	mi := &file_runner_v1_runner_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1085,7 +1245,7 @@ func (x *CheckpointRequest) String() string {
 func (*CheckpointRequest) ProtoMessage() {}
 
 func (x *CheckpointRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[14]
+	mi := &file_runner_v1_runner_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1098,7 +1258,7 @@ func (x *CheckpointRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckpointRequest.ProtoReflect.Descriptor instead.
 func (*CheckpointRequest) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{14}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CheckpointRequest) GetStep() string {
@@ -1151,7 +1311,7 @@ type CheckpointResponse struct {
 
 func (x *CheckpointResponse) Reset() {
 	*x = CheckpointResponse{}
-	mi := &file_runner_v1_runner_proto_msgTypes[15]
+	mi := &file_runner_v1_runner_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1163,7 +1323,7 @@ func (x *CheckpointResponse) String() string {
 func (*CheckpointResponse) ProtoMessage() {}
 
 func (x *CheckpointResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[15]
+	mi := &file_runner_v1_runner_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1176,7 +1336,7 @@ func (x *CheckpointResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckpointResponse.ProtoReflect.Descriptor instead.
 func (*CheckpointResponse) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{15}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{18}
 }
 
 type Question struct {
@@ -1206,7 +1366,7 @@ type Question struct {
 
 func (x *Question) Reset() {
 	*x = Question{}
-	mi := &file_runner_v1_runner_proto_msgTypes[16]
+	mi := &file_runner_v1_runner_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1218,7 +1378,7 @@ func (x *Question) String() string {
 func (*Question) ProtoMessage() {}
 
 func (x *Question) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[16]
+	mi := &file_runner_v1_runner_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1231,7 +1391,7 @@ func (x *Question) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Question.ProtoReflect.Descriptor instead.
 func (*Question) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{16}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Question) GetKind() string {
@@ -1309,7 +1469,7 @@ type ResolveRequest struct {
 
 func (x *ResolveRequest) Reset() {
 	*x = ResolveRequest{}
-	mi := &file_runner_v1_runner_proto_msgTypes[17]
+	mi := &file_runner_v1_runner_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1321,7 +1481,7 @@ func (x *ResolveRequest) String() string {
 func (*ResolveRequest) ProtoMessage() {}
 
 func (x *ResolveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[17]
+	mi := &file_runner_v1_runner_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1334,7 +1494,7 @@ func (x *ResolveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveRequest.ProtoReflect.Descriptor instead.
 func (*ResolveRequest) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{17}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ResolveRequest) GetUrl() string {
@@ -1360,7 +1520,7 @@ type ResolveResponse struct {
 
 func (x *ResolveResponse) Reset() {
 	*x = ResolveResponse{}
-	mi := &file_runner_v1_runner_proto_msgTypes[18]
+	mi := &file_runner_v1_runner_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1372,7 +1532,7 @@ func (x *ResolveResponse) String() string {
 func (*ResolveResponse) ProtoMessage() {}
 
 func (x *ResolveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[18]
+	mi := &file_runner_v1_runner_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1385,7 +1545,7 @@ func (x *ResolveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveResponse.ProtoReflect.Descriptor instead.
 func (*ResolveResponse) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{18}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ResolveResponse) GetResolutions() []*Resolution {
@@ -1409,7 +1569,7 @@ type Resolution struct {
 
 func (x *Resolution) Reset() {
 	*x = Resolution{}
-	mi := &file_runner_v1_runner_proto_msgTypes[19]
+	mi := &file_runner_v1_runner_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1421,7 +1581,7 @@ func (x *Resolution) String() string {
 func (*Resolution) ProtoMessage() {}
 
 func (x *Resolution) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[19]
+	mi := &file_runner_v1_runner_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1434,7 +1594,7 @@ func (x *Resolution) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Resolution.ProtoReflect.Descriptor instead.
 func (*Resolution) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{19}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *Resolution) GetQuestion() int32 {
@@ -1467,7 +1627,7 @@ type BouncedRequest struct {
 
 func (x *BouncedRequest) Reset() {
 	*x = BouncedRequest{}
-	mi := &file_runner_v1_runner_proto_msgTypes[20]
+	mi := &file_runner_v1_runner_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1479,7 +1639,7 @@ func (x *BouncedRequest) String() string {
 func (*BouncedRequest) ProtoMessage() {}
 
 func (x *BouncedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[20]
+	mi := &file_runner_v1_runner_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1492,7 +1652,7 @@ func (x *BouncedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BouncedRequest.ProtoReflect.Descriptor instead.
 func (*BouncedRequest) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{20}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *BouncedRequest) GetReason() string {
@@ -1510,7 +1670,7 @@ type BouncedResponse struct {
 
 func (x *BouncedResponse) Reset() {
 	*x = BouncedResponse{}
-	mi := &file_runner_v1_runner_proto_msgTypes[21]
+	mi := &file_runner_v1_runner_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1522,7 +1682,7 @@ func (x *BouncedResponse) String() string {
 func (*BouncedResponse) ProtoMessage() {}
 
 func (x *BouncedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[21]
+	mi := &file_runner_v1_runner_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1535,7 +1695,7 @@ func (x *BouncedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BouncedResponse.ProtoReflect.Descriptor instead.
 func (*BouncedResponse) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{21}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{24}
 }
 
 type AskRequest struct {
@@ -1549,7 +1709,7 @@ type AskRequest struct {
 
 func (x *AskRequest) Reset() {
 	*x = AskRequest{}
-	mi := &file_runner_v1_runner_proto_msgTypes[22]
+	mi := &file_runner_v1_runner_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1561,7 +1721,7 @@ func (x *AskRequest) String() string {
 func (*AskRequest) ProtoMessage() {}
 
 func (x *AskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[22]
+	mi := &file_runner_v1_runner_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1574,7 +1734,7 @@ func (x *AskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AskRequest.ProtoReflect.Descriptor instead.
 func (*AskRequest) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{22}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *AskRequest) GetQuestions() []*Question {
@@ -1601,7 +1761,7 @@ type AskResponse struct {
 
 func (x *AskResponse) Reset() {
 	*x = AskResponse{}
-	mi := &file_runner_v1_runner_proto_msgTypes[23]
+	mi := &file_runner_v1_runner_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1613,7 +1773,7 @@ func (x *AskResponse) String() string {
 func (*AskResponse) ProtoMessage() {}
 
 func (x *AskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[23]
+	mi := &file_runner_v1_runner_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1626,7 +1786,7 @@ func (x *AskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AskResponse.ProtoReflect.Descriptor instead.
 func (*AskResponse) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{23}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *AskResponse) GetAway() bool {
@@ -1644,7 +1804,7 @@ type BeginSubmitRequest struct {
 
 func (x *BeginSubmitRequest) Reset() {
 	*x = BeginSubmitRequest{}
-	mi := &file_runner_v1_runner_proto_msgTypes[24]
+	mi := &file_runner_v1_runner_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1656,7 +1816,7 @@ func (x *BeginSubmitRequest) String() string {
 func (*BeginSubmitRequest) ProtoMessage() {}
 
 func (x *BeginSubmitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[24]
+	mi := &file_runner_v1_runner_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1669,7 +1829,7 @@ func (x *BeginSubmitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginSubmitRequest.ProtoReflect.Descriptor instead.
 func (*BeginSubmitRequest) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{24}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{27}
 }
 
 type BeginSubmitResponse struct {
@@ -1680,7 +1840,7 @@ type BeginSubmitResponse struct {
 
 func (x *BeginSubmitResponse) Reset() {
 	*x = BeginSubmitResponse{}
-	mi := &file_runner_v1_runner_proto_msgTypes[25]
+	mi := &file_runner_v1_runner_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1692,7 +1852,7 @@ func (x *BeginSubmitResponse) String() string {
 func (*BeginSubmitResponse) ProtoMessage() {}
 
 func (x *BeginSubmitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[25]
+	mi := &file_runner_v1_runner_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1705,7 +1865,7 @@ func (x *BeginSubmitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginSubmitResponse.ProtoReflect.Descriptor instead.
 func (*BeginSubmitResponse) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{25}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{28}
 }
 
 type SubmittedRequest struct {
@@ -1721,7 +1881,7 @@ type SubmittedRequest struct {
 
 func (x *SubmittedRequest) Reset() {
 	*x = SubmittedRequest{}
-	mi := &file_runner_v1_runner_proto_msgTypes[26]
+	mi := &file_runner_v1_runner_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1733,7 +1893,7 @@ func (x *SubmittedRequest) String() string {
 func (*SubmittedRequest) ProtoMessage() {}
 
 func (x *SubmittedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[26]
+	mi := &file_runner_v1_runner_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1746,7 +1906,7 @@ func (x *SubmittedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmittedRequest.ProtoReflect.Descriptor instead.
 func (*SubmittedRequest) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{26}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *SubmittedRequest) GetConfirmed() bool {
@@ -1778,7 +1938,7 @@ type SubmittedResponse struct {
 
 func (x *SubmittedResponse) Reset() {
 	*x = SubmittedResponse{}
-	mi := &file_runner_v1_runner_proto_msgTypes[27]
+	mi := &file_runner_v1_runner_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1790,7 +1950,7 @@ func (x *SubmittedResponse) String() string {
 func (*SubmittedResponse) ProtoMessage() {}
 
 func (x *SubmittedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[27]
+	mi := &file_runner_v1_runner_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1803,7 +1963,7 @@ func (x *SubmittedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmittedResponse.ProtoReflect.Descriptor instead.
 func (*SubmittedResponse) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{27}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{30}
 }
 
 type ParkRequest struct {
@@ -1816,7 +1976,7 @@ type ParkRequest struct {
 
 func (x *ParkRequest) Reset() {
 	*x = ParkRequest{}
-	mi := &file_runner_v1_runner_proto_msgTypes[28]
+	mi := &file_runner_v1_runner_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1828,7 +1988,7 @@ func (x *ParkRequest) String() string {
 func (*ParkRequest) ProtoMessage() {}
 
 func (x *ParkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[28]
+	mi := &file_runner_v1_runner_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1841,7 +2001,7 @@ func (x *ParkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ParkRequest.ProtoReflect.Descriptor instead.
 func (*ParkRequest) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{28}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ParkRequest) GetReason() string {
@@ -1866,7 +2026,7 @@ type ParkResponse struct {
 
 func (x *ParkResponse) Reset() {
 	*x = ParkResponse{}
-	mi := &file_runner_v1_runner_proto_msgTypes[29]
+	mi := &file_runner_v1_runner_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1878,7 +2038,7 @@ func (x *ParkResponse) String() string {
 func (*ParkResponse) ProtoMessage() {}
 
 func (x *ParkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[29]
+	mi := &file_runner_v1_runner_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1891,7 +2051,7 @@ func (x *ParkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ParkResponse.ProtoReflect.Descriptor instead.
 func (*ParkResponse) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{29}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{32}
 }
 
 type SiteAccountRequest struct {
@@ -1906,7 +2066,7 @@ type SiteAccountRequest struct {
 
 func (x *SiteAccountRequest) Reset() {
 	*x = SiteAccountRequest{}
-	mi := &file_runner_v1_runner_proto_msgTypes[30]
+	mi := &file_runner_v1_runner_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1918,7 +2078,7 @@ func (x *SiteAccountRequest) String() string {
 func (*SiteAccountRequest) ProtoMessage() {}
 
 func (x *SiteAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[30]
+	mi := &file_runner_v1_runner_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1931,7 +2091,7 @@ func (x *SiteAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SiteAccountRequest.ProtoReflect.Descriptor instead.
 func (*SiteAccountRequest) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{30}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *SiteAccountRequest) GetPage() string {
@@ -1960,7 +2120,7 @@ type SiteAccountResponse struct {
 
 func (x *SiteAccountResponse) Reset() {
 	*x = SiteAccountResponse{}
-	mi := &file_runner_v1_runner_proto_msgTypes[31]
+	mi := &file_runner_v1_runner_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1972,7 +2132,7 @@ func (x *SiteAccountResponse) String() string {
 func (*SiteAccountResponse) ProtoMessage() {}
 
 func (x *SiteAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[31]
+	mi := &file_runner_v1_runner_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1985,7 +2145,7 @@ func (x *SiteAccountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SiteAccountResponse.ProtoReflect.Descriptor instead.
 func (*SiteAccountResponse) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{31}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *SiteAccountResponse) GetLogin() string {
@@ -2029,7 +2189,7 @@ type FormField struct {
 
 func (x *FormField) Reset() {
 	*x = FormField{}
-	mi := &file_runner_v1_runner_proto_msgTypes[32]
+	mi := &file_runner_v1_runner_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2041,7 +2201,7 @@ func (x *FormField) String() string {
 func (*FormField) ProtoMessage() {}
 
 func (x *FormField) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[32]
+	mi := &file_runner_v1_runner_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2054,7 +2214,7 @@ func (x *FormField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FormField.ProtoReflect.Descriptor instead.
 func (*FormField) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{32}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *FormField) GetKind() string {
@@ -2146,7 +2306,7 @@ type ReportFormRequest struct {
 
 func (x *ReportFormRequest) Reset() {
 	*x = ReportFormRequest{}
-	mi := &file_runner_v1_runner_proto_msgTypes[33]
+	mi := &file_runner_v1_runner_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2158,7 +2318,7 @@ func (x *ReportFormRequest) String() string {
 func (*ReportFormRequest) ProtoMessage() {}
 
 func (x *ReportFormRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[33]
+	mi := &file_runner_v1_runner_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2171,7 +2331,7 @@ func (x *ReportFormRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportFormRequest.ProtoReflect.Descriptor instead.
 func (*ReportFormRequest) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{33}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ReportFormRequest) GetState() string {
@@ -2196,7 +2356,7 @@ type ReportFormResponse struct {
 
 func (x *ReportFormResponse) Reset() {
 	*x = ReportFormResponse{}
-	mi := &file_runner_v1_runner_proto_msgTypes[34]
+	mi := &file_runner_v1_runner_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2208,7 +2368,7 @@ func (x *ReportFormResponse) String() string {
 func (*ReportFormResponse) ProtoMessage() {}
 
 func (x *ReportFormResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[34]
+	mi := &file_runner_v1_runner_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2221,7 +2381,7 @@ func (x *ReportFormResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportFormResponse.ProtoReflect.Descriptor instead.
 func (*ReportFormResponse) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{34}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{37}
 }
 
 type HandoffRequest struct {
@@ -2238,7 +2398,7 @@ type HandoffRequest struct {
 
 func (x *HandoffRequest) Reset() {
 	*x = HandoffRequest{}
-	mi := &file_runner_v1_runner_proto_msgTypes[35]
+	mi := &file_runner_v1_runner_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2250,7 +2410,7 @@ func (x *HandoffRequest) String() string {
 func (*HandoffRequest) ProtoMessage() {}
 
 func (x *HandoffRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[35]
+	mi := &file_runner_v1_runner_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2263,7 +2423,7 @@ func (x *HandoffRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HandoffRequest.ProtoReflect.Descriptor instead.
 func (*HandoffRequest) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{35}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *HandoffRequest) GetFrame() []byte {
@@ -2298,7 +2458,7 @@ type HandoffResponse struct {
 
 func (x *HandoffResponse) Reset() {
 	*x = HandoffResponse{}
-	mi := &file_runner_v1_runner_proto_msgTypes[36]
+	mi := &file_runner_v1_runner_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2310,7 +2470,7 @@ func (x *HandoffResponse) String() string {
 func (*HandoffResponse) ProtoMessage() {}
 
 func (x *HandoffResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[36]
+	mi := &file_runner_v1_runner_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2323,7 +2483,7 @@ func (x *HandoffResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HandoffResponse.ProtoReflect.Descriptor instead.
 func (*HandoffResponse) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{36}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *HandoffResponse) GetEvents() []*HandoffEvent {
@@ -2357,7 +2517,7 @@ type HandoffEvent struct {
 
 func (x *HandoffEvent) Reset() {
 	*x = HandoffEvent{}
-	mi := &file_runner_v1_runner_proto_msgTypes[37]
+	mi := &file_runner_v1_runner_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2369,7 +2529,7 @@ func (x *HandoffEvent) String() string {
 func (*HandoffEvent) ProtoMessage() {}
 
 func (x *HandoffEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[37]
+	mi := &file_runner_v1_runner_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2382,7 +2542,7 @@ func (x *HandoffEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HandoffEvent.ProtoReflect.Descriptor instead.
 func (*HandoffEvent) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{37}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *HandoffEvent) GetMsg() isHandoffEvent_Msg {
@@ -2492,7 +2652,7 @@ type InputMouseEvent struct {
 
 func (x *InputMouseEvent) Reset() {
 	*x = InputMouseEvent{}
-	mi := &file_runner_v1_runner_proto_msgTypes[38]
+	mi := &file_runner_v1_runner_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2504,7 +2664,7 @@ func (x *InputMouseEvent) String() string {
 func (*InputMouseEvent) ProtoMessage() {}
 
 func (x *InputMouseEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[38]
+	mi := &file_runner_v1_runner_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2517,7 +2677,7 @@ func (x *InputMouseEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputMouseEvent.ProtoReflect.Descriptor instead.
 func (*InputMouseEvent) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{38}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *InputMouseEvent) GetType() string {
@@ -2568,7 +2728,7 @@ type InputKeyEvent struct {
 
 func (x *InputKeyEvent) Reset() {
 	*x = InputKeyEvent{}
-	mi := &file_runner_v1_runner_proto_msgTypes[39]
+	mi := &file_runner_v1_runner_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2580,7 +2740,7 @@ func (x *InputKeyEvent) String() string {
 func (*InputKeyEvent) ProtoMessage() {}
 
 func (x *InputKeyEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_runner_v1_runner_proto_msgTypes[39]
+	mi := &file_runner_v1_runner_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2593,7 +2753,7 @@ func (x *InputKeyEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputKeyEvent.ProtoReflect.Descriptor instead.
 func (*InputKeyEvent) Descriptor() ([]byte, []int) {
-	return file_runner_v1_runner_proto_rawDescGZIP(), []int{39}
+	return file_runner_v1_runner_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *InputKeyEvent) GetType() string {
@@ -2648,11 +2808,20 @@ const file_runner_v1_runner_proto_rawDesc = "" +
 	"\trunner_id\x18\x01 \x01(\tR\brunnerId\x12\x1f\n" +
 	"\vactive_runs\x18\x02 \x01(\x05R\n" +
 	"activeRuns\"\x13\n" +
-	"\x11HeartbeatResponse\"+\n" +
+	"\x11HeartbeatResponse\"C\n" +
 	"\fLeaseRequest\x12\x1b\n" +
-	"\trunner_id\x18\x01 \x01(\tR\brunnerId\"1\n" +
+	"\trunner_id\x18\x01 \x01(\tR\brunnerId\x12\x16\n" +
+	"\x06prints\x18\x02 \x01(\bR\x06prints\"Y\n" +
 	"\rLeaseResponse\x12 \n" +
-	"\x03run\x18\x01 \x01(\v2\x0e.runner.v1.RunR\x03run\"\xad\x05\n" +
+	"\x03run\x18\x01 \x01(\v2\x0e.runner.v1.RunR\x03run\x12&\n" +
+	"\x05print\x18\x02 \x01(\v2\x10.runner.v1.PrintR\x05print\"+\n" +
+	"\x05Print\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04page\x18\x02 \x01(\tR\x04page\"2\n" +
+	"\x0ePrintedRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
+	"\x03pdf\x18\x02 \x01(\fR\x03pdf\"\x11\n" +
+	"\x0fPrintedResponse\"\xad\x05\n" +
 	"\x03Run\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x14\n" +
 	"\x05token\x18\x02 \x01(\tR\x05token\x129\n" +
@@ -2835,11 +3004,12 @@ const file_runner_v1_runner_proto_rawDesc = "" +
 	"RunnerKind\x12\x1b\n" +
 	"\x17RUNNER_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12RUNNER_KIND_SERVER\x10\x01\x12\x14\n" +
-	"\x10RUNNER_KIND_HOME\x10\x022\xf7\a\n" +
+	"\x10RUNNER_KIND_HOME\x10\x022\xbb\b\n" +
 	"\rRunnerService\x12E\n" +
 	"\bRegister\x12\x1a.runner.v1.RegisterRequest\x1a\x1b.runner.v1.RegisterResponse\"\x00\x12H\n" +
 	"\tHeartbeat\x12\x1b.runner.v1.HeartbeatRequest\x1a\x1c.runner.v1.HeartbeatResponse\"\x00\x12<\n" +
-	"\x05Lease\x12\x17.runner.v1.LeaseRequest\x1a\x18.runner.v1.LeaseResponse\"\x00\x12T\n" +
+	"\x05Lease\x12\x17.runner.v1.LeaseRequest\x1a\x18.runner.v1.LeaseResponse\"\x00\x12B\n" +
+	"\aPrinted\x12\x19.runner.v1.PrintedRequest\x1a\x1a.runner.v1.PrintedResponse\"\x00\x12T\n" +
 	"\rFetchDocument\x12\x1f.runner.v1.FetchDocumentRequest\x1a .runner.v1.FetchDocumentResponse\"\x00\x12K\n" +
 	"\n" +
 	"Checkpoint\x12\x1c.runner.v1.CheckpointRequest\x1a\x1d.runner.v1.CheckpointResponse\"\x00\x12B\n" +
@@ -2867,7 +3037,7 @@ func file_runner_v1_runner_proto_rawDescGZIP() []byte {
 }
 
 var file_runner_v1_runner_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_runner_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
+var file_runner_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 44)
 var file_runner_v1_runner_proto_goTypes = []any{
 	(RunnerKind)(0),               // 0: runner.v1.RunnerKind
 	(*RegisterRequest)(nil),       // 1: runner.v1.RegisterRequest
@@ -2876,96 +3046,102 @@ var file_runner_v1_runner_proto_goTypes = []any{
 	(*HeartbeatResponse)(nil),     // 4: runner.v1.HeartbeatResponse
 	(*LeaseRequest)(nil),          // 5: runner.v1.LeaseRequest
 	(*LeaseResponse)(nil),         // 6: runner.v1.LeaseResponse
-	(*Run)(nil),                   // 7: runner.v1.Run
-	(*WorkExperience)(nil),        // 8: runner.v1.WorkExperience
-	(*EducationStation)(nil),      // 9: runner.v1.EducationStation
-	(*Answer)(nil),                // 10: runner.v1.Answer
-	(*Text)(nil),                  // 11: runner.v1.Text
-	(*Document)(nil),              // 12: runner.v1.Document
-	(*FetchDocumentRequest)(nil),  // 13: runner.v1.FetchDocumentRequest
-	(*FetchDocumentResponse)(nil), // 14: runner.v1.FetchDocumentResponse
-	(*CheckpointRequest)(nil),     // 15: runner.v1.CheckpointRequest
-	(*CheckpointResponse)(nil),    // 16: runner.v1.CheckpointResponse
-	(*Question)(nil),              // 17: runner.v1.Question
-	(*ResolveRequest)(nil),        // 18: runner.v1.ResolveRequest
-	(*ResolveResponse)(nil),       // 19: runner.v1.ResolveResponse
-	(*Resolution)(nil),            // 20: runner.v1.Resolution
-	(*BouncedRequest)(nil),        // 21: runner.v1.BouncedRequest
-	(*BouncedResponse)(nil),       // 22: runner.v1.BouncedResponse
-	(*AskRequest)(nil),            // 23: runner.v1.AskRequest
-	(*AskResponse)(nil),           // 24: runner.v1.AskResponse
-	(*BeginSubmitRequest)(nil),    // 25: runner.v1.BeginSubmitRequest
-	(*BeginSubmitResponse)(nil),   // 26: runner.v1.BeginSubmitResponse
-	(*SubmittedRequest)(nil),      // 27: runner.v1.SubmittedRequest
-	(*SubmittedResponse)(nil),     // 28: runner.v1.SubmittedResponse
-	(*ParkRequest)(nil),           // 29: runner.v1.ParkRequest
-	(*ParkResponse)(nil),          // 30: runner.v1.ParkResponse
-	(*SiteAccountRequest)(nil),    // 31: runner.v1.SiteAccountRequest
-	(*SiteAccountResponse)(nil),   // 32: runner.v1.SiteAccountResponse
-	(*FormField)(nil),             // 33: runner.v1.FormField
-	(*ReportFormRequest)(nil),     // 34: runner.v1.ReportFormRequest
-	(*ReportFormResponse)(nil),    // 35: runner.v1.ReportFormResponse
-	(*HandoffRequest)(nil),        // 36: runner.v1.HandoffRequest
-	(*HandoffResponse)(nil),       // 37: runner.v1.HandoffResponse
-	(*HandoffEvent)(nil),          // 38: runner.v1.HandoffEvent
-	(*InputMouseEvent)(nil),       // 39: runner.v1.InputMouseEvent
-	(*InputKeyEvent)(nil),         // 40: runner.v1.InputKeyEvent
-	nil,                           // 41: runner.v1.Run.ProfileEntry
-	(*durationpb.Duration)(nil),   // 42: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil), // 43: google.protobuf.Timestamp
+	(*Print)(nil),                 // 7: runner.v1.Print
+	(*PrintedRequest)(nil),        // 8: runner.v1.PrintedRequest
+	(*PrintedResponse)(nil),       // 9: runner.v1.PrintedResponse
+	(*Run)(nil),                   // 10: runner.v1.Run
+	(*WorkExperience)(nil),        // 11: runner.v1.WorkExperience
+	(*EducationStation)(nil),      // 12: runner.v1.EducationStation
+	(*Answer)(nil),                // 13: runner.v1.Answer
+	(*Text)(nil),                  // 14: runner.v1.Text
+	(*Document)(nil),              // 15: runner.v1.Document
+	(*FetchDocumentRequest)(nil),  // 16: runner.v1.FetchDocumentRequest
+	(*FetchDocumentResponse)(nil), // 17: runner.v1.FetchDocumentResponse
+	(*CheckpointRequest)(nil),     // 18: runner.v1.CheckpointRequest
+	(*CheckpointResponse)(nil),    // 19: runner.v1.CheckpointResponse
+	(*Question)(nil),              // 20: runner.v1.Question
+	(*ResolveRequest)(nil),        // 21: runner.v1.ResolveRequest
+	(*ResolveResponse)(nil),       // 22: runner.v1.ResolveResponse
+	(*Resolution)(nil),            // 23: runner.v1.Resolution
+	(*BouncedRequest)(nil),        // 24: runner.v1.BouncedRequest
+	(*BouncedResponse)(nil),       // 25: runner.v1.BouncedResponse
+	(*AskRequest)(nil),            // 26: runner.v1.AskRequest
+	(*AskResponse)(nil),           // 27: runner.v1.AskResponse
+	(*BeginSubmitRequest)(nil),    // 28: runner.v1.BeginSubmitRequest
+	(*BeginSubmitResponse)(nil),   // 29: runner.v1.BeginSubmitResponse
+	(*SubmittedRequest)(nil),      // 30: runner.v1.SubmittedRequest
+	(*SubmittedResponse)(nil),     // 31: runner.v1.SubmittedResponse
+	(*ParkRequest)(nil),           // 32: runner.v1.ParkRequest
+	(*ParkResponse)(nil),          // 33: runner.v1.ParkResponse
+	(*SiteAccountRequest)(nil),    // 34: runner.v1.SiteAccountRequest
+	(*SiteAccountResponse)(nil),   // 35: runner.v1.SiteAccountResponse
+	(*FormField)(nil),             // 36: runner.v1.FormField
+	(*ReportFormRequest)(nil),     // 37: runner.v1.ReportFormRequest
+	(*ReportFormResponse)(nil),    // 38: runner.v1.ReportFormResponse
+	(*HandoffRequest)(nil),        // 39: runner.v1.HandoffRequest
+	(*HandoffResponse)(nil),       // 40: runner.v1.HandoffResponse
+	(*HandoffEvent)(nil),          // 41: runner.v1.HandoffEvent
+	(*InputMouseEvent)(nil),       // 42: runner.v1.InputMouseEvent
+	(*InputKeyEvent)(nil),         // 43: runner.v1.InputKeyEvent
+	nil,                           // 44: runner.v1.Run.ProfileEntry
+	(*durationpb.Duration)(nil),   // 45: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil), // 46: google.protobuf.Timestamp
 }
 var file_runner_v1_runner_proto_depIdxs = []int32{
 	0,  // 0: runner.v1.RegisterRequest.kind:type_name -> runner.v1.RunnerKind
-	42, // 1: runner.v1.RegisterResponse.heartbeat_interval:type_name -> google.protobuf.Duration
-	7,  // 2: runner.v1.LeaseResponse.run:type_name -> runner.v1.Run
-	43, // 3: runner.v1.Run.expires_at:type_name -> google.protobuf.Timestamp
-	41, // 4: runner.v1.Run.profile:type_name -> runner.v1.Run.ProfileEntry
-	10, // 5: runner.v1.Run.answers:type_name -> runner.v1.Answer
-	11, // 6: runner.v1.Run.texts:type_name -> runner.v1.Text
-	12, // 7: runner.v1.Run.documents:type_name -> runner.v1.Document
-	8,  // 8: runner.v1.Run.work_experiences:type_name -> runner.v1.WorkExperience
-	9,  // 9: runner.v1.Run.educations:type_name -> runner.v1.EducationStation
-	17, // 10: runner.v1.ResolveRequest.questions:type_name -> runner.v1.Question
-	20, // 11: runner.v1.ResolveResponse.resolutions:type_name -> runner.v1.Resolution
-	17, // 12: runner.v1.AskRequest.questions:type_name -> runner.v1.Question
-	33, // 13: runner.v1.ReportFormRequest.fields:type_name -> runner.v1.FormField
-	38, // 14: runner.v1.HandoffResponse.events:type_name -> runner.v1.HandoffEvent
-	39, // 15: runner.v1.HandoffEvent.mouse:type_name -> runner.v1.InputMouseEvent
-	40, // 16: runner.v1.HandoffEvent.key:type_name -> runner.v1.InputKeyEvent
-	10, // 17: runner.v1.HandoffEvent.answers:type_name -> runner.v1.Answer
-	1,  // 18: runner.v1.RunnerService.Register:input_type -> runner.v1.RegisterRequest
-	3,  // 19: runner.v1.RunnerService.Heartbeat:input_type -> runner.v1.HeartbeatRequest
-	5,  // 20: runner.v1.RunnerService.Lease:input_type -> runner.v1.LeaseRequest
-	13, // 21: runner.v1.RunnerService.FetchDocument:input_type -> runner.v1.FetchDocumentRequest
-	15, // 22: runner.v1.RunnerService.Checkpoint:input_type -> runner.v1.CheckpointRequest
-	18, // 23: runner.v1.RunnerService.Resolve:input_type -> runner.v1.ResolveRequest
-	23, // 24: runner.v1.RunnerService.Ask:input_type -> runner.v1.AskRequest
-	25, // 25: runner.v1.RunnerService.BeginSubmit:input_type -> runner.v1.BeginSubmitRequest
-	21, // 26: runner.v1.RunnerService.Bounced:input_type -> runner.v1.BouncedRequest
-	27, // 27: runner.v1.RunnerService.Submitted:input_type -> runner.v1.SubmittedRequest
-	29, // 28: runner.v1.RunnerService.Park:input_type -> runner.v1.ParkRequest
-	31, // 29: runner.v1.RunnerService.SiteAccount:input_type -> runner.v1.SiteAccountRequest
-	34, // 30: runner.v1.RunnerService.ReportForm:input_type -> runner.v1.ReportFormRequest
-	36, // 31: runner.v1.RunnerService.Handoff:input_type -> runner.v1.HandoffRequest
-	2,  // 32: runner.v1.RunnerService.Register:output_type -> runner.v1.RegisterResponse
-	4,  // 33: runner.v1.RunnerService.Heartbeat:output_type -> runner.v1.HeartbeatResponse
-	6,  // 34: runner.v1.RunnerService.Lease:output_type -> runner.v1.LeaseResponse
-	14, // 35: runner.v1.RunnerService.FetchDocument:output_type -> runner.v1.FetchDocumentResponse
-	16, // 36: runner.v1.RunnerService.Checkpoint:output_type -> runner.v1.CheckpointResponse
-	19, // 37: runner.v1.RunnerService.Resolve:output_type -> runner.v1.ResolveResponse
-	24, // 38: runner.v1.RunnerService.Ask:output_type -> runner.v1.AskResponse
-	26, // 39: runner.v1.RunnerService.BeginSubmit:output_type -> runner.v1.BeginSubmitResponse
-	22, // 40: runner.v1.RunnerService.Bounced:output_type -> runner.v1.BouncedResponse
-	28, // 41: runner.v1.RunnerService.Submitted:output_type -> runner.v1.SubmittedResponse
-	30, // 42: runner.v1.RunnerService.Park:output_type -> runner.v1.ParkResponse
-	32, // 43: runner.v1.RunnerService.SiteAccount:output_type -> runner.v1.SiteAccountResponse
-	35, // 44: runner.v1.RunnerService.ReportForm:output_type -> runner.v1.ReportFormResponse
-	37, // 45: runner.v1.RunnerService.Handoff:output_type -> runner.v1.HandoffResponse
-	32, // [32:46] is the sub-list for method output_type
-	18, // [18:32] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	45, // 1: runner.v1.RegisterResponse.heartbeat_interval:type_name -> google.protobuf.Duration
+	10, // 2: runner.v1.LeaseResponse.run:type_name -> runner.v1.Run
+	7,  // 3: runner.v1.LeaseResponse.print:type_name -> runner.v1.Print
+	46, // 4: runner.v1.Run.expires_at:type_name -> google.protobuf.Timestamp
+	44, // 5: runner.v1.Run.profile:type_name -> runner.v1.Run.ProfileEntry
+	13, // 6: runner.v1.Run.answers:type_name -> runner.v1.Answer
+	14, // 7: runner.v1.Run.texts:type_name -> runner.v1.Text
+	15, // 8: runner.v1.Run.documents:type_name -> runner.v1.Document
+	11, // 9: runner.v1.Run.work_experiences:type_name -> runner.v1.WorkExperience
+	12, // 10: runner.v1.Run.educations:type_name -> runner.v1.EducationStation
+	20, // 11: runner.v1.ResolveRequest.questions:type_name -> runner.v1.Question
+	23, // 12: runner.v1.ResolveResponse.resolutions:type_name -> runner.v1.Resolution
+	20, // 13: runner.v1.AskRequest.questions:type_name -> runner.v1.Question
+	36, // 14: runner.v1.ReportFormRequest.fields:type_name -> runner.v1.FormField
+	41, // 15: runner.v1.HandoffResponse.events:type_name -> runner.v1.HandoffEvent
+	42, // 16: runner.v1.HandoffEvent.mouse:type_name -> runner.v1.InputMouseEvent
+	43, // 17: runner.v1.HandoffEvent.key:type_name -> runner.v1.InputKeyEvent
+	13, // 18: runner.v1.HandoffEvent.answers:type_name -> runner.v1.Answer
+	1,  // 19: runner.v1.RunnerService.Register:input_type -> runner.v1.RegisterRequest
+	3,  // 20: runner.v1.RunnerService.Heartbeat:input_type -> runner.v1.HeartbeatRequest
+	5,  // 21: runner.v1.RunnerService.Lease:input_type -> runner.v1.LeaseRequest
+	8,  // 22: runner.v1.RunnerService.Printed:input_type -> runner.v1.PrintedRequest
+	16, // 23: runner.v1.RunnerService.FetchDocument:input_type -> runner.v1.FetchDocumentRequest
+	18, // 24: runner.v1.RunnerService.Checkpoint:input_type -> runner.v1.CheckpointRequest
+	21, // 25: runner.v1.RunnerService.Resolve:input_type -> runner.v1.ResolveRequest
+	26, // 26: runner.v1.RunnerService.Ask:input_type -> runner.v1.AskRequest
+	28, // 27: runner.v1.RunnerService.BeginSubmit:input_type -> runner.v1.BeginSubmitRequest
+	24, // 28: runner.v1.RunnerService.Bounced:input_type -> runner.v1.BouncedRequest
+	30, // 29: runner.v1.RunnerService.Submitted:input_type -> runner.v1.SubmittedRequest
+	32, // 30: runner.v1.RunnerService.Park:input_type -> runner.v1.ParkRequest
+	34, // 31: runner.v1.RunnerService.SiteAccount:input_type -> runner.v1.SiteAccountRequest
+	37, // 32: runner.v1.RunnerService.ReportForm:input_type -> runner.v1.ReportFormRequest
+	39, // 33: runner.v1.RunnerService.Handoff:input_type -> runner.v1.HandoffRequest
+	2,  // 34: runner.v1.RunnerService.Register:output_type -> runner.v1.RegisterResponse
+	4,  // 35: runner.v1.RunnerService.Heartbeat:output_type -> runner.v1.HeartbeatResponse
+	6,  // 36: runner.v1.RunnerService.Lease:output_type -> runner.v1.LeaseResponse
+	9,  // 37: runner.v1.RunnerService.Printed:output_type -> runner.v1.PrintedResponse
+	17, // 38: runner.v1.RunnerService.FetchDocument:output_type -> runner.v1.FetchDocumentResponse
+	19, // 39: runner.v1.RunnerService.Checkpoint:output_type -> runner.v1.CheckpointResponse
+	22, // 40: runner.v1.RunnerService.Resolve:output_type -> runner.v1.ResolveResponse
+	27, // 41: runner.v1.RunnerService.Ask:output_type -> runner.v1.AskResponse
+	29, // 42: runner.v1.RunnerService.BeginSubmit:output_type -> runner.v1.BeginSubmitResponse
+	25, // 43: runner.v1.RunnerService.Bounced:output_type -> runner.v1.BouncedResponse
+	31, // 44: runner.v1.RunnerService.Submitted:output_type -> runner.v1.SubmittedResponse
+	33, // 45: runner.v1.RunnerService.Park:output_type -> runner.v1.ParkResponse
+	35, // 46: runner.v1.RunnerService.SiteAccount:output_type -> runner.v1.SiteAccountResponse
+	38, // 47: runner.v1.RunnerService.ReportForm:output_type -> runner.v1.ReportFormResponse
+	40, // 48: runner.v1.RunnerService.Handoff:output_type -> runner.v1.HandoffResponse
+	34, // [34:49] is the sub-list for method output_type
+	19, // [19:34] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_runner_v1_runner_proto_init() }
@@ -2973,7 +3149,7 @@ func file_runner_v1_runner_proto_init() {
 	if File_runner_v1_runner_proto != nil {
 		return
 	}
-	file_runner_v1_runner_proto_msgTypes[37].OneofWrappers = []any{
+	file_runner_v1_runner_proto_msgTypes[40].OneofWrappers = []any{
 		(*HandoffEvent_Mouse)(nil),
 		(*HandoffEvent_Key)(nil),
 		(*HandoffEvent_Resume)(nil),
@@ -2986,7 +3162,7 @@ func file_runner_v1_runner_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_runner_v1_runner_proto_rawDesc), len(file_runner_v1_runner_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   41,
+			NumMessages:   44,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

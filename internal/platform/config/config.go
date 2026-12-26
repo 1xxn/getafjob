@@ -119,6 +119,9 @@ type Config struct {
 	// DevFixtureHost is the host:port of the development fixture site whose plain http origin may take form values;
 	// honored only when PublicURL is local.
 	DevFixtureHost string
+	// ExtensionURL is where the browser extension is offered (a page of the Chrome Web Store); empty: the settings say how to
+	// load it by hand.
+	ExtensionURL *url.URL
 
 	// TimeZone is the instance time zone for daily summaries and quiet hours. Default: Europe/Berlin.
 	TimeZone *time.Location
@@ -277,6 +280,17 @@ var specs = []spec{
 	{"HOME_RUNNER_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.HomeRunnerEnabled, v) }},
 	{"NTFY_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.NtfyEnabled, v) }},
 	{"MAILBOX_ENABLED", "false", func(c *Config, v string) error { return setBool(&c.MailboxEnabled, v) }},
+	{"EXTENSION_URL", "", func(c *Config, v string) error {
+		if v == "" {
+			return nil
+		}
+		u, err := url.Parse(v)
+		if err != nil || u.Scheme != "https" || u.Host == "" {
+			return errors.New("not an https address")
+		}
+		c.ExtensionURL = u
+		return nil
+	}},
 	{"DEV_FIXTURE_HOST", "", func(c *Config, v string) error { c.DevFixtureHost = strings.ToLower(strings.TrimSpace(v)); return nil }},
 	{"TIMEZONE", "Europe/Berlin", setTimeZone},
 	{"PACE", "true", func(c *Config, v string) error { return setBool(&c.Pace, v) }},

@@ -583,19 +583,6 @@ func (s *Server) accountsAllow(w http.ResponseWriter, r *http.Request, u *identi
 	http.Redirect(w, r, localBack(r.PostFormValue("back")), http.StatusSeeOther) //nolint:gosec // localBack keeps only paths on this site
 }
 
-func (s *Server) assistPair(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil || s.Assist == nil || !s.features(r.Context()).Extension {
-		s.notFound(w, r, u)
-		return
-	}
-	code, err := s.Assist.GeneratePairingCode(r.Context(), u.ID)
-	if err != nil {
-		s.failed(w, r, u, err)
-		return
-	}
-	s.settingsNotice(w, r, u, "advanced", T(r.Context(), "settings.extension_code", "code", code))
-}
-
 // mailboxState says what the last inbox check found: "" (no mailbox), "waiting" (not checked yet), "ok" or
 // "failed", with the time of the check. The worker's raw IMAP error stays in the log; the page explains in words.
 func mailboxState(ctx context.Context, mb tracking.MailboxAccount) (state, checked string) {

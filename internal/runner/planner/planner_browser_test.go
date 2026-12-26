@@ -94,7 +94,7 @@ func TestPlannerFillsAMultiPageForm(t *testing.T) {
 		_ = p.WaitLoad()
 		c := &coord{}
 		e := &engine.Engine{Exec: &executor.Executor{Docs: docs}, Planner: &Planner{K: k}, Coord: c, Wait: 5 * time.Second}
-		return c, e.Run(t.Context(), p)
+		return c, e.Run(t.Context(), browser.Of(p))
 	}
 	c, err := run()
 	if !errors.Is(err, engine.ErrAsked) || len(c.asked) != 1 {

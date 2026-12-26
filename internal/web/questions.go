@@ -61,7 +61,7 @@ func (s *Server) needs(ctx context.Context, u *identity.User, ids ...uuid.UUID) 
 		if review[w.ID] || !wanted(w.ID) || w.State == application.Parked && w.Stop != application.StopAnswers && w.Stop != application.StopCheck {
 			continue
 		}
-		ref := views.AppRef{ID: w.ID.String(), Title: w.Title, Company: w.Company, Since: w.Since, LeftMin: -1, Live: w.State == application.NeedsInput}
+		ref := views.AppRef{ID: w.ID.String(), Title: w.Title, Company: w.Company, Since: w.Since, LeftMin: -1, Live: w.State == application.NeedsInput, AtHome: s.atHome(w.ID)}
 		if w.HandoffUntil != nil && ref.Live {
 			ref.LeftMin = max(0, int(time.Until(*w.HandoffUntil).Minutes()))
 		}

@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-rod/rod"
-
 	"github.com/1xxn/getafjob/internal/runner/browser"
 )
 
@@ -59,15 +57,12 @@ var (
 		`weigeren|noodzakelijke? (cookies )?accepteren|alleen noodzakelijk|refuser|sans accepter|rechazar|rifiuta|avvisa|neka|endast nödvändiga|afvis|kun nødvendige|odrzuć`)
 )
 
-// scrollJS scrolls to the end so that lazy iframes load.
-const scrollJS = `() => { window.scrollTo(0, document.documentElement.scrollHeight); return true; }`
-
 // Prepare brings a run from the posting to the application form. It declines optional cookies (it never accepts
 // them), loads lazy iframes, and follows the apply link or button, also into a new tab; a popup that closes
 // itself leaves the flow where it was. When one way leads nowhere it tries the next one the page offers. Buttons that
 // import data from third parties (autofill, apply with ...) are never used. A check for humans on the way goes to the
 // user (ErrAsked); Prepare then goes on from the returned page. It returns the page that shows the form.
-func (e *Engine) Prepare(ctx context.Context, p *rod.Page) (*rod.Page, error) {
+func (e *Engine) Prepare(ctx context.Context, p *browser.Page) (*browser.Page, error) {
 	p = p.Context(ctx)
 	e.log().InfoContext(ctx, "run step", "step", StepPrepare)
 	e.asked, e.current = "", p
@@ -97,7 +92,7 @@ func (e *Engine) Prepare(ctx context.Context, p *rod.Page) (*rod.Page, error) {
 	return p, err
 }
 
-func (e *Engine) reach(ctx context.Context, p *rod.Page) (*rod.Page, error) {
+func (e *Engine) reach(ctx context.Context, p *browser.Page) (*browser.Page, error) {
 	tried, again := map[string]bool{}, false
 	for hops, cookies := 0, 0; ; {
 		e.alive()
@@ -116,7 +111,7 @@ func (e *Engine) reach(ctx context.Context, p *rod.Page) (*rod.Page, error) {
 			if qs = e.humanCheck(p, st); len(qs) > 0 {
 				return p, e.askCheck(ctx, qs)
 			}
-			_ = p.Timeout(e.wait()).WaitLoad()
+			p.Settle(e.wait())
 			continue // it checked by itself and lets the visitor through
 		}
 		b, ok := nextWay(st, tried)
@@ -136,7 +131,7 @@ func (e *Engine) reach(ctx context.Context, p *rod.Page) (*rod.Page, error) {
 			if err := p.Reload(); err != nil {
 				return p, err
 			}
-			_ = p.Timeout(e.wait()).WaitLoad()
+			p.Settle(e.wait())
 			continue
 		}
 		if !ok || hops >= maxHops {
@@ -181,14 +176,14 @@ func leadsAway(st *browser.State, b browser.Button) bool {
 
 // look reads the page once it says something: a form, a way to one, a check or a wall. Pages that build themselves get
 // until the wait is over; then it is read as it is.
-func (e *Engine) look(p *rod.Page) (*browser.State, error) {
+func (e *Engine) look(p *browser.Page) (*browser.State, error) {
 	for deadline := e.clock().Add(e.wait()); ; time.Sleep(lookEvery) {
 		st, err := browser.Extract(p)
 		if err == nil && says(st) || e.clock().After(deadline) {
 			return st, err
 		}
 		if err == nil {
-			_, _ = p.Eval(scrollJS)
+			_ = p.Scroll()
 		}
 	}
 }
@@ -205,11 +200,11 @@ func says(st *browser.State) bool {
 }
 
 // lazyForm gives a form further down the page the moment it needs to load once it comes into view.
-func (e *Engine) lazyForm(p *rod.Page, st *browser.State) *browser.State {
+func (e *Engine) lazyForm(p *browser.Page, st *browser.State) *browser.State {
 	if hasForm(st) || wall(st) {
 		return st
 	}
-	if _, err := p.Eval(scrollJS); err != nil {
+	if err := p.Scroll(); err != nil {
 		return st
 	}
 	for range 3 {
@@ -348,13 +343,13 @@ func way(b browser.Button) int {
 
 // follow uses a way: a click as a person would, and when that changes nothing (a layer above the button, a button that
 // hides itself) the link's own target or the button's script. It returns the page the way led to.
-func (e *Engine) follow(ctx context.Context, p *rod.Page, st *browser.State, b browser.Button) (*rod.Page, error) {
+func (e *Engine) follow(ctx context.Context, p *browser.Page, st *browser.State, b browser.Button) (*browser.Page, error) {
 	eff, err := st.Click(b.ID, min(e.wait(), 5*time.Second)) //nolint:contextcheck // the page carries ctx
 	if err != nil && !errors.Is(err, browser.ErrNotVisible) && !errors.Is(err, browser.ErrUnknownID) {
 		return p, err
 	}
 	for i := len(eff.NewTargets) - 1; i >= 0; i-- { // the newest tab is the form
-		tab, guard, err := browser.Adopt(p.Browser(), eff.NewTargets[i], 3*time.Second)
+		tab, guard, err := p.Adopt(eff.NewTargets[i], 3*time.Second)
 		if errors.Is(err, browser.ErrPopupClosed) {
 			continue
 		}
@@ -363,7 +358,7 @@ func (e *Engine) follow(ctx context.Context, p *rod.Page, st *browser.State, b b
 		}
 		guard.Stop()
 		p = tab.Context(ctx)
-		_ = p.Timeout(e.wait()).WaitLoad()
+		p.Settle(e.wait())
 		return p, nil
 	}
 	if err != nil || !e.moved(p, st) {
@@ -375,12 +370,12 @@ func (e *Engine) follow(ctx context.Context, p *rod.Page, st *browser.State, b b
 			e.moved(p, st)
 		}
 	}
-	_ = p.Timeout(e.wait()).WaitLoad()
+	p.Settle(e.wait())
 	return p, nil
 }
 
 // moved waits a moment for what a click opened and reports whether the page offers something new.
-func (e *Engine) moved(p *rod.Page, before *browser.State) bool {
+func (e *Engine) moved(p *browser.Page, before *browser.State) bool {
 	was := ways(before)
 	for deadline := e.clock().Add(min(e.wait(), 3*time.Second)); e.clock().Before(deadline); time.Sleep(lookEvery) {
 		now, err := browser.Extract(p)
