@@ -48,6 +48,7 @@ type Service struct {
 	// rating reports whether the user's jobs are still being rated by their latest wishes.
 	rating func(ctx context.Context, userID uuid.UUID) (bool, error)
 	rules  int   // the version of the rules a rating needs before the autopilot acts on it; 0: any
+	noGap  bool  // see WithoutGap
 	pace   *Pace // nil: automatic applications start at once
 }
 
@@ -100,6 +101,9 @@ func (s *Service) WithRating(fn func(ctx context.Context, userID uuid.UUID) (boo
 // WithRules sets the version of the matching rules. What the autopilot chose by an older rating waits until the job is
 // rated again; what the user picked or approved goes on.
 func (s *Service) WithRules(version int) *Service { s.rules = version; return s }
+
+// WithoutGap lets a user's runs follow each other on one host at once: development, where every form has the same host.
+func (s *Service) WithoutGap() *Service { s.noGap = true; return s }
 
 // WithClock sets the clock (tests).
 func (s *Service) WithClock(now func() time.Time) *Service { s.now = now; return s }

@@ -46,6 +46,7 @@ services:
   serve:
     environment:
       GETAFJOB_DEV_FIXTURE_HOST: fixtures:8080
+      GETAFJOB_PACE: "false" # no pause between two applications on one host: every form is on fixtures
       GETAFJOB_EXTENSION_ENABLED: "true"
       GETAFJOB_HOME_RUNNER_ENABLED: "true"
       GETAFJOB_NTFY_ENABLED: "true"

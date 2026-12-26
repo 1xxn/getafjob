@@ -114,8 +114,12 @@ func (r *Runs) Lease(ctx context.Context, runnerID string, choice RunnerChoice, 
 		_, _ = rand.Read(b)
 		token := base64.RawURLEncoding.EncodeToString(b)
 		now := r.apps.now()
+		gap := HostGap
+		if r.apps.noGap {
+			gap = 0
+		}
 		l, ok, err := r.store.LeaseNext(ctx, runnerID, tokenHash(token), runnerChoice, userID, LeaseLimits{Now: now,
-			Expires: now.Add(RunTTL), GapStart: now.Add(-HostGap), PortalGapStart: now.Add(-PortalGap), HostParallel: HostParallel,
+			Expires: now.Add(RunTTL), GapStart: now.Add(-gap), PortalGapStart: now.Add(-PortalGap), HostParallel: HostParallel,
 			ExpressLimit: ExpressLimit, Systems: Systems, Rules: r.apps.rules})
 		if err != nil || !ok {
 			return Lease{}, false, err

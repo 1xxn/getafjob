@@ -441,6 +441,26 @@
     white-space: nowrap;
   }
 
+  /* The state gives way when the bar is narrow; help and menu never leave the screen. */
+  .run,
+  .run form,
+  .run-pill {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .run-pill > .run-long,
+  .run-pill > .run-short,
+  .run-pill > span:not([class]) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .run-pill > .ui-dot,
+  .run-pill > .ui-icon {
+    flex: none;
+  }
+
   .run-pill:hover {
     background: var(--surface-2);
   }
