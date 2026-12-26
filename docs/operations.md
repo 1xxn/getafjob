@@ -93,7 +93,7 @@ The old cluster stays in the volume as `docker-before-<time>`. Remove it when al
 | `db_*_password` | Write a new value into the file. Owner (`db_password`): first `ALTER ROLE getafjob PASSWORD '...'` in the database. Then `getafjob compose up -d --force-recreate` |
 | `runner_secret`, `reader_secret` | Write a new value into the file, then `getafjob compose up -d --force-recreate serve worker runner reader` |
 | `smtp_url`, Stripe, Google | Make a new one at the provider, write it into the file, recreate `serve` and `worker`, delete the old one there |
-| `DEVICE_SIGN_KEY` (GitHub secret) | Signs the updates of the program for the own computer. `go run ./internal/device/sign key` makes a pair: the secret line becomes the GitHub secret, with a copy offline, the public one goes into `internal/device/update.pub`. As long as that file is empty, no program updates itself. Programs in use trust only the key they were built with: release once with the new public key, signed with the old key, then change the secret |
+| `DEVICE_SIGN_KEY` (secret of the GitHub environment `release`) | Signs the updates of the program for the own computer. `go run ./internal/device/sign key` makes a pair: the secret line becomes the GitHub secret, with a copy offline, the public one goes into `internal/device/update.pub`. As long as that file is empty, no program updates itself. Programs in use trust only the key they were built with: release once with the new public key, signed with the old key, then change the secret |
 
 `getafjob admin gen-secret` prints a new value. The directory belongs to root alone (0700); the files in it are readable (0444), because the services do not run as root.
 
