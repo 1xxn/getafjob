@@ -170,3 +170,27 @@ func TestUnsureValuesOfTheCV(t *testing.T) {
 		t.Error("the look at the CV lacks a value to check or the stations")
 	}
 }
+
+// After the yes of the user the application is on its way out, on every page: no longer planned, and nothing to wait for.
+func TestSendingAfterTheYes(t *testing.T) {
+	s := newScenery("sending", i18n.EN)
+	id := s.apps.byKey("yes").String()
+	if page := s.get("/applications/"+id, false).Body.String(); !strings.Contains(page, `data-key="sending"`) || strings.Contains(page, "is planned") {
+		t.Error("the page of the application does not say that it is being sent")
+	}
+	if page := s.get("/applications", false).Body.String(); !strings.Contains(page, `data-app="`+id+`" data-key="sending"`) {
+		t.Error("the list hides the application among the planned ones")
+	}
+	page := s.get("/", false).Body.String()
+	if _, now, _ := strings.Cut(page, "data-now"); !strings.Contains(now, "Holunder Health") {
+		t.Error("the agent does not show what it sends")
+	}
+}
+
+// The reviews of the card are not counted a second time below it.
+func TestCardCountsWhatItDoesNotCover(t *testing.T) {
+	page := newScenery("waits", i18n.EN).get("/", false).Body.String()
+	if !strings.Contains(page, `data-card="review"`) || !strings.Contains(page, "3 more things wait") {
+		t.Error("the card counts its own applications again")
+	}
+}

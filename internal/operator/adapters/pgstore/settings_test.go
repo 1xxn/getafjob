@@ -40,7 +40,7 @@ func newEnv(t *testing.T, change ...func(*operator.Options)) *env {
 		})
 		return n, 10, err
 	}, Version: "v1", Now: func() time.Time { return e.at },
-		Names: map[string]string{"sign_up": "GETAFJOB_SIGNUP"}, Defaults: operator.Settings{SignUp: operator.SignUpOpen, FreePerMonth: 5, FirstMonth: 10,
+		Names: map[string]string{"sign_up": "GETAFJOB_SIGNUP"}, Defaults: operator.Settings{SignUp: operator.SignUpOpen, FreePerMonth: 5, FirstMonth: 10, ContractYears: 8,
 			Sources:  map[string]bool{"xing": true},
 			Operator: operator.Texts{Name: "Max Mustermann", Address: "Musterweg 1", Email: "ops@example.org"}}}
 	for _, c := range change {

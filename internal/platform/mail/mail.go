@@ -43,7 +43,9 @@ const senderName = "getafjob"
 // Sender delivers mail to one SMTP server.
 type Sender struct {
 	// Sent hears of every mail to a person and how it went; nil: nobody.
-	Sent     func(ctx context.Context, m Message, err error)
+	Sent func(ctx context.Context, m Message, err error)
+	// Frame is what stands around notices; nil: nothing.
+	Frame    func(ctx context.Context) Frame
 	host     string // host:port
 	tls      bool   // implicit TLS (smtps)
 	starttls bool   // STARTTLS required (smtp)

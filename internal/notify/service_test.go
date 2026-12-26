@@ -13,6 +13,7 @@ import (
 )
 
 type fakeStore struct {
+	newUsers  []notify.NewUser
 	prefs     map[uuid.UUID]notify.Preferences
 	emails    map[uuid.UUID]string
 	summaries map[uuid.UUID]time.Time
@@ -185,6 +186,10 @@ func (f *fakeStore) ClaimEmail(_ context.Context, userID uuid.UUID, kind string,
 	return true, nil
 }
 
+func (f *fakeStore) NewUsers(context.Context, time.Time) ([]notify.NewUser, error) {
+	return f.newUsers, nil
+}
+
 func (f *fakeStore) WeeklyUsers(context.Context, time.Time) ([]uuid.UUID, error) {
 	return f.weekly, nil
 }
@@ -203,6 +208,7 @@ func (f *fakeNtfyClient) SendNtfy(_ context.Context, _, _, _ string, n notify.No
 }
 
 type fakeEmailClient struct {
+	sent     []notify.Email
 	sentTo   []string
 	sentSubj []string
 	sentBody []string
@@ -210,6 +216,7 @@ type fakeEmailClient struct {
 }
 
 func (f *fakeEmailClient) SendEmail(_ context.Context, m notify.Email) error {
+	f.sent = append(f.sent, m)
 	f.sentTo = append(f.sentTo, m.To)
 	f.sentSubj = append(f.sentSubj, m.Subject)
 	f.sentBody = append(f.sentBody, m.Body)
@@ -402,7 +409,7 @@ func TestNotifyFollowsTheUsersLanguage(t *testing.T) {
 		Params: map[string]any{"time": "18:30 UTC"}, URL: "/needs-input?app=x", Priority: notify.PriorityHigh}); err != nil {
 		t.Fatal(err)
 	}
-	if len(em.sentBody) != 1 || !strings.Contains(em.sentBody[0], "bis 18:30 UTC auf dich") ||
+	if len(em.sentBody) != 1 || !strings.Contains(em.sentBody[0], "bis 18:30 UTC für dich offen") ||
 		!strings.Contains(em.sentBody[0], "https://app.example.org/needs-input?app=x") {
 		t.Errorf("body = %v", em.sentBody)
 	}

@@ -2,6 +2,7 @@ package billing
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -21,9 +22,11 @@ const (
 	MailResumed       = "resumed"
 	MailReceived      = "received" // a withdrawal of someone who was not signed in
 	MailOperator      = "operator" // a declaration the operator has to look at
+	MailReminder      = "reminder" // an open payment, or a pass that ends
+	MailRefunded      = "refunded"
 )
 
-// MailJob names a mail; Ref is the order or declaration it is about, or the date in it.
+// MailJob names a mail; Ref is the order, declaration, refund or contract it is about, or the date in it.
 type MailJob struct {
 	Kind   string    `json:"kind"`
 	UserID uuid.UUID `json:"user_id,omitzero"`
@@ -36,12 +39,17 @@ func (s *Service) SendMail(ctx context.Context, j MailJob) error {
 		return s.mailOperator(ctx, j)
 	}
 	c, err := s.Users.Contact(ctx, j.UserID)
+	if errors.Is(err, ErrNotFound) {
+		return nil // the account is deleted
+	}
 	if err != nil {
 		return err
 	}
 	var id uuid.UUID
 	params := map[string]any{"name": c.Name}
 	path, appendix, key := "/plan", "", "mail.billing."+j.Kind
+	var remind Subscription
+	var day int
 	switch j.Kind {
 	case MailOrdered:
 		if id, err = uuid.Parse(j.Ref); err != nil {
@@ -55,7 +63,14 @@ func (s *Service) SendMail(ctx context.Context, j MailJob) error {
 		if err != nil {
 			return err
 		}
-		params["plan"], params["limit"], params["price"] = offer.Name, offer.PerMonth, i18n.Euro(c.Locale, o.PriceCents)
+		params["plan"], params["limit"], params["price"] = offer.Title(c.Locale), offer.PerMonth, i18n.Euro(c.Locale, o.PriceCents)
+		if params["off"] = ""; o.Percent > 0 {
+			params["off"] = "\n" + OffText(c.Locale, offer, o.Percent, o.Months)
+		}
+		if offer.Pass() {
+			key = "mail.billing.ordered_pass"
+			params["days"], params["ends"] = offer.Days, i18n.Date(c.Locale, o.CompletedAt.In(s.Zone).AddDate(0, 0, offer.Days))
+		}
 		params["ordered"], params["started"] = s.stamp(c.Locale, o.StartNow), s.stamp(c.Locale, *o.CompletedAt)
 		params["until"] = i18n.Date(c.Locale, LastWithdrawalDay(withdrawUntil(*o.CompletedAt, s.Zone)))
 		params["withdraw"], params["cancel"] = s.link("/withdraw"), s.link("/cancel")
@@ -87,6 +102,42 @@ func (s *Service) SendMail(ctx context.Context, j MailJob) error {
 			return err
 		}
 		params["until"] = i18n.Date(c.Locale, t.In(s.Zone))
+	case MailReminder:
+		if remind, day, err = s.reminded(ctx, j); err != nil || day == 0 {
+			return err
+		}
+		if remind.Pass() {
+			key, path, params["until"] = "mail.billing.pass_ends", "/plans", i18n.Date(c.Locale, remind.PeriodEnd.In(s.Zone))
+			free, err := s.free(ctx)
+			if err != nil {
+				return err
+			}
+			params["limit"] = free.PerMonth
+			break
+		}
+		if day == reminderDays[0] {
+			key = "mail.billing.reminder_last"
+		}
+		path, params["until"] = "/plan/payment", i18n.Date(c.Locale, remind.GraceUntil.In(s.Zone))
+	case MailRefunded:
+		if id, err = uuid.Parse(j.Ref); err != nil {
+			return err
+		}
+		r, err := s.Store.Refund(ctx, id)
+		if err != nil || r.MailedAt != nil || r.FailedAt != nil {
+			return err
+		}
+		if r.ProviderID == "" { // the sweep asks the provider again, the mail tries again with its job
+			return errors.New("billing: the provider has not taken the refund yet")
+		}
+		params["refund"], params["at"] = i18n.Euro(c.Locale, r.Cents), i18n.Date(c.Locale, r.CreatedAt.In(s.Zone))
+		next := "mail.billing.refunded.on"
+		if _, err := s.running(ctx, j.UserID); errors.Is(err, ErrNoContract) {
+			next = "mail.billing.refunded.over"
+		} else if err != nil {
+			return err
+		}
+		params["plan"] = i18n.T(c.Locale, next, nil)
 	case MailEnded:
 		free, err := s.free(ctx)
 		if err != nil {
@@ -107,8 +158,21 @@ func (s *Service) SendMail(ctx context.Context, j MailJob) error {
 		return s.Store.OrderMailed(ctx, id, s.now())
 	case KindCancel, KindWithdraw:
 		return s.Store.DeclarationMailed(ctx, id, s.now())
+	case MailRefunded:
+		return s.Store.RefundMailed(ctx, id, s.now())
+	case MailReminder:
+		return s.Store.Reminded(ctx, j.UserID, remind.ID, day)
 	}
 	return nil
+}
+
+// OffText says what a code takes off an offer: "50 % off for 3 months, so 9.50 € a month".
+func OffText(l i18n.Locale, o Offer, percent, months int) string {
+	params := map[string]any{"percent": percent, "n": months, "price": i18n.Euro(l, Off(o.PriceCents, percent))}
+	if o.Pass() {
+		return i18n.T(l, "billing.off_pass", params)
+	}
+	return i18n.T(l, "billing.off", params)
 }
 
 func (s *Service) stamp(l i18n.Locale, t time.Time) string { return i18n.Stamp(l, t.In(s.Zone)) }

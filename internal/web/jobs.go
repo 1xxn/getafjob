@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/1xxn/getafjob/internal/preview"
+
 	"github.com/google/uuid"
 
 	"github.com/1xxn/getafjob/internal/application"
@@ -121,30 +123,37 @@ func SearchFilter(query string) matching.Filter {
 
 // jobsPage is the list of all jobs that fit.
 func (s *Server) jobsPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	s.renderJobs(w, r, u, http.StatusOK, "", "")
+	s.renderJobs(w, r, u, http.StatusOK, parseListQuery(r.URL.Query()), nil)
 }
 
-// renderJobs shows the list; problem is what went wrong with the link the user wanted to add.
-func (s *Server) renderJobs(w http.ResponseWriter, r *http.Request, u *identity.User, status int, link, problem string) {
+// renderJobs shows the list; change puts in what an action has to say.
+func (s *Server) renderJobs(w http.ResponseWriter, r *http.Request, u *identity.User, status int, lq listQuery, change func(*views.JobsData)) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
 	ctx := r.Context()
-	lq := parseListQuery(r.URL.Query())
 	l, err := s.Jobs.List(ctx, u.ID, lq.filter())
 	if err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
-	d := views.JobsData{Name: u.DisplayName, Query: lq.Query, Sort: lq.Sort, Filters: filters(ctx, lq), CanImport: s.Discovery != nil, URL: link, Problem: problem,
+	d := views.JobsData{Name: u.DisplayName, Self: lq.url(), Query: lq.Query, Sort: lq.Sort, Filters: filters(ctx, lq), CanImport: s.Discovery != nil,
 		Filtered: lq.Query != "" || lq.Strong || lq.Remote || lq.New}
 	all := l.Counts[matching.Match]
-	d.Headline = T(ctx, "jobs.head", "n", views.Amount(ctx, strconv.Itoa(all)), "count", all)
-	if all == 0 {
-		d.Headline = T(ctx, "jobs.head_none")
-	}
 	d.Lead = T(ctx, "jobs.lead")
+	switch {
+	case d.Filtered:
+		d.Headline = T(ctx, "jobs.head_found", "n", views.Amount(ctx, strconv.Itoa(l.Total)), "count", l.Total)
+		if l.Total == 0 {
+			d.Headline = T(ctx, "jobs.not_found")
+		}
+		d.Lead = T(ctx, "jobs.lead_found", "n", views.Amount(ctx, strconv.Itoa(all)), "count", all)
+	case all == 0:
+		d.Headline, d.Lead = T(ctx, "jobs.head_none"), ""
+	default:
+		d.Headline = T(ctx, "jobs.head", "n", views.Amount(ctx, strconv.Itoa(all)), "count", all)
+	}
 	plan, err := s.jobPlan(ctx, u)
 	if err != nil {
 		s.failed(w, r, u, err)
@@ -154,7 +163,15 @@ func (s *Server) renderJobs(w http.ResponseWriter, r *http.Request, u *identity.
 	for _, it := range l.Items {
 		row := jobRow(ctx, it, now)
 		plan.fill(ctx, &row)
-		d.Rows = append(d.Rows, row)
+		title := ""
+		if lq.Sort == "match" {
+			title = row.Fit(ctx) // said once for all of them
+		}
+		if n := len(d.Groups); n == 0 || d.Groups[n-1].Title != title {
+			d.Groups = append(d.Groups, views.JobGroup{Title: title})
+		}
+		g := &d.Groups[len(d.Groups)-1]
+		g.Rows = append(g.Rows, row)
 	}
 	if page := max(lq.Page, 1); page > 1 {
 		d.Prev = lq.with(func(c *listQuery) { c.Page = page - 1 })
@@ -162,8 +179,11 @@ func (s *Server) renderJobs(w http.ResponseWriter, r *http.Request, u *identity.
 	if page := max(lq.Page, 1); page*matching.PageSize < l.Total {
 		d.Next = lq.with(func(c *listQuery) { c.Page = page + 1 })
 	}
+	if change != nil {
+		change(&d)
+	}
 	if partial(r) {
-		s.render(w, r, status, views.JobList(d))
+		s.render(w, r, status, views.JobResults(d))
 		return
 	}
 	s.render(w, r, status, views.JobsPage(d))
@@ -241,7 +261,7 @@ func (s *Server) jobDetail(ctx context.Context, u *identity.User, id int64, plan
 		if err != nil {
 			return d, err
 		}
-		fit := matching.SkillsFor(criteriaFromSnapshot(snap), matchingJob(j))
+		fit := matching.SkillsFor(preview.Criteria(snap), matchingJob(j))
 		d.Skills = views.JobSkills{JobID: id, Have: fit.Have, Missing: fit.Missing}
 	}
 	d.CV = s.cvChoice(ctx, u.ID, j)
@@ -353,7 +373,7 @@ func (s *Server) jobApply(ctx context.Context, u *identity.User, j matching.Deta
 	return "flash.jobs.started", nil
 }
 
-// jobLeave drops a job, or takes that back. A planned application goes with it; the row of the list swaps in place.
+// jobLeave drops a job, or takes that back. A planned application goes with it; the row of the agent page swaps in place.
 func (s *Server) jobLeave(w http.ResponseWriter, r *http.Request, u *identity.User) {
 	id, ok := s.jobID(w, r, u)
 	if !ok {
@@ -368,8 +388,6 @@ func (s *Server) jobLeave(w http.ResponseWriter, r *http.Request, u *identity.Us
 	key := "flash.jobs.left"
 	switch {
 	case err != nil:
-	case r.PostFormValue("now") != "":
-		key, err = s.jobApply(ctx, u, j)
 	case undo:
 		key, err = "flash.jobs.back", s.unskip(ctx, u, j)
 	default:
@@ -378,19 +396,6 @@ func (s *Server) jobLeave(w http.ResponseWriter, r *http.Request, u *identity.Us
 	moved := errors.Is(err, application.ErrTransition) || errors.Is(err, application.ErrConflict)
 	if err != nil && !moved {
 		s.failed(w, r, u, err)
-		return
-	}
-	if partial(r) && r.PostFormValue("row") == "list" {
-		plan, err := s.jobPlan(ctx, u)
-		if err != nil {
-			s.failed(w, r, u, err)
-			return
-		}
-		row := jobRow(ctx, j.Item, time.Now())
-		if plan.fill(ctx, &row); row.AppID == "" && !row.Left && r.PostFormValue("now") != "" {
-			row.Status = T(ctx, key) // it did not start: say why
-		}
-		s.render(w, r, http.StatusOK, views.JobItem(row))
 		return
 	}
 	if partial(r) && !moved {
@@ -408,6 +413,85 @@ func (s *Server) jobLeave(w http.ResponseWriter, r *http.Request, u *identity.Us
 	}
 	s.flash(w, key)
 	seeOther(w, r, localBack(cmp.Or(r.PostFormValue("back"), "/jobs/"+strconv.FormatInt(id, 10))))
+}
+
+// jobsMany starts or leaves out the jobs picked in the list, or takes back what was left out, and says what came of it.
+func (s *Server) jobsMany(w http.ResponseWriter, r *http.Request, u *identity.User) {
+	if u == nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	ctx, do := r.Context(), r.PostFormValue("do")
+	count, last := map[string]int{}, ""
+	var changed []int64
+	for _, v := range r.PostForm["job"][:min(len(r.PostForm["job"]), matching.PageSize)] {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			continue
+		}
+		j, err := s.Jobs.Detail(ctx, u.ID, id)
+		if errors.Is(err, matching.ErrNotFound) {
+			continue
+		}
+		key := ""
+		if err == nil {
+			switch do {
+			case "apply":
+				if key = "jobs.now.hand"; !jobRow(ctx, j.Item, time.Now()).ByHand {
+					key, err = s.jobApply(ctx, u, j)
+				}
+			case "undo":
+				key, err = "flash.jobs.back", s.unskip(ctx, u, j)
+			default:
+				key, err = "flash.jobs.left", s.Apps.SkipJob(ctx, u.ID, id)
+			}
+		}
+		if errors.Is(err, application.ErrTransition) || errors.Is(err, application.ErrConflict) {
+			key, err = "flash.apps.moved_on_failed", nil
+		}
+		if err != nil {
+			s.failed(w, r, u, err)
+			return
+		}
+		count[key]++
+		last = key
+		if key == "flash.jobs.left" {
+			changed = append(changed, id)
+		}
+	}
+	back, _ := url.Parse(r.PostFormValue("back"))
+	if back == nil {
+		back = &url.URL{}
+	}
+	s.renderJobs(w, r, u, http.StatusOK, parseListQuery(back.Query()), func(d *views.JobsData) {
+		if last != "" {
+			d.Done = &views.JobsDone{Text: manyWords(ctx, count, last), Undo: changed}
+		}
+	})
+}
+
+// manyWords says what came of the picked jobs: the message of the one when they all went the same way, else a count
+// of each.
+func manyWords(ctx context.Context, count map[string]int, last string) string {
+	if len(count) == 1 && count[last] == 1 {
+		return T(ctx, last)
+	}
+	var out []string
+	other := 0
+	for key, n := range count {
+		if !slices.Contains([]string{"flash.jobs.started", "flash.jobs.waits_plan", "flash.jobs.left", "flash.jobs.back"}, key) {
+			other += n
+		}
+	}
+	for _, k := range []string{"started", "waits_plan", "left", "back"} {
+		if n := count["flash.jobs."+k]; n > 0 {
+			out = append(out, T(ctx, "jobs.many."+k, "n", n))
+		}
+	}
+	if other > 0 {
+		out = append(out, T(ctx, "jobs.many.not", "n", other))
+	}
+	return strings.Join(out, " ")
 }
 
 // unskip lets the agent take a job again that the user had dropped.
@@ -562,24 +646,6 @@ func (s *Server) cvChoice(ctx context.Context, userID uuid.UUID, j matching.Deta
 // byMail reports a job that takes applications by mail.
 func byMail(j matching.Detail) bool { return applymode.Of(j.URL, j.ApplyURL) == applymode.Email }
 
-func criteriaFromSnapshot(snap profile.Snapshot) matching.Criteria {
-	pr, pf := snap.Preferences, snap.Profile
-	c := matching.Criteria{
-		Titles:        pr.Titles,
-		ExcludeTitles: pr.ExcludeTitles,
-		Locations:     pr.Locations,
-		Remote:        pr.Remote,
-		RemoteRegions: snap.Regions(),
-		MinSalary:     pr.MinSalary,
-		Skills:        pf.Skills,
-		YearsTotal:    pf.Work.YearsTotal,
-	}
-	for _, l := range pf.Languages {
-		c.Languages = append(c.Languages, matching.Language{Name: l.Name, Level: l.Level})
-	}
-	return c
-}
-
 func matchingJob(j matching.Detail) matching.Job {
 	return matching.Job{
 		ID:             j.JobID,
@@ -681,7 +747,9 @@ func (s *Server) importJob(w http.ResponseWriter, r *http.Request, u *identity.U
 	imp, err := s.Discovery.ImportJob(r.Context(), u.ID, rawURL)
 	if err != nil {
 		s.Logger.WarnContext(r.Context(), "job import failed", "url", rawURL, "err", err)
-		s.renderJobs(w, r, u, http.StatusUnprocessableEntity, rawURL, T(r.Context(), importErrorKey(err)))
+		s.renderJobs(w, r, u, http.StatusUnprocessableEntity, listQuery{Sort: "match"}, func(d *views.JobsData) {
+			d.URL, d.Problem = rawURL, T(r.Context(), importErrorKey(err))
+		})
 		return
 	}
 	// The job page says whether the job was known: a job found elsewhere measures the sources (#674).

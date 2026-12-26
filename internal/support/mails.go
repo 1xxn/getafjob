@@ -24,9 +24,17 @@ func (s *Service) sendLink(ctx context.Context, c Conversation) error {
 		return err
 	}
 	l := c.Locale
-	n := pmail.Notice{Locale: l, Subject: i18n.T(l, "mail.support.confirm.subject", nil), Button: i18n.T(l, "mail.support.confirm.button", nil),
+	n := pmail.Notice{Kind: "support_confirm", Locale: l, Subject: i18n.T(l, "mail.support.confirm.subject", nil), Button: i18n.T(l, "mail.support.confirm.button", nil),
 		Text: i18n.T(l, "mail.support.confirm.text", map[string]any{"link": s.o.BaseURL + "/help/m/" + link}), Reason: i18n.T(l, "mail.support.confirm.reason", nil)}
+	n.Frame = s.frame(ctx)
 	return s.o.Transport.Deliver(ctx, s.o.From, c.Visitor.Email, pmail.Compose(s.o.From, n.Message(c.Visitor.Email), s.now()))
+}
+
+func (s *Service) frame(ctx context.Context) pmail.Frame {
+	if s.o.Frame == nil {
+		return pmail.Frame{}
+	}
+	return s.o.Frame(ctx)
 }
 
 // send mails what support wrote and the customer has not read.
@@ -65,8 +73,9 @@ func (s *Service) send(ctx context.Context, c Conversation, to string, l i18n.Lo
 		parts = append(parts, name)
 	}
 	parts = append(parts, s.o.BaseURL+path)
-	n := pmail.Notice{Locale: l, Subject: i18n.T(l, "mail.support.answer.subject", map[string]any{"number": c.Number}), Text: strings.Join(parts, "\n\n"),
+	n := pmail.Notice{Kind: "support_answer", Locale: l, Subject: i18n.T(l, "mail.support.answer.subject", map[string]any{"number": c.Number}), Text: strings.Join(parts, "\n\n"),
 		Button: i18n.T(l, "mail.support.answer.button", nil), Reason: i18n.T(l, "mail.support.answer.reason", nil), ReplyTo: reply}
+	n.Frame = s.frame(ctx)
 	msg := n.Message(to)
 	msg.Thread = "support-" + c.ID.String() + "@" + s.o.From[strings.LastIndex(s.o.From, "@")+1:]
 	return s.o.Transport.Deliver(ctx, envelope, to, pmail.Compose(s.o.From, msg, s.now()))

@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -97,12 +99,56 @@ func (s *Server) tell(w http.ResponseWriter, r *http.Request, u *identity.User) 
 		s.told(w, r, views.Told{})
 		return
 	}
+	if countRx.MatchString(text) {
+		answer, err := s.countWords(ctx, u)
+		if err != nil {
+			s.failed(w, r, u, err)
+			return
+		}
+		s.told(w, r, views.Told{Text: text, Answer: answer})
+		return
+	}
 	e, err := s.Wishes.Tell(ctx, u.ID, text, views.Zone(ctx))
 	if err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
-	s.told(w, r, toldView(ctx, e))
+	t := toldView(ctx, e)
+	if len(t.Unknown) > 0 && seatRx.MatchString(text) {
+		t.Unknown, t.Answer = nil, T(ctx, "tell.seat")
+	}
+	s.told(w, r, t)
+}
+
+var (
+	// countRx is a question about numbers, seatRx a wish about where companies come from.
+	countRx = regexp.MustCompile(`(?i)\b(wie ?viele?|wieviele?|how many)\b.*(bewerbung|applicat|einladung|invit|absage|declin|antwort|answer)|\b(wie viel|was) hast du .*(verschickt|gesendet|beworben)`)
+	seatRx  = regexp.MustCompile(`(?i)\b(firm\w*|compan\w+|unternehmen|konzerne?n?|arbeitgeber\w*|employers?)\b.*\b(aus|from|based in|mit sitz)\b|\b(amerikanisch|american|chinesisch|chinese|russisch|russian|ausl[äa]ndisch|foreign|indisch|indian|britisch|british|deutsch|german)\w* (firm|compan|unternehm|konzern|arbeitgeb|employer)`)
+)
+
+// countWords answers a question about numbers with all of them: which one was meant does not matter then.
+func (s *Server) countWords(ctx context.Context, u *identity.User) (string, error) {
+	list, err := s.outcomes(ctx, u)
+	if err != nil {
+		return "", err
+	}
+	now := time.Now()
+	var today, week, invited, declined int
+	for _, o := range list {
+		if o.Sent.In(views.Zone(ctx)).Format(time.DateOnly) == now.In(views.Zone(ctx)).Format(time.DateOnly) {
+			today++
+		}
+		if inWeek(ctx, o.Sent, weekStart(ctx, now)) {
+			week++
+		}
+		switch at := o.Answered(); {
+		case !o.Invited.IsZero():
+			invited++
+		case !at.IsZero():
+			declined++
+		}
+	}
+	return T(ctx, "tell.count", "today", today, "week", week, "all", views.Amount(ctx, strconv.Itoa(len(list))), "invited", invited, "declined", declined), nil
 }
 
 // tellUndo takes back what a sentence changed.
@@ -124,7 +170,7 @@ func (s *Server) tellUndo(w http.ResponseWriter, r *http.Request, u *identity.Us
 
 // told answers with what was understood; without a script the page says so in a toast.
 func (s *Server) told(w http.ResponseWriter, r *http.Request, t views.Told) {
-	unclear := len(t.Done)+len(t.Already) == 0 && !t.Undone
+	unclear := len(t.Done)+len(t.Already) == 0 && !t.Undone && t.Answer == ""
 	if partial(r) {
 		d := views.TellData{Reply: &t}
 		if unclear {

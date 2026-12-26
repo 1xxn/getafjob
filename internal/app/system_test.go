@@ -64,7 +64,7 @@ func TestSystemFactsBackupAndProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.LastBackup.IsZero() || got.EgressReachable != nil {
+	if len(got.Backups) != 0 || got.EgressReachable != nil {
 		t.Fatalf("empty system: %+v", got)
 	}
 	if err := (journal{pool}).Done(ctx, backup.Dump, backup.Result{Bytes: 1 << 20}, nil); err != nil {
@@ -82,8 +82,8 @@ func TestSystemFactsBackupAndProxy(t *testing.T) {
 	if got, err = f.Facts(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got.LastBackupBytes != 2<<20 || time.Since(got.LastBackup) > time.Minute {
-		t.Errorf("last backup %v, %d bytes", got.LastBackup, got.LastBackupBytes)
+	if len(got.Backups) != 1 || got.Backups[0].Bytes != 2<<20 || time.Since(got.Backups[0].Last) > time.Minute {
+		t.Errorf("backups %+v", got.Backups)
 	}
 	if got.EgressReachable == nil || !*got.EgressReachable {
 		t.Error("proxy not probed")

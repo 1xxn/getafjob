@@ -1,0 +1,62 @@
+package views
+
+import (
+	"github.com/1xxn/getafjob/internal/operator"
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// logLines are entries of the log below each other; with days the time has its day, otherwise only the time of day.
+templ logLines(list []operator.Entry, days bool) {
+	@ui.Timeline() {
+		for _, e := range list {
+			@ui.Happened(logTime(ctx, e, days), iso(e.At)) {
+				<p>
+					{ logText(ctx, e) }
+					if e.Subject != nil {
+						if e.SubjectName != "" {
+							<a href={ templ.URL("/admin/customers/" + e.Subject.String()) }>{ e.SubjectName }</a>
+						} else {
+							<span class="con-soft">{ logSubject(ctx, e) }</span>
+						}
+					}
+				</p>
+				for _, t := range logDetails(ctx, e) {
+					<p class="con-soft">{ t }</p>
+				}
+				<small>{ logWho(ctx, e) }</small>
+			}
+		}
+	}
+}
+
+// Log is every action of an operator.
+templ Log(d LogData) {
+	@Layout(Page{Title: T(ctx, "admin.nav.log"), UserName: d.Name}) {
+		<div class="con-head">
+			@ui.PageHead(ui.HeadProps{Title: d.headline(ctx), Lead: T(ctx, "admin.log.text")})
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.log.export"), Href: d.export(), Icon: "file", Attrs: HX(ctx, "hx-boost", "false")})
+		</div>
+		@listTools(d.List, T(ctx, "admin.log.search"), T(ctx, "admin.log.search_hint")) {
+			@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "code", Label: T(ctx, "admin.log.what"), HideLabel: true}, Options: d.Codes})
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "from", Label: T(ctx, "admin.log.from")}, Type: "date", Value: d.List.Get("from")})
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "to", Label: T(ctx, "admin.log.to")}, Type: "date", Value: d.List.Get("to")})
+		}
+		if len(d.Entries) == 0 {
+			if d.List.Narrowed() {
+				@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "admin.list.nothing"), Text: T(ctx, "admin.list.nothing_text")}) {
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.list.all"), Href: d.List.Path})
+				}
+			} else {
+				@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "admin.log.empty")})
+			}
+		} else {
+			<section class="card con-gap con-log">
+				for _, day := range logDays(ctx, d.Entries) {
+					<h2>{ day.Name }</h2>
+					@logLines(day.Entries, false)
+				}
+				@listPager(d.List)
+			</section>
+		}
+	}
+}

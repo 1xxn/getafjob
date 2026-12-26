@@ -718,3 +718,30 @@ func TestKeptValues(t *testing.T) {
 		t.Fatalf("another user reads %v, %v", got, err)
 	}
 }
+
+// What came of an application is read from its history, only for its own user.
+func TestOutcomes(t *testing.T) {
+	pool, _, svc, _ := setup(t)
+	ctx := t.Context()
+	max, other := user(t, pool, "max@example.org"), user(t, pool, "erika@example.org")
+	id, err := svc.ApplyExternal(ctx, max, job(t, pool, "greenhouse:acme", "Acme GmbH", "acme|go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, max, job(t, pool, "greenhouse:beispiel", "Beispiel AG", "beispiel|go")); err != nil {
+		t.Fatal(err)
+	}
+	list, err := svc.Outcomes(ctx, max)
+	if err != nil || len(list) != 1 || list[0].ID != id || list[0].Sent.IsZero() || !list[0].Answered().IsZero() {
+		t.Fatalf("after sending: %+v, %v", list, err)
+	}
+	if _, err := svc.Fire(ctx, max, id, application.EvInterview, application.ActorUser, nil); err != nil {
+		t.Fatal(err)
+	}
+	if list, err = svc.Outcomes(ctx, max); err != nil || len(list) != 1 || list[0].Invited.IsZero() || list[0].Company != "Acme GmbH" {
+		t.Fatalf("after the invitation: %+v, %v", list, err)
+	}
+	if list, err := svc.Outcomes(ctx, other); err != nil || len(list) != 0 {
+		t.Fatalf("somebody else sees %+v, %v", list, err)
+	}
+}

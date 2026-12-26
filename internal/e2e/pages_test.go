@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-var pages = []string{"/", "/jobs", "/applications", "/me", "/report", "/round", "/help", "/help/all", "/help/why-stopped", "/help/write", "/settings", "/setup/cv", "/setup/found", "/setup/look", "/setup/pay",
+var pages = []string{"/", "/jobs", "/applications", "/me", "/report", "/results", "/history", "/round", "/help", "/help/all", "/help/why-stopped", "/help/write", "/settings", "/settings/apply", "/settings/notify", "/settings/mail", "/settings/sign-in", "/settings/look", "/settings/data", "/settings/advanced", "/setup/cv", "/setup/found", "/setup/look", "/setup/pay",
 	"/setup/start", "/setup/permit", "/setup/skills", "/setup/papers", "/setup/apply"}
 
 // Every page renders for someone new with a heading, without console errors, horizontal scrolling or WCAG A/AA

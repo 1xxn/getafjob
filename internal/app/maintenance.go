@@ -40,6 +40,12 @@ func (m maintenanceControl) Set(ctx context.Context, on bool, message string) er
 	return err
 }
 
+func (m maintenanceControl) Hold(ctx context.Context) error {
+	return m.sw.Hold(ctx, maintenance.HoldOperator)
+}
+
+func (m maintenanceControl) Release(ctx context.Context) error { return m.sw.Release(ctx) }
+
 // maintenanceAPI answers API calls with 503 while the instance is in maintenance; the UI has its own page.
 func maintenanceAPI(sw *maintenance.Switch, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

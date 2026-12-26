@@ -12,6 +12,67 @@ import (
 	"github.com/google/uuid"
 )
 
+const addArchive = `-- name: AddArchive :exec
+INSERT INTO billing_archive (id, mark, finder, sealed, created_at, ends_at) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (mark) DO UPDATE SET id = EXCLUDED.id, finder = EXCLUDED.finder, sealed = EXCLUDED.sealed, created_at = EXCLUDED.created_at, ends_at = EXCLUDED.ends_at
+`
+
+type AddArchiveParams struct {
+	ID        uuid.UUID
+	Mark      []byte
+	Finder    []byte
+	Sealed    []byte
+	CreatedAt time.Time
+	EndsAt    time.Time
+}
+
+func (q *Queries) AddArchive(ctx context.Context, arg AddArchiveParams) error {
+	_, err := q.db.Exec(ctx, addArchive,
+		arg.ID,
+		arg.Mark,
+		arg.Finder,
+		arg.Sealed,
+		arg.CreatedAt,
+		arg.EndsAt,
+	)
+	return err
+}
+
+const addCoupon = `-- name: AddCoupon :execrows
+INSERT INTO billing_coupons (code, percent, months, plan, max_uses, note, valid_until, created_at, created_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (code) DO NOTHING
+`
+
+type AddCouponParams struct {
+	Code       string
+	Percent    *int32
+	Months     int32
+	Plan       string
+	MaxUses    int32
+	Note       string
+	ValidUntil *time.Time
+	CreatedAt  time.Time
+	CreatedBy  *uuid.UUID
+}
+
+func (q *Queries) AddCoupon(ctx context.Context, arg AddCouponParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addCoupon,
+		arg.Code,
+		arg.Percent,
+		arg.Months,
+		arg.Plan,
+		arg.MaxUses,
+		arg.Note,
+		arg.ValidUntil,
+		arg.CreatedAt,
+		arg.CreatedBy,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const addDeclaration = `-- name: AddDeclaration :exec
 INSERT INTO billing_declarations (id, user_id, kind, sealed, received_at) VALUES ($1, $2, $3, $4, $5)
 `
@@ -36,7 +97,7 @@ func (q *Queries) AddDeclaration(ctx context.Context, arg AddDeclarationParams) 
 }
 
 const addEvent = `-- name: AddEvent :one
-INSERT INTO billing_events (id, type, customer_id, subscription_id, received_at) VALUES ($1, $2, $3, $4, $5)
+INSERT INTO billing_events (id, type, customer_id, subscription_id, received_at, payment) VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (id) DO UPDATE SET id = EXCLUDED.id
 RETURNING (processed_at IS NOT NULL)::boolean AS done
 `
@@ -47,6 +108,7 @@ type AddEventParams struct {
 	CustomerID     string
 	SubscriptionID string
 	ReceivedAt     time.Time
+	Payment        string
 }
 
 // A call that came before leaves its row as it is; the answer says whether it is worked off.
@@ -57,6 +119,7 @@ func (q *Queries) AddEvent(ctx context.Context, arg AddEventParams) (bool, error
 		arg.CustomerID,
 		arg.SubscriptionID,
 		arg.ReceivedAt,
+		arg.Payment,
 	)
 	var done bool
 	err := row.Scan(&done)
@@ -64,8 +127,8 @@ func (q *Queries) AddEvent(ctx context.Context, arg AddEventParams) (bool, error
 }
 
 const addOrder = `-- name: AddOrder :exec
-INSERT INTO billing_orders (id, user_id, plan, price_cents, terms_version, start_now_at, created_at, plan_version)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO billing_orders (id, user_id, plan, price_cents, terms_version, start_now_at, created_at, plan_version, country, coupon, percent, months)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 `
 
 type AddOrderParams struct {
@@ -77,6 +140,10 @@ type AddOrderParams struct {
 	StartNowAt   time.Time
 	CreatedAt    time.Time
 	PlanVersion  int32
+	Country      *string
+	Coupon       string
+	Percent      int32
+	Months       int32
 }
 
 func (q *Queries) AddOrder(ctx context.Context, arg AddOrderParams) error {
@@ -89,8 +156,131 @@ func (q *Queries) AddOrder(ctx context.Context, arg AddOrderParams) error {
 		arg.StartNowAt,
 		arg.CreatedAt,
 		arg.PlanVersion,
+		arg.Country,
+		arg.Coupon,
+		arg.Percent,
+		arg.Months,
 	)
 	return err
+}
+
+const addPlan = `-- name: AddPlan :exec
+INSERT INTO plans (key, version, name, per_month, price_cents, days, valid_from, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+`
+
+type AddPlanParams struct {
+	Key        string
+	Version    int32
+	Name       string
+	PerMonth   int32
+	PriceCents int32
+	Days       int32
+	ValidFrom  time.Time
+	CreatedBy  *uuid.UUID
+}
+
+func (q *Queries) AddPlan(ctx context.Context, arg AddPlanParams) error {
+	_, err := q.db.Exec(ctx, addPlan,
+		arg.Key,
+		arg.Version,
+		arg.Name,
+		arg.PerMonth,
+		arg.PriceCents,
+		arg.Days,
+		arg.ValidFrom,
+		arg.CreatedBy,
+	)
+	return err
+}
+
+const addRefund = `-- name: AddRefund :exec
+INSERT INTO billing_refunds (id, user_id, provider_id, payment, cents, reason, note, by_id, created_at, failed_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING
+`
+
+type AddRefundParams struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	ProviderID *string
+	Payment    string
+	Cents      int32
+	Reason     string
+	Note       string
+	ByID       *uuid.UUID
+	CreatedAt  time.Time
+	FailedAt   *time.Time
+}
+
+// One that happens only once for a payment keeps the row it has.
+func (q *Queries) AddRefund(ctx context.Context, arg AddRefundParams) error {
+	_, err := q.db.Exec(ctx, addRefund,
+		arg.ID,
+		arg.UserID,
+		arg.ProviderID,
+		arg.Payment,
+		arg.Cents,
+		arg.Reason,
+		arg.Note,
+		arg.ByID,
+		arg.CreatedAt,
+		arg.FailedAt,
+	)
+	return err
+}
+
+const allowed = `-- name: Allowed :one
+SELECT per_month, until, source FROM user_plans
+WHERE user_id = $1 AND source <> 'billing' AND (until IS NULL OR until > $2::timestamptz)
+`
+
+type AllowedParams struct {
+	UserID uuid.UUID
+	Now    time.Time
+}
+
+type AllowedRow struct {
+	PerMonth int32
+	Until    *time.Time
+	Source   string
+}
+
+// What the user has without a contract: from the operator or from a code.
+func (q *Queries) Allowed(ctx context.Context, arg AllowedParams) (AllowedRow, error) {
+	row := q.db.QueryRow(ctx, allowed, arg.UserID, arg.Now)
+	var i AllowedRow
+	err := row.Scan(&i.PerMonth, &i.Until, &i.Source)
+	return i, err
+}
+
+const archived = `-- name: Archived :many
+SELECT id, mark, finder, sealed, created_at, ends_at FROM billing_archive WHERE finder = $1 ORDER BY created_at DESC
+`
+
+func (q *Queries) Archived(ctx context.Context, finder []byte) ([]BillingArchive, error) {
+	rows, err := q.db.Query(ctx, archived, finder)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BillingArchive{}
+	for rows.Next() {
+		var i BillingArchive
+		if err := rows.Scan(
+			&i.ID,
+			&i.Mark,
+			&i.Finder,
+			&i.Sealed,
+			&i.CreatedAt,
+			&i.EndsAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const closeDeclaration = `-- name: CloseDeclaration :exec
@@ -108,21 +298,36 @@ func (q *Queries) CloseDeclaration(ctx context.Context, arg CloseDeclarationPara
 }
 
 const completeOrder = `-- name: CompleteOrder :execrows
-UPDATE billing_orders SET completed_at = $3, subscription_id = $2 WHERE id = $1 AND completed_at IS NULL
+UPDATE billing_orders SET completed_at = $3, subscription_id = $2, paid_country = $4 WHERE id = $1 AND completed_at IS NULL
 `
 
 type CompleteOrderParams struct {
 	ID             uuid.UUID
 	SubscriptionID *string
 	CompletedAt    *time.Time
+	PaidCountry    *string
 }
 
 func (q *Queries) CompleteOrder(ctx context.Context, arg CompleteOrderParams) (int64, error) {
-	result, err := q.db.Exec(ctx, completeOrder, arg.ID, arg.SubscriptionID, arg.CompletedAt)
+	result, err := q.db.Exec(ctx, completeOrder,
+		arg.ID,
+		arg.SubscriptionID,
+		arg.CompletedAt,
+		arg.PaidCountry,
+	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const countCoupon = `-- name: CountCoupon :exec
+UPDATE billing_coupons SET used = used + 1 WHERE code = $1
+`
+
+func (q *Queries) CountCoupon(ctx context.Context, code string) error {
+	_, err := q.db.Exec(ctx, countCoupon, code)
+	return err
 }
 
 const countStuckEvents = `-- name: CountStuckEvents :one
@@ -150,6 +355,41 @@ func (q *Queries) CountWithdrawals(ctx context.Context, arg CountWithdrawalsPara
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const coupons = `-- name: Coupons :many
+SELECT code, percent, months, plan, max_uses, used, note, valid_until, created_at, created_by FROM billing_coupons ORDER BY created_at DESC LIMIT 500
+`
+
+func (q *Queries) Coupons(ctx context.Context) ([]BillingCoupon, error) {
+	rows, err := q.db.Query(ctx, coupons)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BillingCoupon{}
+	for rows.Next() {
+		var i BillingCoupon
+		if err := rows.Scan(
+			&i.Code,
+			&i.Percent,
+			&i.Months,
+			&i.Plan,
+			&i.MaxUses,
+			&i.Used,
+			&i.Note,
+			&i.ValidUntil,
+			&i.CreatedAt,
+			&i.CreatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const customerID = `-- name: CustomerID :one
@@ -225,6 +465,40 @@ func (q *Queries) DueSubscriptions(ctx context.Context, at time.Time) ([]string,
 	return items, nil
 }
 
+const endCoupon = `-- name: EndCoupon :execrows
+UPDATE billing_coupons SET valid_until = $2::timestamptz WHERE code = $1 AND (valid_until IS NULL OR valid_until > $2::timestamptz)
+`
+
+type EndCouponParams struct {
+	Code string
+	At   time.Time
+}
+
+func (q *Queries) EndCoupon(ctx context.Context, arg EndCouponParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endCoupon, arg.Code, arg.At)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const endPlan = `-- name: EndPlan :execrows
+UPDATE plans SET valid_until = $2::timestamptz WHERE key = $1 AND (valid_until IS NULL OR valid_until > $2::timestamptz)
+`
+
+type EndPlanParams struct {
+	Key string
+	At  time.Time
+}
+
+func (q *Queries) EndPlan(ctx context.Context, arg EndPlanParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endPlan, arg.Key, arg.At)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const eventDone = `-- name: EventDone :exec
 UPDATE billing_events SET processed_at = $2 WHERE id = $1
 `
@@ -237,6 +511,49 @@ type EventDoneParams struct {
 func (q *Queries) EventDone(ctx context.Context, arg EventDoneParams) error {
 	_, err := q.db.Exec(ctx, eventDone, arg.ID, arg.ProcessedAt)
 	return err
+}
+
+const getCoupon = `-- name: GetCoupon :one
+SELECT c.code, c.percent, c.months, c.plan, c.max_uses, c.used, c.note, c.valid_until, c.created_at, c.created_by, EXISTS (SELECT 1 FROM billing_coupon_uses u WHERE u.code = c.code AND u.user_id = $2) AS mine
+FROM billing_coupons c WHERE c.code = $1
+`
+
+type GetCouponParams struct {
+	Code   string
+	UserID uuid.UUID
+}
+
+type GetCouponRow struct {
+	Code       string
+	Percent    *int32
+	Months     int32
+	Plan       string
+	MaxUses    int32
+	Used       int32
+	Note       string
+	ValidUntil *time.Time
+	CreatedAt  time.Time
+	CreatedBy  *uuid.UUID
+	Mine       bool
+}
+
+func (q *Queries) GetCoupon(ctx context.Context, arg GetCouponParams) (GetCouponRow, error) {
+	row := q.db.QueryRow(ctx, getCoupon, arg.Code, arg.UserID)
+	var i GetCouponRow
+	err := row.Scan(
+		&i.Code,
+		&i.Percent,
+		&i.Months,
+		&i.Plan,
+		&i.MaxUses,
+		&i.Used,
+		&i.Note,
+		&i.ValidUntil,
+		&i.CreatedAt,
+		&i.CreatedBy,
+		&i.Mine,
+	)
+	return i, err
 }
 
 const getDeclaration = `-- name: GetDeclaration :one
@@ -260,7 +577,7 @@ func (q *Queries) GetDeclaration(ctx context.Context, id uuid.UUID) (BillingDecl
 }
 
 const getEvent = `-- name: GetEvent :one
-SELECT id, type, customer_id, subscription_id, received_at, processed_at FROM billing_events WHERE id = $1
+SELECT id, type, customer_id, subscription_id, received_at, processed_at, payment FROM billing_events WHERE id = $1
 `
 
 func (q *Queries) GetEvent(ctx context.Context, id string) (BillingEvent, error) {
@@ -273,12 +590,13 @@ func (q *Queries) GetEvent(ctx context.Context, id string) (BillingEvent, error)
 		&i.SubscriptionID,
 		&i.ReceivedAt,
 		&i.ProcessedAt,
+		&i.Payment,
 	)
 	return i, err
 }
 
 const getOrder = `-- name: GetOrder :one
-SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at, plan_version FROM billing_orders WHERE id = $1
+SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at, plan_version, country, paid_country, coupon, percent, months FROM billing_orders WHERE id = $1
 `
 
 func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (BillingOrder, error) {
@@ -298,12 +616,40 @@ func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (BillingOrder, err
 		&i.MailedAt,
 		&i.WithdrawnAt,
 		&i.PlanVersion,
+		&i.Country,
+		&i.PaidCountry,
+		&i.Coupon,
+		&i.Percent,
+		&i.Months,
+	)
+	return i, err
+}
+
+const getRefund = `-- name: GetRefund :one
+SELECT id, user_id, provider_id, payment, cents, reason, note, by_id, created_at, failed_at, mailed_at FROM billing_refunds WHERE id = $1
+`
+
+func (q *Queries) GetRefund(ctx context.Context, id uuid.UUID) (BillingRefund, error) {
+	row := q.db.QueryRow(ctx, getRefund, id)
+	var i BillingRefund
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.ProviderID,
+		&i.Payment,
+		&i.Cents,
+		&i.Reason,
+		&i.Note,
+		&i.ByID,
+		&i.CreatedAt,
+		&i.FailedAt,
+		&i.MailedAt,
 	)
 	return i, err
 }
 
 const getSubscription = `-- name: GetSubscription :one
-SELECT s.user_id, s.subscription_id, s.plan, s.granted, s.price_cents, s.status, s.started_at, s.period_start, s.period_end, s.ends_at, s.grace_until, s.synced_at, s.granted_version, c.customer_id FROM billing_subscriptions s JOIN billing_customers c ON c.user_id = s.user_id WHERE s.user_id = $1
+SELECT s.user_id, s.subscription_id, s.plan, s.granted, s.price_cents, s.status, s.started_at, s.period_start, s.period_end, s.ends_at, s.grace_until, s.synced_at, s.granted_version, s.days, s.percent, s.discount_until, s.reminded, s.month_cents, c.customer_id FROM billing_subscriptions s JOIN billing_customers c ON c.user_id = s.user_id WHERE s.user_id = $1
 `
 
 type GetSubscriptionRow struct {
@@ -320,6 +666,11 @@ type GetSubscriptionRow struct {
 	GraceUntil     *time.Time
 	SyncedAt       time.Time
 	GrantedVersion int32
+	Days           int32
+	Percent        int32
+	DiscountUntil  *time.Time
+	Reminded       int16
+	MonthCents     *int32
 	CustomerID     string
 }
 
@@ -340,6 +691,11 @@ func (q *Queries) GetSubscription(ctx context.Context, userID uuid.UUID) (GetSub
 		&i.GraceUntil,
 		&i.SyncedAt,
 		&i.GrantedVersion,
+		&i.Days,
+		&i.Percent,
+		&i.DiscountUntil,
+		&i.Reminded,
+		&i.MonthCents,
 		&i.CustomerID,
 	)
 	return i, err
@@ -349,7 +705,7 @@ const grant = `-- name: Grant :exec
 INSERT INTO user_plans (user_id, per_month, until, updated_at, source) VALUES ($1, $2, $3, $4, 'billing')
 ON CONFLICT (user_id) DO UPDATE SET per_month = EXCLUDED.per_month, until = EXCLUDED.until, updated_at = EXCLUDED.updated_at,
   source = 'billing'
-WHERE user_plans.source = 'billing' OR user_plans.until <= EXCLUDED.updated_at
+WHERE user_plans.source <> 'admin' OR user_plans.until <= EXCLUDED.updated_at
 `
 
 type GrantParams struct {
@@ -359,7 +715,7 @@ type GrantParams struct {
 	UpdatedAt time.Time
 }
 
-// What an admin gave stays as long as it runs.
+// What an admin gave stays as long as it runs; what a code gave makes way for a contract.
 func (q *Queries) Grant(ctx context.Context, arg GrantParams) error {
 	_, err := q.db.Exec(ctx, grant,
 		arg.UserID,
@@ -370,8 +726,35 @@ func (q *Queries) Grant(ctx context.Context, arg GrantParams) error {
 	return err
 }
 
+const grantFree = `-- name: GrantFree :execrows
+INSERT INTO user_plans (user_id, per_month, until, updated_at, source) VALUES ($1, $2, $3, $4, 'coupon')
+ON CONFLICT (user_id) DO UPDATE SET per_month = EXCLUDED.per_month, until = EXCLUDED.until, updated_at = EXCLUDED.updated_at,
+  source = 'coupon', reason = '', given_by = ''
+WHERE user_plans.until <= EXCLUDED.updated_at
+`
+
+type GrantFreeParams struct {
+	UserID    uuid.UUID
+	PerMonth  int32
+	Until     *time.Time
+	UpdatedAt time.Time
+}
+
+func (q *Queries) GrantFree(ctx context.Context, arg GrantFreeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, grantFree,
+		arg.UserID,
+		arg.PerMonth,
+		arg.Until,
+		arg.UpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const lastOrder = `-- name: LastOrder :one
-SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at, plan_version FROM billing_orders WHERE user_id = $1 AND completed_at IS NOT NULL ORDER BY completed_at DESC LIMIT 1
+SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at, plan_version, country, paid_country, coupon, percent, months FROM billing_orders WHERE user_id = $1 AND completed_at IS NOT NULL ORDER BY completed_at DESC LIMIT 1
 `
 
 func (q *Queries) LastOrder(ctx context.Context, userID uuid.UUID) (BillingOrder, error) {
@@ -391,12 +774,48 @@ func (q *Queries) LastOrder(ctx context.Context, userID uuid.UUID) (BillingOrder
 		&i.MailedAt,
 		&i.WithdrawnAt,
 		&i.PlanVersion,
+		&i.Country,
+		&i.PaidCountry,
+		&i.Coupon,
+		&i.Percent,
+		&i.Months,
 	)
 	return i, err
 }
 
+const lockCoupon = `-- name: LockCoupon :one
+SELECT code, percent, months, plan, max_uses, used, note, valid_until, created_at, created_by FROM billing_coupons WHERE code = $1 FOR UPDATE
+`
+
+func (q *Queries) LockCoupon(ctx context.Context, code string) (BillingCoupon, error) {
+	row := q.db.QueryRow(ctx, lockCoupon, code)
+	var i BillingCoupon
+	err := row.Scan(
+		&i.Code,
+		&i.Percent,
+		&i.Months,
+		&i.Plan,
+		&i.MaxUses,
+		&i.Used,
+		&i.Note,
+		&i.ValidUntil,
+		&i.CreatedAt,
+		&i.CreatedBy,
+	)
+	return i, err
+}
+
+const lockPlans = `-- name: LockPlans :exec
+SELECT pg_advisory_xact_lock(hashtext('billing plans'))
+`
+
+func (q *Queries) LockPlans(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockPlans)
+	return err
+}
+
 const offers = `-- name: Offers :many
-SELECT key, version, name, per_month, price_cents, valid_from, valid_until, created_by FROM plans ORDER BY key, version
+SELECT key, version, name, per_month, price_cents, valid_from, valid_until, created_by, days FROM plans ORDER BY key, version
 `
 
 func (q *Queries) Offers(ctx context.Context) ([]Plan, error) {
@@ -417,6 +836,7 @@ func (q *Queries) Offers(ctx context.Context) ([]Plan, error) {
 			&i.ValidFrom,
 			&i.ValidUntil,
 			&i.CreatedBy,
+			&i.Days,
 		); err != nil {
 			return nil, err
 		}
@@ -486,7 +906,7 @@ func (q *Queries) OpenEvents(ctx context.Context, receivedAt time.Time) ([]strin
 }
 
 const openOrders = `-- name: OpenOrders :many
-SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at, plan_version FROM billing_orders
+SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at, plan_version, country, paid_country, coupon, percent, months FROM billing_orders
 WHERE user_id = $1 AND completed_at IS NULL AND session_id IS NOT NULL AND created_at > $2
 ORDER BY created_at DESC LIMIT 20
 `
@@ -519,6 +939,47 @@ func (q *Queries) OpenOrders(ctx context.Context, arg OpenOrdersParams) ([]Billi
 			&i.MailedAt,
 			&i.WithdrawnAt,
 			&i.PlanVersion,
+			&i.Country,
+			&i.PaidCountry,
+			&i.Coupon,
+			&i.Percent,
+			&i.Months,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openRefunds = `-- name: OpenRefunds :many
+SELECT id, user_id, provider_id, payment, cents, reason, note, by_id, created_at, failed_at, mailed_at FROM billing_refunds WHERE provider_id IS NULL AND failed_at IS NULL AND created_at < $1 ORDER BY created_at LIMIT 100
+`
+
+func (q *Queries) OpenRefunds(ctx context.Context, createdAt time.Time) ([]BillingRefund, error) {
+	rows, err := q.db.Query(ctx, openRefunds, createdAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BillingRefund{}
+	for rows.Next() {
+		var i BillingRefund
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.ProviderID,
+			&i.Payment,
+			&i.Cents,
+			&i.Reason,
+			&i.Note,
+			&i.ByID,
+			&i.CreatedAt,
+			&i.FailedAt,
+			&i.MailedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -558,6 +1019,65 @@ func (q *Queries) OrderWithdrawn(ctx context.Context, arg OrderWithdrawnParams) 
 	return err
 }
 
+const planVersions = `-- name: PlanVersions :many
+SELECT p.key, p.version, p.name, p.per_month, p.price_cents, p.valid_from, p.valid_until, p.created_by, p.days, (SELECT count(*) FROM billing_subscriptions s WHERE s.granted = p.key AND s.granted_version = p.version AND s.status <> 'ended') AS contracts
+FROM plans p ORDER BY p.key, p.version DESC
+`
+
+type PlanVersionsRow struct {
+	Key        string
+	Version    int32
+	Name       string
+	PerMonth   int32
+	PriceCents int32
+	ValidFrom  time.Time
+	ValidUntil *time.Time
+	CreatedBy  *uuid.UUID
+	Days       int32
+	Contracts  int64
+}
+
+// Every version with the contracts that have it, for the operator.
+func (q *Queries) PlanVersions(ctx context.Context) ([]PlanVersionsRow, error) {
+	rows, err := q.db.Query(ctx, planVersions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PlanVersionsRow{}
+	for rows.Next() {
+		var i PlanVersionsRow
+		if err := rows.Scan(
+			&i.Key,
+			&i.Version,
+			&i.Name,
+			&i.PerMonth,
+			&i.PriceCents,
+			&i.ValidFrom,
+			&i.ValidUntil,
+			&i.CreatedBy,
+			&i.Days,
+			&i.Contracts,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const purgeArchive = `-- name: PurgeArchive :exec
+DELETE FROM billing_archive WHERE ends_at < $1
+`
+
+func (q *Queries) PurgeArchive(ctx context.Context, endsAt time.Time) error {
+	_, err := q.db.Exec(ctx, purgeArchive, endsAt)
+	return err
+}
+
 const purgeDeclarations = `-- name: PurgeDeclarations :exec
 DELETE FROM billing_declarations WHERE user_id IS NULL AND ends_at < $1
 `
@@ -575,6 +1095,176 @@ DELETE FROM billing_events WHERE processed_at < $1
 func (q *Queries) PurgeEvents(ctx context.Context, processedAt *time.Time) error {
 	_, err := q.db.Exec(ctx, purgeEvents, processedAt)
 	return err
+}
+
+const refundByProvider = `-- name: RefundByProvider :one
+SELECT id, user_id, provider_id, payment, cents, reason, note, by_id, created_at, failed_at, mailed_at FROM billing_refunds WHERE provider_id = $1
+`
+
+func (q *Queries) RefundByProvider(ctx context.Context, providerID *string) (BillingRefund, error) {
+	row := q.db.QueryRow(ctx, refundByProvider, providerID)
+	var i BillingRefund
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.ProviderID,
+		&i.Payment,
+		&i.Cents,
+		&i.Reason,
+		&i.Note,
+		&i.ByID,
+		&i.CreatedAt,
+		&i.FailedAt,
+		&i.MailedAt,
+	)
+	return i, err
+}
+
+const refundMailed = `-- name: RefundMailed :exec
+UPDATE billing_refunds SET mailed_at = $2 WHERE id = $1
+`
+
+type RefundMailedParams struct {
+	ID       uuid.UUID
+	MailedAt *time.Time
+}
+
+func (q *Queries) RefundMailed(ctx context.Context, arg RefundMailedParams) error {
+	_, err := q.db.Exec(ctx, refundMailed, arg.ID, arg.MailedAt)
+	return err
+}
+
+const refundOnce = `-- name: RefundOnce :one
+SELECT id, user_id, provider_id, payment, cents, reason, note, by_id, created_at, failed_at, mailed_at FROM billing_refunds WHERE payment = $1 AND reason = $2
+`
+
+type RefundOnceParams struct {
+	Payment string
+	Reason  string
+}
+
+func (q *Queries) RefundOnce(ctx context.Context, arg RefundOnceParams) (BillingRefund, error) {
+	row := q.db.QueryRow(ctx, refundOnce, arg.Payment, arg.Reason)
+	var i BillingRefund
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.ProviderID,
+		&i.Payment,
+		&i.Cents,
+		&i.Reason,
+		&i.Note,
+		&i.ByID,
+		&i.CreatedAt,
+		&i.FailedAt,
+		&i.MailedAt,
+	)
+	return i, err
+}
+
+const refundTaken = `-- name: RefundTaken :exec
+UPDATE billing_refunds SET provider_id = $2, failed_at = $3 WHERE id = $1
+`
+
+type RefundTakenParams struct {
+	ID         uuid.UUID
+	ProviderID *string
+	FailedAt   *time.Time
+}
+
+func (q *Queries) RefundTaken(ctx context.Context, arg RefundTakenParams) error {
+	_, err := q.db.Exec(ctx, refundTaken, arg.ID, arg.ProviderID, arg.FailedAt)
+	return err
+}
+
+const reminded = `-- name: Reminded :exec
+UPDATE billing_subscriptions SET reminded = $3 WHERE user_id = $1 AND subscription_id = $2
+`
+
+type RemindedParams struct {
+	UserID         uuid.UUID
+	SubscriptionID string
+	Reminded       int16
+}
+
+func (q *Queries) Reminded(ctx context.Context, arg RemindedParams) error {
+	_, err := q.db.Exec(ctx, reminded, arg.UserID, arg.SubscriptionID, arg.Reminded)
+	return err
+}
+
+const reminders = `-- name: Reminders :many
+SELECT s.user_id, s.subscription_id, s.plan, s.granted, s.price_cents, s.status, s.started_at, s.period_start, s.period_end, s.ends_at, s.grace_until, s.synced_at, s.granted_version, s.days, s.percent, s.discount_until, s.reminded, s.month_cents, c.customer_id FROM billing_subscriptions s JOIN billing_customers c ON c.user_id = s.user_id
+WHERE (s.status = 'past_due' AND s.grace_until > $1::timestamptz AND s.reminded < 12)
+  OR (s.status = 'active' AND s.days > 14 AND s.reminded = 0 AND s.period_end > $1::timestamptz AND s.period_end < $2::timestamptz)
+ORDER BY s.period_end LIMIT 500
+`
+
+type RemindersParams struct {
+	Now  time.Time
+	Soon time.Time
+}
+
+type RemindersRow struct {
+	UserID         uuid.UUID
+	SubscriptionID string
+	Plan           string
+	Granted        string
+	PriceCents     int32
+	Status         string
+	StartedAt      time.Time
+	PeriodStart    time.Time
+	PeriodEnd      time.Time
+	EndsAt         *time.Time
+	GraceUntil     *time.Time
+	SyncedAt       time.Time
+	GrantedVersion int32
+	Days           int32
+	Percent        int32
+	DiscountUntil  *time.Time
+	Reminded       int16
+	MonthCents     *int32
+	CustomerID     string
+}
+
+// Open payments, and passes that end before a time.
+func (q *Queries) Reminders(ctx context.Context, arg RemindersParams) ([]RemindersRow, error) {
+	rows, err := q.db.Query(ctx, reminders, arg.Now, arg.Soon)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RemindersRow{}
+	for rows.Next() {
+		var i RemindersRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.SubscriptionID,
+			&i.Plan,
+			&i.Granted,
+			&i.PriceCents,
+			&i.Status,
+			&i.StartedAt,
+			&i.PeriodStart,
+			&i.PeriodEnd,
+			&i.EndsAt,
+			&i.GraceUntil,
+			&i.SyncedAt,
+			&i.GrantedVersion,
+			&i.Days,
+			&i.Percent,
+			&i.DiscountUntil,
+			&i.Reminded,
+			&i.MonthCents,
+			&i.CustomerID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const revoke = `-- name: Revoke :exec
@@ -604,12 +1294,16 @@ func (q *Queries) SaveCustomer(ctx context.Context, arg SaveCustomerParams) erro
 
 const saveSubscription = `-- name: SaveSubscription :exec
 INSERT INTO billing_subscriptions (user_id, subscription_id, plan, granted, price_cents, status, started_at, period_start,
-  period_end, ends_at, grace_until, synced_at, granted_version)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+  period_end, ends_at, grace_until, synced_at, granted_version, days, percent, discount_until)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 ON CONFLICT (user_id) DO UPDATE SET subscription_id = EXCLUDED.subscription_id, plan = EXCLUDED.plan, granted = EXCLUDED.granted, granted_version = EXCLUDED.granted_version,
   price_cents = EXCLUDED.price_cents, status = EXCLUDED.status, started_at = EXCLUDED.started_at,
   period_start = EXCLUDED.period_start, period_end = EXCLUDED.period_end, ends_at = EXCLUDED.ends_at,
-  grace_until = EXCLUDED.grace_until, synced_at = EXCLUDED.synced_at
+  grace_until = EXCLUDED.grace_until, synced_at = EXCLUDED.synced_at, days = EXCLUDED.days, percent = EXCLUDED.percent,
+  discount_until = EXCLUDED.discount_until,
+  -- Reminders start anew with another contract and with the next payment that fails.
+  reminded = CASE WHEN billing_subscriptions.subscription_id = EXCLUDED.subscription_id
+    AND billing_subscriptions.grace_until IS NOT DISTINCT FROM EXCLUDED.grace_until THEN billing_subscriptions.reminded ELSE 0 END
 WHERE billing_subscriptions.synced_at <= EXCLUDED.synced_at
 `
 
@@ -627,6 +1321,9 @@ type SaveSubscriptionParams struct {
 	GraceUntil     *time.Time
 	SyncedAt       time.Time
 	GrantedVersion int32
+	Days           int32
+	Percent        int32
+	DiscountUntil  *time.Time
 }
 
 func (q *Queries) SaveSubscription(ctx context.Context, arg SaveSubscriptionParams) error {
@@ -644,6 +1341,9 @@ func (q *Queries) SaveSubscription(ctx context.Context, arg SaveSubscriptionPara
 		arg.GraceUntil,
 		arg.SyncedAt,
 		arg.GrantedVersion,
+		arg.Days,
+		arg.Percent,
+		arg.DiscountUntil,
 	)
 	return err
 }
@@ -663,8 +1363,8 @@ func (q *Queries) SetSession(ctx context.Context, arg SetSessionParams) error {
 }
 
 const subscriptionNumbers = `-- name: SubscriptionNumbers :many
-SELECT plan, count(*) AS contracts, coalesce(sum(price_cents), 0)::bigint AS cents,
-  count(*) FILTER (WHERE status = 'past_due') AS past_due, count(*) FILTER (WHERE ends_at IS NOT NULL) AS ending
+SELECT plan, count(*) AS contracts, coalesce(sum(month_cents), 0)::bigint AS cents,
+  count(*) FILTER (WHERE status = 'past_due') AS past_due, count(*) FILTER (WHERE ends_at IS NOT NULL AND days = 0) AS ending
 FROM billing_subscriptions WHERE status <> 'ended' GROUP BY plan ORDER BY plan
 `
 
@@ -703,7 +1403,7 @@ func (q *Queries) SubscriptionNumbers(ctx context.Context) ([]SubscriptionNumber
 }
 
 const unmailedOrders = `-- name: UnmailedOrders :many
-SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at, plan_version FROM billing_orders WHERE completed_at < $1 AND mailed_at IS NULL ORDER BY completed_at LIMIT 100
+SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at, plan_version, country, paid_country, coupon, percent, months FROM billing_orders WHERE completed_at < $1 AND mailed_at IS NULL ORDER BY completed_at LIMIT 100
 `
 
 func (q *Queries) UnmailedOrders(ctx context.Context, before *time.Time) ([]BillingOrder, error) {
@@ -729,6 +1429,11 @@ func (q *Queries) UnmailedOrders(ctx context.Context, before *time.Time) ([]Bill
 			&i.MailedAt,
 			&i.WithdrawnAt,
 			&i.PlanVersion,
+			&i.Country,
+			&i.PaidCountry,
+			&i.Coupon,
+			&i.Percent,
+			&i.Months,
 		); err != nil {
 			return nil, err
 		}
@@ -738,6 +1443,24 @@ func (q *Queries) UnmailedOrders(ctx context.Context, before *time.Time) ([]Bill
 		return nil, err
 	}
 	return items, nil
+}
+
+const useCoupon = `-- name: UseCoupon :execrows
+INSERT INTO billing_coupon_uses (code, user_id, used_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
+`
+
+type UseCouponParams struct {
+	Code   string
+	UserID uuid.UUID
+	UsedAt time.Time
+}
+
+func (q *Queries) UseCoupon(ctx context.Context, arg UseCouponParams) (int64, error) {
+	result, err := q.db.Exec(ctx, useCoupon, arg.Code, arg.UserID, arg.UsedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const userByCustomer = `-- name: UserByCustomer :one
@@ -785,7 +1508,7 @@ func (q *Queries) UserDeclarations(ctx context.Context, userID *uuid.UUID) ([]Bi
 }
 
 const userOrders = `-- name: UserOrders :many
-SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at, plan_version FROM billing_orders WHERE user_id = $1 AND completed_at IS NOT NULL ORDER BY completed_at
+SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at, plan_version, country, paid_country, coupon, percent, months FROM billing_orders WHERE user_id = $1 AND completed_at IS NOT NULL ORDER BY completed_at
 `
 
 func (q *Queries) UserOrders(ctx context.Context, userID uuid.UUID) ([]BillingOrder, error) {
@@ -811,6 +1534,47 @@ func (q *Queries) UserOrders(ctx context.Context, userID uuid.UUID) ([]BillingOr
 			&i.MailedAt,
 			&i.WithdrawnAt,
 			&i.PlanVersion,
+			&i.Country,
+			&i.PaidCountry,
+			&i.Coupon,
+			&i.Percent,
+			&i.Months,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const userRefunds = `-- name: UserRefunds :many
+SELECT id, user_id, provider_id, payment, cents, reason, note, by_id, created_at, failed_at, mailed_at FROM billing_refunds WHERE user_id = $1 ORDER BY created_at DESC
+`
+
+func (q *Queries) UserRefunds(ctx context.Context, userID uuid.UUID) ([]BillingRefund, error) {
+	rows, err := q.db.Query(ctx, userRefunds, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BillingRefund{}
+	for rows.Next() {
+		var i BillingRefund
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.ProviderID,
+			&i.Payment,
+			&i.Cents,
+			&i.Reason,
+			&i.Note,
+			&i.ByID,
+			&i.CreatedAt,
+			&i.FailedAt,
+			&i.MailedAt,
 		); err != nil {
 			return nil, err
 		}

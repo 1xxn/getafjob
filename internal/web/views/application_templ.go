@@ -635,7 +635,7 @@ func appNext(d AppDetail) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-		case "running", "submitting":
+		case "running", "sending", "submitting":
 			if d.Watchable {
 				templ_7745c5c3_Err = LiveScreen(d.ID).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
@@ -646,7 +646,7 @@ func appNext(d AppDetail) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if d.Key == "running" {
+			if d.State == "running" {
 				templ_7745c5c3_Err = appPost(d.ID, "stop", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.stop"), Size: "sm", Attrs: templ.Attributes{"data-action": "stop"}}).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
@@ -2153,7 +2153,7 @@ func SentFields(d AppDetail) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if slices.ContainsFunc(own, func(f SentField) bool { return f.Saved }) {
+			if d.Key == "review" || slices.ContainsFunc(own, func(f SentField) bool { return f.Saved }) {
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 167, " open")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err

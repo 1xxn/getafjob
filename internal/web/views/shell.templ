@@ -1,6 +1,9 @@
 package views
 
-import "github.com/1xxn/getafjob/internal/web/views/ui"
+import (
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+	"strings"
+)
 
 // The frame of signed-in pages: three places, the running state with its pause, and a menu for the rest. Links and
 // forms are boosted: only the body is swapped, elements with hx-preserve survive navigation.
@@ -45,9 +48,10 @@ templ RunPill(n *NavState, back string) {
 	<div id="run" class="run" { HX(ctx, "hx-get", "/shell/state", "hx-trigger", "getafjob:app from:body delay:600ms", "hx-swap", "outerHTML transition:false")... }>
 		if n != nil {
 			if n.Run.Mode == "off" {
-				<a class="run-pill" data-mode="off" href="/settings#apply">
+				<a class="run-pill" data-mode="off" href="/settings/apply" aria-label={ runLabel(ctx, n.Run, false) }>
 					<span class="ui-dot" aria-hidden="true"></span>
-					<span>{ runLabel(ctx, n.Run, false) }</span>
+					<span class="run-long">{ runLabel(ctx, n.Run, false) }</span>
+					<span class="run-short" aria-hidden="true">{ runLabel(ctx, n.Run, true) }</span>
 				</a>
 			} else {
 				<form method="post" action="/pause">
@@ -92,13 +96,18 @@ templ ShellState(n *NavState, back string) {
 templ userMenu(s Shell) {
 	@ui.Menu(ui.MenuProps{ID: "user-menu", Label: T(ctx, "nav.menu"), Icon: "more"}) {
 		<p class="ui-menu-heading">{ s.UserName }</p>
-		@ui.MenuItem(T(ctx, "nav.report"), "/report")
+		if s.Plan != nil {
+			if b := s.Plan(); b != nil {
+				@planMenu(*b)
+			}
+		}
+		@ui.MenuItem(T(ctx, "nav.results"), "/results")
 		@ui.MenuItem(T(ctx, "nav.settings"), "/settings")
 		if s.Admin {
-			@ui.MenuItem(T(ctx, "nav.admin"), "/admin")
+			<a href="/admin" class="ui-menu-item" { HX(ctx, "hx-boost", "false")... }>{ T(ctx, "nav.admin") }</a>
 		}
 		<hr/>
-		<form method="post" action="/logout">
+		<form method="post" action="/logout" { HX(ctx, "hx-boost", "false")... }>
 			<button type="submit" class="ui-menu-item">{ T(ctx, "nav.sign_out") }</button>
 		</form>
 	}
@@ -118,7 +127,7 @@ templ confirmDialog() {
 templ maintenanceBanner() {
 	<div class="shell-maintenance" data-maintenance-banner>
 		@ui.Alert(ui.AlertProps{Tone: ui.Warning, Title: T(ctx, "maintenance.banner.title"), Text: T(ctx, "maintenance.banner.text")}) {
-			<form method="post" action="/admin/maintenance">
+			<form method="post" action="/admin/operation/maintenance">
 				<input type="hidden" name="on" value="0"/>
 				<input type="hidden" name="back" value={ ShellFrom(ctx).Back }/>
 				@ui.Button(ui.ButtonProps{Label: T(ctx, "maintenance.end"), Type: "submit", Size: "sm",
@@ -162,10 +171,33 @@ templ shellPage(s Shell, p Page) {
 		if p.Focus == "" && s.Announcements != nil {
 			@announcementBanners(s.Announcements(), s.Back)
 		}
+		if p.Focus == "" && s.Plan != nil {
+			if b := s.Plan(); b != nil && b.Due != "" && s.Path != "/plan" {
+				@planDue(*b)
+			}
+		}
+		if p.Focus == "" && s.NewTerms != nil && !strings.HasPrefix(s.Path, "/terms/") && s.NewTerms() {
+			@termsNotice(s.Back)
+		}
 		{ children... }
 	</main>
+	<footer class="shell-foot">
+		<nav aria-label={ T(ctx, "public.legal") }>
+			for _, l := range legalLinks {
+				if s.Operator || !l.Operator {
+					<a href={ templ.URL(l.Href) } { HX(ctx, "hx-boost", "false")... }>{ T(ctx, l.Key) }</a>
+				}
+			}
+		</nav>
+	</footer>
 	@confirmDialog()
 	@helpPanel()
+	<template data-toast="offline">
+		@ui.Toast(ui.Danger, T(ctx, "shell.offline"), T(ctx, "shell.close"))
+	</template>
+	<template data-toast="failed">
+		@ui.Toast(ui.Danger, T(ctx, "shell.failed"), T(ctx, "shell.close"))
+	</template>
 	@ui.ToastRegion() {
 		if s.Flash != "" {
 			@ui.Toast(flashTone(s.Flash), T(ctx, s.Flash), T(ctx, "shell.close"))
@@ -173,6 +205,12 @@ templ shellPage(s Shell, p Page) {
 	}
 	<div id="route-announcer" class="ui-sr" aria-live="polite" { HX(ctx, "hx-preserve", "true")... }></div>
 }
+
+// legalLinks are in reach on every page; two of them exist only where the operator has given a name.
+var legalLinks = []struct {
+	Href, Key string
+	Operator  bool
+}{{"/imprint", "legal.imprint.title", true}, {"/privacy", "legal.privacy.title", false}, {"/terms", "legal.terms.title", true}, {"/accessibility", "legal.accessibility.title", false}}
 
 templ brand() {
 	<a class="brand" href="/">

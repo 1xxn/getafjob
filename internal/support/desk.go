@@ -157,6 +157,30 @@ func (s *Service) Answer(ctx context.Context, actor, id uuid.UUID, text string, 
 	return s.record(ctx, actor, "answer", c, nil)
 }
 
+// Begin starts a conversation with a customer: the operator writes first.
+func (s *Service) Begin(ctx context.Context, actor, user, app uuid.UUID, topic Topic, text string) (Conversation, error) {
+	if !s.On() {
+		return Conversation{}, ErrOff
+	}
+	if _, err := newContent(text, nil); err != nil { // before anything is stored
+		return Conversation{}, err
+	}
+	p, err := s.store.Person(ctx, user)
+	if err != nil {
+		return Conversation{}, err
+	}
+	now := s.now()
+	c := Stored{Conversation: Conversation{ID: uuid.New(), User: user, Locale: p.Locale, Topic: topic.known(), Application: app, State: WaitsForYou, OpenedAt: now, LastAt: now}}
+	m := Sealed{Message: Message{ID: newID(), Kind: System, At: now, Content: Content{Code: CodeBegun}}}
+	if err := s.seal(ctx, user, &m); err != nil {
+		return Conversation{}, err
+	}
+	if c.Number, err = s.store.Create(ctx, c, m); err != nil {
+		return Conversation{}, err
+	}
+	return c.Conversation, s.Answer(ctx, actor, c.ID, text)
+}
+
 // Note keeps something for the operators; the customer never sees it.
 func (s *Service) Note(ctx context.Context, actor, id uuid.UUID, text string) error {
 	content, err := newContent(text, nil)
@@ -180,6 +204,32 @@ func (s *Service) Note(ctx context.Context, actor, id uuid.UUID, text string) er
 		return err
 	}
 	return s.record(ctx, actor, "note", c, nil)
+}
+
+// Colleague is somebody who answers.
+type Colleague struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// Colleagues are the operators a conversation can be given to.
+func (s *Service) Colleagues(ctx context.Context) ([]Colleague, error) {
+	ids, err := s.store.Operators(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Colleague, 0, len(ids))
+	for _, id := range ids {
+		p, err := s.store.Person(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if p.Name == "" {
+			p.Name = p.Email
+		}
+		out = append(out, Colleague{ID: id, Name: p.Name})
+	}
+	return out, nil
 }
 
 // Assign gives a conversation to an operator; uuid.Nil: to nobody.

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/1xxn/getafjob/internal/application"
+	"github.com/1xxn/getafjob/internal/billing"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/identity/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/legal"
@@ -31,13 +32,13 @@ const firstMonth = 10
 
 // newOperator wires what the console stands on. apps says what is used; nil on the command line.
 func newOperator(cfg config.Config, pool *pgxpool.Pool, apps func() *application.Service) *operator.Service {
-	d := operator.Settings{SignUp: cfg.SignUp, FreePerMonth: planLimit(cfg),
+	d := operator.Settings{SignUp: cfg.SignUp, FreePerMonth: planLimit(cfg), FirstMonth: cfg.FirstMonth, ContractYears: cfg.ContractYears,
 		Features: map[string]bool{operator.FeatureExtension: cfg.ExtensionEnabled, operator.FeatureHomeRunner: cfg.HomeRunnerEnabled,
 			operator.FeatureNtfy: cfg.NtfyEnabled, operator.FeatureMailbox: cfg.MailboxEnabled, operator.FeatureEasyApply: cfg.EasyApplyEnabled},
 		Sources: map[string]bool{},
 		Operator: operator.Texts{Name: cfg.Operator.Name, Address: cfg.Operator.Address, Email: cfg.Operator.Email, Phone: cfg.Operator.Phone,
 			Details: cfg.Operator.Details, Processors: cfg.Operator.Processors}}
-	if billingOn(cfg) && cfg.PerMonth == 0 {
+	if billingOn(cfg) && cfg.PerMonth == 0 && cfg.FirstMonth == 0 {
 		d.FirstMonth = firstMonth
 	}
 	for _, s := range operator.Sources {
@@ -66,17 +67,17 @@ func currentFacts(cfg config.Config, ops *operator.Service) func(context.Context
 		f := legalFacts(cfg)
 		x, _ := ops.Settings(ctx) // the last known ones when the database does not answer
 		o := x.Operator
-		f.Mailbox = x.Features[operator.FeatureMailbox]
+		f.Mailbox, f.Years = x.Features[operator.FeatureMailbox], x.ContractYears
 		f.Operator = legal.Operator{Name: o.Name, Email: o.Email, Phone: o.Phone, Address: lines(o.Address), Details: lines(o.Details), Processors: lines(o.Processors)}
 		return f
 	}
 }
 
 // freeNow is the current allowance of the free plan.
-func freeNow(ops *operator.Service) func(context.Context) (int, error) {
-	return func(ctx context.Context) (int, error) {
+func freeNow(ops *operator.Service) billing.Allowance {
+	return func(ctx context.Context) (perMonth, first int, err error) {
 		x, err := ops.Settings(ctx)
-		return x.FreePerMonth, err
+		return x.FreePerMonth, x.FirstMonth, err
 	}
 }
 
@@ -104,6 +105,7 @@ func newIdentityStore(ctx context.Context, pool *pgxpool.Pool, env *crypto.Envel
 
 // settingNames are the environment variables behind the settings.
 var settingNames = map[string]string{"sign_up": config.Prefix + "SIGNUP", "free_per_month": config.Prefix + "APPLICATIONS_PER_MONTH",
+	"first_month": config.Prefix + "APPLICATIONS_FIRST_MONTH", "contract_years": config.Prefix + "CONTRACT_YEARS",
 	"feature.extension": config.Prefix + "EXTENSION_ENABLED", "feature.home_runner": config.Prefix + "HOME_RUNNER_ENABLED",
 	"feature.ntfy": config.Prefix + "NTFY_ENABLED", "feature.mailbox": config.Prefix + "MAILBOX_ENABLED", "feature.easy_apply": config.Prefix + "EASY_APPLY_ENABLED",
 	"source.linkedin": config.Prefix + "PORTAL_SEARCHES", "source.xing": config.Prefix + "PORTAL_SEARCHES", "source.stepstone": config.Prefix + "PORTAL_SEARCHES",

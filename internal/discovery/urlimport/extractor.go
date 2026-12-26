@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -54,8 +53,6 @@ func (e ExtractedJob) ToPosting() discovery.Posting {
 
 var (
 	titleSeparators = []string{" | ", " - ", " — ", " – ", " · ", " : "}
-	salaryRegex     = regexp.MustCompile(`(?i)(€|\$|£|EUR|USD|GBP)\s*([0-9]{1,3}(?:[.,][0-9]{3})*k?)\s*(?:-|–|—|to)\s*(?:€|\$|£|EUR|USD|GBP)?\s*([0-9]{1,3}(?:[.,][0-9]{3})*k?)`)
-	singleSalRegex  = regexp.MustCompile(`(?i)(€|\$|£|EUR|USD|GBP)\s*([0-9]{1,3}(?:[.,][0-9]{3})*k?)\s*(?:/yr|/year|p\.a\.|per year)`)
 	jobIDPattern    = regexp.MustCompile(`/(?:jobs?|positions?|opening|postings?|detail)/([A-Za-z0-9_-]+)`)
 	idValue         = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 )
@@ -201,9 +198,9 @@ func Extract(rawURL string, page []byte) (ExtractedJob, error) {
 		}
 	}
 
-	// 6. Salary regex fallback if not found in JSON-LD
+	// 6. The text, if no structured data names the pay
 	if out.SalaryMin == 0 && out.SalaryMax == 0 {
-		extractSalaryRegex(out.Description, &out)
+		out.SalaryMin, out.SalaryMax, out.SalaryCurrency = discovery.PayInText(out.Description)
 	}
 
 	// Normalize spaces
@@ -295,42 +292,6 @@ func extractMeta(page []byte) metaTags {
 		}
 	}
 	return m
-}
-
-// extractSalaryRegex reads a pay range like "€60k – €75k" or "EUR 70,000 p.a." from the text. Only yearly-sized
-// figures count (10,000 and more): a monthly or hourly amount or a stray "€5" is no yearly salary.
-func extractSalaryRegex(text string, out *ExtractedJob) {
-	var cur string
-	var lo, hi int
-	if m := salaryRegex.FindStringSubmatch(text); len(m) > 3 {
-		cur, lo, hi = m[1], parseKVal(m[2]), parseKVal(m[3])
-	} else if m := singleSalRegex.FindStringSubmatch(text); len(m) > 2 {
-		cur, lo = m[1], parseKVal(m[2])
-		hi = lo
-	}
-	if lo > hi {
-		lo, hi = hi, lo
-	}
-	if lo < 10_000 || hi > 10_000_000 {
-		return
-	}
-	out.SalaryMin, out.SalaryMax = lo, hi
-	out.SalaryCurrency = map[string]string{"€": "EUR", "$": "USD", "£": "GBP"}[cur]
-	if out.SalaryCurrency == "" {
-		out.SalaryCurrency = strings.ToUpper(cur)
-	}
-}
-
-func parseKVal(s string) int {
-	s = strings.TrimSpace(strings.ToLower(s))
-	mult := 1
-	if strings.HasSuffix(s, "k") {
-		mult = 1000
-		s = strings.TrimSuffix(s, "k")
-	}
-	s = strings.ReplaceAll(strings.ReplaceAll(s, ",", ""), ".", "")
-	v, _ := strconv.Atoi(s)
-	return v * mult
 }
 
 func splitTitleCompany(pageTitle string) (title, company string) {

@@ -128,19 +128,25 @@ applications need a domain of their own with an MX record, see
 
 ### Sell plans
 
-The plans are in `internal/billing/plans.go`: name, applications in 30 days and price. A new price holds for new orders,
-running contracts keep theirs. Without a Stripe key nothing of this exists.
+The plans are rows of the table `plans`: name, applications in 30 days, price and, for a pass, its days. A pass is paid
+once and ends by itself. A change is a new version that holds for new orders, running contracts keep theirs. Without a
+Stripe key nothing of this exists.
 
 1. In Stripe create a restricted key with write access to Customers, Checkout Sessions, Customer portal, Prices, Products,
-   Subscriptions and Refunds, and read access to Invoices. Put it into `stripe_key` next to the other secrets.
+   Coupons, Subscriptions, Payment Intents and Refunds, and read access to Invoices and Charges. Put it into `stripe_key`
+   next to the other secrets.
 2. Add a webhook for `https://<domain>/billing/webhook` with the events `checkout.session.completed`,
-   `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed`. Put its
-   signing secret into `stripe_webhook_secret`.
+   `checkout.session.async_payment_succeeded`, `customer.subscription.updated`, `customer.subscription.deleted`,
+   `invoice.paid`, `invoice.payment_failed`, `charge.refunded` and `refund.failed`. Put its signing secret into
+   `stripe_webhook_secret`.
 3. In the customer portal's settings allow changing the payment method and nothing else: changing, cancelling and
    withdrawing happen in getafjob, because the law asks for its own buttons and confirmations.
-4. Under Billing, let Stripe retry failed payments for 14 days or less. The plan goes on for 14 days, then getafjob ends it.
+4. Under Billing, let Stripe retry failed payments for 14 days or less, and switch off its own mails about them. The plan
+   goes on for 14 days with reminders on days 3, 7 and 12, then getafjob ends it.
 5. If you charge VAT, create an inclusive tax rate and set `GETAFJOB_STRIPE_TAX_RATE=txr_...`. Fill in your address and tax ID
-   for the invoices in Stripe.
+   for the invoices in Stripe. Above 10,000 EUR a year to consumers in other EU countries their VAT applies: register for
+   the One Stop Shop, enter the countries under Stripe Tax and set `GETAFJOB_STRIPE_AUTOMATIC_TAX=true` instead of the rate.
+   Every order keeps the country the customer named and the one of the payment as evidence. Ask your tax adviser.
 6. Set the operator variables and deploy with the overlay:
 
 ```bash
@@ -150,6 +156,10 @@ export COMPOSE_FILES="-f deploy/compose.yaml -f deploy/compose.prod.yaml -f depl
 Use Stripe's test mode first (keys with `sk_test_` or `rk_test_`). Cancellations and withdrawals from people who are not
 signed in reach you by mail and on the page Business in the admin area; carry them out there. `admin user-plan` still gives a
 user another limit, and no payment changes it.
+
+Refunds made in Stripe's dashboard are taken over and the customer hears of them, too. When an account with a contract is
+deleted, a sealed record of its orders, amounts, declarations and accepted terms stays for `GETAFJOB_CONTRACT_YEARS` years
+after the end of the year. It can be found by the address of the account only.
 
 To try all of it without Stripe, start the development stack with `deploy/compose.partners.yaml`.
 
@@ -240,8 +250,7 @@ disguise ([ADR 0015](adr/0015-humans-handle-checks-no-disguise.md)); each person
   (`GETAFJOB_EXTENSION_ENABLED=true`).
 - Each person connects a home runner under Settings and picks it there for sending.
 
-From two people in 30 days on the server runners, Admin > Runners shows a warning with the count. A single person
-on their own instance needs nothing of this.
+The switches are in the console under Settings. A single person on their own instance needs nothing of this.
 
 ## 6. Observability
 

@@ -8,12 +8,13 @@ import (
 )
 
 // CSP returns the policy of one response: only scripts carrying its nonce run, no inline code, no eval, own
-// styles and images, no framing. Trusted Types allow only the policy of htmx's hx-csp extension, which in turn
-// only accepts elements carrying the nonce (ADR 0024).
+// styles and images, no framing. Trusted Types allow only two policies: the one of htmx's hx-csp
+// extension, which only accepts elements carrying the nonce (ADR 0024), and the one for the service worker, which knows a
+// single address (ts/worker.ts).
 func CSP(nonce string) string {
 	return "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'self'; img-src 'self' data:; " +
 		"font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; " +
-		"base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types htmx"
+		"base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types htmx worker"
 }
 
 type nonceKey struct{}

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,7 +41,8 @@ func (s scenery) do(r *http.Request, part bool) *httptest.ResponseRecorder {
 // paths are all pages of a scene.
 func (s scenery) paths() []string {
 	out := []string{"/", "/applications", "/applications?group=waiting", "/applications?q=nord", "/jobs", "/jobs?q=nothing+like+this", "/jobs?fit=strong&new=1", "/jobs/3", "/me", "/me?q=visa",
-		"/me?q=zzz", "/me?edit=place", "/me?edit=skills", "/report", "/round", "/settings"}
+		"/me?q=zzz", "/me?edit=place", "/me?edit=skills", "/report", "/round", "/settings",
+		"/plan", "/plans?code=WINTER50", "/plans?code=FRIENDS", "/cancel", "/withdraw", "/account/address", "/account/delete", "/terms/new", "/terms/mine", "/results", "/history", "/settings/apply", "/settings/notify", "/settings/mail", "/settings/sign-in", "/settings/look", "/settings/data"}
 	for _, step := range views.SetupSteps {
 		out = append(out, "/setup/"+step)
 	}
@@ -64,6 +66,9 @@ var (
 func TestEveryPageInEveryScene(t *testing.T) {
 	for _, l := range i18n.Locales {
 		for _, name := range scenes {
+			if slices.Contains(consoleScenes, name) {
+				continue // their pages are those of the console: TestEveryConsolePage
+			}
 			s := newScenery(name, l)
 			for _, p := range s.paths() {
 				rec := s.get(p, false)
@@ -82,6 +87,25 @@ func TestEveryPageInEveryScene(t *testing.T) {
 		}
 	}
 }
+
+// The pages of the console on a calm day, a bad one, an empty instance and for support: they open, every text has its
+// words and its numbers.
+func TestEveryConsolePage(t *testing.T) {
+	for _, l := range i18n.Locales {
+		for _, pic := range consoleAlbum() {
+			rec := newScenery(pic.scene, l).get(pic.path, false)
+			if at := string(l) + " " + pic.scene + " " + pic.path; rec.Code != http.StatusOK {
+				t.Errorf("%s: %d", at, rec.Code)
+			} else {
+				checkPage(t, at, notATextRx.ReplaceAllString(rec.Body.String(), ""))
+			}
+		}
+	}
+}
+
+// notATextRx is what looks like the key of a missing text or an open parameter and is none: names of settings and form
+// fields, a file, the route of an error.
+var notATextRx = regexp.MustCompile(`( name| value)="[a-z_.]+"|form\.png|\{id\}`)
 
 func checkPage(t *testing.T, where, body string) {
 	t.Helper()

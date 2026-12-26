@@ -41,8 +41,15 @@ type Shell struct {
 	Nav      func() *NavState // nil or returning nil: no numbers
 	// Announcements reads what the operator tells everybody; nil: nothing to show.
 	Announcements func() []Announcement
+	// Plan reads the plan of the user; nil, or returning nil: the instance sells none.
+	Plan func() *PlanBar
+	// NewTerms reports whether the user has yet to agree to the terms as they are now; nil: nobody asks.
+	NewTerms func() bool
 	// Maintenance shows admins the banner that the instance is in maintenance, with the button to end it.
 	Maintenance bool
+	Console     *Console // the operator's frame; nil: the user's own
+	// Operator reports that somebody has put their name to this instance: there is an imprint and there are terms.
+	Operator bool
 }
 
 // Announcement is a message of the operator in the language of the reader.
@@ -68,9 +75,10 @@ type navItem struct {
 	Also []string // paths that belong to the place
 }
 
-// navItems are the three places of the product; everything else is reached from them or from the menu.
+// navItems are the four places of the product; everything else is reached from them or from the menu.
 var navItems = []navItem{
-	{Key: "nav.agent", Href: "/", Icon: "play", Also: []string{"/jobs", "/report"}},
+	{Key: "nav.agent", Href: "/", Icon: "play", Also: []string{"/results", "/report", "/history"}},
+	{Key: "nav.jobs", Href: "/jobs", Icon: "search"},
 	{Key: "nav.applications", Href: "/applications", Icon: "send", Also: []string{"/round"}},
 	{Key: "nav.me", Href: "/me", Icon: "user"},
 }

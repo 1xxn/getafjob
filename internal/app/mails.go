@@ -22,12 +22,28 @@ func newSender(cfg config.Config, ops *operator.Service) (*mail.Sender, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.Frame = mailFrame(cfg, ops)
 	s.Sent = func(ctx context.Context, m mail.Message, err error) {
 		if lerr := ops.MailDone(context.WithoutCancel(ctx), m.Kind, m.To, m.ID, err); lerr != nil {
 			slog.WarnContext(ctx, "mail not logged", "kind", m.Kind, "err", lerr)
 		}
 	}
 	return s, nil
+}
+
+// mailFrame names the service and its operator in every mail to a person.
+func mailFrame(cfg config.Config, ops *operator.Service) func(context.Context) mail.Frame {
+	facts := currentFacts(cfg, ops)
+	return func(ctx context.Context) mail.Frame {
+		f := mail.Frame{}
+		if cfg.PublicURL != nil {
+			f.Base = strings.TrimRight(cfg.PublicURL.String(), "/")
+		}
+		if o := facts(ctx).Operator; o.Known() {
+			f.Operator = append([]string{o.Name}, o.Address...)
+		}
+		return f
+	}
 }
 
 // runnerSeen writes down that a runner is there.

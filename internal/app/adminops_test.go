@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/1xxn/getafjob/internal/operator"
 	"github.com/1xxn/getafjob/internal/platform/db"
 	"github.com/1xxn/getafjob/internal/platform/db/dbtest"
 	"github.com/1xxn/getafjob/internal/platform/queue"
@@ -65,24 +66,38 @@ func TestAdminOps(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	runners, err := ops.Runners(ctx, now)
-	if err != nil || len(runners) != 1 || runners[0].ID != "runner-a" || runners[0].Active != 1 || runners[0].Runs24h != 3 ||
-		runners[0].Submitted24h != 1 || runners[0].Stopped24h != 1 {
-		t.Fatalf("runners = %+v, %v", runners, err)
+	if l, err := ops.Load(ctx, now); err != nil || l.Runs != 2 || l.Customers != 1 {
+		t.Fatalf("load = %+v, %v", l, err)
+	}
+	if parts, err := ops.Parts(ctx); err != nil || parts["test-app"] == 0 { // the name of the test's own connection
+		t.Errorf("parts = %+v, %v", parts, err)
 	}
 
-	list, total, err := ops.Sources(ctx, "", "failing", 10, 0)
-	if err != nil || total != 1 || len(list) != 1 || list[0].Slug != "beispiel" || list[0].LastError != "http 404" {
-		t.Fatalf("failing = %+v %d %v", list, total, err)
+	bad, err := ops.Sources(ctx, web.SourceFilter{View: web.SourcesFailing, Limit: 10})
+	if err != nil || bad.Total != 1 || len(bad.Rows) != 1 || bad.Rows[0].Slug != "beispiel" || bad.Rows[0].LastError != "http 404" {
+		t.Fatalf("failing = %+v %v", bad, err)
 	}
-	if list, _, _ := ops.Sources(ctx, "mus%", "", 10, 0); len(list) != 0 {
-		t.Errorf("a %% in the search matched as a wildcard: %+v", list)
+	if p, _ := ops.Sources(ctx, web.SourceFilter{Query: "mus%", Limit: 10}); len(p.Rows) != 0 {
+		t.Errorf("a %% in the search matched as a wildcard: %+v", p)
 	}
-	if ok, err := ops.SetSourceEnabled(ctx, list0ID(t, ops, "muster"), false); !ok || err != nil {
-		t.Fatalf("disable: %v %v", ok, err)
+	muster := sourceID(t, ops, "muster")
+	if ok, err := ops.ReadNext(ctx, muster, now); !ok || err != nil {
+		t.Fatalf("read next: %v %v", ok, err)
 	}
-	if list, total, _ := ops.Sources(ctx, "muster", "disabled", 10, 0); total != 1 || len(list) != 1 || list[0].Enabled {
-		t.Errorf("disabled = %+v", list)
+	if x, ok, err := ops.Source(ctx, muster, now); !ok || err != nil || x.LastRead != nil || x.Name() != "Muster GmbH" {
+		t.Errorf("a source that comes next = %+v %v %v", x, ok, err)
+	}
+	if ok, err := ops.SetSourceEnabled(ctx, muster, false); !ok || err != nil {
+		t.Fatalf("pause: %v %v", ok, err)
+	}
+	if ok, err := ops.ReadNext(ctx, muster, now); ok || err != nil {
+		t.Errorf("a paused source is read: %v %v", ok, err)
+	}
+	if p, _ := ops.Sources(ctx, web.SourceFilter{Query: "muster", View: web.SourcesOff, Limit: 10}); p.Total != 1 || len(p.Rows) != 1 || p.Rows[0].Enabled {
+		t.Errorf("paused = %+v", p)
+	}
+	if _, ok, err := ops.Source(ctx, 999999, now); ok || err != nil {
+		t.Errorf("a source that is not there: %v %v", ok, err)
 	}
 
 	if c, err := ops.Tenants(ctx); err != nil || c.Crawl != "" || len(c.Systems) != 0 {
@@ -97,15 +112,34 @@ func TestAdminOps(t *testing.T) {
 		t.Fatalf("tenants = %+v, %v", c, err)
 	}
 
-	counts, failures, err := ops.Queue(ctx, now)
-	if err != nil || len(failures) != 1 || failures[0].ID != failed || failures[0].Error != "boom" {
-		t.Fatalf("queue = %+v %+v %v", counts, failures, err)
+	work, err := ops.Work(ctx, now)
+	if err != nil || len(work) != 1 || work[0].Failed != 1 || work[0].Waiting != 0 || !work[0].Oldest.IsZero() {
+		t.Fatalf("work = %+v %v", work, err)
+	}
+	failures, err := ops.Failures(ctx, 5)
+	if err != nil || len(failures) != 1 || failures[0].ID != failed || failures[0].Error != "boom" || !failures[0].GivenUp {
+		t.Fatalf("failures = %+v %v", failures, err)
 	}
 	if err := ops.Retry(ctx, failed); err != nil {
 		t.Fatal(err)
 	}
 	if row, err := ins.JobGet(context.WithoutCancel(ctx), failed); err != nil || row.State == "discarded" {
 		t.Errorf("after retry: %v %v", row, err)
+	}
+	if work, err := ops.Work(ctx, time.Now()); err != nil || work[0].Waiting != 1 || work[0].Oldest.IsZero() {
+		t.Errorf("work after retry = %+v %v", work, err)
+	}
+	if err := ops.PlanNow(ctx); err != nil {
+		t.Error(err)
+	}
+
+	f, err := jobFigures(pool)(ctx, now.Add(-time.Hour), now.Add(time.Hour))
+	if err != nil || f[operator.FigureJobsNew] != 1 || f[operator.FigureJobsOpen] != 1 {
+		t.Errorf("figures of today = %v, %v", f, err)
+	}
+	f, err = jobFigures(pool)(ctx, now.Add(-49*time.Hour), now.Add(-25*time.Hour))
+	if _, known := f[operator.FigureJobsOpen]; err != nil || known {
+		t.Errorf("a past day has a state: %v, %v", f, err)
 	}
 }
 
@@ -155,67 +189,19 @@ func TestAdminLag(t *testing.T) {
 	}
 }
 
-// Server runners send the applications of everyone without a home runner or the extension from one address (#620).
-func TestServerRunnerUsers(t *testing.T) {
-	pool := dbtest.AppPool(t)
-	ctx := t.Context()
-	ops := adminOps{pool: pool}
-	now := time.Now()
-	if err := db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
-		var job int64
-		if err := tx.QueryRow(ctx, `INSERT INTO jobs (fingerprint, match_key, source, external_id, company, title, url, content_hash,
-			first_seen, last_seen) VALUES ('fp-ip', 'k', 'demo', 'fp-ip', 'Muster GmbH', 'Go Developer', 'https://example.org', 'h', $1, $1)
-			RETURNING id`, now).Scan(&job); err != nil {
-			return err
-		}
-		for i, c := range []struct {
-			choice string // "" = no settings: the server runner
-			ago    time.Duration
-		}{{"", time.Hour}, {"server", 2 * time.Hour}, {"home_runner", time.Hour}, {"", 40 * 24 * time.Hour}} {
-			var user uuid.UUID
-			if err := tx.QueryRow(ctx, "INSERT INTO users (email) VALUES ($1) RETURNING id",
-				"ip"+strconv.Itoa(i)+"@example.org").Scan(&user); err != nil {
-				return err
-			}
-			if c.choice != "" {
-				if _, err := tx.Exec(ctx, `INSERT INTO autonomy_settings (user_id, runner_choice, updated_at) VALUES ($1, $2, $3)`,
-					user, c.choice, now); err != nil {
-					return err
-				}
-			}
-			var app uuid.UUID
-			if err := tx.QueryRow(ctx, `INSERT INTO applications (user_id, job_id, state, created_at, updated_at)
-				VALUES ($1, $2, 'running', $3, $3) RETURNING id`, user, job, now).Scan(&app); err != nil {
-				return err
-			}
-			at := now.Add(-c.ago)
-			if _, err := tx.Exec(ctx, `INSERT INTO runs (application_id, user_id, runner_id, host, token_hash, leased_at, expires_at)
-				VALUES ($1, $2, 'runner-a', 'example.org', $3, $4, $5)`, app, user, token(), at, at.Add(time.Hour)); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := ops.ServerRunnerUsers(ctx, now.AddDate(0, 0, -30)); err != nil || n != 2 {
-		t.Errorf("server runner users = %d, %v; want 2 (home runner and old runs left out)", n, err)
-	}
-}
-
 // token is a random 32 byte hash for a run.
 func token() []byte {
 	a, b := uuid.New(), uuid.New()
 	return append(a[:], b[:]...)
 }
 
-func list0ID(t *testing.T, ops adminOps, slug string) int64 {
+func sourceID(t *testing.T, ops adminOps, slug string) int64 {
 	t.Helper()
-	list, _, err := ops.Sources(t.Context(), slug, "", 1, 0)
-	if err != nil || len(list) != 1 {
-		t.Fatalf("source %s: %v %v", slug, list, err)
+	p, err := ops.Sources(t.Context(), web.SourceFilter{Query: slug, Limit: 1})
+	if err != nil || len(p.Rows) != 1 {
+		t.Fatalf("source %s: %+v %v", slug, p, err)
 	}
-	return list[0].ID
+	return p.Rows[0].ID
 }
 
 // Fixed sources are the last full crawl's sources without a board prefix (and Apple by country): a failing or empty
@@ -273,16 +259,22 @@ func TestSourceViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := ops.SourceCounts(ctx)
-	if err != nil || c != (web.SourceCounts{All: 4, Catalog: 1, IT: 1, None: 1, Unknown: 1, Gone: 1, Failing: 1}) {
+	if err != nil || c[web.SourcesAll] != 4 || c[web.SourcesOwn] != 1 || c[web.SourcesActive] != 1 || c[web.SourcesQuiet] != 1 || c[web.SourcesNew] != 1 || c[web.SourcesGone] != 1 || c[web.SourcesFailing] != 1 || c[web.SourcesOff] != 0 {
 		t.Fatalf("counts %+v, %v", c, err)
 	}
-	if list, total, err := ops.Sources(ctx, "", "failing", 10, 0); err != nil || total != 1 || list[0].Slug != "kaputt" {
-		t.Errorf("failing %+v (%d), %v", list, total, err)
+	if p, err := ops.Sources(ctx, web.SourceFilter{View: web.SourcesFailing, Limit: 10}); err != nil || p.Total != 1 || p.Rows[0].Slug != "kaputt" {
+		t.Errorf("failing %+v, %v", p, err)
 	}
-	first, total, _ := ops.Sources(ctx, "", "all", 2, 0)
-	second, _, _ := ops.Sources(ctx, "", "all", 2, 2)
-	if total != 4 || len(first) != 2 || len(second) != 2 || first[0].Slug != "katalog" || first[1].Slug != "kaputt" {
-		t.Errorf("pages %+v %+v of %d", first, second, total)
+	first, err := ops.Sources(ctx, web.SourceFilter{View: web.SourcesAll, Limit: 3})
+	if err != nil || first.Total != 4 || len(first.Rows) != 3 || first.Rows[0].Slug != "kaputt" || first.Next == "" {
+		t.Fatalf("first page %+v, %v", first, err)
+	}
+	second, err := ops.Sources(ctx, web.SourceFilter{View: web.SourcesAll, Limit: 3, Cursor: first.Next})
+	if err != nil || len(second.Rows) != 1 || second.Rows[0].Slug != "tot" || second.Next != "" {
+		t.Errorf("second page %+v, %v", second, err)
+	}
+	if list, err := ops.Systems(ctx); err != nil || len(list) != 1 || list[0] != "greenhouse" {
+		t.Errorf("systems %v, %v", list, err)
 	}
 }
 

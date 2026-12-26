@@ -63,19 +63,24 @@ func (s *Store) Offers(ctx context.Context) (out []billing.Offer, err error) {
 	err = s.tx(ctx, func(qs *q.Queries) error {
 		rows, err := qs.Offers(ctx)
 		for _, r := range rows {
-			out = append(out, billing.Offer{Key: r.Key, Name: r.Name, Version: int(r.Version), PerMonth: int(r.PerMonth), PriceCents: int(r.PriceCents),
-				From: r.ValidFrom, Until: r.ValidUntil})
+			out = append(out, offer(r))
 		}
 		return err
 	})
 	return out, err
 }
 
+func offer(r q.Plan) billing.Offer {
+	return billing.Offer{Key: r.Key, Name: r.Name, Version: int(r.Version), PerMonth: int(r.PerMonth), PriceCents: int(r.PriceCents), Days: int(r.Days),
+		From: r.ValidFrom, Until: r.ValidUntil}
+}
+
 // AddOrder stores an order.
 func (s *Store) AddOrder(ctx context.Context, o billing.Order) error {
 	return s.tx(ctx, func(qs *q.Queries) error {
 		return qs.AddOrder(ctx, q.AddOrderParams{ID: o.ID, UserID: o.UserID, Plan: o.Plan, PriceCents: int32(o.PriceCents), //nolint:gosec // a price in the code
-			TermsVersion: o.TermsVersion, StartNowAt: o.StartNow, CreatedAt: o.CreatedAt, PlanVersion: int32(o.Version)}) //nolint:gosec // small
+			TermsVersion: o.TermsVersion, StartNowAt: o.StartNow, CreatedAt: o.CreatedAt, PlanVersion: int32(o.Version), //nolint:gosec // small
+			Country: filled(o.Country), Coupon: o.Coupon, Percent: int32(o.Percent), Months: int32(o.Months)}) //nolint:gosec // checked
 	})
 }
 
@@ -86,15 +91,26 @@ func (s *Store) SetSession(ctx context.Context, orderID uuid.UUID, sessionID str
 	})
 }
 
+// filled is nil for an empty text.
+func filled(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func text(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
 func order(r q.BillingOrder) billing.Order {
 	o := billing.Order{ID: r.ID, UserID: r.UserID, Plan: r.Plan, Version: int(r.PlanVersion), PriceCents: int(r.PriceCents), TermsVersion: r.TermsVersion,
-		StartNow: r.StartNowAt, CreatedAt: r.CreatedAt, CompletedAt: r.CompletedAt, MailedAt: r.MailedAt}
-	if r.SessionID != nil {
-		o.SessionID = *r.SessionID
-	}
-	if r.SubscriptionID != nil {
-		o.SubscriptionID = *r.SubscriptionID
-	}
+		StartNow: r.StartNowAt, CreatedAt: r.CreatedAt, CompletedAt: r.CompletedAt, MailedAt: r.MailedAt, WithdrawnAt: r.WithdrawnAt,
+		Country: text(r.Country), PaidCountry: text(r.PaidCountry), Coupon: r.Coupon, Percent: int(r.Percent), Months: int(r.Months)}
+	o.SessionID, o.SubscriptionID = text(r.SessionID), text(r.SubscriptionID)
 	return o
 }
 
@@ -152,11 +168,17 @@ func (s *Store) Declarations(ctx context.Context, userID uuid.UUID) ([]billing.D
 }
 
 // CompleteOrder makes an order a contract; false when it was one already.
-func (s *Store) CompleteOrder(ctx context.Context, id uuid.UUID, subscriptionID string, at time.Time) (fresh bool, err error) {
+func (s *Store) CompleteOrder(ctx context.Context, o billing.Order, subscriptionID, paidCountry string, at time.Time) (fresh bool, err error) {
 	err = s.tx(ctx, func(qs *q.Queries) error {
-		n, err := qs.CompleteOrder(ctx, q.CompleteOrderParams{ID: id, SubscriptionID: &subscriptionID, CompletedAt: &at})
-		fresh = n == 1
-		return err
+		n, err := qs.CompleteOrder(ctx, q.CompleteOrderParams{ID: o.ID, SubscriptionID: &subscriptionID, CompletedAt: &at, PaidCountry: filled(paidCountry)})
+		if fresh = n == 1; !fresh || err != nil || o.Coupon == "" {
+			return err
+		}
+		// The price was promised with the order, so it holds even when the code ran out in the meantime.
+		if n, err = qs.UseCoupon(ctx, q.UseCouponParams{Code: o.Coupon, UserID: o.UserID, UsedAt: at}); err != nil || n == 0 {
+			return err
+		}
+		return qs.CountCoupon(ctx, o.Coupon)
 	})
 	return fresh, err
 }
@@ -189,12 +211,16 @@ func (s *Store) Withdrawals(ctx context.Context, userID uuid.UUID, since time.Ti
 func (s *Store) Subscription(ctx context.Context, userID uuid.UUID) (x billing.Subscription, err error) {
 	err = s.tx(ctx, func(qs *q.Queries) error {
 		r, err := qs.GetSubscription(ctx, userID)
-		x = billing.Subscription{ID: r.SubscriptionID, CustomerID: r.CustomerID, Plan: r.Plan, Granted: r.Granted, GrantedVersion: int(r.GrantedVersion), PriceCents: int(r.PriceCents),
-			Status: r.Status, StartedAt: r.StartedAt, PeriodStart: r.PeriodStart, PeriodEnd: r.PeriodEnd, EndsAt: r.EndsAt,
-			GraceUntil: r.GraceUntil, SyncedAt: r.SyncedAt}
+		x = subscription(r)
 		return err
 	})
 	return x, err
+}
+
+func subscription(r q.GetSubscriptionRow) billing.Subscription {
+	return billing.Subscription{ID: r.SubscriptionID, CustomerID: r.CustomerID, Plan: r.Plan, Granted: r.Granted, GrantedVersion: int(r.GrantedVersion), PriceCents: int(r.PriceCents),
+		Status: r.Status, StartedAt: r.StartedAt, PeriodStart: r.PeriodStart, PeriodEnd: r.PeriodEnd, EndsAt: r.EndsAt, GraceUntil: r.GraceUntil, SyncedAt: r.SyncedAt,
+		Days: int(r.Days), Percent: int(r.Percent), DiscountUntil: r.DiscountUntil, Reminded: int(r.Reminded)}
 }
 
 // SaveSubscription stores a contract unless a newer answer of the provider is there.
@@ -202,7 +228,8 @@ func (s *Store) SaveSubscription(ctx context.Context, userID uuid.UUID, x billin
 	return s.tx(ctx, func(qs *q.Queries) error {
 		return qs.SaveSubscription(ctx, q.SaveSubscriptionParams{UserID: userID, SubscriptionID: x.ID, Plan: x.Plan, Granted: x.Granted,
 			PriceCents: int32(x.PriceCents), Status: x.Status, StartedAt: x.StartedAt, PeriodStart: x.PeriodStart, PeriodEnd: x.PeriodEnd, //nolint:gosec // a price
-			EndsAt: x.EndsAt, GraceUntil: x.GraceUntil, SyncedAt: x.SyncedAt, GrantedVersion: int32(x.GrantedVersion)}) //nolint:gosec // small
+			EndsAt: x.EndsAt, GraceUntil: x.GraceUntil, SyncedAt: x.SyncedAt, GrantedVersion: int32(x.GrantedVersion), //nolint:gosec // small
+			Days: int32(x.Days), Percent: int32(x.Percent), DiscountUntil: x.DiscountUntil}) //nolint:gosec // small
 	})
 }
 
@@ -227,7 +254,8 @@ func (s *Store) Revoke(ctx context.Context, userID uuid.UUID) error {
 // AddEvent stores a webhook call once and says whether it is worked off.
 func (s *Store) AddEvent(ctx context.Context, e billing.Event) (done bool, err error) {
 	err = s.tx(ctx, func(qs *q.Queries) error {
-		done, err = qs.AddEvent(ctx, q.AddEventParams{ID: e.ID, Type: e.Type, CustomerID: e.CustomerID, SubscriptionID: e.SubscriptionID, ReceivedAt: e.ReceivedAt})
+		done, err = qs.AddEvent(ctx, q.AddEventParams{ID: e.ID, Type: e.Type, CustomerID: e.CustomerID, SubscriptionID: e.SubscriptionID, ReceivedAt: e.ReceivedAt,
+			Payment: e.Payment})
 		return err
 	})
 	return done, err
@@ -342,9 +370,9 @@ func (s *Store) declarations(ctx context.Context, list func(*q.Queries) ([]q.Bil
 }
 
 // Purge deletes what is no longer needed.
-func (s *Store) Purge(ctx context.Context, events, declarations time.Time) error {
+func (s *Store) Purge(ctx context.Context, events, declarations, now time.Time) error {
 	return s.tx(ctx, func(qs *q.Queries) error {
-		return errors.Join(qs.PurgeEvents(ctx, &events), qs.PurgeDeclarations(ctx, &declarations))
+		return errors.Join(qs.PurgeEvents(ctx, &events), qs.PurgeDeclarations(ctx, &declarations), qs.PurgeArchive(ctx, now))
 	})
 }
 

@@ -139,6 +139,8 @@ type Server struct {
 	limiter        *limiter
 	uploads        *limiter // CVs of visitors
 	declared       *limiter // cancellations and withdrawals without sign-in
+	codes          *limiter // tries of coupon codes
+	terms          sync.Map // user to the version of the terms they are known to have agreed to
 	asks           *limiter // messages of visitors to support
 }
 
@@ -175,8 +177,11 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /answers", s.page(s.answersSave))
 	mux.Handle("GET /round", s.page(s.roundPage))
 	mux.Handle("POST /round", s.page(s.roundStep))
+	mux.Handle("GET /history", s.page(s.historyPage))
+	mux.Handle("GET /results", s.page(s.resultsPage))
 	mux.Handle("GET /report", s.page(s.reportPage))
 	mux.Handle("GET /jobs", s.page(s.jobsPage))
+	mux.Handle("POST /jobs/many", s.page(s.jobsMany))
 	mux.Handle("POST /jobs/import", s.limited(s.page(s.importJob)))
 	mux.Handle("GET /jobs/{id}", s.page(s.jobPage))
 	mux.Handle("POST /jobs/{id}/apply", s.page(s.jobDo(s.jobApply)))
@@ -238,10 +243,11 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /documents/{id}/variant", s.page(s.documentVariant))
 	mux.Handle("POST /documents/{id}/delete", s.page(s.documentDelete))
 	mux.Handle("GET /settings", s.page(s.settingsPage))
-	mux.Handle("GET /settings/{section}", http.HandlerFunc(oldSettingsPage))
+	mux.Handle("GET /settings/{topic}", s.page(s.settingsTopic))
 	mux.Handle("POST /settings/apply", s.page(s.applySave))
 	mux.Handle("POST /settings/notifications", s.page(s.notificationsSave))
 	mux.Handle("POST /settings/notifications/test", s.page(s.notifyTest))
+	mux.Handle("POST /settings/ntfy", s.page(s.ntfySave))
 	mux.Handle("POST /settings/searches/{id}/delete", s.page(s.searchDelete))
 	mux.Handle("POST /settings/address", s.page(s.addressSave))
 	mux.Handle("POST /settings/mailbox", s.page(s.mailboxSave))
@@ -254,15 +260,18 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /settings/theme", s.page(s.setTheme))
 	mux.Handle("POST /settings/language", s.page(s.setLanguage))
 	// Addresses of earlier versions, for bookmarks and links in mails.
-	for old, now := range map[string]string{"/tracker": "/applications", "/pipeline": "/applications", "/profile": "/me", "/autopilot": "/settings#apply",
-		"/preferences": "/me", "/answers": "/me#answers", "/texts": "/me#stories", "/documents": "/me#documents", "/activity": "/", "/searches": "/settings#notify",
-		"/account": "/settings#sign-in"} {
+	for old, now := range map[string]string{"/tracker": "/applications", "/pipeline": "/applications", "/profile": "/me", "/autopilot": "/settings/apply",
+		"/preferences": "/me", "/answers": "/me#answers", "/texts": "/me#stories", "/documents": "/me#documents", "/activity": "/", "/searches": "/settings/notify",
+		"/account": "/settings/sign-in"} {
 		mux.Handle("GET "+old, http.RedirectHandler(now, http.StatusMovedPermanently))
 	}
 	for _, old := range []string{"/approvals", "/needs-input", "/inbox", "/live"} {
 		mux.Handle("GET "+old, http.HandlerFunc(oldInbox))
 	}
 	s.operate(mux, s.consoleRoutes()...)
+	for old, now := range consoleMoved {
+		mux.Handle("GET "+old, http.RedirectHandler(now, http.StatusMovedPermanently))
+	}
 	mux.Handle("GET /setup", s.page(s.setupStart))
 	mux.Handle("GET /setup/{step}", s.page(s.setupPage))
 	mux.Handle("POST /setup/{step}", s.page(s.setupSave))
@@ -270,12 +279,14 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /setup/cv", s.limited(s.page(s.setupCVUpload)))
 	mux.Handle("POST /setup/cv/import/{id}", s.limited(s.page(s.setupCVImport)))
 	mux.Handle("POST /account/sessions/others", s.page(s.signOutOthers))
+	mux.Handle("POST /account/sessions/{id}/end", s.page(s.sessionEnd))
 	mux.Handle("POST /account/passkeys/options", s.page(s.passkeyAddOptions))
 	mux.Handle("POST /account/passkeys", s.page(s.passkeyAdd))
 	mux.Handle("POST /account/passkeys/{id}/delete", s.page(s.passkeyDelete))
 	mux.Handle("POST /account/recovery/cancel", s.page(s.cancelRecovery))
 	mux.Handle("GET /account/export", s.page(s.accountExport))
 	mux.Handle("POST /account/delete", s.page(s.accountDelete))
+	s.accountRoutes(mux)
 	mux.Handle("POST /login/passkey/options", s.limited(s.page(s.passkeyLoginOptions)))
 	mux.Handle("POST /login/passkey", s.limited(s.page(s.passkeyLogin)))
 	mux.Handle("/", s.page(s.notFound))
@@ -350,11 +361,26 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, c te
 }
 
 func (s *Server) problem(w http.ResponseWriter, r *http.Request, u *identity.User, status int, title, text string) {
-	name := ""
+	d := views.ProblemData{PublicData: s.publicData(r, u), Title: views.T(r.Context(), title), Text: text, Ways: s.waysOn(r.Context(), u)}
 	if u != nil {
-		name = u.DisplayName
+		d.Name = u.DisplayName
 	}
-	s.render(w, r, status, views.Problem(views.T(r.Context(), title), text, name))
+	if status == http.StatusInternalServerError && r.Method == http.MethodGet {
+		d.Ways = append([]views.Link{{Text: views.T(r.Context(), "problem.again"), Href: r.URL.RequestURI()}}, d.Ways...)
+	}
+	if partial(r) {
+		w.Header().Set("HX-Reswap", "none") // the part stays as it is, the page says that it did not work
+	}
+	s.render(w, r, status, views.Problem(d))
+}
+
+// waysOn are where somebody goes from a page that does not work: the start and the help.
+func (s *Server) waysOn(ctx context.Context, u *identity.User) []views.Link {
+	home := "problem.start"
+	if u != nil {
+		home = "problem.home"
+	}
+	return []views.Link{{Text: views.T(ctx, home), Href: "/"}, {Text: views.T(ctx, "help.title"), Href: "/help"}}
 }
 
 // failed logs an unexpected error and shows a generic page with a number to ask about (no details for the client). It logs the route pattern,

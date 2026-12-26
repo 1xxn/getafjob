@@ -11,7 +11,7 @@ import (
 
 func main() {
 	res := api.Build(api.BuildOptions{
-		EntryPoints:   []string{"ts/passkey.ts", "ts/live.ts", "ts/events.ts", "ts/shell.ts", "ts/page.ts", "ts/tags.ts", "ts/public.ts", "ts/help.ts"},
+		EntryPoints:   []string{"ts/passkey.ts", "ts/live.ts", "ts/events.ts", "ts/shell.ts", "ts/page.ts", "ts/tags.ts", "ts/public.ts", "ts/help.ts", "ts/console.ts"},
 		Outdir:        "static/js",
 		Bundle:        true,
 		Format:        api.FormatESModule,

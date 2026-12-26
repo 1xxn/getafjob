@@ -35,6 +35,10 @@ const (
 	FigureToSent      = "to_sent"      // median minutes from finding a job to sending
 	FigureToFirst     = "to_first"     // median minutes from the account to the first application
 	FigureFirstAnswer = "first_answer" // support: median minutes to the first answer
+	FigureJobsNew     = "jobs_new"     // the search: jobs found
+	FigureJobsOpen    = "jobs_open"    // state: open jobs
+	FigureJobsDelay   = "jobs_delay"   // median minutes from publishing a job to finding it
+	FigureSourcesOK   = "sources_ok"   // state: percent of the sources read regularly that could be read last time
 )
 
 // Day are the figures of one day. Known tells a figure that was not measured from a zero.

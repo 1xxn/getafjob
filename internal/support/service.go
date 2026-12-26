@@ -25,6 +25,7 @@ type Options struct {
 	Domain    string // where mails to support come in; empty: answers go to the operator's address
 	From      string // sender of all mail
 	BaseURL   string
+	Frame     func(ctx context.Context) pmail.Frame // around every mail; nil: nothing
 	Zone      *time.Location
 	Key       func(ctx context.Context) ([]byte, error) // signs links and addresses
 	Files     Files

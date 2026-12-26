@@ -158,7 +158,7 @@ func newApp(t *testing.T, opts ...func(*web.Server)) *app {
 		o(srv)
 	}
 	f := srv.Features
-	srv.Operator = operator.New(operatorstore.New(pool), operator.Options{Mail: true, Defaults: operator.Settings{SignUp: srv.Public.SignUp,
+	srv.Operator = operator.New(operatorstore.New(pool), operator.Options{Mail: true, Stop: func(r string) string { return string(application.StopOf(r)) }, Defaults: operator.Settings{SignUp: srv.Public.SignUp, ContractYears: 8,
 		Operator: operator.Texts{Name: "Max Mustermann", Address: "Musterweg 1", Email: "ops@example.org"},
 		Features: map[string]bool{"extension": f.Extension, "home_runner": f.HomeRunner, "ntfy": f.Ntfy, "mailbox": f.Mailbox, "easy_apply": f.EasyApply}}})
 	if srv.Public.SignUp != "" {
@@ -325,7 +325,7 @@ func TestPublicPages(t *testing.T) {
 		t.Fatalf("home signed out: %d", rec.Code)
 	}
 	login := a.do(http.MethodGet, "/login", nil, "", map[string]string{"Accept-Language": "de-DE,de;q=0.9"})
-	if !strings.Contains(login.Body.String(), "Anmeldelink senden") {
+	if !strings.Contains(login.Body.String(), "Link schicken") {
 		t.Fatal("login page not German")
 	}
 	if rec := a.do(http.MethodGet, "/no/such/page", nil, "", nil); rec.Code != http.StatusNotFound {
@@ -414,7 +414,7 @@ func TestAccountSessions(t *testing.T) {
 	}
 	other := sessionFrom(t, a.do(http.MethodPost, strings.TrimPrefix(link, "https://jobs.example.org"), url.Values{}, "", nil))
 
-	page := a.do(http.MethodGet, "/settings", nil, here, nil)
+	page := a.do(http.MethodGet, "/settings/sign-in", nil, here, nil)
 	body := page.Body.String()
 	if page.Code != http.StatusOK || !strings.Contains(body, "This device") || strings.Count(body, "last used") != 1 ||
 		!strings.Contains(body, "Sign-in link") || !strings.Contains(body, "Invitation") {
@@ -426,6 +426,23 @@ func TestAccountSessions(t *testing.T) {
 	}
 	if rec := a.do(http.MethodGet, "/", nil, other, nil); rec.Code != http.StatusSeeOther {
 		t.Errorf("other session still signed in: %d", rec.Code)
+	}
+
+	// A single one ends as well, and the list names the device.
+	if err := a.ids.RequestMagicLink(t.Context(), "max.mustermann@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	link = regexp.MustCompile(`https://\S+/login/link/\S+`).FindString(a.mail.last.Text)
+	other = sessionFrom(t, a.do(http.MethodPost, strings.TrimPrefix(link, "https://jobs.example.org"), url.Values{}, "",
+		map[string]string{"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Safari/605.1.15"}))
+	body = a.do(http.MethodGet, "/settings/sign-in", nil, here, nil).Body.String()
+	end := regexp.MustCompile(`/account/sessions/[0-9a-f-]+/end`).FindAllString(body, -1)
+	if !strings.Contains(body, "Safari, Mac") || len(end) != 1 {
+		t.Fatalf("the list names no device, or offers to end this one: %v", end)
+	}
+	a.do(http.MethodPost, end[0], url.Values{}, here, nil)
+	if rec := a.do(http.MethodGet, "/", nil, other, nil); rec.Code != http.StatusSeeOther {
+		t.Errorf("the ended session still works: %d", rec.Code)
 	}
 	if rec := a.do(http.MethodGet, "/settings", nil, "", nil); rec.Code != http.StatusSeeOther {
 		t.Errorf("account without session: %d", rec.Code)
@@ -495,7 +512,7 @@ func TestPasskeyPages(t *testing.T) {
 	if rec := a.json("/account/passkeys", map[string]any{"challenge": o.Challenge, "name": "Laptop", "credential": json.RawMessage(cred)}, session); rec.Code != http.StatusCreated {
 		t.Fatalf("register %d: %s", rec.Code, rec.Body.String())
 	}
-	page := a.do(http.MethodGet, "/settings?added=1", nil, session, nil).Body.String()
+	page := a.do(http.MethodGet, "/settings/sign-in?added=1", nil, session, nil).Body.String()
 	if !strings.Contains(page, "Laptop") || !strings.Contains(page, "Passkey added") || !strings.Contains(page, `src="/static/js/passkey.js?v=`) {
 		t.Fatalf("account page: %s", page)
 	}
@@ -647,7 +664,7 @@ func TestNotificationSettings(t *testing.T) {
 	a := newApp(t)
 	session := signedIn(t, a)
 	get := func() string {
-		return a.do(http.MethodGet, "/settings", nil, session, nil).Body.String()
+		return a.do(http.MethodGet, "/settings/notify", nil, session, nil).Body.String()
 	}
 	checked := func(body, field string) bool {
 		return regexp.MustCompile(`<input[^>]*name="` + field + `"[^>]*checked`).MatchString(body)
@@ -1022,11 +1039,11 @@ func TestPrivacyExportAndDelete(t *testing.T) {
 
 	// 1. GET /privacy is public and rendered in German and English
 	enPage := a.do(http.MethodGet, "/privacy", nil, "", map[string]string{"Accept-Language": "en"}).Body.String()
-	if !strings.Contains(enPage, "Privacy notice") || !strings.Contains(enPage, "envelope encryption") {
+	if !strings.Contains(enPage, "Privacy policy") || !strings.Contains(enPage, "Your rights") {
 		t.Errorf("privacy page EN missing expected headings: %s", enPage)
 	}
 	dePage := a.do(http.MethodGet, "/privacy", nil, "", map[string]string{"Accept-Language": "de"}).Body.String()
-	if !strings.Contains(dePage, "Datenschutzerklärung") || !strings.Contains(dePage, "Envelope-Verschlüsselung") {
+	if !strings.Contains(dePage, "Datenschutzerklärung") || !strings.Contains(dePage, "Deine Rechte") {
 		t.Errorf("privacy page DE missing expected headings: %s", dePage)
 	}
 
@@ -1051,7 +1068,7 @@ func TestPrivacyExportAndDelete(t *testing.T) {
 	session := sessionFrom(t, rec)
 
 	// 4. View account page and verify privacy section is present
-	accPage := a.do(http.MethodGet, "/settings", nil, session, nil).Body.String()
+	accPage := a.do(http.MethodGet, "/settings/data", nil, session, nil).Body.String()
 	if !strings.Contains(accPage, "Take my data with me") {
 		t.Errorf("account page lacks privacy section: %s", accPage)
 	}
@@ -1103,7 +1120,7 @@ func TestPrivacyExportAndDelete(t *testing.T) {
 
 	// 8. Login page with ?deleted=1 shows deletion notice
 	loginPage := a.do(http.MethodGet, "/login?deleted=1", nil, "", nil).Body.String()
-	if !strings.Contains(loginPage, "permanently deleted") {
+	if !strings.Contains(loginPage, "Your account is deleted.") {
 		t.Errorf("login page lacks deletion notice: %s", loginPage)
 	}
 }

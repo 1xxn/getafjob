@@ -8,8 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a-h/templ"
+
 	"github.com/1xxn/getafjob/internal/identity"
-	"github.com/1xxn/getafjob/internal/legal"
 	"github.com/1xxn/getafjob/internal/operator"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
 	"github.com/1xxn/getafjob/internal/preview"
@@ -166,11 +167,7 @@ func (s *Server) previewForget(w http.ResponseWriter, r *http.Request, u *identi
 // anybody out of the account; what fails is logged, and the setup asks for the CV then. It returns where to go on.
 func (s *Server) welcome(w http.ResponseWriter, r *http.Request, u identity.User) string {
 	ctx := r.Context()
-	if s.legal(r.Context()).Operator.Known() {
-		if err := s.Identity.Record(ctx, u.ID, "identity.terms_accepted", map[string]any{"version": legal.Version}); err != nil {
-			s.Logger.WarnContext(ctx, "terms not recorded", "err", err)
-		}
-	}
+	s.agreed(ctx, u.ID)
 	token := previewToken(r)
 	if token == "" || s.Public.Preview == nil {
 		return "/setup"
@@ -255,7 +252,7 @@ func (s *Server) googleFailed(w http.ResponseWriter, r *http.Request, err error)
 	default:
 		s.Logger.WarnContext(r.Context(), "sign-in with Google failed", "err", err)
 	}
-	s.render(w, r, status, views.Login("", views.T(r.Context(), key), s.Identity.PasskeysEnabled(), s.loginWays(r.Context())))
+	s.render(w, r, status, s.login(r, views.T(r.Context(), key)))
 }
 
 // googleBack ends the sign-in at Google. An address Google does not run gets a link by mail instead, exactly as if it
@@ -287,7 +284,7 @@ func (s *Server) googleBack(w http.ResponseWriter, r *http.Request, _ *identity.
 			err = s.Identity.RequestMagicLink(ctx, x.Email)
 		}
 		if err == nil {
-			s.render(w, r, http.StatusOK, views.LoginSent())
+			s.render(w, r, http.StatusOK, views.LoginSent(s.publicData(r, nil)))
 			return
 		}
 	}
@@ -295,7 +292,7 @@ func (s *Server) googleBack(w http.ResponseWriter, r *http.Request, _ *identity.
 		s.googleFailed(w, r, err)
 		return
 	}
-	setSession(w, session)
+	s.signedIn(w, r, session)
 	next := "/"
 	if created {
 		next = s.welcome(w, r, u)
@@ -303,9 +300,9 @@ func (s *Server) googleBack(w http.ResponseWriter, r *http.Request, _ *identity.
 	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
-// loginWays says what the sign-in page offers besides the link by mail.
-func (s *Server) loginWays(ctx context.Context) views.LoginWays {
-	return views.LoginWays{Google: s.Public.Google != nil, SignUp: s.takes(ctx)}
+// login is the sign-in page with the ways this instance offers.
+func (s *Server) login(r *http.Request, notice string) templ.Component {
+	return views.Login(views.LoginData{PublicData: s.publicData(r, nil), Notice: notice, Passkeys: s.Identity.PasskeysEnabled(), Google: s.Public.Google != nil, SignUp: s.takes(r.Context())})
 }
 
 // mailOff asks before the mails of a kind are switched off.

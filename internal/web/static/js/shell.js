@@ -1,3 +1,10 @@
+// ts/worker.ts
+var types = window.trustedTypes;
+var policy = types?.createPolicy("worker", { createScriptURL: () => "/sw.js" });
+function registerWorker() {
+  return navigator.serviceWorker.register(policy ? policy.createScriptURL("") : "/sw.js", { scope: "/" });
+}
+
 // ts/push.ts
 function urlBase64ToUint8Array(base64String) {
   const padding = "=".repeat((4 - base64String.length % 4) % 4);
@@ -11,7 +18,7 @@ function urlBase64ToUint8Array(base64String) {
 }
 async function enablePush() {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) return false;
-  const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+  const reg = await registerWorker();
   const keyRes = await fetch("/push/key");
   if (!keyRes.ok) return false;
   const { publicKey } = await keyRes.json();
@@ -336,6 +343,41 @@ document.addEventListener("input", (e) => {
   const form = e.target.closest?.("[data-live] form");
   if (form) form.dataset.dirty = "1";
 });
+var answerOf = (e) => e.detail?.ctx;
+document.addEventListener("htmx:after:request", (e) => {
+  const ctx = answerOf(e);
+  if (!ctx?.response || !/^<!doctype html><html[^>]* data-public/i.test(ctx.text ?? "")) return;
+  e.preventDefault();
+  leaving = true;
+  location.assign(ctx.response.raw.url);
+});
+function say(kind) {
+  const region = document.getElementById("toasts");
+  const el = document.querySelector(`template[data-toast="${kind}"]`)?.content.firstElementChild?.cloneNode(true);
+  if (!region || !(el instanceof HTMLElement)) return;
+  hush(kind);
+  el.dataset.kind = kind;
+  region.append(el);
+}
+function hush(kind) {
+  document.querySelector(`#toasts [data-kind="${kind}"]`)?.remove();
+}
+var byItself = (ctx) => !!ctx?.sourceElement?.matches("[data-live], #run");
+document.addEventListener("htmx:error", (e) => {
+  const ctx = answerOf(e);
+  if (!ctx?.request || ctx.response || leaving || byItself(ctx)) return;
+  say("offline");
+});
+document.addEventListener("htmx:response:error", (e) => {
+  const ctx = answerOf(e);
+  if (ctx?.response?.headers.get("HX-Reswap") === "none" && !byItself(ctx)) say("failed");
+});
+document.addEventListener("htmx:after:swap", () => hush("offline"));
+window.addEventListener("offline", () => say("offline"));
+window.addEventListener("online", () => hush("offline"));
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => void registerWorker().catch(() => void 0));
+}
 document.addEventListener("click", (e) => {
   e.target.closest("[data-dismiss]")?.closest(".ui-toast")?.remove();
 });

@@ -3,7 +3,6 @@ package app
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -30,7 +29,7 @@ type systemFacts struct {
 }
 
 func (f systemFacts) Facts(ctx context.Context) (web.SystemFacts, error) {
-	out := web.SystemFacts{EgressProxy: f.cfg.EgressProxy != nil, Mail: f.cfg.SMTPURL != "", PublicURL: f.cfg.PublicURL.String()}
+	out := web.SystemFacts{EgressProxy: f.cfg.EgressProxy != nil, Mail: f.cfg.SMTPURL != "", Inbox: f.cfg.MailDomain != "", PublicURL: f.cfg.PublicURL.String()}
 	err := db.InSystemTx(ctx, f.pool, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, "SELECT current_setting('server_version')").Scan(&out.Postgres); err != nil {
 			return err
@@ -38,17 +37,21 @@ func (f systemFacts) Facts(ctx context.Context) (web.SystemFacts, error) {
 		if err := tx.QueryRow(ctx, "SELECT coalesce(max(version_id), 0) FROM goose_db_version WHERE is_applied").Scan(&out.Migration); err != nil {
 			return err
 		}
-		var at time.Time
-		var bytes int64
-		err := tx.QueryRow(ctx, "SELECT finished_at, bytes FROM backups WHERE kind = 'dump' AND error = '' ORDER BY finished_at DESC, id DESC LIMIT 1").Scan(&at, &bytes)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			return nil
-		case err != nil:
+		rows, err := tx.Query(ctx, `SELECT kind, coalesce(max(finished_at) FILTER (WHERE error = ''), 'epoch'),
+				coalesce((array_agg(bytes ORDER BY finished_at DESC) FILTER (WHERE error = ''))[1], 0), coalesce((array_agg(error ORDER BY finished_at DESC))[1], '')
+			FROM backups GROUP BY kind ORDER BY array_position(ARRAY['dump', 'base', 'wal', 'files', 'keys', 'check'], kind)`)
+		if err != nil {
 			return err
 		}
-		out.LastBackup, out.LastBackupBytes = at, bytes
-		return nil
+		out.Backups, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (web.BackupKind, error) {
+			var b web.BackupKind
+			err := r.Scan(&b.Kind, &b.Last, &b.Bytes, &b.Error)
+			if b.Last.Unix() == 0 { // it never worked
+				b.Last = time.Time{}
+			}
+			return b, err
+		})
+		return err
 	})
 	if err != nil || f.cfg.EgressProxy == nil {
 		return out, err

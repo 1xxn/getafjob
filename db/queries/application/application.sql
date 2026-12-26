@@ -325,6 +325,27 @@ WHERE e.user_id = $1 AND e.to_state = 'submitted' AND e.at >= $2
 GROUP BY 1
 ORDER BY 1;
 
+-- name: Outcomes :many
+-- Every application that went out with when the company did what, the newest first.
+SELECT a.id, a.state, j.title, j.company, coalesce(j.workplace, '')::text AS workplace, coalesce(m.score, 0)::integer AS score,
+  (CASE WHEN j.posted < (j.first_seen AT TIME ZONE 'UTC')::date THEN j.posted::timestamp AT TIME ZONE 'UTC' ELSE j.first_seen END)::timestamptz AS appeared,
+  e.sent_at::timestamptz AS sent_at,
+  coalesce(e.confirmed_at, '0001-01-01 00:00:00+00')::timestamptz AS confirmed_at, -- Go's zero time: not (yet)
+  coalesce(e.invited_at, '0001-01-01 00:00:00+00')::timestamptz AS invited_at,
+  coalesce(e.declined_at, '0001-01-01 00:00:00+00')::timestamptz AS declined_at
+FROM applications a
+JOIN jobs j ON j.id = a.job_id
+LEFT JOIN matches m ON m.user_id = a.user_id AND m.job_id = a.job_id
+JOIN LATERAL (
+  SELECT (min(x.at) FILTER (WHERE x.to_state IN ('submitted', 'confirmed')))::timestamptz AS sent_at,
+    (min(x.at) FILTER (WHERE x.to_state = 'confirmed'))::timestamptz AS confirmed_at,
+    (min(x.at) FILTER (WHERE x.to_state IN ('interview', 'offer')))::timestamptz AS invited_at,
+    (min(x.at) FILTER (WHERE x.to_state = 'rejected'))::timestamptz AS declined_at
+  FROM application_events x WHERE x.application_id = a.id
+) e ON e.sent_at IS NOT NULL
+WHERE a.user_id = $1
+ORDER BY e.sent_at DESC;
+
 -- name: StatesByJob :many
 SELECT job_id, state FROM applications WHERE user_id = $1 AND job_id = ANY (sqlc.arg(job_ids)::bigint[]);
 
@@ -338,7 +359,7 @@ WHERE c.user_id = $1 AND f->>'source' LIKE 'answer#%'
 GROUP BY 1;
 
 -- name: ApplicationBriefs :many
-SELECT a.id, a.job_id, a.state, j.title, j.company
+SELECT a.id, a.job_id, a.state, j.title, j.company, j.location
 FROM applications a JOIN jobs j ON j.id = a.job_id
 WHERE a.user_id = $1 AND a.id = ANY (sqlc.arg(ids)::uuid[]);
 

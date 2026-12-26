@@ -25,6 +25,8 @@ type price struct {
 	Plan       string
 }
 
+type coupon struct{ Percent, Months int } // Months 0: once
+
 type sub struct {
 	ID, Customer, Status string
 	Price                string // price ID
@@ -32,10 +34,21 @@ type sub struct {
 	Start, From, To      time.Time
 	Ending               bool
 	Item                 string
+	Percent              int
+	Until                time.Time // of Percent
+}
+
+// payment is money taken once.
+type payment struct {
+	ID, Customer string
+	Cents        int
+	Created      time.Time
+	Metadata     map[string]string
 }
 
 type session struct {
 	ID, Customer, Price, Success, Cancel, Status, Sub string
+	Mode, Coupon, Intent                              string
 	Metadata                                          map[string]string
 	Expires                                           time.Time
 }
@@ -48,8 +61,10 @@ type invoice struct {
 
 // Refund is money paid back.
 type Refund struct {
-	Intent string
-	Cents  int
+	ID, Intent, Status string
+	Cents              int
+	Created            time.Time
+	Metadata           map[string]string
 }
 
 // Server is the stand-in. Deliver gets every webhook call with its signature header; it runs outside the lock.
@@ -58,6 +73,7 @@ type Server struct {
 	// Public is the address of this server as a browser reaches it, for the links to its pages.
 	Public  string
 	Now     func() time.Time
+	Country string // of every card
 	Deliver func(payload []byte, signature string)
 
 	mu        sync.Mutex
@@ -68,6 +84,8 @@ type Server struct {
 	subs      map[string]*sub
 	sessions  map[string]*session
 	portals   map[string]string // where the portal leads back to, by customer
+	coupons   map[string]coupon
+	payments  map[string]*payment
 	invoices  []*invoice
 	refunds   []Refund
 	once      map[string][]byte // answers by idempotency key
@@ -76,7 +94,8 @@ type Server struct {
 
 // New returns an empty account.
 func New(key, secret, public string) *Server {
-	return &Server{Key: key, Secret: secret, Public: strings.TrimRight(public, "/"), Now: time.Now, declines: map[string]bool{},
+	return &Server{Key: key, Secret: secret, Public: strings.TrimRight(public, "/"), Now: time.Now, Country: "DE", declines: map[string]bool{},
+		coupons: map[string]coupon{}, payments: map[string]*payment{},
 		customers: map[string]url.Values{}, subs: map[string]*sub{}, sessions: map[string]*session{}, portals: map[string]string{}, once: map[string][]byte{}}
 }
 
@@ -95,6 +114,61 @@ func (s *Server) Refunds() []Refund {
 	return slices.Clone(s.refunds)
 }
 
+// Customer is what is stored about a customer.
+func (s *Server) Customer(id string) url.Values {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.customers[id]
+}
+
+// RefundByHand pays part of the newest bill of a customer back, as a person does in the dashboard.
+func (s *Server) RefundByHand(customer string, cents int) {
+	s.mu.Lock()
+	for _, i := range s.invoices {
+		if i.Customer == customer {
+			s.refund(i, cents, nil)
+			break
+		}
+	}
+	s.mu.Unlock()
+	s.flush()
+}
+
+// refund pays back what is left at most; false: less is left.
+func (s *Server) refund(i *invoice, cents int, meta map[string]string) (*Refund, bool) {
+	left := i.Cents
+	for _, r := range s.refunds {
+		if r.Intent == i.Intent {
+			left -= r.Cents
+		}
+	}
+	if i.Status != "paid" || cents <= 0 || cents > left {
+		return nil, false
+	}
+	s.refunds = append(s.refunds, Refund{ID: id("re"), Intent: i.Intent, Status: "succeeded", Cents: cents, Created: s.now(), Metadata: meta})
+	s.event("charge.refunded", map[string]any{"object": "charge", "id": "ch" + i.Intent[2:], "customer": i.Customer, "payment_intent": i.Intent})
+	return &s.refunds[len(s.refunds)-1], true
+}
+
+// intent finds the bill behind a payment.
+func (s *Server) intent(id string) *invoice {
+	for _, i := range s.invoices {
+		if i.Intent == id {
+			return i
+		}
+	}
+	return nil
+}
+
+func (s *Server) refundJSON(r Refund) map[string]any {
+	customer := ""
+	if i := s.intent(r.Intent); i != nil {
+		customer = i.Customer
+	}
+	return map[string]any{"object": "refund", "id": r.ID, "payment_intent": r.Intent, "amount": r.Cents, "status": r.Status, "created": r.Created.Unix(),
+		"metadata": r.Metadata, "charge": map[string]any{"customer": customer}}
+}
+
 // Decline makes the cards of every customer fail or work again.
 func (s *Server) Decline(on bool) {
 	s.mu.Lock()
@@ -102,6 +176,13 @@ func (s *Server) Decline(on bool) {
 	for c := range s.customers {
 		s.declines[c] = on
 	}
+}
+
+// Works gives one customer a card that works.
+func (s *Server) Works(customer string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.declines, customer)
 }
 
 // Advance moves the clock on and renews, charges or ends what is due.
@@ -117,7 +198,7 @@ func (s *Server) Advance(d time.Duration) {
 				break
 			}
 			x.From, x.To = x.To, x.To.AddDate(0, 1, 0)
-			s.charge(x, s.price(x.Price).Amount)
+			s.charge(x, x.off(s.price(x.Price).Amount, x.From))
 		}
 	}
 	s.mu.Unlock()
@@ -149,6 +230,14 @@ func (s *Server) price(id string) *price {
 	return &price{}
 }
 
+// off is an amount with what a code takes off at a time.
+func (x *sub) off(cents int, at time.Time) int {
+	if x.Percent == 0 || !at.Before(x.Until) {
+		return cents
+	}
+	return cents - (cents*x.Percent+50)/100
+}
+
 func (s *Server) charge(x *sub, cents int) bool {
 	i := &invoice{ID: id("in"), Customer: x.Customer, Sub: x.ID, Status: "paid", Intent: id("pi"), Cents: cents, Created: s.now()}
 	s.invoices = append([]*invoice{i}, s.invoices...)
@@ -163,7 +252,11 @@ func (s *Server) charge(x *sub, cents int) bool {
 
 func (s *Server) subJSON(x *sub) map[string]any {
 	p := s.price(x.Price)
-	return map[string]any{"object": "subscription", "id": x.ID, "customer": x.Customer, "status": x.Status, "metadata": x.Metadata,
+	var discount any
+	if x.Percent > 0 && s.now().Before(x.Until) {
+		discount = map[string]any{"end": x.Until.Unix(), "coupon": map[string]any{"percent_off": x.Percent}}
+	}
+	return map[string]any{"object": "subscription", "discount": discount, "id": x.ID, "customer": x.Customer, "status": x.Status, "metadata": x.Metadata,
 		"start_date": x.Start.Unix(), "current_period_start": x.From.Unix(), "current_period_end": x.To.Unix(), "cancel_at_period_end": x.Ending,
 		"items": map[string]any{"data": []any{map[string]any{"id": x.Item, "price": map[string]any{"id": p.ID, "unit_amount": p.Amount,
 			"metadata": map[string]string{"plan": p.Plan}}}}}}
@@ -180,8 +273,12 @@ func (s *Server) invoiceJSON(i *invoice) map[string]any {
 }
 
 func (s *Server) sessionJSON(x *session) map[string]any {
-	return map[string]any{"object": "checkout.session", "id": x.ID, "url": s.Public + "/pay/" + x.ID, "status": x.Status,
-		"customer": x.Customer, "subscription": x.Sub}
+	out := map[string]any{"object": "checkout.session", "id": x.ID, "url": s.Public + "/pay/" + x.ID, "status": x.Status, "mode": x.Mode,
+		"customer": x.Customer, "subscription": x.Sub, "payment_intent": x.Intent}
+	if x.Status == "complete" {
+		out["customer_details"] = map[string]any{"address": map[string]any{"country": s.Country}}
+	}
+	return out
 }
 
 // event queues a webhook call; flush delivers after the lock is free.
@@ -260,8 +357,36 @@ func (s *Server) answer(r *http.Request) (out any, status int, code string) {
 	switch route := parts[0]; {
 	case route == "customers" && post:
 		c := id("cus")
+		if len(parts) == 2 {
+			if c = parts[1]; s.customers[c] == nil {
+				return missing()
+			}
+			for k, v := range f {
+				s.customers[c][k] = v
+			}
+			return map[string]any{"id": c}, ok, ""
+		}
 		s.customers[c] = f
 		return map[string]any{"id": c}, ok, ""
+	case route == "coupons" && post:
+		c := coupon{}
+		c.Percent, _ = strconv.Atoi(f.Get("percent_off"))
+		c.Months, _ = strconv.Atoi(f.Get("duration_in_months"))
+		if _, have := s.coupons[f.Get("id")]; have {
+			return nil, http.StatusBadRequest, "resource_already_exists"
+		}
+		s.coupons[f.Get("id")] = c
+		return map[string]any{"id": f.Get("id")}, ok, ""
+	case route == "payment_intents" && len(parts) == 2:
+		x := s.payments[parts[1]]
+		if x == nil {
+			return missing()
+		}
+		for k, v := range metadata(f, "metadata") {
+			x.Metadata[k] = v
+		}
+		return map[string]any{"object": "payment_intent", "id": x.ID, "customer": x.Customer, "status": "succeeded", "amount_received": x.Cents,
+			"created": x.Created.Unix(), "latest_charge": map[string]any{"created": x.Created.Unix()}, "metadata": x.Metadata}, ok, ""
 	case route == "prices" && !post:
 		list := []any{}
 		for _, p := range s.prices {
@@ -277,7 +402,14 @@ func (s *Server) answer(r *http.Request) (out any, status int, code string) {
 		return map[string]any{"id": p.ID}, ok, ""
 	case route == "checkout" && len(parts) == 2:
 		x := &session{ID: id("cs"), Customer: f.Get("customer"), Price: f.Get("line_items[0][price]"), Success: f.Get("success_url"),
-			Cancel: f.Get("cancel_url"), Status: "open", Metadata: metadata(f, "subscription_data[metadata]"), Expires: s.now().Add(time.Hour)}
+			Cancel: f.Get("cancel_url"), Status: "open", Metadata: metadata(f, "subscription_data[metadata]"), Expires: s.now().Add(time.Hour),
+			Mode: f.Get("mode"), Coupon: f.Get("discounts[0][coupon]")}
+		if x.Mode == "payment" {
+			x.Metadata = metadata(f, "payment_intent_data[metadata]")
+		}
+		if _, have := s.coupons[x.Coupon]; x.Coupon != "" && !have {
+			return missing()
+		}
 		if s.customers[x.Customer] == nil || s.price(x.Price).ID == "" {
 			return missing()
 		}
@@ -317,8 +449,25 @@ func (s *Server) answer(r *http.Request) (out any, status int, code string) {
 		return map[string]any{"data": list}, ok, ""
 	case route == "refunds" && post:
 		n, _ := strconv.Atoi(f.Get("amount"))
-		s.refunds = append(s.refunds, Refund{Intent: f.Get("payment_intent"), Cents: n})
-		return map[string]any{"id": id("re")}, ok, ""
+		i := s.intent(f.Get("payment_intent"))
+		if i == nil {
+			return missing()
+		}
+		r, done := s.refund(i, n, metadata(f, "metadata"))
+		if !done {
+			return nil, http.StatusBadRequest, "charge_already_refunded"
+		}
+		return s.refundJSON(*r), ok, ""
+	case route == "refunds":
+		since, _ := strconv.ParseInt(f.Get("created[gte]"), 10, 64)
+		list := []any{}
+		for _, r := range s.refunds {
+			if in := f.Get("payment_intent"); (in == "" || in == r.Intent) && r.Created.Unix() >= since {
+				list = append(list, s.refundJSON(r))
+			}
+		}
+		slices.Reverse(list)
+		return map[string]any{"data": list}, ok, ""
 	case route == "billing_portal" && post:
 		s.portals[f.Get("customer")] = f.Get("return_url")
 		return map[string]any{"url": s.Public + "/portal?customer=" + url.QueryEscape(f.Get("customer"))}, ok, ""
@@ -330,7 +479,7 @@ func (s *Server) answer(r *http.Request) (out any, status int, code string) {
 func (s *Server) difference(x *sub, priceID, date string) int {
 	at, _ := strconv.ParseInt(date, 10, 64)
 	left, total := x.To.Unix()-at, x.To.Unix()-x.From.Unix()
-	return int(int64(s.price(priceID).Amount-s.price(x.Price).Amount) * left / total)
+	return x.off(int(int64(s.price(priceID).Amount-s.price(x.Price).Amount)*left/total), time.Unix(at, 0))
 }
 
 func (s *Server) changeSub(r *http.Request, x *sub) (out any, status int, code string) {
@@ -382,10 +531,22 @@ func (s *Server) Pay(sessionID string) (next string, ok bool) {
 		return "", false
 	}
 	now := s.now()
+	off := s.coupons[x.Coupon]
+	if x.Mode == "payment" {
+		cents := s.price(x.Price).Amount
+		cents -= (cents*off.Percent + 50) / 100
+		p := &payment{ID: id("pi"), Customer: x.Customer, Cents: cents, Created: now, Metadata: x.Metadata}
+		s.payments[p.ID], x.Intent, x.Status = p, p.ID, "complete"
+		s.invoices = append([]*invoice{{ID: id("in"), Customer: x.Customer, Status: "paid", Intent: p.ID, Cents: cents, Created: now}}, s.invoices...)
+		s.event("checkout.session.completed", s.sessionJSON(x))
+		s.mu.Unlock()
+		s.flush()
+		return x.Success, true
+	}
 	y := &sub{ID: id("sub"), Customer: x.Customer, Status: "active", Price: x.Price, Metadata: x.Metadata, Start: now, From: now,
-		To: now.AddDate(0, 1, 0), Item: id("si")}
+		To: now.AddDate(0, 1, 0), Item: id("si"), Percent: off.Percent, Until: now.AddDate(0, off.Months, 0)}
 	s.subs[y.ID] = y
-	s.charge(y, s.price(y.Price).Amount)
+	s.charge(y, y.off(s.price(y.Price).Amount, now))
 	x.Status, x.Sub = "complete", y.ID
 	s.event("checkout.session.completed", s.sessionJSON(x))
 	s.mu.Unlock()
@@ -412,8 +573,13 @@ func (s *Server) pages(w http.ResponseWriter, r *http.Request) {
 			page(w, "Payment failed", `<p><a href="`+html.EscapeString(x.Cancel)+`">Back to the shop</a></p>`)
 			return
 		}
-		page(w, "Pay", fmt.Sprintf(`<p>%d.%02d EUR a month. Nothing is charged, this is a stand-in for Stripe.</p><form method="post"><button>Pay</button></form><p><a href="%s">Back</a></p>`,
-			s.price(x.Price).Amount/100, s.price(x.Price).Amount%100, html.EscapeString(x.Cancel)))
+		cents, per := s.price(x.Price).Amount, " a month"
+		cents -= (cents*s.coupons[x.Coupon].Percent + 50) / 100
+		if x.Mode == "payment" {
+			per = " once"
+		}
+		page(w, "Pay", fmt.Sprintf(`<p>%d.%02d EUR%s. Nothing is charged, this is a stand-in for Stripe.</p><form method="post"><button>Pay</button></form><p><a href="%s">Back</a></p>`,
+			cents/100, cents%100, per, html.EscapeString(x.Cancel)))
 	case "portal":
 		c := r.URL.Query().Get("customer")
 		s.mu.Lock()

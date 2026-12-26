@@ -244,11 +244,11 @@ templ appNext(d AppDetail) {
 					<p><a href={ templ.URL(d.ApplyURL) } rel="noopener noreferrer external" target="_blank">{ T(ctx, "app.open_there") }</a></p>
 				}
 				@unclearButtons(d.ID, d.self())
-			case "running", "submitting":
+			case "running", "sending", "submitting":
 				if d.Watchable {
 					@LiveScreen(d.ID)
 				}
-				if d.Key == "running" {
+				if d.State == "running" {
 					@appPost(d.ID, "stop", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.stop"), Size: "sm", Attrs: templ.Attributes{"data-action": "stop"}})
 				}
 			case "planned":
@@ -523,7 +523,7 @@ templ SentFields(d AppDetail) {
 			@sentList(d, concluded, "c")
 		}
 		if len(own) > 0 {
-			<details class="fold" data-own-answers open?={ slices.ContainsFunc(own, func(f SentField) bool { return f.Saved }) }>
+			<details class="fold" data-own-answers open?={ d.Key == "review" || slices.ContainsFunc(own, func(f SentField) bool { return f.Saved }) }>
 				<summary>{ T(ctx, "app.own_answers", "n", len(own)) }</summary>
 				@sentList(d, own, "o")
 			</details>

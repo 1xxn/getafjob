@@ -27,6 +27,7 @@ const (
 	AlertPayment     = "payments_failed"
 	AlertWebhook     = "webhooks_stuck"
 	AlertDeclared    = "declarations_waiting"
+	AlertRefund      = "refund_failed"
 	AlertSystem      = "system_failing" // Subject: the application system
 	AlertSources     = "sources_failing"
 	AlertCrawl       = "crawl_stopped"

@@ -28,7 +28,7 @@ func (s *Service) Receive(ctx context.Context, payload []byte, signature string)
 	if err != nil {
 		return err
 	}
-	if e.SubscriptionID == "" {
+	if e.SubscriptionID == "" && e.Payment == "" {
 		return nil // nothing that changes a contract
 	}
 	e.ReceivedAt = s.now()
@@ -46,8 +46,15 @@ func (s *Service) Process(ctx context.Context, eventID string) error {
 	if err != nil || e.ProcessedAt != nil {
 		return err
 	}
-	if err := s.Sync(ctx, e.SubscriptionID); err != nil {
-		return err
+	if e.Payment != "" {
+		if err := s.syncRefunds(ctx, e.Payment, time.Time{}); err != nil {
+			return err
+		}
+	}
+	if e.SubscriptionID != "" {
+		if err := s.Sync(ctx, e.SubscriptionID); err != nil {
+			return err
+		}
 	}
 	return s.Store.EventDone(ctx, eventID, s.now())
 }
@@ -76,7 +83,18 @@ func (s *Service) Sync(ctx context.Context, subscriptionID string) error {
 			return nil // an earlier contract
 		}
 		if old.Running() {
-			return s.endDouble(ctx, sub)
+			bigger := false
+			if old.Pass() && !sub.Pass() {
+				if bigger, err = s.bigger(ctx, sub, old); err != nil {
+					return err
+				}
+			}
+			if !bigger {
+				return s.endDouble(ctx, userID, sub)
+			}
+			if err := s.endPass(ctx, userID, old, at); err != nil {
+				return err
+			}
 		}
 		known = false
 	}
@@ -109,11 +127,14 @@ func (s *Service) Sync(ctx context.Context, subscriptionID string) error {
 		return err
 	}
 	if sub.OrderID != uuid.Nil && sub.Status == SubActive {
-		fresh, err := s.Store.CompleteOrder(ctx, sub.OrderID, sub.ID, at)
+		fresh, err := s.complete(ctx, sub, at)
 		if err != nil {
 			return err
 		}
 		if fresh {
+			if err := s.Jobs.QueuePlan(ctx, userID); err != nil {
+				return err
+			}
 			if err := s.Jobs.QueueMail(ctx, MailJob{Kind: MailOrdered, UserID: userID, Ref: sub.OrderID.String()}); err != nil {
 				return err
 			}
@@ -144,8 +165,57 @@ func (s *Service) grant(ctx context.Context, userID uuid.UUID, sub Subscription,
 	return s.Store.Grant(ctx, userID, perMonth, until, at)
 }
 
+// complete makes the order behind a contract part of it, with the country of the payment as evidence for the tax.
+func (s *Service) complete(ctx context.Context, sub Subscription, at time.Time) (bool, error) {
+	o, err := s.Store.Order(ctx, sub.OrderID)
+	if errors.Is(err, ErrNotFound) || err == nil && o.CompletedAt != nil {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	country := ""
+	if o.SessionID != "" { // a change is paid with what is on file
+		page, err := s.Gateway.Session(ctx, o.SessionID)
+		if err != nil {
+			return false, err
+		}
+		country = page.Country
+	}
+	return s.Store.CompleteOrder(ctx, o, sub.ID, country, at)
+}
+
+// bigger reports whether a contract gives more than another one.
+func (s *Service) bigger(ctx context.Context, sub, than Subscription) (bool, error) {
+	o, err := s.ordered(ctx, sub)
+	if err != nil {
+		return false, err
+	}
+	smaller, err := s.paid(ctx, o, than)
+	return !smaller, err
+}
+
+// endPass ends a pass whose place a larger plan takes, and pays the days back that are left.
+func (s *Service) endPass(ctx context.Context, userID uuid.UUID, pass Subscription, at time.Time) error {
+	if err := s.Gateway.End(ctx, pass.ID); err != nil {
+		return err
+	}
+	bills, err := s.Gateway.Invoices(ctx, pass.CustomerID, 100)
+	if err != nil {
+		return err
+	}
+	for _, b := range bills {
+		if b.Paid && b.SubscriptionID == pass.ID {
+			if _, err := s.back(ctx, userID, b, refund(b.Cents, pass.PeriodStart, pass.PeriodEnd, at), RefundChange); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // endDouble undoes a second contract that was paid although one runs, and pays all of it back.
-func (s *Service) endDouble(ctx context.Context, sub Subscription) error {
+func (s *Service) endDouble(ctx context.Context, userID uuid.UUID, sub Subscription) error {
 	s.Logger.WarnContext(ctx, "second contract of one user ended and paid back", "subscription", sub.ID)
 	if err := s.Gateway.End(ctx, sub.ID); err != nil {
 		return err
@@ -156,7 +226,7 @@ func (s *Service) endDouble(ctx context.Context, sub Subscription) error {
 	}
 	for _, b := range bills {
 		if b.Paid && b.Cents > 0 && b.SubscriptionID == sub.ID {
-			if err := s.Gateway.Refund(ctx, b, b.Cents); err != nil {
+			if _, err := s.back(ctx, userID, b, b.Cents, RefundDouble); err != nil {
 				return err
 			}
 		}
@@ -167,10 +237,13 @@ func (s *Service) endDouble(ctx context.Context, sub Subscription) error {
 // Sweep catches up on what got lost: webhook calls and mails whose job is gone, and contracts whose period or grace
 // is over without news from the provider. After the grace the contract ends.
 func (s *Service) Sweep(ctx context.Context) error {
-	if !s.Enabled() {
-		return nil
-	}
 	now := s.now()
+	purge := func() error {
+		return s.Store.Purge(ctx, now.AddDate(0, 0, -eventDays), now.AddDate(-declarationYears, 0, 0), now)
+	}
+	if !s.Enabled() {
+		return purge()
+	}
 	before := now.Add(-stuckAfter)
 	var errs []error
 	events, err := s.Store.OpenEvents(ctx, before)
@@ -194,7 +267,16 @@ func (s *Service) Sweep(ctx context.Context) error {
 		_, err := s.CarryOut(ctx, id)
 		errs = append(errs, err)
 	}
-	errs = append(errs, s.Store.Purge(ctx, now.AddDate(0, 0, -eventDays), now.AddDate(-declarationYears, 0, 0)))
+	refunds, err := s.Store.OpenRefunds(ctx, before)
+	errs = append(errs, err)
+	for _, r := range refunds {
+		r, err := s.takeRefund(ctx, r)
+		if err == nil && r.Reason == RefundGoodwill {
+			err = s.Jobs.QueueMail(ctx, MailJob{Kind: MailRefunded, UserID: r.UserID, Ref: r.ID.String()})
+		}
+		errs = append(errs, err)
+	}
+	errs = append(errs, s.syncRefunds(ctx, "", now.Add(-refundsSince)), s.remind(ctx, now), purge())
 	return errors.Join(errs...)
 }
 

@@ -1,0 +1,338 @@
+package views
+
+import (
+	"github.com/1xxn/getafjob/internal/billing"
+	"github.com/1xxn/getafjob/internal/operator"
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// MoneyPage answers how the business does.
+templ MoneyPage(d MoneyData) {
+	@consolePage(d.Name, ui.HeadProps{Title: d.headline(ctx), Lead: d.lead(ctx)}, T(ctx, "admin.nav.money")) {
+		if !d.Off {
+			if d.waits() > 0 {
+				@moneyWaits(d)
+			}
+			<section class="card con-gap" aria-labelledby="figures">
+				<h2 id="figures">{ T(ctx, "admin.overview.figures") } <small>{ T(ctx, "admin.overview.compared") }</small></h2>
+				<dl class="con-figures">
+					@ui.Figure(standing(ctx, d.Days, operator.FigureRevenue, "admin.figure.revenue", func(n int) string { return Money(ctx, n) }))
+					@ui.Figure(summed(ctx, d.Days, operator.FigureOrdered, "admin.figure.ordered"))
+					@ui.Figure(untoned(summed(ctx, d.Days, operator.FigureCanceled, "admin.figure.canceled")))
+					@ui.Figure(untoned(summed(ctx, d.Days, operator.FigureWithdrawn, "admin.figure.withdrawn")))
+				</dl>
+			</section>
+			<div class="cols cols-even">
+				<section class="card" aria-labelledby="who">
+					<h2 id="who">{ T(ctx, "admin.money.who_pays") }</h2>
+					<ul class="con-shares">
+						for _, o := range d.sold() {
+							@ui.Share(ui.ShareProps{Label: o.Title(Locale(ctx)), Value: Number(ctx, d.Numbers.Paying[o.Key]), Part: d.Numbers.Paying[o.Key], Of: max(d.paying(), 1), Href: "/admin/customers?plan=" + o.Key})
+						}
+					</ul>
+				</section>
+				@moneyPlans(d)
+			</div>
+		}
+	}
+}
+
+// moneyWaits is what only a person can finish.
+templ moneyWaits(d MoneyData) {
+	<section class="card con-gap" aria-labelledby="waits">
+		<h2 id="waits">{ T(ctx, "admin.overview.needs") }</h2>
+		<ul class="con-needs">
+			for _, x := range d.Numbers.Declared {
+				@declaration(x)
+			}
+			if n := d.Numbers.PastDue; n > 0 {
+				@ui.Need(ui.NeedProps{Tone: ui.Warning, Level: T(ctx, "admin.level.soon"), Title: T(ctx, "admin.alert.payments_failed.title", "n", n), Text: T(ctx, "admin.alert.payments_failed.text"), Action: T(ctx, "admin.alert.payments_failed.do"), Href: "/admin/customers?state=help"})
+			}
+			if n := d.Numbers.Stuck; n > 0 {
+				@ui.Need(ui.NeedProps{Tone: ui.Warning, Level: T(ctx, "admin.level.soon"), Title: T(ctx, "admin.alert.webhooks_stuck.title", "n", n), Text: T(ctx, "admin.alert.webhooks_stuck.text"), Action: T(ctx, "admin.money.see_work"), Href: "/admin/operation#failed"})
+			}
+		</ul>
+	</section>
+}
+
+templ declaration(x billing.Declaration) {
+	<li class="con-need ui-tone-warning">
+		<span class="ui-dot" aria-hidden="true"></span>
+		<div>
+			<h3>{ T(ctx, "admin.money."+x.Kind, "name", x.Statement.Name) }</h3>
+			<p>
+				{ x.Statement.Email }
+				if x.Statement.Contract != "" {
+					· { x.Statement.Contract }
+				}
+				if x.Statement.Reason != "" {
+					· { x.Statement.Reason }
+				}
+			</p>
+			<small>{ Since(ctx, x.ReceivedAt) }</small>
+			if x.UserID == nil {
+				<p class="con-soft">{ T(ctx, "admin.money.unknown") }</p>
+			}
+		</div>
+		<form method="post" action={ templ.URL("/admin/money/declarations/" + x.ID.String()) } data-confirm={ T(ctx, "admin.money.finish_confirm") }>
+			if x.UserID != nil {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.money.carry_out"), Type: "submit", Size: "sm"})
+			} else {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.money.dealt_with"), Type: "submit", Size: "sm"})
+			}
+		</form>
+	</li>
+}
+
+// moneyPlans are the plans with their prices as they are sold now.
+templ moneyPlans(d MoneyData) {
+	<section class="card" id="plans" aria-labelledby="plans-title">
+		<h2 id="plans-title">{ T(ctx, "admin.money.plans") }</h2>
+		@ui.Facts() {
+			for _, o := range d.Offers {
+				@ui.Fact(planOr(ctx, o)) {
+					if o.PriceCents == 0 {
+						{ T(ctx, "admin.plan.free") }
+					} else {
+						{ offerPrice(ctx, o) }
+					}
+					<small>{ perMonth(ctx, o.PerMonth) }</small>
+				}
+			}
+		}
+		<p class="card-foot"><a href="/admin/money/plans">{ T(ctx, "admin.money.change_plans") }</a></p>
+		<p class="card-foot"><a href="/admin/settings#free">{ T(ctx, "admin.money.change_free") }</a></p>
+	</section>
+}
+
+// PlansConsole are the plans with all their versions; a change is a new version.
+templ PlansConsole(d PlansConsoleData) {
+	@consolePage(d.Name, ui.HeadProps{Title: d.headline(ctx), Lead: T(ctx, "admin.plans.text")}, T(ctx, "admin.nav.plans")) {
+		<div class="con-acts">
+			@ui.Unfold(T(ctx, "admin.plans.new"), d.strange()) {
+				if d.strange() {
+					@offerForm(d.Form, "new", true)
+				} else {
+					@offerForm(Form{}, "new", true)
+				}
+			}
+		</div>
+		for _, g := range d.groups() {
+			<section class="card con-gap" id={ "plan-" + g.Key } aria-labelledby={ "plan-title-" + g.Key }>
+				<h2 id={ "plan-title-" + g.Key }>{ g.Versions[0].Title(Locale(ctx)) }</h2>
+				<ul class="con-tries">
+					for i, v := range g.Versions {
+						<li>
+							<div>
+								<b>{ offerPrice(ctx, v.Offer) }</b>
+								<small>{ perMonth(ctx, v.PerMonth) } · { T(ctx, "admin.plans.contracts", "n", Number(ctx, v.Contracts), "count", v.Contracts) } · { T(ctx, "admin.plans.since", "date", Date(ctx, v.From)) }</small>
+							</div>
+							@ui.StatusPill(d.state(ctx, g, i))
+						</li>
+					}
+				</ul>
+				<div class="con-acts">
+					@ui.Unfold(T(ctx, "admin.plans.change"), len(d.form(g).Errors) > 0) {
+						@offerForm(d.form(g), g.Key, false)
+					}
+					if d.sold(g) {
+						<form method="post" action={ templ.URL("/admin/money/plans/" + g.Key + "/end") } data-confirm={ T(ctx, "admin.plans.end_confirm") }>
+							@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.plans.end"), Type: "submit"})
+						</form>
+					}
+				</div>
+			</section>
+		}
+	}
+}
+
+templ offerForm(f Form, id string, fresh bool) {
+	<form method="post" action="/admin/money/plans" class="form" data-confirm={ T(ctx, "admin.plans.confirm") }>
+		if fresh {
+			<div class="grid2">
+				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "key-" + id, Name: "key", Label: T(ctx, "admin.plans.key"), Hint: T(ctx, "admin.plans.key_hint"), Error: f.Errors["key"], Required: true}, Value: f.Values["key"], MaxLength: 30})
+				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "days-" + id, Name: "days", Label: T(ctx, "admin.plans.days"), Hint: T(ctx, "admin.plans.days_hint"), Error: f.Errors["days"]}, Type: "number", Value: f.Values["days"], Attrs: templ.Attributes{"min": "0", "max": "366"}})
+			</div>
+		} else {
+			<input type="hidden" name="key" value={ f.Values["key"] }/>
+			<input type="hidden" name="days" value={ f.Values["days"] }/>
+		}
+		<div class="grid2">
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "name-" + id, Name: "name", Label: T(ctx, "admin.plans.name"), Error: f.Errors["name"], Required: true}, Value: f.Values["name"], MaxLength: 40})
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "price-" + id, Name: "price", Label: T(ctx, "admin.plans.price"), Hint: T(ctx, "admin.plans.price_hint"), Error: f.Errors["price"], Required: true}, Value: f.Values["price"], Unit: "EUR", MaxLength: 12, Attrs: templ.Attributes{"inputmode": "decimal"}})
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "per-" + id, Name: "per_month", Label: T(ctx, "admin.gift.per_month"), Error: f.Errors["per_month"], Required: true}, Type: "number", Value: f.Values["per_month"], Attrs: templ.Attributes{"min": "1"}})
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "from-" + id, Name: "from", Label: T(ctx, "admin.plans.start"), Hint: T(ctx, "admin.announce.start_hint"), Error: f.Errors["from"]}, Type: "date", Value: f.Values["from"]})
+		</div>
+		<div class="actions">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.save"), Type: "submit", Variant: "primary"})
+		</div>
+	</form>
+}
+
+// CodesConsole are the codes that make something cheaper or free.
+templ CodesConsole(d CodesData) {
+	{{ f := d.Form }}
+	@consolePage(d.Name, ui.HeadProps{Title: d.headline(ctx), Lead: T(ctx, "admin.codes.text")}, T(ctx, "admin.nav.codes")) {
+		<div class="con-acts">
+			@ui.Unfold(T(ctx, "admin.codes.new"), len(f.Errors) > 0 || len(d.List) == 0) {
+				<form method="post" action="/admin/money/codes" class="form">
+					@ui.Picks(ui.PicksProps{Name: "kind", Legend: T(ctx, "admin.codes.kind"), Options: []ui.Option{{Value: "percent", Label: T(ctx, "admin.codes.kind_percent"), Selected: f.Values["kind"] != "free"}, {Value: "free", Label: T(ctx, "admin.codes.kind_free"), Selected: f.Values["kind"] == "free"}}})
+					<div class="grid2">
+						<div class="con-percent">
+							@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "percent", Label: T(ctx, "admin.codes.off"), Error: f.Errors["percent"]}, Type: "number", Value: f.Values["percent"], Unit: "%", Attrs: templ.Attributes{"min": "1", "max": "99"}})
+						</div>
+						@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "months", Label: T(ctx, "admin.codes.months"), Error: f.Errors["months"], Required: true}, Type: "number", Value: f.Values["months"], Attrs: templ.Attributes{"min": "1", "max": "24"}})
+						@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "plan", Label: T(ctx, "admin.customers.plan"), Error: f.Errors["plan"]}, Options: d.plans(ctx)})
+						@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "code", Label: T(ctx, "admin.codes.code"), Hint: T(ctx, "admin.codes.code_hint"), Error: f.Errors["code"]}, Value: f.Values["code"], MaxLength: 40, Autocomplete: "off"})
+						@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "max_uses", Label: T(ctx, "admin.codes.max"), Hint: T(ctx, "admin.codes.max_hint"), Error: f.Errors["max_uses"]}, Type: "number", Value: f.Values["max_uses"], Attrs: templ.Attributes{"min": "0"}})
+						@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "until", Label: T(ctx, "admin.gift.until"), Hint: T(ctx, "admin.gift.until_hint"), Error: f.Errors["until"]}, Type: "date", Value: f.Values["until"]})
+					</div>
+					@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "note", Label: T(ctx, "admin.codes.note"), Error: f.Errors["note"]}, Value: f.Values["note"], MaxLength: 300})
+					<div class="actions">
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.codes.go"), Type: "submit", Variant: "primary"})
+					</div>
+				</form>
+			}
+		</div>
+		if len(d.List) > 0 {
+			<section class="card con-gap">
+				<ul class="con-told">
+					for _, c := range d.List {
+						<li>
+							<div>
+								<h3><code>{ c.Code }</code></h3>
+								<p>{ d.gives(ctx, c) }</p>
+								<small>{ d.used(ctx, c) }</small>
+							</div>
+							if d.runs(c) {
+								@ui.StatusPill(ui.StatusProps{Label: T(ctx, "admin.codes.valid"), Tone: ui.Success})
+								<div class="actions con-code">
+									<input type="hidden" id={ "link-" + c.Code } value={ d.Base + "/plans?code=" + urlQuery(c.Code) }/>
+									@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.invite.copy"), Size: "sm", Icon: "copy", Attrs: templ.Attributes{"data-copy": "link-" + c.Code, "data-copied": T(ctx, "admin.invite.copied")}})
+									<form method="post" action={ templ.URL("/admin/money/codes/" + c.Code + "/end") } data-confirm={ T(ctx, "admin.codes.end_confirm") }>
+										@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.announce.stop"), Type: "submit", Size: "sm"})
+									</form>
+								</div>
+							} else {
+								@ui.StatusPill(ui.StatusProps{Label: T(ctx, "admin.codes.over")})
+							}
+						</li>
+					}
+				</ul>
+			</section>
+		}
+	}
+}
+
+// RecordsConsole finds what has to be kept of the contracts of somebody whose account is gone.
+templ RecordsConsole(d RecordsData) {
+	@consolePage(d.Name, ui.HeadProps{Title: T(ctx, "admin.records.title"), Lead: T(ctx, "admin.records.text")}, T(ctx, "admin.nav.records")) {
+		<form method="post" action="/admin/money/records" class="card con-gap inline-form">
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "address", Label: T(ctx, "admin.records.address"), Required: true}, Type: "email", Value: d.Address, Autocomplete: "off", MaxLength: 254})
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.list.search"), Type: "submit", Variant: "primary"})
+		</form>
+		if d.Asked && len(d.List) == 0 {
+			@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "admin.list.nothing"), Text: T(ctx, "admin.records.none")})
+		}
+		for _, x := range d.List {
+			<section class="card con-gap">
+				<h2>{ or(x.Name, x.Email) }</h2>
+				@ui.Facts() {
+					@ui.Fact(T(ctx, "admin.records.deleted")) {
+						{ Date(ctx, x.DeletedAt) }
+						<small>{ T(ctx, "admin.records.until", "date", Date(ctx, x.EndsAt)) }</small>
+					}
+					for _, o := range x.Orders {
+						@ui.Fact(T(ctx, "admin.customer.order", "plan", UpperFirst(o.Plan), "date", Date(ctx, o.Began))) {
+							{ price(ctx, o.PriceCents) }
+						}
+					}
+					for _, y := range x.Declarations {
+						@ui.Fact(T(ctx, "admin.declaration."+y.Kind, "date", Date(ctx, y.ReceivedAt))) {
+							if y.RefundCents > 0 {
+								{ T(ctx, "admin.bills.back", "money", price(ctx, y.RefundCents)) }
+							}
+						}
+					}
+				}
+			</section>
+		}
+	}
+}
+
+// BillsConsole are the bills of a customer and what was paid back.
+templ BillsConsole(d BillsData) {
+	{{ self := "/admin/customers/" + d.ID }}
+	@consolePage(d.Name, ui.HeadProps{Title: d.headline(ctx), Back: self, BackLabel: d.Customer}, T(ctx, "admin.bills.title")) {
+		if d.Silent {
+			<p class="con-gap">{ T(ctx, "admin.bills.silent_text") }</p>
+		}
+		for _, b := range d.Bills {
+			<section class="card con-gap" aria-labelledby={ "bill-" + b.ID }>
+				<div class="con-card-head">
+					<h2 id={ "bill-" + b.ID }>{ price(ctx, b.Cents) } <small>{ Date(ctx, b.CreatedAt) }</small></h2>
+					if !b.Paid {
+						@ui.StatusPill(ui.StatusProps{Label: T(ctx, "admin.order.open"), Tone: ui.Warning})
+					} else if b.Refunded >= b.Cents {
+						@ui.StatusPill(ui.StatusProps{Label: T(ctx, "admin.bills.all_back")})
+					} else if b.Refunded > 0 {
+						@ui.StatusPill(ui.StatusProps{Label: T(ctx, "admin.bills.back", "money", price(ctx, b.Refunded))})
+					} else {
+						@ui.StatusPill(ui.StatusProps{Label: T(ctx, "admin.bills.is_paid"), Tone: ui.Success})
+					}
+				</div>
+				<div class="con-acts">
+					if b.URL != "" {
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.bills.open", "number", b.Number), Href: b.URL, Icon: "file", Attrs: templ.Attributes{"target": "_blank", "rel": "noopener noreferrer"}})
+					}
+					if b.Paid && b.PaymentIntent != "" && b.Refunded < b.Cents {
+						@ui.Unfold(T(ctx, "admin.refund.open"), d.Form.Values["invoice"] == b.ID) {
+							@refundForm(d, b, self)
+						}
+					}
+				</div>
+			</section>
+		}
+		if len(d.Refunds) > 0 {
+			<section class="card con-gap" aria-labelledby="refunds">
+				<h2 id="refunds">{ T(ctx, "admin.refund.list") }</h2>
+				<ul class="con-tries">
+					for _, x := range d.Refunds {
+						<li>
+							<div>
+								<b>{ price(ctx, x.Cents) }</b>
+								<small>{ DateTime(ctx, x.CreatedAt) } · { or(x.Note, T(ctx, "admin.refund.why."+x.Reason)) }</small>
+							</div>
+							if x.FailedAt != nil {
+								@ui.StatusPill(ui.StatusProps{Label: T(ctx, "admin.refund.failed"), Tone: ui.Danger})
+							} else if x.ProviderID == "" {
+								@ui.StatusPill(ui.StatusProps{Label: T(ctx, "admin.refund.waits"), Tone: ui.Warning})
+							} else {
+								@ui.StatusPill(ui.StatusProps{Label: T(ctx, "admin.refund.done"), Tone: ui.Success})
+							}
+						</li>
+					}
+				</ul>
+			</section>
+		}
+	}
+}
+
+templ refundForm(d BillsData, b billing.Invoice, self string) {
+	{{ f := d.form(b) }}
+	<form method="post" action={ templ.URL(self + "/refund") } class="form" data-confirm={ T(ctx, "admin.refund.confirm") }>
+		<input type="hidden" name="id" value={ or(f.Values["id"], d.NewID().String()) }/>
+		<input type="hidden" name="invoice" value={ b.ID }/>
+		if f.Errors["invoice"] != "" {
+			@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: f.Errors["invoice"]})
+		}
+		<div class="grid2">
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "cents-" + b.ID, Name: "cents", Label: T(ctx, "admin.refund.amount"), Hint: T(ctx, "admin.refund.at_most", "money", price(ctx, b.Cents-b.Refunded)), Error: f.Errors["cents"], Required: true}, Value: f.Values["cents"], Unit: "EUR", MaxLength: 12, Attrs: templ.Attributes{"inputmode": "decimal"}})
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "note-" + b.ID, Name: "note", Label: T(ctx, "admin.gift.reason"), Hint: T(ctx, "admin.gift.reason_hint"), Error: f.Errors["note"], Required: true}, Value: f.Values["note"], MaxLength: 300})
+		</div>
+		@ui.Checkbox(ui.CheckProps{ID: "end-" + b.ID, Name: "end", Label: T(ctx, "admin.refund.end"), Hint: T(ctx, "admin.refund.end_hint"), Checked: f.Checks["end"]})
+		<div class="actions">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.refund.go"), Type: "submit", Variant: "primary"})
+		</div>
+	</form>
+}

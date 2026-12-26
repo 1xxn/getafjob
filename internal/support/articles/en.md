@@ -20,7 +20,7 @@ A form that is being filled in right now is finished or stopped, it never stays 
 topic: agent
 words: check approve control automatic by itself myself click
 ? Can I check an application before it goes out?
-Yes. In the [settings](/settings#apply) you choose whether each application waits for your click or goes out by itself. You can change it at any time, also for the jobs that are already planned.
+Yes. In the [settings](/settings/apply) you choose whether each application waits for your click or goes out by itself. You can change it at any time, also for the jobs that are already planned.
 
 An application that waits shows every answer, the letter and the CV. You can change them before you send it.
 
@@ -44,7 +44,7 @@ Do this for your current employer before you start.
 topic: agent
 words: limit per day daily number amount speed more
 ? How many applications go out in a day?
-You set the most per day in the [settings](/settings#apply). Your agent may send fewer when not enough jobs fit. It never fills the day with bad ones.
+You set the most per day in the [settings](/settings/apply). Your agent may send fewer when not enough jobs fit. It never fills the day with bad ones.
 
 One company gets at most two applications from you in 30 days. More would hurt you there.
 
@@ -117,7 +117,7 @@ words: email address forward mailbox own company writes
 ? Why do companies write to an address I do not know?
 You have an address of your own here, and it stands in your applications. That is how an answer finds its application and a security code gets into the form.
 
-Every mail is also forwarded to you. In the [settings](/settings#mail) you can use your normal address in forms instead.
+Every mail is also forwarded to you. In the [settings](/settings/mail) you can use your normal address in forms instead.
 
 == apply-twice
 topic: application
@@ -131,7 +131,7 @@ words: register login password workday portal create
 ? Why does an application need an account at the company?
 Some companies only take applications with an account on their site. Your agent opens one if you allow it, with your address and a random password.
 
-You find these accounts and their passwords in the [settings](/settings#mail). Without your permission such jobs are left for you to do by hand.
+You find these accounts and their passwords in the [settings](/settings/mail). Without your permission such jobs are left for you to do by hand.
 
 == where-answers-come-from
 topic: agent
@@ -161,7 +161,7 @@ You can keep several CVs, for example in German and in English. The one that fit
 topic: agent
 words: tailored adapt cover letter customize adjusted different version
 ? Is my CV changed for each job?
-Only its order and what stands out. What fits the job moves up, nothing is added. In the [settings](/settings#apply) you can choose that your own file is always sent.
+Only its order and what stands out. What fits the job moves up, nothing is added. In the [settings](/settings/apply) you can choose that your own file is always sent.
 
 The letter is written for each job from your CV and your stories. Change one, and your words are used.
 
@@ -177,7 +177,7 @@ Still nothing? Check that you typed the address you signed up with. For safety t
 topic: account
 words: fingerprint face password security sign in faster lost device
 ? What is a passkey, and what if I lose it?
-A passkey signs you in with your fingerprint, your face or the PIN of your device. There is no password somebody could steal. You add one in the [settings](/settings#sign-in).
+A passkey signs you in with your fingerprint, your face or the PIN of your device. There is no password somebody could steal. You add one in the [settings](/settings/sign-in).
 
 If the device is gone, ask for a link by mail. It works after a waiting time, and you get a notice, so that nobody can take over your account unseen.
 
@@ -185,19 +185,19 @@ If the device is gone, ask for a link by mail. It works after a waiting time, an
 topic: account
 words: hacked security sessions devices foreign unknown sign out
 ? I think somebody else uses my account.
-Sign out all other devices in the [settings](/settings#sign-in). It takes one click. Then add a passkey and write to us, we look at it with you.
+Sign out every device that is not yours in the [settings](/settings/sign-in), or all others at once. Then add a passkey and write to us, we look at it with you.
 
 == notifications
 topic: account
 words: mails too many push messages switch off alerts
 ? How do I get fewer messages, or more?
-In the [settings](/settings#notify) you choose for each kind whether it comes by mail, on your devices or not at all. Every mail also has a link that switches its kind off.
+In the [settings](/settings/notify) you choose for each kind whether it comes by mail, on your devices or not at all. Every mail also has a link that switches its kind off.
 
 == language
 topic: account
 words: german english switch deutsch dark mode theme
 ? How do I change the language or the colors?
-In the [settings](/settings#look). The language is for the app and its mails. Your applications go out in the language of the job.
+In the [settings](/settings/look). The language is for the app and its mails. Your applications go out in the language of the job.
 
 == what-counts
 topic: billing
@@ -252,13 +252,13 @@ Support sees whether things work, never your CV, your answers or your mails. Onl
 topic: privacy
 words: export copy gdpr backup move
 ? How do I get a copy of my data?
-In the [settings](/settings#data). You get an archive with everything: profile, answers, documents, applications, mails and what you wrote to support.
+In the [settings](/settings/data). You get an archive with everything: profile, answers, documents, applications, mails and what you wrote to support.
 
 == delete-account
 topic: privacy
 words: remove erase leave quit close gdpr
 ? How do I delete my account?
-In the [settings](/settings#data), at the end of the page. Everything goes at once, together with the key it was encrypted with, so nobody can bring it back. Only invoices are kept, because the law says so.
+In the [settings](/settings/data). Everything goes at once, together with the key it was encrypted with, so nobody can bring it back. Only invoices are kept, because the law says so.
 
 What companies already have stays with them. Withdraw open applications first if you no longer want them.
 

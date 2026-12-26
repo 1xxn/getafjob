@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -47,7 +49,9 @@ type scenery struct {
 	apps  *labApps
 }
 
-var scenes = []string{"week", "first", "nothing", "paused", "limit", "used", "waits", "off", "new", "bare", "many", "ask", "round", "admin", "none", "mails", "silent", "account", "chat", "solved", "gate", "banner"}
+var scenes = []string{"week", "first", "nothing", "paused", "limit", "used", "waits", "off", "new", "bare", "many", "ask", "round", "calm", "still", "held", "bad", "empty", "desk", "none", "mails", "silent", "account", "chat", "solved", "gate", "banner", "pass", "due", "sending"}
+
+var labOwner = legal.Operator{Name: "Max Mustermann", Email: "post@example.org", Address: []string{"Musterstr. 1", "12345 Berlin"}}
 
 func newScenery(name string, l i18n.Locale) scenery {
 	now := time.Now()
@@ -56,13 +60,16 @@ func newScenery(name string, l i18n.Locale) scenery {
 	role := identity.RoleUser
 	method := identity.MethodMagicLink
 	switch name {
-	case "admin":
+	case "calm", "still", "held", "bad", "empty": // the console
 		role, method = identity.RoleOwner, identity.MethodPasskey
+	case "desk": // the console as support sees it
+		role, method = identity.RoleSupport, identity.MethodPasskey
 	case "gate": // an operator who has no passkey yet
 		role = identity.RoleOwner
 	}
-	ids := identity.NewService(labIdentity{user: identity.User{ID: uid, Email: "max.mustermann@example.org", DisplayName: "Max Mustermann", Role: role, Locale: l, SignIn: method, SignedIn: now},
+	ids := identity.NewService(labIdentity{user: identity.User{ID: uid, Email: "max.mustermann@example.org", DisplayName: "Max Mustermann", Role: role, Locale: l, SignIn: method, SignedIn: now}, old: name == "due",
 		sess: identity.Session{UserID: uid, Method: method, CreatedAt: now, LastSeen: now, ExpiresAt: now.Add(24 * time.Hour)}, hash: hash}, nil, nil)
+	_ = ids.EnablePasskeys(&url.URL{Scheme: "https", Host: "jobs.example.org"})
 	var seal plainSealer
 	prof := labProfile(l)
 	prefs := profile.Preferences{Titles: []string{"Backend Engineer", "Platform Engineer", "Site Reliability Engineer"}, Locations: []string{"Berlin"}, Remote: true,
@@ -85,9 +92,11 @@ func newScenery(name string, l i18n.Locale) scenery {
 	srv := &Server{Identity: ids, Profile: profile.NewService(pstore, seal), Items: itemSvc, Stations: profile.NewStations(newLabStations(l, name != "new"), seal),
 		Documents: profile.NewDocuments(newLabDocs(name != "new"), labFiles{}, seal), Jobs: matching.NewListings(labJobs{now: now, empty: name == "nothing" || name == "first" || name == "new", early: name == "first" || name == "new", apps: apps}),
 		Discovery: &labDiscovery{first: name == "first"}, Apps: application.NewService(apps), Notify: labNotify{apps: apps, now: now}, Tracking: &fakeTrackingSvc{},
-		Events: events.NewHub(), Found: labResolutions(), Shots: labShots{}, Handoffs: labHandoffs{}, TimeZone: time.Local, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), VAPIDPublicKey: "key", Privacy: labPrivacy{},
-		Features: views.Features{Mailbox: true, Billing: true}}
+		Events: events.NewHub(), Found: labResolutions(), Shots: labShots{}, Handoffs: labHandoffs{}, TimeZone: time.Local, Logger: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError})), VAPIDPublicKey: "key", Privacy: labPrivacy{},
+		Features: views.Features{Mailbox: true, Billing: true}, Public: Public{Legal: legal.Facts{Operator: labOwner}}}
 	srv.Support = newLabSupport(name, l, uid, now, apps)
+	srv.Billing = newLabBilling(name, now)
+	srv.Public.Legal = legal.Facts{Operator: legal.Operator{Name: "Max Mustermann", Email: "post@example.org", Address: []string{"Musterstr. 1", "12345 Berlin"}}, Billing: true, Inbox: true, Years: 8}
 	if name != "bare" {
 		srv.Foresight = labForesight{l: l, quiet: name != "week" && name != "many" && name != "ask"}
 		srv.Papers = labPapers{l: l, apps: apps}
@@ -98,13 +107,13 @@ func newScenery(name string, l i18n.Locale) scenery {
 	switch name {
 	case "none": // a visitor
 		srv.Public = Public{SignUp: "open", Base: &url.URL{Scheme: "https", Host: "jobs.example.org"}, Preview: preview.NewService(labPreviews{}, nil, nil),
-			Legal: legal.Facts{Operator: legal.Operator{Name: "Max Mustermann", Email: "post@example.org", Address: []string{"Musterstr. 1", "12345 Berlin"}}, Billing: true, Inbox: true}}
-	case "admin":
-		srv.Ops, srv.System, srv.Operator = labOps{}, labOps{}, labOperator(nil)
+			Legal: legal.Facts{Operator: labOwner, Billing: true, Inbox: true}}
+	case "calm", "still", "held", "bad", "empty", "desk":
+		srv.console(name, l, now)
 	case "gate":
-		srv.Operator = labOperator(nil)
+		srv.Operator = labOperator(name, l, nil)
 	case "banner":
-		srv.Operator = labOperator([]operator.Banner{{Title: pick(l, "Maintenance on Sunday evening", "Wartung am Sonntagabend"),
+		srv.Operator = labOperator(name, l, []operator.Banner{{Title: pick(l, "Maintenance on Sunday evening", "Wartung am Sonntagabend"),
 			Text: pick(l, "From 8 to 9 pm nobody can sign in. Your agent goes on by itself afterwards.", "Von 20 bis 21 Uhr kann sich niemand anmelden. Dein Agent macht danach von selbst weiter.")}})
 	}
 	if name != "new" {
@@ -150,6 +159,7 @@ type labIdentity struct {
 	user identity.User
 	sess identity.Session
 	hash identity.Hash
+	old  bool // agreed to earlier terms, and changes the address
 }
 
 func (s labIdentity) SessionByHash(_ context.Context, h identity.Hash) (identity.User, identity.Session, error) {
@@ -159,17 +169,20 @@ func (s labIdentity) SessionByHash(_ context.Context, h identity.Hash) (identity
 	return s.user, s.sess, nil
 }
 
+func (s labIdentity) UserByEmail(context.Context, string) (identity.User, error) {
+	return identity.User{}, identity.ErrNotFound
+}
+
 func (s labIdentity) Sessions(context.Context, uuid.UUID, time.Time, time.Time) ([]identity.StoredSession, error) {
-	return []identity.StoredSession{{Hash: s.hash, SessionInfo: identity.SessionInfo{Method: "magic_link", CreatedAt: s.sess.CreatedAt, LastSeen: s.sess.LastSeen}}, {SessionInfo: identity.SessionInfo{Method: "passkey", CreatedAt: s.sess.CreatedAt, LastSeen: s.sess.LastSeen.Add(-26 * time.Hour)}}}, nil
+	info := func(n int, device string, m identity.Method, ago time.Duration) identity.SessionInfo {
+		return identity.SessionInfo{ID: labID(n), Device: device, Method: m, CreatedAt: s.sess.CreatedAt, LastSeen: s.sess.LastSeen.Add(-ago)}
+	}
+	return []identity.StoredSession{{Hash: s.hash, SessionInfo: info(1, "Firefox, Windows", identity.MethodMagicLink, 0)},
+		{SessionInfo: info(2, "Safari, iPhone", identity.MethodPasskey, 26*time.Hour)}, {SessionInfo: info(3, "", identity.MethodMagicLink, 9*24*time.Hour)}}, nil
 }
 
 func (s labIdentity) RecoveryState(context.Context, uuid.UUID) (bool, *identity.Recovery, error) {
 	return false, nil, nil
-}
-
-func (s labIdentity) Users(context.Context, time.Time) ([]identity.UserSummary, error) {
-	return []identity.UserSummary{{User: s.user, CreatedAt: s.sess.CreatedAt, LastSeen: s.sess.LastSeen, Sessions: 2, Passkey: true},
-		{User: identity.User{ID: labID(900), Email: "erika.mustermann@example.org", DisplayName: "Erika Mustermann", Role: identity.RoleUser}, CreatedAt: s.sess.CreatedAt, LastSeen: s.sess.LastSeen.Add(-50 * time.Hour), Sessions: 1}}, nil
 }
 
 func (s labIdentity) PendingInvites(_ context.Context, now time.Time) ([]identity.PendingInvite, error) {
@@ -181,27 +194,7 @@ func (s labIdentity) TouchSession(context.Context, identity.Hash, time.Time) err
 func (s labIdentity) Audit(context.Context, identity.AuditEvent) error { return nil }
 
 func (s labIdentity) UserByID(context.Context, uuid.UUID) (identity.User, []identity.Passkey, error) {
-	return s.user, nil, nil
-}
-
-// labOperator is the console's service without a database.
-func labOperator(banners []operator.Banner) *operator.Service {
-	return operator.New(labOperatorStore{banners: banners}, operator.Options{Defaults: operator.Settings{SignUp: operator.SignUpClosed}})
-}
-
-type labOperatorStore struct {
-	operator.Store
-	banners []operator.Banner
-}
-
-func (labOperatorStore) Settings(context.Context) ([]operator.Stored, error) { return nil, nil }
-
-func (labOperatorStore) Entries(context.Context, operator.EntryFilter, int64, int) ([]operator.Entry, error) {
-	return []operator.Entry{{ID: 1, At: time.Now(), Code: "admin.user_disabled", SubjectName: "erika.mustermann@example.org"}}, nil
-}
-
-func (s labOperatorStore) Banners(context.Context, uuid.UUID, string, time.Time) ([]operator.Banner, error) {
-	return s.banners, nil
+	return s.user, []identity.Passkey{{ID: []byte("laptop"), Name: "Laptop", CreatedAt: s.sess.CreatedAt, LastUsed: s.sess.LastSeen.Add(-26 * time.Hour)}}, nil
 }
 
 func (s labIdentity) SetLocale(context.Context, uuid.UUID, string) error { return nil }
@@ -289,7 +282,7 @@ func newLabApps(uid uuid.UUID, now time.Time, scene string) *labApps {
 	for i := 1; i <= 7; i++ {
 		a.perDay[monday.AddDate(0, 0, -i)] = []int{0, 0, 9, 6, 8, 10, 5}[i-1]
 	}
-	if scene != "waits" && scene != "round" {
+	if scene != "waits" && scene != "round" && scene != "sending" {
 		run := add("run", "Musterwerk Software", "Senior Platform Engineer", "Berlin", application.Running, 2*time.Minute, "")
 		a.ev[run] = application.Evidence{Fields: []application.EvidenceField{{Label: "Name", Value: "Max Mustermann", Source: "profile.personal.first_name"}, {Label: "Notice period", Value: "3 months", Source: "profile.work.notice_period"},
 			{Label: "Years of experience with Kubernetes", Value: "5", Source: "resolved#1"}, {Label: "Why do you want to work with us?", Value: "Moving to your own platform is what I did last at Beispiel Cloud.", Source: "resolved#2"}}}
@@ -337,6 +330,13 @@ func newLabApps(uid uuid.UUID, now time.Time, scene string) *labApps {
 			waits(add("account", c, "Backend Engineer", "Berlin", application.Parked, 5*time.Hour, "account: an account is needed on jobs.example.org"), application.StopAccount, false)
 		}
 	}
+	if scene == "sending" { // the user has just said yes
+		id := add("yes", "Holunder Health", "Senior Go Engineer", "Berlin", application.Queued, time.Minute, "")
+		x := &a.list[len(a.list)-1]
+		asked := now.Add(-time.Hour)
+		x.ApprovalAskedAt, x.ApprovedAt = &asked, &x.UpdatedAt
+		a.ev[id] = application.Evidence{Fields: proof.Fields}
+	}
 	if scene == "waits" || scene == "many" || scene == "round" {
 		for i, c := range []string{"Lindenblatt Software", "Moorlicht IT", "Sanddorn Systeme", "Wacholder Data"} {
 			id := add("captcha", c, "Backend Engineer", "Berlin", application.Parked, time.Duration(6+i)*time.Hour, "handoff window closed: captcha")
@@ -373,7 +373,7 @@ func (a *labApps) Get(_ context.Context, uid, id uuid.UUID) (application.App, er
 	if !ok || uid != a.userID {
 		return application.App{}, application.ErrNotFound
 	}
-	return application.App{ID: id, JobID: x.JobID, State: x.State, UpdatedAt: x.UpdatedAt, PlaceAt: &x.UpdatedAt, ApprovalAsked: x.ApprovalAskedAt, RetryAt: x.RetryAt, ApprovalReasons: []application.Reason{application.ReasonLevel}}, nil
+	return application.App{ID: id, JobID: x.JobID, State: x.State, UpdatedAt: x.UpdatedAt, PlaceAt: &x.UpdatedAt, ApprovalAsked: x.ApprovalAskedAt, Approved: x.ApprovedAt, RetryAt: x.RetryAt, ApprovalReasons: []application.Reason{application.ReasonLevel}}, nil
 }
 
 func (a *labApps) ByJob(ctx context.Context, uid uuid.UUID, job int64) (application.App, error) {
@@ -445,6 +445,33 @@ func (a *labApps) ParkReasons(context.Context, uuid.UUID) (map[uuid.UUID]string,
 func (a *labApps) QueueItems(context.Context, uuid.UUID) ([]application.QueueItem, error) {
 	return a.queue, nil
 }
+
+// Outcomes are fourteen weeks of invented applications; every scene without any that went out has none.
+func (a *labApps) Outcomes(context.Context, uuid.UUID) ([]application.Outcome, error) {
+	if len(a.list) == 0 {
+		return nil, nil
+	}
+	now := time.Now()
+	titles, companies := []string{"Senior Backend Engineer", "Platform Engineer", "Site Reliability Engineer", "Go Developer"}, []string{"Nordlicht Systems", "Birkenweg Labs", "Tannenhof AG", "Seestern Industrie", "Kastanie Media"}
+	var out []application.Outcome
+	for i := range 420 {
+		sent := now.Add(-time.Duration(i) * 5 * time.Hour * 28 / 25)
+		o := application.Outcome{ID: labID(5000 + i), State: application.Submitted, Title: titles[i%4], Company: companies[i%5], Workplace: []string{"remote", "hybrid", "onsite"}[i%3], Score: 62 + i%35,
+			Sent: sent, Appeared: sent.Add(-time.Duration(i%5) * 20 * time.Hour)}
+		if i%9 != 0 {
+			o.State, o.Confirmed = application.Confirmed, sent.Add(time.Minute)
+		}
+		if i > 20 && i%7 == 0 {
+			o.State, o.Declined = application.Rejected, sent.Add(time.Duration(3+i%9)*24*time.Hour)
+		}
+		if i > 8 && (i%23 == 0 || i%4 == 0 && i%5 == 0 && i%3 == 0) {
+			o.State, o.Invited, o.Declined = application.Interview, sent.Add(time.Duration(2+i%6)*24*time.Hour), time.Time{}
+		}
+		out = append(out, o)
+	}
+	return out, nil
+}
+
 func (a *labApps) SubmitsPerDay(context.Context, uuid.UUID, time.Time) (map[time.Time]int, error) {
 	return a.perDay, nil
 }
@@ -524,6 +551,9 @@ func (l labJobs) ListMatches(_ context.Context, _ uuid.UUID, f matching.Filter, 
 			continue
 		}
 		all = append(all, j)
+	}
+	if f.Sort == "match" {
+		slices.SortStableFunc(all, func(a, b matching.Item) int { return cmp.Compare(b.Score, a.Score) })
 	}
 	return all[min(offset, len(all)):min(offset+limit, len(all))], len(all), nil
 }
@@ -970,43 +1000,4 @@ func labResolutions() foundAnswers {
 		out = append(out, answers.Resolution{ID: labID(r.n), Question: answers.Question{Label: r.a.label, Options: r.a.options}, Answer: answers.Answer{Method: r.a.method, Basis: r.a.basis}})
 	}
 	return out
-}
-
-// labOps fills the pages of the operator.
-type labOps struct{ AdminOps }
-
-func (labOps) Facts(context.Context) (SystemFacts, error) {
-	return SystemFacts{Postgres: "19.0", Migration: 83, Mail: true, PublicURL: "https://jobs.example.org", LastBackup: time.Now().Add(-5 * time.Hour), LastBackupBytes: 48 << 20}, nil
-}
-
-func (labOps) Runners(_ context.Context, now time.Time) ([]RunnerStat, error) {
-	return []RunnerStat{{ID: "runner-a", LastLease: now, Active: 1, Runs24h: 31, Submitted24h: 24}}, nil
-}
-
-func (labOps) ServerRunnerUsers(context.Context, time.Time) (int, error) { return 3, nil }
-
-func (labOps) SourceCounts(context.Context) (SourceCounts, error) {
-	return SourceCounts{All: 18601, Catalog: 230, IT: 1470, None: 3763, Unknown: 12400, Gone: 945, Failing: 12}, nil
-}
-
-func (labOps) Sources(context.Context, string, string, int, int) ([]SourceStat, int, error) {
-	return []SourceStat{{ID: 7, ATS: "lever", Slug: "beispiel", Company: "Beispiel AG", Enabled: true}, {ID: 8, ATS: "greenhouse", Slug: "muster", Company: "Muster GmbH", LastError: "http 404"}}, 2, nil
-}
-
-func (labOps) Queue(_ context.Context, now time.Time) ([]QueueCount, []QueueFailure, error) {
-	return []QueueCount{{Kind: "crawl", State: "completed", Count: 2}}, []QueueFailure{{ID: 42, Kind: "match", State: "discarded", Attempt: 3, Error: "connection refused", At: now}}, nil
-}
-
-func (labOps) Tenants(context.Context) (TenantCensus, error) { return TenantCensus{}, nil }
-
-func (labOps) FixedSources(context.Context) ([]FixedSource, error) {
-	return []FixedSource{{Name: "eightfold-example", Error: "http_429"}}, nil
-}
-
-func (labOps) CrawlActivity(_ context.Context, now time.Time) (CrawlActivity, error) {
-	return CrawlActivity{Jobs: []CrawlJob{{Kind: "crawl", Running: true, Since: now.Add(-time.Minute)}}}, nil
-}
-
-func (labOps) Lag(context.Context, time.Time) (systems, slowest []SourceLag, err error) {
-	return []SourceLag{{Source: "lever", Jobs: 4, Median: 25 * time.Minute, P90: 3 * time.Hour}}, nil, nil
 }

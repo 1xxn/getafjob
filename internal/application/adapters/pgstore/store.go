@@ -1469,6 +1469,19 @@ func (s *Store) ParkReasons(ctx context.Context, userID uuid.UUID) (map[uuid.UUI
 	return out, err
 }
 
+// Outcomes lists every application that went out with when the company did what, the newest first.
+func (s *Store) Outcomes(ctx context.Context, userID uuid.UUID) (out []application.Outcome, err error) {
+	err = s.user(ctx, userID, func(qs *q.Queries) error {
+		rows, err := qs.Outcomes(ctx, userID)
+		for _, r := range rows {
+			out = append(out, application.Outcome{ID: r.ID, State: application.State(r.State), Title: r.Title, Company: r.Company, Workplace: r.Workplace, Score: int(r.Score),
+				Appeared: r.Appeared, Sent: r.SentAt, Confirmed: r.ConfirmedAt, Invited: r.InvitedAt, Declined: r.DeclinedAt})
+		}
+		return err
+	})
+	return out, err
+}
+
 // SubmitsPerDay counts submitted applications per UTC day since the given time.
 func (s *Store) SubmitsPerDay(ctx context.Context, userID uuid.UUID, since time.Time) (map[time.Time]int, error) {
 	out := map[time.Time]int{}
@@ -1493,7 +1506,7 @@ func (s *Store) Briefs(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) (
 		rows, err := qs.ApplicationBriefs(ctx, q.ApplicationBriefsParams{UserID: userID, Ids: ids})
 		for _, r := range rows {
 			out = append(out, application.Brief{ID: r.ID, JobID: r.JobID, State: application.State(r.State), Title: r.Title,
-				Company: r.Company})
+				Company: r.Company, Location: r.Location})
 		}
 		return err
 	})

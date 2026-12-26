@@ -1,0 +1,347 @@
+package views
+
+import (
+	"github.com/1xxn/getafjob/internal/billing"
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+	"strconv"
+)
+
+// The plan pages of users, inside the app. Forms that lead to the payment provider are not boosted: the page they answer
+// with sends the whole browser on.
+
+// PlansInApp helps to choose a plan.
+templ PlansInApp(d PlansData) {
+	@Layout(Page{Title: T(ctx, "billing.title"), UserName: d.Name}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "billing.title"), Lead: T(ctx, "billing.lead"), Back: "/plan", BackLabel: T(ctx, "billing.mine.title")})
+		<div class="plans-page">
+			if d.Problem != "" {
+				@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: d.Problem})
+			}
+			if d.CodeText != "" {
+				@ui.Alert(ui.AlertProps{Tone: ui.Success, Text: d.CodeText}) {
+					if d.Free {
+						<form method="post" action="/plans/code">
+							<input type="hidden" name="code" value={ d.Code }/>
+							@ui.Button(ui.ButtonProps{Label: T(ctx, "billing.code.take"), Type: "submit", Variant: "primary", Size: "sm"})
+						</form>
+					}
+				}
+			}
+			if d.Advice != "" {
+				<p class="plans-advice">{ T(ctx, "billing.advice", "n", d.Jobs) } <strong>{ T(ctx, d.Advice, "plan", d.Best) }</strong></p>
+			}
+			<div class="offers">
+				for _, c := range d.monthly() {
+					<section class={ "card", "offer", templ.KV("offer-best", c.Best) }>
+						<h2>
+							{ c.Name }
+							@offerBadge(c)
+						</h2>
+						<p class="offer-price">
+							if c.PriceCents == 0 {
+								{ T(ctx, "billing.free") }
+							} else {
+								{ T(ctx, "billing.month", "price", price(ctx, c.price())) }
+							}
+						</p>
+						<p>{ limit(ctx, c.Offer) }</p>
+						if c.PriceCents > 0 {
+							<p class="card-note">{ T(ctx, "billing.each", "price", price(ctx, c.each())) }</p>
+						}
+						@offerAction(d, c)
+					</section>
+				}
+			</div>
+			for _, c := range d.passes() {
+				<section class={ "card", "offer", "offer-pass", templ.KV("offer-best", c.Best) }>
+					<div>
+						<h2>
+							{ c.Title(Locale(ctx)) }
+							@offerBadge(c)
+						</h2>
+						<p>{ T(ctx, "billing.pass_lead", "days", c.Days) }</p>
+						<p class="card-note">{ limit(ctx, c.Offer) }. { T(ctx, "billing.pass_month", "price", price(ctx, c.month())) }</p>
+					</div>
+					<div>
+						<p class="offer-price">{ T(ctx, "billing.once", "price", price(ctx, c.price())) }</p>
+						@offerAction(d, c)
+					</div>
+				</section>
+			}
+			if !d.Running {
+				<details class="plans-code" open?={ d.Problem != "" && d.Code != "" }>
+					<summary>{ T(ctx, "billing.code.have") }</summary>
+					<form method="get" action="/plans" class="inline-form">
+						@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "code", Label: T(ctx, "billing.code.label"), Required: true}, Value: d.Code, MaxLength: 40, Autocomplete: "off"})
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "billing.code.use"), Type: "submit"})
+					</form>
+				</details>
+			}
+			<p class="card-note">{ T(ctx, taxKey(d.PublicData)) } { T(ctx, "billing.term") }</p>
+		</div>
+	}
+}
+
+templ offerBadge(c PlanCard) {
+	if c.Yours {
+		@ui.Badge(T(ctx, "billing.yours"), ui.Neutral)
+	} else if c.Best {
+		@ui.Badge(T(ctx, "billing.fits_you"), ui.Success)
+	}
+}
+
+templ offerAction(d PlansData, c PlanCard) {
+	if c.Way != "" && c.PriceCents > 0 {
+		if c.Best {
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "billing.choose", "plan", c.Title(Locale(ctx))), Href: orderHref(c.Key, codeFor(d, c)), Variant: "primary"})
+		} else {
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "billing.choose", "plan", c.Title(Locale(ctx))), Href: orderHref(c.Key, codeFor(d, c))})
+		}
+	} else if !c.Yours && c.PriceCents > 0 {
+		<p class="card-note offer-later">
+			if c.Later != "" {
+				{ T(ctx, "billing.later", "date", c.Later) }
+			} else {
+				{ T(ctx, "billing.later_cancel") }
+			}
+		</p>
+	}
+}
+
+func codeFor(d PlansData, c PlanCard) string {
+	if c.Off == 0 {
+		return ""
+	}
+	return d.Code
+}
+
+templ orderRows(list []row) {
+	<dl class="order">
+		for _, x := range list {
+			<div>
+				<dt>{ T(ctx, "billing.row."+x.key) }</dt>
+				<dd>
+					{ x.text }
+					if x.note != "" {
+						<small>{ x.note }</small>
+					}
+				</dd>
+			</div>
+		}
+	</dl>
+}
+
+// OrderPage shows what is ordered, asks what has to be asked and repeats the order right above its button.
+templ OrderPage(d OrderData) {
+	@Layout(Page{Title: d.title(ctx), UserName: d.Name, Slim: true}) {
+		@ui.PageHead(ui.HeadProps{Title: d.title(ctx), Back: "/plans", BackLabel: T(ctx, "billing.order.back")})
+		<div class="plans-page">
+			if d.Problem != "" {
+				@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: d.Problem})
+			}
+			if d.Switch {
+				@ui.Alert(ui.AlertProps{Text: T(ctx, "billing.order.switch", "days", d.Days, "price", price(ctx, d.Back))})
+			}
+			if d.Gift {
+				@ui.Alert(ui.AlertProps{Text: T(ctx, "billing.order.gift")})
+			}
+			<form class="card form" method="post" action={ templ.SafeURL("/plans/" + d.Offer.Key) } { HX(ctx, "hx-boost", "false")... }>
+				@orderRows(d.rows(ctx))
+				@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "country", Label: T(ctx, "billing.order.country"), Hint: T(ctx, "billing.order.country_hint"),
+					Error: missing(ctx, d.NeedsCountry, "billing.order.country_missing"), Required: true}, Options: d.countries(ctx)})
+				@ui.Checkbox(ui.CheckProps{Name: "start", Value: "now", Label: T(ctx, "billing.order.consent"), Error: missing(ctx, d.NeedsCheck, "billing.order.consent_missing"),
+					Attrs: templ.Attributes{"required": true}})
+				<p class="card-note">
+					{ T(ctx, "billing.order.terms") }
+					<a href="/terms" target="_blank">{ T(ctx, "legal.terms.title") }</a>, <a href="/withdrawal" target="_blank">{ T(ctx, "legal.withdrawal.title") }</a>
+				</p>
+				if d.Have == "" || d.Switch {
+					<p class="card-note">{ T(ctx, "billing.order.next") }</p>
+				}
+				<input type="hidden" name="at" value={ d.At }/>
+				<input type="hidden" name="price" value={ strconv.Itoa(d.Offer.PriceCents) }/>
+				<input type="hidden" name="code" value={ d.Coupon.Code }/>
+				<div class="order-now">
+					<p><strong>{ d.sum(ctx) }</strong></p>
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "billing.order.submit"), Type: "submit", Variant: "primary", Size: "lg"})
+				</div>
+			</form>
+		</div>
+	}
+}
+
+templ planForm(action, label, variant string) {
+	<form method="post" action={ templ.SafeURL(action) } { HX(ctx, "hx-boost", "false")... }>
+		@ui.Button(ui.ButtonProps{Label: label, Type: "submit", Variant: variant})
+	</form>
+}
+
+// PlanPage is the user's own plan: what is used, how it goes on, the bills and the ways out.
+templ PlanPage(d PlanData) {
+	@Layout(Page{Title: T(ctx, "billing.mine.title"), UserName: d.Name, Slim: true}) {
+		@ui.PageHead(ui.HeadProps{Title: d.title(ctx)})
+		<div class="plans-page">
+			if d.Notice != "" {
+				if d.Bad {
+					@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: d.Notice})
+				} else {
+					@ui.Alert(ui.AlertProps{Tone: ui.Success, Text: d.Notice})
+				}
+			}
+			<section class="card">
+				if d.Plan.PerMonth > 0 {
+					@ui.ProgressBar(ui.ProgressProps{ID: "plan-used", Label: T(ctx, "billing.mine.usage"), Value: d.Plan.Used, Max: d.Plan.PerMonth, ValueText: d.used(ctx)})
+				} else {
+					<p>{ T(ctx, "billing.mine.used_free", "n", d.Plan.Used) }</p>
+				}
+				if s := d.state(ctx); s != "" {
+					<p>{ s }</p>
+				}
+				if d.Plan.WithdrawUntil != nil {
+					<p class="card-note">{ T(ctx, "billing.mine.withdraw", "date", Day(ctx, billing.LastWithdrawalDay(*d.Plan.WithdrawUntil))) }</p>
+				}
+				<div class="actions">
+					if d.Plan.Status == billing.StatusPastDue {
+						@planForm("/plan/payment", T(ctx, "billing.action.fix"), "primary")
+					}
+					if d.Plan.Status == billing.StatusEnding {
+						@planForm("/plan/resume", T(ctx, "billing.action.resume"), "primary")
+					}
+					if !d.Plan.Paid() {
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "billing.action.more"), Href: "/plans", Variant: "primary"})
+					} else {
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "billing.action.change"), Href: "/plans"})
+						if d.Plan.Status != billing.StatusPastDue && d.Plan.Status != billing.StatusPass {
+							@planForm("/plan/payment", T(ctx, "billing.action.payment"), "")
+						}
+					}
+				</div>
+			</section>
+			<section class="card" aria-labelledby="bills">
+				<h2 id="bills">{ T(ctx, "billing.invoices") }</h2>
+				if d.InvoicesFailed {
+					<p class="card-note">{ T(ctx, "billing.invoices.failed") }</p>
+				} else if len(d.Invoices) == 0 {
+					<p class="card-note">{ T(ctx, "billing.invoices.none") }</p>
+				} else {
+					<ul class="docs">
+						for _, i := range d.Invoices {
+							<li class="doc">
+								<p>
+									<b>{ i.Amount }</b>
+									<small>
+										{ i.Date }
+										if !i.Paid {
+											({ T(ctx, "billing.invoices.open") })
+										}
+										if i.Back != "" {
+											({ T(ctx, "billing.invoices.back", "price", i.Back) })
+										}
+									</small>
+								</p>
+								if i.URL != "" {
+									<a href={ templ.SafeURL(i.URL) }>{ T(ctx, "billing.invoices.pdf", "number", i.Number) }</a>
+								}
+							</li>
+						}
+					</ul>
+				}
+			</section>
+			<p class="plans-out">
+				<a href="/cancel">{ T(ctx, "billing.cancel.link") }</a>
+				<a href="/withdraw">{ T(ctx, "billing.withdraw.link") }</a>
+				<a href="/terms/mine">{ T(ctx, "terms.mine.title") }</a>
+			</p>
+		</div>
+	}
+}
+
+// DeclareInApp takes the cancellation or withdrawal of a user. Without a contract they can name one, as anybody can.
+templ DeclareInApp(d DeclareData) {
+	@Layout(Page{Title: T(ctx, "billing."+d.Kind+".title"), UserName: d.User, Slim: true}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "billing."+d.Kind+".title"), Lead: d.lead(ctx), Back: "/plan", BackLabel: T(ctx, "billing.mine.title")})
+		<div class="plans-page">
+			if d.Problem != "" {
+				@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: d.Problem})
+			}
+			<form class="card form" method="post" action={ templ.SafeURL("/" + d.Kind) }>
+				if d.Until == "" {
+					@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "name", Label: T(ctx, "billing.declare.name"), Required: true}, Value: d.Name, MaxLength: 300, Autocomplete: "name"})
+					@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "email", Label: T(ctx, "billing.declare.email"), Required: true}, Type: "email", Value: d.Email, MaxLength: 300, Autocomplete: "email"})
+					@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "contract", Label: T(ctx, "billing.declare.contract"), Hint: T(ctx, "billing.declare.contract_hint")}, Value: d.Contract, MaxLength: 300})
+				}
+				if d.Kind == billing.KindCancel {
+					@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "reason", Label: T(ctx, "billing.cancel.reason")}, Value: d.Cause, MaxLength: 300})
+				}
+				<div class="actions">
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "billing."+d.Kind+".submit"), Type: "submit", Variant: "primary"})
+					<a href="/plan">{ T(ctx, "billing.declare.back") }</a>
+				</div>
+			</form>
+			if d.Kind == billing.KindWithdraw {
+				<p class="card-note"><a href="/withdrawal" target="_blank">{ T(ctx, "billing.withdraw.notice") }</a></p>
+			}
+		</div>
+	}
+}
+
+// DeclaredInApp says what arrived and when, to print or save.
+templ DeclaredInApp(d DeclaredData) {
+	@Layout(Page{Title: T(ctx, "billing.done."+d.Kind), UserName: d.User, Slim: true}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "billing.done."+d.Kind), Back: "/plan", BackLabel: T(ctx, "billing.mine.title")})
+		<div class="plans-page">
+			<section class="card">
+				<p>{ T(ctx, "billing.done.received", "received", d.Received) }</p>
+				if d.Ends != "" {
+					<p><strong>{ T(ctx, "billing.done.ends", "date", d.Ends) }</strong></p>
+				}
+				if d.Refund != "" {
+					<p>{ T(ctx, "billing.done.refund", "price", d.Refund) }</p>
+				}
+				<dl class="order">
+					for _, x := range d.said(ctx) {
+						<div>
+							<dt>{ x.text }</dt>
+							<dd>{ x.note }</dd>
+						</div>
+					}
+				</dl>
+			</section>
+			<p class="card-note">{ d.next(ctx) }</p>
+		</div>
+	}
+}
+
+// planMenu is the plan in the menu of the user.
+templ planMenu(b PlanBar) {
+	<a class="ui-menu-item menu-plan" href="/plan">
+		<span>{ T(ctx, "nav.plan", "plan", b.Title) }</span>
+		if u := b.usage(ctx); u != "" {
+			<small>{ u }</small>
+		}
+	</a>
+}
+
+// planDue reminds on every page of a payment that is open.
+templ planDue(b PlanBar) {
+	<section class="plans-notice" aria-label={ T(ctx, "billing.due.title") }>
+		@ui.Alert(ui.AlertProps{Tone: ui.Warning, Title: T(ctx, "billing.due.title"), Text: T(ctx, "billing.due.text", "date", b.Due)}) {
+			@planForm("/plan/payment", T(ctx, "billing.action.fix"), "")
+		}
+	</section>
+}
+
+// termsNotice asks a user to look at new terms.
+templ termsNotice(back string) {
+	<section class="plans-notice" aria-label={ T(ctx, "terms.changed.title") }>
+		@ui.Alert(ui.AlertProps{Title: T(ctx, "terms.changed.title"), Text: T(ctx, "terms.changed.text")}) {
+			<div class="actions">
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "terms.changed.look"), Href: "/terms/new", Size: "sm"})
+				<form method="post" action="/terms/later">
+					<input type="hidden" name="back" value={ back }/>
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "terms.changed.later"), Type: "submit", Variant: "link", Size: "sm"})
+				</form>
+			</div>
+		}
+	</section>
+}

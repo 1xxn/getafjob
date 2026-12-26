@@ -36,7 +36,7 @@ func TestSignUp(t *testing.T) {
 		t.Fatalf("sign-up: %v, mails %+v", err, box.mails)
 	}
 	_, token, ok := strings.Cut(box.mails[0].Text, "/invite/")
-	if !ok || !strings.Contains(box.mails[0].Text, "Konto anzulegen") {
+	if !ok || !strings.Contains(box.mails[0].Text, "dein Konto ist da") {
 		t.Fatalf("mail = %q", box.mails[0].Text)
 	}
 	u, _, err := svc.AcceptInvitation(ctx, token[:43], "Max", i18n.DE)

@@ -64,6 +64,7 @@ type PasskeySummary struct {
 
 // SessionSummary holds session metadata.
 type SessionSummary struct {
+	Device     string    `json:"device,omitempty"`
 	Method     string    `json:"method"`
 	CreatedAt  time.Time `json:"created_at"`
 	LastSeenAt time.Time `json:"last_seen_at"`

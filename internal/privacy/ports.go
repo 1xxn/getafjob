@@ -22,6 +22,8 @@ type IdentityService interface {
 	Sessions(ctx context.Context, userID uuid.UUID, currentToken string) ([]identity.SessionInfo, error)
 	AuditEvents(ctx context.Context, userID uuid.UUID) ([]identity.AuditEntry, error)
 	DeleteUser(ctx context.Context, userID uuid.UUID) error
+	// SendDeleted confirms to the owner of an account that it is gone; contracts: a record of them stays.
+	SendDeleted(ctx context.Context, u identity.User, contracts bool) error
 	Cleanup(ctx context.Context) error
 }
 
@@ -61,8 +63,9 @@ type MadeReader interface {
 type ContractKeeper interface {
 	// Contracts returns the orders, cancellations and withdrawals; nil: none.
 	Contracts(ctx context.Context, userID uuid.UUID) (any, error)
-	// Close ends a running contract, so that nobody pays on without an account.
-	Close(ctx context.Context, userID uuid.UUID) error
+	// Close ends a running contract, so that nobody pays on without an account, and keeps the record the law asks for;
+	// false: there is none.
+	Close(ctx context.Context, userID uuid.UUID) (kept bool, err error)
 }
 
 // NoteReader returns the private notes of an application (application.ErrNotFound when there are none).

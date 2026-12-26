@@ -38,7 +38,7 @@ func TestEveryConsoleRouteIsGuarded(t *testing.T) {
 	for _, o := range srv.ConsoleRoutes() {
 		method, path, _ := strings.Cut(o.Pattern, " ")
 		path = pathPart.ReplaceAllString(path, "00000000-0000-4000-8000-000000000009")
-		if method != http.MethodGet && !strings.HasPrefix(o.Code, "admin.") {
+		if method != http.MethodGet && !strings.HasPrefix(o.Code, "admin.") && !strings.HasPrefix(o.Code, "support.") {
 			t.Errorf("%s has no code", o.Pattern)
 		}
 		calls++
@@ -52,14 +52,15 @@ func TestEveryConsoleRouteIsGuarded(t *testing.T) {
 		if rec := a.do(method, path, url.Values{}, mail, from); (rec.Code == http.StatusOK) != (method == http.MethodGet) || !strings.Contains(rec.Body.String(), "data-gate") {
 			t.Errorf("an operator without a passkey gets %d from %s", rec.Code, o.Pattern)
 		}
-		if rec := a.do(method, path, url.Values{}, support, from); (rec.Code == http.StatusNotFound) == o.Support {
+		// What support may open answers in the frame of the console, also that there is no such customer.
+		if rec := a.do(method, path, url.Values{}, support, from); (rec.Code == http.StatusNotFound && !strings.Contains(rec.Body.String(), "con-side")) == o.Support {
 			t.Errorf("support gets %d from %s", rec.Code, o.Pattern)
 		}
 	}
 	if log, _, err := srv.Operator.Entries(t.Context(), operator.EntryFilter{}); err != nil || len(log) != 0 {
 		t.Errorf("refused actions are in the log: %+v, %v", log, err)
 	}
-	if rec := a.do(http.MethodGet, "/admin/users", nil, owner, nil); rec.Code != http.StatusOK {
+	if rec := a.do(http.MethodGet, "/admin/customers", nil, owner, nil); rec.Code != http.StatusOK {
 		t.Errorf("the owner gets %d", rec.Code)
 	}
 
@@ -104,9 +105,9 @@ func setMethod(t *testing.T, a *app, email, method, age string) {
 func TestConsoleNeedsAPasskey(t *testing.T) {
 	a := newApp(t)
 	cookie := signedInByMail(t, a, "owner@example.org", identity.RoleOwner)
-	gate := a.do(http.MethodGet, "/admin/users", nil, cookie, nil)
+	gate := a.do(http.MethodGet, "/admin/customers", nil, cookie, nil)
 	if body := gate.Body.String(); gate.Code != http.StatusOK || !strings.Contains(body, `data-passkey="register"`) || !strings.Contains(body, "Set up a passkey first") ||
-		!strings.Contains(body, "/static/js/passkey.js") || !strings.Contains(body, `data-next="/admin/users"`) {
+		!strings.Contains(body, "/static/js/passkey.js") || !strings.Contains(body, `data-next="/admin/customers"`) {
 		t.Fatalf("first visit %d: %s", gate.Code, body)
 	}
 	key := softauthn.New("jobs.example.org", "https://jobs.example.org")
@@ -118,7 +119,7 @@ func TestConsoleNeedsAPasskey(t *testing.T) {
 	if rec := a.json("/account/passkeys", map[string]any{"challenge": o.Challenge, "name": "Laptop", "credential": json.RawMessage(cred)}, cookie); rec.Code != http.StatusCreated {
 		t.Fatalf("register %d: %s", rec.Code, rec.Body.String())
 	}
-	if body := a.do(http.MethodGet, "/admin/users", nil, cookie, nil).Body.String(); !strings.Contains(body, `data-passkey="sign-in"`) {
+	if body := a.do(http.MethodGet, "/admin/customers", nil, cookie, nil).Body.String(); !strings.Contains(body, `data-passkey="sign-in"`) {
 		t.Fatalf("the session from the mail opens the console: %s", body)
 	}
 	// Whoever holds the mailbox cannot add a passkey of their own.
@@ -132,7 +133,7 @@ func TestConsoleNeedsAPasskey(t *testing.T) {
 	}
 	rec := a.json("/login/passkey", map[string]any{"challenge": o.Challenge, "credential": json.RawMessage(assertion)}, "")
 	strong := sessionFrom(t, rec)
-	if rec := a.do(http.MethodGet, "/admin/users", nil, strong, nil); rec.Code != http.StatusOK {
+	if rec := a.do(http.MethodGet, "/admin/customers", nil, strong, nil); rec.Code != http.StatusOK {
 		t.Fatalf("with the passkey: %d", rec.Code)
 	}
 
@@ -143,11 +144,11 @@ func TestConsoleNeedsAPasskey(t *testing.T) {
 		t.Fatal(err)
 	}
 	disable := func() (int, string) {
-		rec := a.do(http.MethodPost, "/admin/users/"+u.ID.String()+"/disable", url.Values{}, strong, map[string]string{"Referer": "https://jobs.example.org/admin/users"})
+		rec := a.do(http.MethodPost, "/admin/customers/"+u.ID.String()+"/block", url.Values{}, strong, map[string]string{"Referer": "https://jobs.example.org/admin/customers"})
 		return rec.Code, rec.Body.String()
 	}
 	setMethod(t, a, "owner@example.org", "passkey", "20 minutes")
-	if code, body := disable(); code != http.StatusForbidden || !strings.Contains(body, "Please confirm that it is you") || !strings.Contains(body, `data-next="/admin/users"`) {
+	if code, body := disable(); code != http.StatusForbidden || !strings.Contains(body, "Please confirm that it is you") || !strings.Contains(body, `data-next="/admin/customers"`) {
 		t.Fatalf("an old sign-in: %d %s", code, body)
 	}
 	if rec := a.do(http.MethodGet, "/", nil, max, nil); rec.Code == http.StatusSeeOther {
@@ -157,7 +158,7 @@ func TestConsoleNeedsAPasskey(t *testing.T) {
 	if code, _ := disable(); code != http.StatusSeeOther {
 		t.Errorf("a fresh sign-in: %d", code)
 	}
-	if body := a.do(http.MethodGet, "/admin/users", nil, strong, nil).Body.String(); !strings.Contains(body, "max@example.org") {
+	if body := a.do(http.MethodGet, "/admin/customers", nil, strong, nil).Body.String(); !strings.Contains(body, "max@example.org") {
 		t.Errorf("the log does not name whom it was about: %s", body)
 	}
 }
@@ -178,7 +179,7 @@ func TestSettingsHoldAtOnce(t *testing.T) {
 	}
 	page := func(path, cookie string) string { return a.do(http.MethodGet, path, nil, cookie, nil).Body.String() }
 	user := signedIn(t, a)
-	if !strings.Contains(page("/signup", ""), `action="/signup"`) || !strings.Contains(page("/settings", user), "home_runner") {
+	if !strings.Contains(page("/signup", ""), `action="/signup"`) || !strings.Contains(page("/settings/advanced", user), "home_runner") {
 		t.Fatal("not open to begin with")
 	}
 	change(func(x *operator.Settings) {
@@ -187,7 +188,7 @@ func TestSettingsHoldAtOnce(t *testing.T) {
 	if rec := a.do(http.MethodGet, "/signup", nil, "", nil); rec.Header().Get("Location") != "/login" {
 		t.Errorf("closed sign-up answers %d", rec.Code)
 	}
-	if strings.Contains(page("/settings", user), "home_runner") {
+	if strings.Contains(page("/settings/advanced", user), "home_runner") {
 		t.Error("the settings still offer a home runner")
 	}
 	change(func(x *operator.Settings) { x.SignUp, x.MaxAccounts = operator.SignUpOpen, 1 })

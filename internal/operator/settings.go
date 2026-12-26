@@ -40,6 +40,7 @@ type Settings struct {
 	SignUpsPerDay int    // from this many new accounts in 24 hours on, the same; 0: no cap
 	FreePerMonth  int    // applications in 30 days without a plan; 0: no limit
 	FirstMonth    int    // the same in the first 30 days of an account; 0: as in every month
+	ContractYears int    // how long the record of the contracts of a deleted account stays
 	Features      map[string]bool
 	Sources       map[string]bool // job portals that are searched
 	Operator      Texts
@@ -213,6 +214,7 @@ var fields = func() []field {
 		value("sign_ups_per_day", func(x *Settings) *int { return &x.SignUpsPerDay }),
 		value("free_per_month", func(x *Settings) *int { return &x.FreePerMonth }),
 		value("first_month", func(x *Settings) *int { return &x.FirstMonth }),
+		value("contract_years", func(x *Settings) *int { return &x.ContractYears }),
 	}
 	for _, n := range Features {
 		out = append(out, flag("feature."+n, n, func(x *Settings) map[string]bool { return x.Features }))
@@ -242,6 +244,8 @@ const (
 	maxAccounts = 1_000_000
 	maxPerMonth = 100_000
 	maxText     = 1000
+	// A claim from a contract runs out after three years; nothing in the law asks for more than ten.
+	minYears, maxYears = 3, 10
 )
 
 // check refuses what the service could not work with.
@@ -257,6 +261,9 @@ func (s *Service) check(x Settings) error {
 		if n.n < 0 || n.n > n.limit {
 			return &InvalidError{n.key, ReasonRange}
 		}
+	}
+	if x.ContractYears < minYears || x.ContractYears > maxYears {
+		return &InvalidError{"contract_years", ReasonRange}
 	}
 	for _, m := range []struct {
 		key   string

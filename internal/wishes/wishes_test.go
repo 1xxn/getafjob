@@ -51,6 +51,10 @@ func TestParse(t *testing.T) {
 		{"keine Personalverantwortung", "not_kinds+lead"},
 		{"Keine Werkstudentenstellen oder Praktika", "not_kinds+student"},
 		{"no startups", "not_kinds+startup"},
+		{"keine Bank", "not_kinds+finance"},
+		{"keine Banken und Versicherungen", "not_kinds+finance"},
+		{"no banks or insurance companies", "not_kinds+finance"},
+		{"no companies from the USA", "?USA"},
 		// companies
 		{"Nicht bei Acme bewerben", "not_companies+Acme"},
 		{"don't apply to Acme Robotics", "not_companies+Acme Robotics"},

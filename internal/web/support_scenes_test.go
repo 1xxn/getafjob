@@ -63,7 +63,7 @@ func (p *labPost) Deliver(_ context.Context, _, to string, _ []byte) error {
 
 func supportOver(store support.Store, now func() time.Time) *support.Service {
 	return support.NewService(store, labCipher{}, support.Options{Email: "post@example.org", From: "getafjob@example.org", BaseURL: "https://jobs.example.org", Key: labSupportKey,
-		Files: labSupportFiles{}, Transport: &labPost{}, Now: now})
+		Files: labSupportFiles{}, Transport: &labPost{}, Apps: labReleased{}, Now: now})
 }
 
 func labLink() string {
@@ -72,12 +72,16 @@ func labLink() string {
 }
 
 func newLabSupport(scene string, l i18n.Locale, user uuid.UUID, now time.Time, apps *labApps) *support.Service {
+	return supportOver(newLabSupportStore(scene, l, user, now, apps.byKey("stuck")), time.Now)
+}
+
+func newLabSupportStore(scene string, l i18n.Locale, user uuid.UUID, now time.Time, app uuid.UUID) *labSupport {
 	s := &labSupport{user: user, now: now, here: scene != "solved"}
 	say := func(k support.Kind, ago time.Duration, c support.Content) {
 		b, _ := json.Marshal(c)
 		s.list = append(s.list, support.Sealed{Message: support.Message{ID: labID(700 + len(s.list)), Kind: k, At: now.Add(-ago)}, Bytes: b})
 	}
-	s.chat = support.Stored{Conversation: support.Conversation{ID: labChat, Number: 1042, User: user, Locale: l, Topic: support.TopicApplication, Application: apps.byKey("stuck"), State: support.WaitsForYou,
+	s.chat = support.Stored{Conversation: support.Conversation{ID: labChat, Number: 1042, User: user, Locale: l, Topic: support.TopicApplication, Application: app, State: support.WaitsForYou,
 		OpenedAt: now.Add(-26 * time.Hour), LastAt: now.Add(-3 * time.Minute), FirstAnswerAt: now.Add(-25 * time.Hour), CustomerReadAt: now.Add(-20 * time.Hour), OperatorReadAt: now.Add(-9 * time.Minute)}}
 	switch scene {
 	case "chat", "solved":
@@ -101,7 +105,7 @@ func newLabSupport(scene string, l i18n.Locale, user uuid.UUID, now time.Time, a
 	default:
 		s.chat = support.Stored{}
 	}
-	return supportOver(s, time.Now)
+	return s
 }
 
 func (s *labSupport) Mine(context.Context, uuid.UUID, int) ([]support.Stored, error) {

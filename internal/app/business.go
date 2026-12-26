@@ -13,15 +13,27 @@ import (
 
 	"github.com/1xxn/getafjob/internal/billing"
 	"github.com/1xxn/getafjob/internal/platform/db"
-	"github.com/1xxn/getafjob/internal/web"
 )
 
-// Business sums up how the instance does: who uses it, what went out, and what only a person could finish.
-func (o adminOps) Business(ctx context.Context, now time.Time) (web.BusinessStat, error) {
-	return business(ctx, o.pool, now)
+// businessStat is how the instance does. Weeks are the last seven days, everything else the last 30.
+type businessStat struct {
+	Accounts, New, Seen, Agents  int // accounts; made and used in the last week; agents that are on
+	SentWeek, SentMonth, Senders int
+	SentLately                   int // in the last three hours
+	Alone                        int // of SentMonth: sent without asking anybody
+	Confirmed, Invited, Declined int
+	Overdue                      int // planned applications that wait far beyond their time
+	Forms                        []formStat
 }
 
-func business(ctx context.Context, pool *pgxpool.Pool, now time.Time) (b web.BusinessStat, err error) {
+// formStat is what became of the last day's applications on one job system.
+type formStat struct {
+	System       string
+	Sent, Failed int
+}
+
+// business sums up how the instance does: who uses it, what went out, and what only a person could finish.
+func business(ctx context.Context, pool *pgxpool.Pool, now time.Time) (b businessStat, err error) {
 	week, month := now.AddDate(0, 0, -7), now.AddDate(0, 0, -30)
 	err = db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE created_at >= $1),
@@ -67,8 +79,8 @@ func business(ctx context.Context, pool *pgxpool.Pool, now time.Time) (b web.Bus
 		if err != nil {
 			return err
 		}
-		b.Forms, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (web.FormStat, error) {
-			var f web.FormStat
+		b.Forms, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (formStat, error) {
+			var f formStat
 			err := r.Scan(&f.System, &f.Sent, &f.Failed)
 			return f, err
 		})

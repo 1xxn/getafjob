@@ -44,6 +44,7 @@ var (
 	strictRx     = regexp.MustCompile(`\b(?:waehlerisch\w*|pick(?:y|ier)|more selective|selective|strenger|genauer|(?:sehr |wirklich |richtig |besser |perfekt )(?:gute?n?|passende?n?|gut passende?n?)(?: treffer| stellen| jobs)?|(?:very good|perfect|strong|best|better|great) (?:matches|fits|fit|jobs)|qualitaet(?: statt quantitaet)?|quality(?: over quantity)?)\b`)
 	widerRx      = regexp.MustCompile(`\b(?:(?:mehr|more|viel mehr) (?:bewerbungen|stellen|jobs|applications|treffer|results)|lockerer|grosszuegiger|breiter|broader|wider|nicht so (?:streng|waehlerisch))\b`)
 	companyRx    = regexp.MustCompile(`\b(?:bei|zu|zur|zum|at|to|fuer|for|von|from|with|mit)(?: der| dem| the| firma| company)* `)
+	namedRx      = regexp.MustCompile(`^ ?(?:gmbh|ag|se|eg|kg|ug|inc|ltd|llc|corp|group|holding)\b`)
 	legalRx      = regexp.MustCompile(`\b(?:gmbh|ag|se|kg|ug|inc|ltd|llc|corp|group|holding)\b`)
 )
 
@@ -125,8 +126,21 @@ func Parse(s string, o Options) Result {
 	for _, c := range split(r.t.folded, part{0, len(r.t.folded)}, clauseRx) {
 		r.clause(c)
 	}
+	r.countries()
 	r.out.Changes = tidy(r.out.Changes)
 	return r.out
+}
+
+// countries takes back "no companies from the USA" read as a company of that name: it would block every name with these
+// letters. Where a company has its seat is not known here.
+func (r *reader) countries() {
+	r.out.Changes = slices.DeleteFunc(r.out.Changes, func(c Change) bool {
+		if c.Field != NotCompanies || c.Op != Add || places.CountryCode(c.Value) == "" {
+			return false
+		}
+		r.out.Unknown = append(r.out.Unknown, c.Value)
+		return true
+	})
 }
 
 // split cuts a stretch at a separator and drops empty pieces.
@@ -281,6 +295,9 @@ func (r *reader) chunk(p part, m mood, own bool) {
 	}
 	if kindMood == avoid || kindMood == allow {
 		for _, k := range kindRules {
+			if at := k.ask.FindStringIndex(rest.folded()); at != nil && namedRx.MatchString(rest.folded()[at[1]:]) {
+				continue // "Muster Bank AG" is one company, not all banks
+			}
 			if match(k.ask) {
 				take(NotKinds, func(m mood) { r.add(NotKinds, map[bool]Op{true: Add, false: Drop}[m == avoid], string(k.kind)) })
 			}

@@ -766,11 +766,12 @@ func (s *Service) Overview(ctx context.Context, userID uuid.UUID) (Overview, err
 
 // Brief is an application with its state and the job's title, for lists of live runs.
 type Brief struct {
-	ID      uuid.UUID
-	JobID   int64
-	State   State
-	Title   string
-	Company string
+	ID       uuid.UUID
+	JobID    int64
+	State    State
+	Title    string
+	Company  string
+	Location string
 }
 
 // QueueItem is one application waiting for a runner, in queue order; a paused one is skipped until resumed.
@@ -793,6 +794,24 @@ func (s *Service) QueueItems(ctx context.Context, userID uuid.UUID) ([]QueueItem
 // queued.
 func (s *Service) MoveQueued(ctx context.Context, userID, id uuid.UUID, up bool) (bool, error) {
 	return s.store.MoveQueued(ctx, userID, id, up)
+}
+
+// EmptyQueue takes everything that waits to be sent out of the queue of an account, for an operator who does not trust
+// who chose it. The jobs stay fitting: the agent may choose them again. It returns how many there were.
+func (s *Service) EmptyQueue(ctx context.Context, userID uuid.UUID) (n int, err error) {
+	list, err := s.store.QueueItems(ctx, userID)
+	if err != nil {
+		return 0, err
+	}
+	for _, x := range list {
+		switch _, err := s.Fire(ctx, userID, x.ID, EvUnplan, ActorSystem, map[string]any{"reason": "taken out by the operator"}); {
+		case err == nil:
+			n++
+		case !errors.Is(err, ErrTransition) && !errors.Is(err, ErrConflict): // it has begun meanwhile
+			return n, err
+		}
+	}
+	return n, nil
 }
 
 // PauseQueued pauses or resumes a queued application: the lease skips a paused one.

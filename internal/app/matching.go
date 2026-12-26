@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/1xxn/getafjob/internal/preview"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
@@ -110,19 +112,7 @@ func (p profileCriteria) Criteria(ctx context.Context, userID uuid.UUID) (matchi
 	if err != nil {
 		return matching.Criteria{}, err
 	}
-	return criteriaOf(snap), nil
-}
-
-// criteriaOf is what a profile and its preferences mean for matching.
-func criteriaOf(snap profile.Snapshot) matching.Criteria {
-	pr, pf := snap.Preferences, snap.Profile
-	c := matching.Criteria{Titles: pr.Titles, ExcludeTitles: pr.ExcludeTitles, ExcludeKinds: pr.NotKinds, Language: pr.Language, Settled: pf.Settled, Locations: pr.Locations,
-		Remote: pr.Remote, RemoteRegions: snap.Regions(), Permit: snap.Permit(), Sponsored: pf.Work.NeedsSponsorship == profile.Yes, MinSalary: pr.MinSalary, Skills: pf.Skills,
-		YearsTotal: pf.Work.YearsTotal}
-	for _, l := range pf.Languages {
-		c.Languages = append(c.Languages, matching.Language{Name: l.Name, Level: l.Level})
-	}
-	return c
+	return preview.Criteria(snap), nil
 }
 
 // searchTerms feed the search-based sources: the wanted titles and on-site cities of all users.

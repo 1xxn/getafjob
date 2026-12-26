@@ -140,6 +140,31 @@ func (q *Queries) CloseJob(ctx context.Context, arg CloseJobParams) (CloseJobRow
 	return i, err
 }
 
+const countBoardReads = `-- name: CountBoardReads :exec
+INSERT INTO board_days (board_id, day, reads, failed, jobs, error)
+SELECT b.id, $1::date, 1, (r.error <> '')::int, b.it_jobs, left(r.error, 200)
+FROM (SELECT unnest($2::bigint[]) AS id, unnest($3::text[]) AS error) r
+JOIN boards b ON b.id = r.id
+WHERE b.it_state = 'it' OR b.origin = 'admin'
+ON CONFLICT (board_id, day) DO UPDATE
+SET reads  = board_days.reads + 1,
+    failed = board_days.failed + EXCLUDED.failed,
+    jobs   = EXCLUDED.jobs,
+    error  = CASE WHEN EXCLUDED.error <> '' THEN EXCLUDED.error ELSE board_days.error END
+`
+
+type CountBoardReadsParams struct {
+	Day    pgtype.Date
+	Ids    []int64
+	Errors []string
+}
+
+// The reads of a pass in the figures per day. Sources without IT jobs count only when somebody added them by hand.
+func (q *Queries) CountBoardReads(ctx context.Context, arg CountBoardReadsParams) error {
+	_, err := q.db.Exec(ctx, countBoardReads, arg.Day, arg.Ids, arg.Errors)
+	return err
+}
+
 const coverageCounts = `-- name: CoverageCounts :many
 SELECT channel, outcome, count(*)::bigint AS n
 FROM coverage_reports
@@ -442,6 +467,15 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) error {
 		arg.Stats,
 		arg.Errors,
 	)
+	return err
+}
+
+const forgetBoardDays = `-- name: ForgetBoardDays :exec
+DELETE FROM board_days WHERE day < $1::date
+`
+
+func (q *Queries) ForgetBoardDays(ctx context.Context, before pgtype.Date) error {
+	_, err := q.db.Exec(ctx, forgetBoardDays, before)
 	return err
 }
 

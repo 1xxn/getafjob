@@ -30,6 +30,7 @@ type AgentData struct {
 	Log       []LogRow
 	LogTitle  string
 	LogNote   string // nothing yet: when I look again
+	NewToday  int    // jobs of today that fit
 	Out       []OutRow
 	OutAll    int // jobs left out because their form says they are not for the user
 	Search    string
@@ -93,6 +94,7 @@ type Told struct {
 	Already  []string // understood, but it was so before
 	Unknown  []string // the parts nobody understood, as written
 	Undone   bool
+	Answer   string // to a question, or why something cannot be done
 }
 
 // TellData is the input for wishes: what was typed and what was just understood.
@@ -161,6 +163,16 @@ templ AgentBody(d AgentData) {
 					}
 					if d.LogNote != "" {
 						<p class="card-note">{ d.LogNote }</p>
+					}
+					if d.NewToday > 0 || len(d.Log) > 0 {
+						<p class="card-foot">
+							if d.NewToday > 0 {
+								<a href="/jobs?new=1">{ T(ctx, "agent.new_today", "n", d.NewToday) }</a>
+							}
+							if len(d.Log) > 0 {
+								<a href="/history">{ T(ctx, "agent.history") }</a>
+							}
+						</p>
 					}
 					if len(d.Out) > 0 {
 						<details class="told" data-left-out>
@@ -410,7 +422,7 @@ templ agentCard(c AgentCard, more int) {
 				<p>{ T(ctx, "ask.passkey.text") }</p>
 				<form method="post" action="/later" class="actions">
 					<input type="hidden" name="key" value="passkey"/>
-					@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.passkey.go"), Href: "/settings#sign-in", Variant: "primary", Size: "sm"})
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.passkey.go"), Href: "/settings/sign-in", Variant: "primary", Size: "sm"})
 					@ui.Button(ui.ButtonProps{Label: T(ctx, "ask.later"), Type: "submit", Variant: "link"})
 				</form>
 		}
@@ -514,6 +526,11 @@ templ Tell(d TellData) {
 				<div class="tell-out">
 					if r.Undone {
 						<p>{ T(ctx, "tell.undone") }</p>
+					} else if r.Answer != "" {
+						<p>
+							{ toldWords(ctx, *r) }
+							{ r.Answer }
+						</p>
 					} else if len(r.Done)+len(r.Already) == 0 {
 						<p>{ T(ctx, "tell.unclear") }</p>
 						<ul>

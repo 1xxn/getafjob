@@ -517,7 +517,7 @@ func (q *Queries) FileMessage(ctx context.Context, id uuid.UUID) (FileMessageRow
 const firstAnswers = `-- name: FirstAnswers :one
 SELECT count(*) AS n, coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM first_answer_at - opened_at)), 0)::float8 AS half,
   coalesce(percentile_cont(0.75) WITHIN GROUP (ORDER BY extract(epoch FROM first_answer_at - opened_at)), 0)::float8 AS most
-FROM support_conversations WHERE first_answer_at IS NOT NULL AND opened_at >= $1 AND state <> 'unconfirmed'
+FROM support_conversations WHERE first_answer_at > opened_at + interval '2 seconds' AND opened_at >= $1 AND state <> 'unconfirmed'
 `
 
 type FirstAnswersRow struct {
@@ -526,7 +526,8 @@ type FirstAnswersRow struct {
 	Most float64
 }
 
-// How long people waited for the first answer: half of them and three of four at most this many seconds.
+// How long people waited for the first answer: half of them and three of four at most this many seconds. Without the
+// conversations support began, whose first message is an answer already.
 func (q *Queries) FirstAnswers(ctx context.Context, since time.Time) (FirstAnswersRow, error) {
 	row := q.db.QueryRow(ctx, firstAnswers, since)
 	var i FirstAnswersRow

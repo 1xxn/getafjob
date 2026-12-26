@@ -339,6 +339,8 @@ type Store interface {
 	Briefs(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) ([]Brief, error)
 	// ParkReasons returns the reason of the last park per parked application of the user.
 	ParkReasons(ctx context.Context, userID uuid.UUID) (map[uuid.UUID]string, error)
+	// Outcomes lists every application that went out with what came of it, the newest first.
+	Outcomes(ctx context.Context, userID uuid.UUID) ([]Outcome, error)
 	// SubmitsPerDay counts the user's submitted applications per UTC day since the given time.
 	SubmitsPerDay(ctx context.Context, userID uuid.UUID, since time.Time) (map[time.Time]int, error)
 	// QueueItems lists the user's queued applications in the order their runs start.

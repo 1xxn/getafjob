@@ -58,6 +58,7 @@ type PageMeta struct {
 	Index              bool
 	Forward            string // the browser goes on there by itself
 	Script             bool
+	Passkey            bool // with the sign-in by passkey
 	Help               bool // with the search and the conversation of js/help.js
 }
 
@@ -123,7 +124,7 @@ func (d PublicData) structured(ctx context.Context) string {
 		"provider": map[string]any{"@type": "Organization", "name": d.Legal.Operator.Name, "email": d.Legal.Operator.Email}}
 	var offers []any
 	for _, o := range d.offers() {
-		offers = append(offers, map[string]any{"@type": "Offer", "name": o.Name, "price": plainPrice(o.PriceCents), "priceCurrency": "EUR", "url": d.Base + "/plans"})
+		offers = append(offers, map[string]any{"@type": "Offer", "name": o.Title(Locale(ctx)), "price": plainPrice(o.PriceCents), "priceCurrency": "EUR", "url": d.Base + "/plans"})
 	}
 	if offers != nil {
 		app["offers"] = offers
@@ -172,13 +173,7 @@ func plainPrice(cents int) string { return i18n.Decimal(cents) }
 // Number writes a number with separators.
 func Number(ctx context.Context, n int) string { return i18n.Number(Locale(ctx), n) }
 
-func legalDate(ctx context.Context) string {
-	t, err := time.Parse(time.DateOnly, legal.Version)
-	if err != nil {
-		return legal.Version
-	}
-	return i18n.Date(Locale(ctx), t)
-}
+func legalDate(ctx context.Context) string { return VersionDay(ctx, legal.Version) }
 
 // taxKey says whether VAT is in the prices: who runs a small business charges none, and nothing is said about it.
 func taxKey(d PublicData) string {
@@ -210,91 +205,6 @@ func (j PreviewJob) where() string {
 	return ", " + j.Where
 }
 
-// PlanData is the page of the user's own plan.
-type PlanData struct {
-	PublicData
-	Plan           billing.Plan
-	Free           int           // applications a month without a contract
-	Next           billing.Offer // the smaller plan that follows; no key: none
-	Notice         string
-	Bad            bool
-	Invoices       []InvoiceRow
-	InvoicesFailed bool
-}
-
-// InvoiceRow is a bill.
-type InvoiceRow struct {
-	Number, Date, Amount, URL string
-	Paid                      bool
-}
-
-// state says in words how the plan goes on.
-func (d PlanData) state(ctx context.Context) string {
-	p := d.Plan
-	date := func(t *time.Time) string {
-		if t == nil {
-			return ""
-		}
-		return i18n.Date(Locale(ctx), t.In(Zone(ctx)))
-	}
-	switch p.Status {
-	case billing.StatusEnding:
-		return T(ctx, "billing.mine.ends", "date", date(p.EndsAt), "n", d.Free)
-	case billing.StatusPastDue:
-		return T(ctx, "billing.mine.past_due", "date", date(p.GraceUntil))
-	case billing.StatusActive:
-		if next := d.Next; next.Key != "" {
-			return T(ctx, "billing.mine.next", "date", date(p.RenewsAt), "plan", next.Name, "price", price(ctx, next.PriceCents))
-		}
-		return T(ctx, "billing.mine.renews", "date", date(p.RenewsAt), "price", price(ctx, p.PriceCents))
-	}
-	return ""
-}
-
-// share is the used part of the plan in percent.
-func (d PlanData) share() int {
-	if d.Plan.PerMonth == 0 {
-		return 0
-	}
-	return min(100, 100*d.Plan.Used/d.Plan.PerMonth)
-}
-
-// OrderData is the page an order is placed on. Have is the running plan of someone who changes.
-type OrderData struct {
-	PublicData
-	Offer      billing.Offer
-	Have       string
-	Today      int    // to pay now, in cents
-	From       string // when a smaller plan starts; empty: at once
-	At         string // the moment Today was worked out for
-	Problem    string
-	NeedsCheck bool // the box was not ticked
-}
-
-// DeclareData is the page to cancel or to withdraw.
-type DeclareData struct {
-	PublicData
-	Kind                         string // billing.KindCancel or KindWithdraw
-	Until                        string // of the signed-in user's contract; empty: a form for anybody
-	Due                          bool   // a payment is open, so there is no paid time to wait for
-	Name, Email, Contract, Cause string
-	Problem                      string
-}
-
-// DeclaredData confirms a declaration.
-type DeclaredData struct {
-	PublicData
-	Kind, Received, Name, Email, Contract, Cause string
-	Ends, Refund                                 string // empty: not carried out yet
-}
-
-func orderTitle(ctx context.Context, d OrderData) string {
-	if d.Have != "" {
-		return T(ctx, "billing.order.change", "plan", d.Offer.Name)
-	}
-	return T(ctx, "billing.order.title", "plan", d.Offer.Name)
-}
-
 // Day is a day in words, in the instance's time zone.
 func Day(ctx context.Context, t time.Time) string { return i18n.Date(Locale(ctx), t.In(Zone(ctx))) }
 
@@ -305,6 +215,3 @@ func Cut(s string, n int) string {
 	}
 	return s
 }
-
-// LoginWays are the ways into an account besides the link by mail.
-type LoginWays struct{ Google, SignUp bool }

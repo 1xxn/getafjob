@@ -100,6 +100,12 @@ func (w *dailySummaryWorker) Work(ctx context.Context, _ *river.Job[DailySummary
 	if n > 0 {
 		w.logger.InfoContext(ctx, "daily summaries delivered", "count", n)
 	}
+	if n, err = w.svc.SendWelcomes(ctx); err != nil {
+		return err
+	}
+	if n > 0 {
+		w.logger.InfoContext(ctx, "mails to new users sent", "count", n)
+	}
 	if n, err = w.svc.SendWeeklyReports(ctx); n > 0 {
 		w.logger.InfoContext(ctx, "weekly reports sent", "count", n)
 	}
@@ -128,7 +134,9 @@ func (n *notifyAppNotifier) params(ctx context.Context, userID, appID uuid.UUID)
 	if err != nil || len(bs) != 1 {
 		return map[string]any{}, ""
 	}
-	return named(bs[0].Company, bs[0].Title), bs[0].State
+	p := named(bs[0].Company, bs[0].Title)
+	p["place"] = bs[0].Location
+	return p, bs[0].State
 }
 
 // named are a company and a title for a sentence; some postings lack one of them.

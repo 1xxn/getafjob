@@ -177,6 +177,15 @@ SELECT coalesce((SELECT through FROM notify_new_jobs WHERE user_id = $1), 0)::bi
 INSERT INTO notify_new_jobs (user_id, through) VALUES ($1, $2)
 ON CONFLICT (user_id) DO UPDATE SET through = greatest(notify_new_jobs.through, EXCLUDED.through);
 
+-- name: NewUsers :many
+-- Who works for the operator is no customer.
+SELECT u.id, u.created_at, a.mandate_at, coalesce(p.email_news, true)::boolean AS news
+FROM users u
+LEFT JOIN autonomy_settings a ON a.user_id = u.id
+LEFT JOIN notify_preferences p ON p.user_id = u.id
+WHERE u.disabled_at IS NULL AND u.role = 'user' AND u.created_at >= $1
+ORDER BY u.created_at;
+
 -- name: WeeklyUsers :many
 -- Without settings of their own users get the report.
 SELECT u.id FROM users u

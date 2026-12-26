@@ -7,6 +7,7 @@ x-billing: &billing
   GETAFJOB_STRIPE_KEY_FILE: /run/secrets/stripe_key
   GETAFJOB_STRIPE_WEBHOOK_SECRET_FILE: /run/secrets/stripe_webhook_secret
   GETAFJOB_STRIPE_TAX_RATE: ${GETAFJOB_STRIPE_TAX_RATE:-}
+  GETAFJOB_STRIPE_AUTOMATIC_TAX: ${GETAFJOB_STRIPE_AUTOMATIC_TAX:-false}
 
 services:
   serve:

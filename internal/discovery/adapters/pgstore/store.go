@@ -506,9 +506,31 @@ func (s *Store) SaveWatched(ctx context.Context, states []discovery.BoardState, 
 				return err
 			}
 		}
-		return nil
+		return countReads(ctx, qs, states, at)
 	})
 }
+
+// daysKept is how long the figures per day of a source stay.
+const daysKept = 60
+
+// countReads adds the reads of a pass to the figures per day; a source that was put off was not read.
+func countReads(ctx context.Context, qs *q.Queries, states []discovery.BoardState, at time.Time) error {
+	p := q.CountBoardReadsParams{Day: day(at)}
+	for _, st := range states {
+		if !discovery.Deferred(st.Error) {
+			p.Ids, p.Errors = append(p.Ids, st.ID), append(p.Errors, st.Error)
+		}
+	}
+	if len(p.Ids) == 0 {
+		return nil
+	}
+	if err := qs.CountBoardReads(ctx, p); err != nil {
+		return err
+	}
+	return qs.ForgetBoardDays(ctx, day(at.AddDate(0, 0, -daysKept)))
+}
+
+func day(t time.Time) pgtype.Date { return pgtype.Date{Time: t, Valid: true} }
 
 // Skipped marks remembered non-IT jobs as seen at and returns the fingerprints it found.
 func (s *Store) Skipped(ctx context.Context, fingerprints []string, at time.Time) (map[string]bool, error) {
@@ -617,7 +639,7 @@ func (s *Store) SaveBoardStates(ctx context.Context, states []discovery.BoardSta
 				return err
 			}
 		}
-		return nil
+		return countReads(ctx, qs, states, at)
 	})
 }
 

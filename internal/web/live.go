@@ -144,7 +144,8 @@ func (s *Server) screenWebSocket(w http.ResponseWriter, r *http.Request, u *iden
 				Answers: interactive && s.openFieldQuestions(ctx, u.ID, appID)}
 		}
 		interactive := sess.Interactive()
-		if wsJSON(ctx, ws, status(interactive)) != nil {
+		sent := status(interactive)
+		if wsJSON(ctx, ws, sent) != nil {
 			return
 		}
 		statusTick := time.NewTicker(time.Second)
@@ -157,9 +158,14 @@ func (s *Server) screenWebSocket(w http.ResponseWriter, r *http.Request, u *iden
 				_ = ws.Close(websocket.StatusNormalClosure, "session ended")
 				return
 			case <-statusTick.C:
+				next := sent
 				if now := sess.Interactive(); now != interactive {
-					interactive = now
-					if wsJSON(ctx, ws, status(now)) != nil {
+					interactive, next = now, status(now)
+				} else if sent.Answers && !s.openFieldQuestions(ctx, u.ID, appID) {
+					next = screenStatus{Type: sent.Type} // answered; the runner takes over within seconds
+				}
+				if next != sent {
+					if sent = next; wsJSON(ctx, ws, sent) != nil {
 						return
 					}
 				}

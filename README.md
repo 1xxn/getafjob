@@ -37,6 +37,16 @@ out a day. One tap pauses it.
 |---|---|
 | ![An invitation with its appointments, the mails and what the company has from you](docs/images/application.png) | ![Statements about the user, each with its value to tap](docs/images/me.png) |
 
+All pictures show invented people, companies and numbers.
+
+| What came of it | Running it for others |
+|---|---|
+| ![Sent, confirmed, answered, invited, week by week and by kind of job](docs/images/results.png) | ![The console: whether everything runs and what needs the operator](docs/images/console.png) |
+
+Whoever runs it for others gets a console that starts with what needs them: customers, support by ticket and live chat,
+sources, money, operation and a log of every action. Plans, codes, refunds and invoices work with Stripe and stay away
+without a key.
+
 What to expect, measured on public forms and postings nobody had looked at before (2026-12-25):
 
 | | |

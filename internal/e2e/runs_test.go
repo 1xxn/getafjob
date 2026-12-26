@@ -102,7 +102,7 @@ func sentValues(tab *Tab) string {
 // setAgent chooses how the agent applies: alone, first or each. "off" takes the permission back.
 func setAgent(tab *Tab, mode string) {
 	tab.t.Helper()
-	tab.Go("/settings")
+	tab.Go("/settings/apply")
 	ticked := tab.Eval(`return document.querySelector('#apply input[name="mandate"]').checked`) == "true"
 	switch {
 	case mode == "off" && !ticked:

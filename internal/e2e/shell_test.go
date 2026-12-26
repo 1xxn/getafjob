@@ -11,8 +11,8 @@ import (
 // setLanguage switches the signed-in user's language.
 func setLanguage(tab *Tab, locale string) {
 	tab.t.Helper()
-	tab.Go("/settings")
-	tab.Click(`#look button[name="locale"][value="` + locale + `"]`)
+	tab.Go("/settings/look")
+	tab.Click(`main button[name="locale"][value="` + locale + `"]`)
 	tab.WaitFor("document.documentElement.lang === '" + locale + "' && document.readyState === 'complete'")
 }
 
@@ -37,17 +37,18 @@ func TestNavigation(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 1440, 900, "light")
 	follow(tab)
 	menu := `[popovertarget="user-menu"], [commandfor="user-menu"]`
-	for _, p := range []string{"/report", "/settings"} {
+	for _, p := range []string{"/results", "/settings"} {
 		tab.Click(menu)
 		tab.WaitFor(menuOpen)
 		tab.Axe("menu")
 		tab.Click(`#user-menu a[href="` + p + `"]`)
 		tab.WaitFor("location.pathname === '" + p + "' && document.querySelector('main h1')")
 	}
-	tab.Click(`#look button[name="theme"][value="dark"]`)
+	tab.Go("/settings/look")
+	tab.Click(`main button[name="theme"][value="dark"]`)
 	tab.WaitFor("document.documentElement.dataset.theme === 'dark'")
 	tab.Shot("dark")
-	tab.Click(`#look button[name="theme"][value=""]`)
+	tab.Click(`main button[name="theme"][value=""]`)
 	tab.WaitFor("!document.documentElement.dataset.theme")
 
 	before := tab.Text("return document.documentElement.lang")

@@ -17,7 +17,7 @@ Ein Formular, das gerade ausgefüllt wird, wird beendet oder abgebrochen. Halb v
 == review-before-sending
 words: prüfen kontrolle ansehen automatisch selbst klick bestätigen
 ? Kann ich eine Bewerbung prüfen, bevor sie rausgeht?
-Ja. In den [Einstellungen](/settings#apply) wählst du, ob jede Bewerbung auf deinen Klick wartet oder von selbst rausgeht. Du kannst das jederzeit ändern, auch für schon geplante Stellen.
+Ja. In den [Einstellungen](/settings/apply) wählst du, ob jede Bewerbung auf deinen Klick wartet oder von selbst rausgeht. Du kannst das jederzeit ändern, auch für schon geplante Stellen.
 
 Eine wartende Bewerbung zeigt dir jede Antwort, das Anschreiben und den Lebenslauf. Vor dem Abschicken kannst du alles ändern.
 
@@ -38,7 +38,7 @@ Mach das für deinen jetzigen Arbeitgeber, bevor du startest.
 == how-many
 words: grenze pro tag täglich anzahl menge mehr
 ? Wie viele Bewerbungen gehen am Tag raus?
-Wie viele es höchstens sind, legst du in den [Einstellungen](/settings#apply) fest. Dein Agent verschickt weniger, wenn nicht genug Stellen passen. Er füllt den Tag nie mit schlechten auf.
+Wie viele es höchstens sind, legst du in den [Einstellungen](/settings/apply) fest. Dein Agent verschickt weniger, wenn nicht genug Stellen passen. Er füllt den Tag nie mit schlechten auf.
 
 Eine Firma bekommt höchstens zwei Bewerbungen von dir in 30 Tagen. Mehr würde dir dort schaden.
 
@@ -101,7 +101,7 @@ words: email adresse weiterleiten postfach eigene firma schreibt
 ? Warum schreiben Firmen an eine Adresse, die ich nicht kenne?
 Du hast hier eine eigene Adresse, und die steht in deinen Bewerbungen. So findet eine Antwort zu ihrer Bewerbung und ein Sicherheitscode in das Formular.
 
-Jede Mail wird auch an dich weitergeleitet. In den [Einstellungen](/settings#mail) kannst du in Formularen stattdessen deine normale Adresse verwenden.
+Jede Mail wird auch an dich weitergeleitet. In den [Einstellungen](/settings/mail) kannst du in Formularen stattdessen deine normale Adresse verwenden.
 
 == apply-twice
 words: doppelt zweimal gleiche stelle nochmal
@@ -113,7 +113,7 @@ words: registrieren anmelden passwort workday portal anlegen
 ? Warum braucht eine Bewerbung ein Konto bei der Firma?
 Manche Firmen nehmen Bewerbungen nur mit einem Konto auf ihrer Seite an. Dein Agent legt eins an, wenn du es erlaubst, mit deiner Adresse und einem zufälligen Passwort.
 
-Diese Konten und ihre Passwörter findest du in den [Einstellungen](/settings#mail). Ohne deine Erlaubnis bleiben solche Stellen für dich zum Selbermachen.
+Diese Konten und ihre Passwörter findest du in den [Einstellungen](/settings/mail). Ohne deine Erlaubnis bleiben solche Stellen für dich zum Selbermachen.
 
 == where-answers-come-from
 words: erfunden quelle ki künstliche intelligenz lügen ehrlich
@@ -139,7 +139,7 @@ Du kannst mehrere Lebensläufe haben, zum Beispiel auf Deutsch und auf Englisch.
 == tailored-cv
 words: anpassen anschreiben cv verändert version
 ? Wird mein Lebenslauf für jede Stelle verändert?
-Nur die Reihenfolge und was hervorsticht. Was zur Stelle passt, rückt nach oben, dazu kommt nichts. In den [Einstellungen](/settings#apply) kannst du wählen, dass immer deine eigene Datei verschickt wird.
+Nur die Reihenfolge und was hervorsticht. Was zur Stelle passt, rückt nach oben, dazu kommt nichts. In den [Einstellungen](/settings/apply) kannst du wählen, dass immer deine eigene Datei verschickt wird.
 
 Das Anschreiben entsteht für jede Stelle aus deinem Lebenslauf und deinen Geschichten. Änderst du eins, gelten deine Worte.
 
@@ -153,24 +153,24 @@ Immer noch nichts? Prüf, ob du die Adresse eingegeben hast, mit der du dich ang
 == passkey
 words: fingerabdruck gesicht passwort sicherheit schneller anmelden gerät verloren
 ? Was ist ein Passkey, und was, wenn ich ihn verliere?
-Ein Passkey meldet dich mit Fingerabdruck, Gesicht oder der PIN deines Geräts an. Es gibt kein Passwort, das jemand stehlen könnte. Du legst ihn in den [Einstellungen](/settings#sign-in) an.
+Ein Passkey meldet dich mit Fingerabdruck, Gesicht oder der PIN deines Geräts an. Es gibt kein Passwort, das jemand stehlen könnte. Du legst ihn in den [Einstellungen](/settings/sign-in) an.
 
 Ist das Gerät weg, lass dir einen Link per Mail schicken. Er funktioniert nach einer Wartezeit und du bekommst einen Hinweis, damit niemand dein Konto unbemerkt übernimmt.
 
 == somebody-else-signed-in
 words: gehackt sicherheit sitzungen geräte fremd unbekannt abmelden
 ? Ich glaube, jemand anderes benutzt mein Konto.
-Melde in den [Einstellungen](/settings#sign-in) alle anderen Geräte ab. Das ist ein Klick. Leg dann einen Passkey an und schreib uns, wir sehen es uns mit dir an.
+Melde in den [Einstellungen](/settings/sign-in) jedes Gerät ab, das nicht dir gehört, oder alle anderen auf einmal. Leg dann einen Passkey an und schreib uns, wir sehen es uns mit dir an.
 
 == notifications
 words: mails zu viele push benachrichtigungen abschalten
 ? Wie bekomme ich weniger Mitteilungen, oder mehr?
-In den [Einstellungen](/settings#notify) wählst du für jede Art, ob sie per Mail kommt, auf deine Geräte oder gar nicht. Jede Mail hat auch einen Link, der ihre Art abschaltet.
+In den [Einstellungen](/settings/notify) wählst du für jede Art, ob sie per Mail kommt, auf deine Geräte oder gar nicht. Jede Mail hat auch einen Link, der ihre Art abschaltet.
 
 == language
 words: deutsch englisch umstellen dunkel hell design
 ? Wie ändere ich die Sprache oder die Farben?
-In den [Einstellungen](/settings#look). Die Sprache gilt für die App und ihre Mails. Deine Bewerbungen gehen in der Sprache der Stelle raus.
+In den [Einstellungen](/settings/look). Die Sprache gilt für die App und ihre Mails. Deine Bewerbungen gehen in der Sprache der Stelle raus.
 
 == what-counts
 words: kontingent aufgebraucht grenze tarif gezählt
@@ -213,12 +213,12 @@ Der Support sieht, ob alles läuft, aber nie deinen Lebenslauf, deine Antworten 
 == download-data
 words: export kopie dsgvo sicherung umziehen herunterladen
 ? Wie bekomme ich eine Kopie meiner Daten?
-In den [Einstellungen](/settings#data). Du bekommst ein Archiv mit allem: Profil, Antworten, Unterlagen, Bewerbungen, Mails und was du dem Support geschrieben hast.
+In den [Einstellungen](/settings/data). Du bekommst ein Archiv mit allem: Profil, Antworten, Unterlagen, Bewerbungen, Mails und was du dem Support geschrieben hast.
 
 == delete-account
 words: entfernen verlassen schließen dsgvo konto löschen
 ? Wie lösche ich mein Konto?
-In den [Einstellungen](/settings#data), am Ende der Seite. Alles ist sofort weg, zusammen mit dem Schlüssel, mit dem es verschlüsselt war. Niemand kann es zurückholen. Nur Rechnungen bleiben, weil das Gesetz es verlangt.
+In den [Einstellungen](/settings/data). Alles ist sofort weg, zusammen mit dem Schlüssel, mit dem es verschlüsselt war. Niemand kann es zurückholen. Nur Rechnungen bleiben, weil das Gesetz es verlangt.
 
 Was Firmen schon haben, bleibt bei ihnen. Zieh offene Bewerbungen vorher zurück, wenn du sie nicht mehr willst.
 

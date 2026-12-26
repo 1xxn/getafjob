@@ -21,6 +21,7 @@ type operatorRoute struct {
 	role    identity.Role // the least role: RoleSupport, or RoleOwner when empty
 	code    string        // of the log; required for everything but reading
 	fresh   bool          // cannot be undone: needs a sign-in with a passkey within the last minutes
+	own     bool          // what it calls writes the log itself, together with the change
 	limited bool          // slows down repeated calls
 	handle  func(http.ResponseWriter, *http.Request, *identity.User)
 }
@@ -60,7 +61,9 @@ func (s *Server) operated(o operatorRoute, w http.ResponseWriter, r *http.Reques
 	case o.fresh && !u.JustSignedIn(time.Now()):
 		s.gate(w, r, u, true)
 		return
-	case o.code == "":
+	}
+	r = r.WithContext(views.WithConsole(r.Context(), s.consoleFrame(r, u)))
+	if o.code == "" {
 		o.handle(w, r, u)
 		return
 	}
@@ -68,7 +71,7 @@ func (s *Server) operated(o operatorRoute, w http.ResponseWriter, r *http.Reques
 	a := &operated{}
 	held := &heldResponse{header: w.Header(), status: http.StatusOK}
 	o.handle(held, r.WithContext(context.WithValue(r.Context(), operatedKey{}, a)), u)
-	if held.status < http.StatusBadRequest && !a.nothing {
+	if held.status < http.StatusBadRequest && !a.nothing && !o.own {
 		if err := s.Operator.Record(r.Context(), operator.Entry{Actor: &u.ID, Code: o.code, Subject: a.subject, Details: a.details}); err != nil {
 			s.failed(w, r, u, err)
 			return

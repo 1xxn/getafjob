@@ -21,12 +21,12 @@ type alert struct {
 
 var alerts = []alert{
 	// Somebody waits for a runner and none is there.
-	{operator.AlertRunner, "/admin/operation", operator.Soon, operator.Urgent, `SELECT (last_at < $1::timestamptz - interval '5 minutes')::int, last_at,
+	{operator.AlertRunner, "/admin/operation#runners", operator.Soon, operator.Urgent, `SELECT (last_at < $1::timestamptz - interval '5 minutes')::int, last_at,
 			EXISTS (SELECT 1 FROM applications a JOIN users u ON u.id = a.user_id WHERE a.state = 'queued' AND NOT a.queue_paused AND a.place_at IS NOT NULL AND u.disabled_at IS NULL AND coalesce(a.start_at, a.updated_at) < $1)
 		FROM runners WHERE kind = 'server' ORDER BY last_at DESC LIMIT 1`},
-	{operator.AlertQueue, "/admin/operation", operator.Soon, operator.Urgent, `SELECT count(*), min(scheduled_at), min(scheduled_at) < $1::timestamptz - interval '1 hour' FROM river_job
+	{operator.AlertQueue, "/admin/operation#work", operator.Soon, operator.Urgent, `SELECT count(*), min(scheduled_at), min(scheduled_at) < $1::timestamptz - interval '1 hour' FROM river_job
 		WHERE state = 'available' AND scheduled_at < $1::timestamptz - interval '15 minutes'`},
-	{operator.AlertGivenUp, "/admin/operation", operator.Soon, operator.Soon, `SELECT count(*), min(finalized_at), false FROM river_job
+	{operator.AlertGivenUp, "/admin/operation#failed", operator.Soon, operator.Soon, `SELECT count(*), min(finalized_at), false FROM river_job
 		WHERE state = 'discarded' AND finalized_at > $1::timestamptz - interval '1 day'`},
 	{operator.AlertNothingSent, "/admin/applications", operator.Urgent, operator.Urgent, `SELECT count(*), min(coalesce(a.start_at, a.updated_at)), true FROM applications a
 			JOIN users u ON u.id = a.user_id JOIN autonomy_settings s ON s.user_id = a.user_id
@@ -40,25 +40,26 @@ var alerts = []alert{
 	// Those without an account wait for a person; after two days they are late.
 	{operator.AlertDeclared, "/admin/money", operator.Soon, operator.Urgent, `SELECT count(*), min(received_at), min(received_at) < $1::timestamptz - interval '2 days' FROM billing_declarations
 		WHERE mailed_at IS NULL AND received_at < $1::timestamptz - interval '10 minutes'`},
+	{operator.AlertRefund, "/admin/money", operator.Soon, operator.Soon, `SELECT count(*), min(failed_at), false FROM billing_refunds WHERE failed_at > $1::timestamptz - interval '7 days'`},
 	{operator.AlertSources, "/admin/jobs/sources?state=failing", operator.Note, operator.Soon, `SELECT count(*) FILTER (WHERE bad), NULL::timestamptz, count(*) FILTER (WHERE bad) * 5 > count(*) FROM (
 		SELECT failures >= 3 AND coalesce(last_error, '') <> '' AS bad FROM boards WHERE enabled AND it_state = 'it' AND $1::timestamptz IS NOT NULL) b`},
 	{operator.AlertCrawl, "/admin/jobs/crawler", operator.Soon, operator.Urgent, `SELECT (max(started_at) < $1::timestamptz - interval '1 day')::int, max(started_at), max(started_at) < $1::timestamptz - interval '3 days'
 		FROM crawl_runs HAVING max(started_at) IS NOT NULL`},
 	// Kinds of backups whose last success is too long ago, or that never worked.
-	{operator.AlertBackup, "/admin/operation", operator.Soon, operator.Urgent, `SELECT count(*), min(at), bool_or(at < $1::timestamptz - interval '3 days') FROM (
+	{operator.AlertBackup, "/admin/operation#backup", operator.Soon, operator.Urgent, `SELECT count(*), min(at), bool_or(at < $1::timestamptz - interval '3 days') FROM (
 			SELECT late, (SELECT max(finished_at) FROM backups b WHERE b.kind = k.kind AND b.error = '') AS at
 			FROM (VALUES ('base', interval '28 hours'), ('dump', interval '28 hours'), ('check', interval '52 hours'), ('wal', interval '1 hour')) k (kind, late)) x
 		WHERE coalesce(at, '-infinity') < $1::timestamptz - late`},
 	{operator.AlertHeld, "/admin/operation", operator.Soon, operator.Urgent, `SELECT count(*), min(since), min(since) < $1::timestamptz - interval '6 hours' FROM sending_holds`},
-	{operator.AlertMail, "/admin/operation", operator.Soon, operator.Urgent, `SELECT CASE WHEN count(*) FILTER (WHERE result = 'failed') >= 3 THEN count(*) FILTER (WHERE result = 'failed') ELSE 0 END,
+	{operator.AlertMail, "/admin/operation/mails?bad=1", operator.Soon, operator.Urgent, `SELECT CASE WHEN count(*) FILTER (WHERE result = 'failed') >= 3 THEN count(*) FILTER (WHERE result = 'failed') ELSE 0 END,
 			min(at) FILTER (WHERE result = 'failed'), count(*) FILTER (WHERE result = 'failed') > count(*) FILTER (WHERE result = 'sent')
 		FROM mail_log WHERE at > $1::timestamptz - interval '1 hour'`},
-	{operator.AlertErrors, "/admin/operation", operator.Note, operator.Soon, `SELECT count(*), min(first_at), (SELECT count(*) FROM error_hits WHERE at > $1::timestamptz - interval '1 hour') >= 20
+	{operator.AlertErrors, "/admin/operation/errors", operator.Note, operator.Soon, `SELECT count(*), min(first_at), (SELECT count(*) FROM error_hits WHERE at > $1::timestamptz - interval '1 hour') >= 20
 		FROM errors WHERE done_at IS NULL AND last_at > $1::timestamptz - interval '1 day'`},
 	{operator.AlertHelp, "/admin/customers?state=help", operator.Soon, operator.Soon, `SELECT count(*), min(since), false FROM customer_help WHERE reason <> 'payment' AND $1::timestamptz IS NOT NULL`},
 	{operator.AlertAbuse, "/admin/customers", operator.Note, operator.Soon, `SELECT count(*), min(since), max(n) >= 10 FROM (
 		SELECT count(DISTINCT email) AS n, min(created_at) AS since FROM signups WHERE created_at > $1::timestamptz - interval '1 day' GROUP BY client HAVING count(DISTINCT email) >= 5) x`},
-	{operator.AlertMaintenance, "/admin/operation", operator.Soon, operator.Urgent, `SELECT count(*), min(since), min(since) < $1::timestamptz - interval '6 hours' FROM maintenance WHERE since < $1::timestamptz - interval '2 hours'`},
+	{operator.AlertMaintenance, "/admin/operation#maintenance", operator.Soon, operator.Urgent, `SELECT count(*), min(since), min(since) < $1::timestamptz - interval '6 hours' FROM maintenance WHERE since < $1::timestamptz - interval '2 hours'`},
 }
 
 // Alerts asks every question at once. When one cannot be answered it asks them one by one, so that the others are not

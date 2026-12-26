@@ -76,6 +76,7 @@ var (
 	ErrReauthRequired = errors.New("identity: sign in again to confirm")
 	ErrRecoveryWait   = errors.New("identity: sign in with a passkey or wait for the recovery")
 	ErrMailDisabled   = errors.New("identity: no mail server configured")
+	ErrTooMany        = errors.New("identity: asked too often")
 )
 
 // Msg maps an error to the text code shown to people.
@@ -151,6 +152,8 @@ func (s Session) Fresh(now time.Time) bool { return now.Sub(s.CreatedAt) < Sessi
 
 // SessionInfo describes an active session of the user (account page); Current marks the one asking.
 type SessionInfo struct {
+	ID        uuid.UUID // stays the same when the token changes
+	Device    string    // browser and system, "" when not known
 	Method    Method
 	CreatedAt time.Time
 	LastSeen  time.Time

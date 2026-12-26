@@ -1,0 +1,100 @@
+package views
+
+import (
+	"github.com/1xxn/getafjob/internal/operator"
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// Overview is the first page of the console: is everything fine?
+templ Overview(d OverviewData) {
+	@consolePage(d.Name, ui.HeadProps{Title: d.headline(ctx), Lead: d.lead(ctx)}, T(ctx, "admin.nav.overview")) {
+		if len(d.Alerts) > 0 {
+			<section class="card con-gap" aria-labelledby="needs">
+				<h2 id="needs">{ T(ctx, "admin.overview.needs") }</h2>
+				<ul class="con-needs">
+					for _, a := range d.Alerts {
+						@ui.Need(alertNeed(ctx, a))
+					}
+				</ul>
+			</section>
+		}
+		if d.New {
+			@overviewStart()
+		} else {
+			<section class="card con-gap" aria-labelledby="figures">
+				<h2 id="figures">{ T(ctx, "admin.overview.figures") } <small>{ T(ctx, "admin.overview.compared") }</small></h2>
+				<dl class="con-figures">
+					@ui.Figure(summed(ctx, d.Days, operator.FigureSignUps, "admin.figure.sign_ups"))
+					@ui.Figure(summed(ctx, d.Days, operator.FigureSent, "admin.figure.sent"))
+					@ui.Figure(summed(ctx, d.Days, operator.FigureConfirmed, "admin.figure.confirmed"))
+					if d.Billing && d.Owner {
+						@ui.Figure(standing(ctx, d.Days, operator.FigureRevenue, "admin.figure.revenue", func(n int) string { return Money(ctx, n) }))
+					} else {
+						@ui.Figure(standing(ctx, d.Days, operator.FigureAgents, "admin.figure.agents", func(n int) string { return Number(ctx, n) }))
+					}
+				</dl>
+			</section>
+			if d.Owner {
+				<div class="cols">
+					<section class="card" aria-labelledby="lately">
+						<h2 id="lately">{ T(ctx, "admin.overview.lately") }</h2>
+						if len(d.Log) == 0 {
+							<p class="card-note">{ T(ctx, "admin.log.empty") }</p>
+						} else {
+							@logLines(d.Log, true)
+							<p class="card-foot"><a href="/admin/log">{ T(ctx, "admin.overview.log") }</a></p>
+						}
+					</section>
+					@qualityCard(d.Quality)
+				</div>
+			} else {
+				<div class="con-gap">
+					@qualityCard(d.Quality)
+				</div>
+			}
+		}
+	}
+}
+
+templ qualityCard(list []operator.Quality) {
+	<section class="card" aria-labelledby="quality">
+		<h2 id="quality">{ T(ctx, "admin.quality.title") }</h2>
+		if len(measured(list)) == 0 {
+			<p class="card-note">{ T(ctx, "admin.quality.none") }</p>
+		} else {
+			<ul class="con-goals">
+				for _, q := range measured(list) {
+					<li class={ templ.KV("con-missed", !reached(q)) }>
+						<span>{ T(ctx, "admin.quality." + q.Code) }</span>
+						<b>{ qualityValue(ctx, q, q.Value) }</b>
+						<small>
+							if reached(q) {
+								{ T(ctx, "admin.quality.reached", "goal", qualityValue(ctx, q, q.Goal)) }
+							} else {
+								{ T(ctx, "admin.quality.missed", "goal", qualityValue(ctx, q, q.Goal)) }
+							}
+						</small>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+// overviewStart is what to do first on a new instance.
+templ overviewStart() {
+	<section class="card con-gap" aria-labelledby="first">
+		<h2 id="first">{ T(ctx, "admin.start.title") }</h2>
+		<ol class="con-start">
+			for _, k := range []string{"settings", "sources", "invite"} {
+				<li>
+					<div>
+						<h3>{ T(ctx, "admin.start."+k) }</h3>
+						<p>{ T(ctx, "admin.start."+k+"_text") }</p>
+					</div>
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.start."+k+"_go"), Href: startHref[k], Size: "sm"})
+				</li>
+			}
+		</ol>
+	</section>
+}

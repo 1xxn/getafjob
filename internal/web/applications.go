@@ -142,6 +142,9 @@ type listedApp struct {
 	Order int // of planned ones
 }
 
+// waits reports a planned application whose turn has not come.
+func (a listedApp) waits() bool { return a.State == application.Queued && a.Key != "sending" }
+
 // appRows are the user's applications as list rows; jobs they only saved are left out.
 func (s *Server) appRows(ctx context.Context, u *identity.User) ([]listedApp, error) {
 	apps, reasons, err := s.Apps.List(ctx, u.ID)
@@ -211,7 +214,7 @@ func listApps(d *views.AppsData, q appsQuery, apps []listedApp) {
 		if needle != "" && !strings.Contains(strings.ToLower(a.Title+" "+a.Company), needle) {
 			continue
 		}
-		if a.State == application.Queued && needle == "" && q.Group != groupWork {
+		if a.waits() && needle == "" && q.Group != groupWork {
 			d.Planned++
 			continue
 		}
@@ -223,10 +226,15 @@ func listApps(d *views.AppsData, q appsQuery, apps []listedApp) {
 		if len(rows) == 0 && !planned || q.Group != "" && q.Group != g {
 			continue
 		}
-		// The newest change first; planned ones in the order they start.
+		// The newest change first; planned ones after it, in the order they start.
 		slices.SortStableFunc(rows, func(x, y listedApp) int {
-			if x.State == application.Queued && y.State == application.Queued {
+			switch {
+			case x.waits() && y.waits():
 				return cmp.Compare(x.Order, y.Order)
+			case x.waits():
+				return 1
+			case y.waits():
+				return -1
 			}
 			return y.At.Compare(x.At)
 		})
@@ -304,7 +312,7 @@ func (s *Server) appDetail(ctx context.Context, u *identity.User, id uuid.UUID) 
 	}
 	d := views.AppDetail{Name: u.DisplayName, ID: id.String(), JobID: app.JobID, State: string(app.State),
 		Watchable: liveStates[app.State] && app.State != application.Queued, Moves: movesFrom(app.State)}
-	st := stand{State: app.State, Reason: reason, RetryAt: app.RetryAt, Review: app.AwaitingApproval(),
+	st := stand{State: app.State, Reason: reason, RetryAt: app.RetryAt, Review: app.AwaitingApproval(), Approved: app.Approved != nil,
 		NoPlace: app.State == application.Queued && app.PlaceAt == nil}
 	if n, err := s.Apps.GetNotes(ctx, u.ID, id); err == nil {
 		d.Notes = views.AppNotes{Text: n.Notes, Salary: n.SalaryDiscussed}
@@ -379,7 +387,7 @@ func (s *Server) appJob(ctx context.Context, u *identity.User, app application.A
 	}
 	d.Title, d.Company, d.Location = j.Title, j.Company, jobRow(ctx, j.Item, time.Now()).Place(ctx)
 	d.ApplyURL = webLink(cmp.Or(j.ApplyURL, j.URL))
-	d.CanAsk = s.Support.On() && !slices.Contains([]string{"saved", "planned", "running", "submitting"}, d.Key)
+	d.CanAsk = s.Support.On() && !slices.Contains([]string{"saved", "planned", "running", "sending", "submitting"}, d.Key)
 	d.CanRetry = applymode.Of(j.URL, j.ApplyURL) == applymode.Form && !app.Attempted && j.Open
 	d.CV = s.cvChoice(ctx, u.ID, j)
 	return &j, nil

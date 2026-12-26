@@ -1,0 +1,500 @@
+package views
+
+import (
+	"github.com/1xxn/getafjob/internal/operator"
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// Customers is the list of customers.
+templ Customers(d CustomersData) {
+	@Layout(Page{Title: T(ctx, "admin.nav.customers"), UserName: d.Name}) {
+		<div class="con-head">
+			@ui.PageHead(ui.HeadProps{Title: d.headline(ctx)})
+			if ShellFrom(ctx).console().Owner {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.invite.go"), Href: "/admin/customers/invite", Variant: "primary", Icon: "plus"})
+			}
+		</div>
+		@ui.Choices(T(ctx, "admin.customers.states"), d.choices(ctx))
+		@listTools(d.List, T(ctx, "admin.customers.search"), T(ctx, "admin.customers.search_hint")) {
+			@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "plan", Label: T(ctx, "admin.customers.plan"), HideLabel: true}, Options: d.planOptions(ctx)})
+			@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "sort", Label: T(ctx, "admin.customers.sort"), HideLabel: true}, Options: d.sortOptions(ctx)})
+		}
+		if d.List.Get("state") == operator.StateWaitlist && len(d.Rows) > 0 && ShellFrom(ctx).console().Owner {
+			<form method="post" action="/admin/customers/waitlist" class="card con-gap inline-form" data-confirm={ T(ctx, "admin.waitlist.confirm") }>
+				if d.Mail {
+					@ui.Picks(ui.PicksProps{Name: "count", Legend: T(ctx, "admin.waitlist.legend"), Options: []ui.Option{{Value: "10", Label: "10", Selected: true}, {Value: "25", Label: "25"}, {Value: "50", Label: "50"}, {Value: "100", Label: "100"}}})
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.waitlist.go"), Type: "submit", Variant: "primary"})
+				} else {
+					<p class="card-note">{ T(ctx, "admin.waitlist.no_mail") }</p>
+				}
+			</form>
+		}
+		if len(d.Rows) == 0 {
+			@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "admin.list.nothing"), Text: T(ctx, "admin.list.nothing_text")}) {
+				if d.List.Narrowed() {
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.list.all"), Href: d.List.Path})
+				}
+			}
+		} else {
+			<section class="card con-list">
+				@ui.Table(T(ctx, "admin.nav.customers"), customerColumns(ctx)) {
+					for _, x := range d.Rows {
+						@customerRow(d, x, customerColumns(ctx))
+					}
+				}
+				<p class="con-total">{ T(ctx, "admin.customers.total", "n", Number(ctx, d.Total)) }</p>
+				@listPager(d.List)
+			</section>
+		}
+	}
+}
+
+templ customerRow(d CustomersData, x operator.CustomerRow, cols []ui.Column) {
+	<tr role="row">
+		@ui.Cell(cols[0]) {
+			if x.ID != nil {
+				<a href={ templ.URL("/admin/customers/" + x.ID.String()) }>{ or(x.Name, x.Email) }</a>
+				if x.Name != "" {
+					<small>{ x.Email }</small>
+				}
+			} else {
+				<span>{ x.Email }</span>
+			}
+		}
+		@ui.Cell(cols[1]) {
+			@ui.StatusPill(customerState(ctx, x))
+		}
+		@ui.Cell(cols[2]) {
+			{ planLabel(ctx, d.Plans, x.Plan) }
+		}
+		@ui.Cell(cols[3]) {
+			if x.LastSeen != nil {
+				{ Since(ctx, *x.LastSeen) }
+			} else {
+				{ T(ctx, "admin.customers.since", "when", Since(ctx, x.Since)) }
+			}
+		}
+		@ui.Cell(cols[4]) {
+			{ Number(ctx, x.SentMonth) }
+		}
+	</tr>
+}
+
+// CustomerPage is one customer: their state in a sentence, what the operator can do, and everything that is no content.
+templ CustomerPage(d CustomerData) {
+	{{ c := d.Customer }}
+	@consolePage(d.Name, ui.HeadProps{Title: d.headline(ctx), Lead: d.lead(ctx), Back: "/admin/customers", BackLabel: T(ctx, "admin.nav.customers")}, d.who()) {
+		<div class="con-acts">
+			if d.Support && !d.Self {
+				@ui.Unfold(T(ctx, "admin.customer.write"), d.Form.Errors["text"] != "") {
+					@customerWrite(d)
+				}
+			}
+			if d.Owner {
+				@ui.Unfold(T(ctx, "admin.customer.more"), d.giftOpen()) {
+					@customerGift(d)
+				}
+			}
+			if len(c.Sessions) > 0 {
+				<form method="post" action={ templ.URL(d.path("/sign-out")) } data-confirm={ T(ctx, "admin.customer.sign_out_confirm") }>
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.customer.sign_out"), Type: "submit"})
+				</form>
+			}
+		</div>
+		if c.Help != "" {
+			<div class="con-gap">
+				@ui.Alert(ui.AlertProps{Tone: ui.Warning, Title: T(ctx, "admin.help."+c.Help), Text: T(ctx, "admin.help."+c.Help+"_text")})
+			</div>
+		}
+		<div class="cols">
+			<div>
+				@customerAgent(d)
+				@customerApplications(d)
+				if d.Support {
+					@customerConversations(d)
+				}
+				<section class="card" aria-labelledby="history">
+					<h2 id="history">{ T(ctx, "admin.customer.history") }</h2>
+					if len(c.History) == 0 {
+						<p class="card-note">{ T(ctx, "admin.customer.no_history") }</p>
+					} else {
+						@ui.Timeline() {
+							for _, e := range c.History {
+								@ui.Happened(Short(ctx, e.At), iso(e.At)) {
+									<p>{ logText(ctx, e) }</p>
+									<small>{ logWho(ctx, e) }</small>
+								}
+							}
+						}
+					}
+				</section>
+			</div>
+			<div>
+				@customerPlan(d)
+				if d.Owner && d.Billing {
+					@customerPayments(d)
+				}
+				@customerAccess(d)
+				@customerMails(d)
+			</div>
+		</div>
+		if d.Owner && !d.Self {
+			@customerDanger(d)
+		}
+	}
+}
+
+templ customerWrite(d CustomerData) {
+	<form method="post" action={ templ.URL(d.path("/message")) } class="form">
+		@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{Name: "text", Label: T(ctx, "admin.message.text"), Hint: T(ctx, "admin.message.hint"), Error: d.Form.Errors["text"], Required: true}, Value: d.Form.Values["text"], Rows: 5, MaxLength: 5000})
+		<div class="actions">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.message.send"), Type: "submit", Variant: "primary"})
+		</div>
+	</form>
+}
+
+templ customerGift(d CustomerData) {
+	{{ f := d.giftFields() }}
+	<form method="post" action={ templ.URL(d.path("/allowance")) } class="form">
+		<p class="card-note">{ T(ctx, "admin.gift.text") }</p>
+		<div class="grid2">
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "per_month", Label: T(ctx, "admin.gift.per_month"), Error: f.Errors["per_month"], Required: true}, Type: "number", Value: f.Values["per_month"], Attrs: templ.Attributes{"min": "1", "max": "100000"}})
+			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "until", Label: T(ctx, "admin.gift.until"), Hint: T(ctx, "admin.gift.until_hint"), Error: f.Errors["until"]}, Type: "date", Value: f.Values["until"]})
+		</div>
+		@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "reason", Label: T(ctx, "admin.gift.reason"), Hint: T(ctx, "admin.gift.reason_hint"), Error: f.Errors["reason"], Required: true}, Value: f.Values["reason"], MaxLength: 300})
+		<div class="actions">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.gift.go"), Type: "submit", Variant: "primary"})
+		</div>
+	</form>
+}
+
+templ customerAgent(d CustomerData) {
+	{{ a := d.Customer.Agent }}
+	<section class="card" aria-labelledby="agent">
+		<h2 id="agent">{ T(ctx, "admin.customer.agent") }</h2>
+		if len(a.Reasons) > 0 {
+			<ul class="con-why">
+				for _, w := range a.Reasons {
+					<li>{ T(ctx, "admin.why." + w) }</li>
+				}
+			</ul>
+		}
+		@ui.Facts() {
+			@ui.Fact(T(ctx, "admin.customer.sent_today")) {
+				{ T(ctx, "admin.customer.of_limit", "n", a.SentToday, "limit", a.DailyLimit) }
+			}
+			@ui.Fact(T(ctx, "admin.customer.last_sent")) {
+				if a.LastSent != nil {
+					{ Since(ctx, *a.LastSent) }
+				} else {
+					{ T(ctx, "admin.never") }
+				}
+			}
+			for _, w := range d.waiting() {
+				@ui.Fact(T(ctx, "admin.customer.waiting."+w.Code)) {
+					{ Number(ctx, w.Count) }
+				}
+			}
+			if a.PausedUntil != nil && a.PausedUntil.After(d.Now) {
+				@ui.Fact(T(ctx, "admin.customer.paused_until")) {
+					{ DateTime(ctx, *a.PausedUntil) }
+				}
+			}
+			@ui.Fact(T(ctx, "admin.customer.level")) {
+				if a.Level == "suggest" {
+					{ T(ctx, "admin.customer.level_off") }
+				} else {
+					{ T(ctx, "admin.customer.level_on") }
+				}
+			}
+		}
+	</section>
+}
+
+templ customerApplications(d CustomerData) {
+	<section class="card" aria-labelledby="apps">
+		<h2 id="apps">{ T(ctx, "admin.customer.applications") }</h2>
+		if len(d.Customer.Applications) == 0 {
+			<p class="card-note">{ T(ctx, "admin.customer.no_applications") }</p>
+		} else {
+			<ul class="con-rows">
+				for _, x := range d.Customer.Applications {
+					<li>
+						<a href={ templ.URL("/admin/applications/" + x.ID.String()) }>
+							<b>{ x.Company }</b>
+							<time datetime={ iso(x.At) }>{ Short(ctx, x.At) }</time>
+							<span class={ "con-state", "ui-tone-" + string(stateTone(x.State)) }>{ appState(ctx, x.State, x.Reason) }</span>
+						</a>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+templ customerConversations(d CustomerData) {
+	<section class="card" aria-labelledby="chats">
+		<h2 id="chats">{ T(ctx, "admin.nav.messages") }</h2>
+		if len(d.Conversations) == 0 {
+			<p class="card-note">{ T(ctx, "admin.customer.no_messages") }</p>
+		} else {
+			<ul class="con-rows">
+				for _, x := range d.Conversations {
+					<li>
+						<a href={ templ.URL("/admin/messages/" + x.ID.String()) }>
+							<b>{ T(ctx, "help.topic."+string(x.Topic)) } <small>#{ i64(x.Number) }</small></b>
+							<time datetime={ iso(x.LastAt) }>{ Short(ctx, x.LastAt) }</time>
+							<span>{ T(ctx, "admin.chat.state."+string(x.State)) }</span>
+						</a>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+templ customerPlan(d CustomerData) {
+	{{ c := d.Customer }}
+	<section class="card" aria-labelledby="plan">
+		<h2 id="plan">{ T(ctx, "admin.customer.plan") }</h2>
+		<p class="big">{ planLabel(ctx, d.Plans, c.Plan) }</p>
+		if c.Limit > 0 {
+			@ui.ProgressBar(ui.ProgressProps{ID: "used", Label: T(ctx, "admin.customer.last30"), Value: c.Used, Max: c.Limit, ValueText: d.used(ctx)})
+		} else {
+			<p>{ d.used(ctx) }</p>
+		}
+		if g := c.Gift; g != nil {
+			<div class="notice con-gift">
+				<p>
+					if g.Until != nil {
+						{ T(ctx, "admin.gift.runs", "date", Date(ctx, *g.Until), "name", g.By) }
+					} else {
+						{ T(ctx, "admin.gift.runs_on", "name", g.By) }
+					}
+					<br/>
+					<span class="con-soft">{ g.Reason }</span>
+				</p>
+				if d.Owner {
+					<form method="post" action={ templ.URL(d.path("/allowance/end")) } data-confirm={ T(ctx, "admin.gift.end_confirm") }>
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.gift.end"), Type: "submit", Size: "sm"})
+					</form>
+				}
+			</div>
+		}
+	</section>
+}
+
+templ customerPayments(d CustomerData) {
+	{{ c := d.Customer }}
+	<section class="card" id="payments" aria-labelledby="payments-title">
+		<h2 id="payments-title">{ T(ctx, "admin.customer.payments") }</h2>
+		if c.Contract == nil && len(c.Orders) == 0 {
+			<p class="card-note">{ T(ctx, "admin.customer.no_payments") }</p>
+		} else {
+			@ui.Facts() {
+				if k := c.Contract; k != nil {
+					@ui.Fact(T(ctx, "admin.customer.contract")) {
+						{ T(ctx, "admin.contract."+k.Status) }
+						<small>{ T(ctx, "admin.customer.price", "price", price(ctx, k.PriceCents)) }</small>
+					}
+					if k.EndsAt != nil {
+						@ui.Fact(T(ctx, "admin.customer.ends")) {
+							{ Date(ctx, *k.EndsAt) }
+						}
+					} else if k.GraceUntil != nil {
+						@ui.Fact(T(ctx, "admin.customer.grace")) {
+							{ Date(ctx, *k.GraceUntil) }
+						}
+					} else {
+						@ui.Fact(T(ctx, "admin.customer.renews")) {
+							{ Date(ctx, k.PeriodEnd) }
+						}
+					}
+				}
+				for _, o := range c.Orders {
+					@ui.Fact(T(ctx, "admin.customer.order", "plan", planLabel(ctx, d.Plans, o.Plan), "date", Date(ctx, o.At))) {
+						if o.Withdrawn != nil {
+							{ T(ctx, "admin.order.withdrawn") }
+						} else if o.Completed != nil {
+							{ price(ctx, o.PriceCents) }
+						} else {
+							{ T(ctx, "admin.order.open") }
+						}
+					}
+				}
+				for _, x := range c.Declarations {
+					@ui.Fact(T(ctx, "admin.declaration."+x.Kind, "date", Date(ctx, x.At))) {
+						if x.Done {
+							{ T(ctx, "admin.declaration.done") }
+						} else {
+							<a href="/admin/money">{ T(ctx, "admin.declaration.open") }</a>
+						}
+					}
+				}
+			}
+			<p class="card-foot"><a href={ templ.URL(d.path("/bills")) }>{ T(ctx, "admin.bills.title") }</a></p>
+		}
+	</section>
+}
+
+templ customerAccess(d CustomerData) {
+	{{ c := d.Customer }}
+	<section class="card" aria-labelledby="access">
+		<h2 id="access">{ T(ctx, "admin.customer.access") }</h2>
+		@ui.Facts() {
+			for _, x := range c.Sessions {
+				@ui.Fact(T(ctx, "admin.session."+x.Method)) {
+					{ Since(ctx, x.LastSeen) }
+				}
+			}
+			if len(c.Sessions) == 0 {
+				@ui.Fact(T(ctx, "admin.customer.sessions")) {
+					{ T(ctx, "admin.customer.signed_out") }
+				}
+			}
+			@ui.Fact(T(ctx, "admin.customer.passkeys")) {
+				if c.Passkeys == 0 {
+					{ T(ctx, "admin.none") }
+				} else {
+					{ itoa(c.Passkeys) }
+				}
+			}
+			if c.Role != "user" {
+				@ui.Fact(T(ctx, "admin.customer.role")) {
+					{ T(ctx, "admin.role."+c.Role) }
+				}
+			}
+		}
+	</section>
+}
+
+templ customerMails(d CustomerData) {
+	<section class="card" aria-labelledby="mails">
+		<h2 id="mails">{ T(ctx, "admin.customer.mails") }</h2>
+		if len(d.Customer.Mails) == 0 {
+			<p class="card-note">{ T(ctx, "admin.customer.no_mails") }</p>
+		} else {
+			@ui.Facts() {
+				for _, m := range firstMails(d.Customer.Mails) {
+					@ui.Fact(mailName(ctx, m.Kind)) {
+						if m.Result == operator.MailSent {
+							<span class="con-plain">{ Short(ctx, m.At) }</span>
+						} else {
+							<span class="con-warn">{ T(ctx, "admin.mail_result."+m.Result) }</span>
+						}
+					}
+				}
+			}
+		}
+	</section>
+}
+
+// customerDanger are the actions with consequences, each with what it does, apart from everything harmless.
+templ customerDanger(d CustomerData) {
+	{{ c := d.Customer }}
+	@ui.DangerZone(T(ctx, "admin.danger.title"), T(ctx, "admin.danger.text")) {
+		@ui.Facts() {
+			if c.State == operator.StateBlocked {
+				@dangerRow(T(ctx, "admin.danger.unblock"), T(ctx, "admin.danger.unblock_text")) {
+					<form method="post" action={ templ.URL(d.path("/unblock")) } data-confirm={ T(ctx, "admin.danger.unblock_confirm") }>
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.danger.unblock_go"), Type: "submit"})
+					</form>
+				}
+			} else {
+				@dangerRow(T(ctx, "admin.danger.block"), T(ctx, "admin.danger.block_text")) {
+					<form method="post" action={ templ.URL(d.path("/block")) } data-confirm={ T(ctx, "admin.danger.block_confirm") }>
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.danger.block_go"), Type: "submit", Variant: "danger-quiet"})
+					</form>
+				}
+			}
+			if n := c.Agent.Waiting["queued"]; n > 0 {
+				@dangerRow(T(ctx, "admin.danger.empty"), T(ctx, "admin.danger.empty_text", "n", n)) {
+					<form method="post" action={ templ.URL(d.path("/queue/empty")) } data-confirm={ T(ctx, "admin.danger.empty_confirm") }>
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.danger.empty_go"), Type: "submit", Variant: "danger-quiet"})
+					</form>
+				}
+			}
+			@dangerRow(T(ctx, "admin.danger.role"), T(ctx, "admin.danger.role_text")) {
+				<form method="post" action={ templ.URL(d.path("/role")) } class="inline-form" data-confirm={ T(ctx, "admin.danger.role_confirm") }>
+					@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "role", Label: T(ctx, "admin.customer.role"), HideLabel: true}, Options: roleOptions(ctx, c.Role)})
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.danger.role_go"), Type: "submit"})
+				</form>
+			}
+			if c.Role == "user" {
+				@dangerRow(T(ctx, "admin.danger.delete"), T(ctx, "admin.danger.delete_text")) {
+					<form method="post" action={ templ.URL(d.path("/delete")) } class="inline-form">
+						@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "confirm", Label: T(ctx, "admin.danger.delete_type"), Required: true}, Type: "email", Placeholder: c.Email, Autocomplete: "off"})
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.danger.delete_go"), Type: "submit", Variant: "danger"})
+					</form>
+				}
+			}
+		}
+	}
+}
+
+templ dangerRow(title, text string) {
+	<div>
+		<dt><b>{ title }</b>{ text }</dt>
+		<dd>
+			{ children... }
+		</dd>
+	</div>
+}
+
+// InvitePage invites somebody and shows the open invitations.
+templ InvitePage(d InvitationsData) {
+	@consolePage(d.Name, ui.HeadProps{Title: d.headline(ctx), Lead: d.lead(ctx), Back: "/admin/customers", BackLabel: T(ctx, "admin.nav.customers")}, T(ctx, "admin.invite.go")) {
+		if d.NotSent {
+			<div class="con-gap">
+				@ui.Alert(ui.AlertProps{Tone: ui.Warning, Text: T(ctx, "admin.invite.not_sent")})
+			</div>
+		}
+		if d.Link != "" {
+			<section class="card con-gap" data-invite-link>
+				<div class="inline-form">
+					@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "invite-link", Name: "link", Label: T(ctx, "admin.invite.link"), Hint: T(ctx, "admin.invite.until", "when", DateTime(ctx, d.Expires))}, Value: d.Link, Attrs: templ.Attributes{"readonly": true}})
+				</div>
+				<div class="actions con-gap">
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.invite.copy"), Icon: "copy", Variant: "primary", Attrs: templ.Attributes{"data-copy": "invite-link", "data-copied": T(ctx, "admin.invite.copied")}})
+				</div>
+			</section>
+		}
+		<div class="cols cols-even">
+			<section class="card">
+				<h2>{ T(ctx, "admin.invite.new") }</h2>
+				<form method="post" action="/admin/customers/invite" class="form" data-invite>
+					@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "email", Label: T(ctx, "admin.invite.email"), Error: d.Form.Errors["email"], Required: true}, Type: "email", Value: d.Form.Values["email"], Autocomplete: "off", MaxLength: 254})
+					<div class="grid2">
+						@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "locale", Label: T(ctx, "admin.invite.locale")}, Options: []ui.Option{{Value: "de", Label: "Deutsch", Selected: d.Form.Values["locale"] == "de"}, {Value: "en", Label: "English", Selected: d.Form.Values["locale"] != "de"}}})
+						@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "role", Label: T(ctx, "admin.customer.role"), Error: d.Form.Errors["role"]}, Options: roleOptions(ctx, d.Form.Values["role"])})
+					</div>
+					if d.Mail {
+						@ui.Checkbox(ui.CheckProps{Name: "send", Label: T(ctx, "admin.invite.send"), Checked: d.Form.Values["send"] == "on"})
+					}
+					<div class="actions">
+						@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.invite.create"), Type: "submit", Variant: "primary"})
+					</div>
+				</form>
+			</section>
+			<section class="card">
+				<h2>{ T(ctx, "admin.invite.open") }</h2>
+				if len(d.Open) == 0 {
+					<p class="card-note">{ T(ctx, "admin.invite.no_open") }</p>
+				} else {
+					@ui.Facts() {
+						for _, i := range d.Open {
+							<div data-invite-row={ i.Email }>
+								<dt>{ i.Email }<small>{ T(ctx, "admin.invite.until", "when", DateTime(ctx, i.ExpiresAt)) }</small></dt>
+								<dd>
+									<form method="post" action={ templ.URL("/admin/customers/invite/" + i.ID.String() + "/revoke") } data-confirm={ T(ctx, "admin.invite.revoke_confirm", "email", i.Email) }>
+										@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.invite.revoke"), Type: "submit", Size: "sm"})
+									</form>
+								</dd>
+							</div>
+						}
+					}
+				}
+			</section>
+		</div>
+	}
+}

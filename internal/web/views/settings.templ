@@ -8,6 +8,7 @@ import (
 
 // SessionRow is one signed-in browser.
 type SessionRow struct {
+	ID, Device string
 	Method   string // invitation, magic_link, passkey
 	LastSeen string
 	Current  bool
@@ -31,9 +32,11 @@ type PortalRow struct {
 	Limit       int
 }
 
-// SettingsData is the one page of settings.
+// SettingsData is what the pages of the settings show.
 type SettingsData struct {
 	Name, Email string
+	Topic       string // the open page, "" for the overview
+	Topics      []Topic
 	Notice      string // e.g. a fresh code, shown once
 	Failed      bool
 	Form        Form
@@ -57,57 +60,90 @@ type SettingsData struct {
 	Theme      string
 }
 
+// The settings have one page per topic; the overview says where each stands.
 templ SettingsPage(d SettingsData) {
 	@Layout(Page{Title: T(ctx, "nav.settings"), UserName: d.Name}) {
 		@ui.PageHead(ui.HeadProps{Title: T(ctx, "nav.settings")})
+		<div class="settings-over">
+			@settingsAlerts(d)
+			<ul class="card topics">
+				for _, t := range d.Topics {
+					<li id={ t.Key }>
+						<a href={ templ.URL(t.Href) } { topicBoost(ctx, t)... }>
+							<span>
+								<b>{ T(ctx, "settings."+t.Key) }</b>
+								<small>{ t.State }</small>
+							</span>
+							@ui.Icon("chevron-right")
+						</a>
+					</li>
+				}
+			</ul>
+		</div>
+	}
+}
+
+// SettingsTopic is the page of one topic.
+templ SettingsTopic(d SettingsData) {
+	@Layout(Page{Title: joinDot(T(ctx, "settings."+d.Topic), T(ctx, "nav.settings")), UserName: d.Name}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "settings."+d.Topic), Back: "/settings", BackLabel: T(ctx, "nav.settings")})
 		<div class="settings">
 			<nav class="settings-nav" aria-label={ T(ctx, "nav.settings") }>
-				for _, k := range d.sections(ctx) {
-					<a href={ templ.URL("#" + k) }>{ T(ctx, "settings."+k) }</a>
+				for _, t := range d.Topics {
+					<a
+						href={ templ.URL(t.Href) }
+						if t.Key == d.Topic {
+							aria-current="page"
+						}
+						{ topicBoost(ctx, t)... }
+					>{ T(ctx, "settings."+t.Key) }</a>
 				}
 			</nav>
 			<div>
-				if d.Notice != "" {
-					@ui.Alert(ui.AlertProps{Tone: noticeTone(d.Failed), Text: d.Notice})
+				@settingsAlerts(d)
+				switch d.Topic {
+					case "apply":
+						@settingsApply(d)
+					case "notify":
+						@settingsNotify(d)
+					case "mail":
+						@settingsMail(d)
+					case "sign-in":
+						@settingsSignIn(d)
+					case "look":
+						@settingsLook(d)
+					case "data":
+						@settingsData(d)
+					case "advanced":
+						@settingsAdvanced(d)
 				}
-				if d.Recovery != "" {
-					@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: d.Recovery}) {
-						<form method="post" action="/account/recovery/cancel">
-							@ui.Button(ui.ButtonProps{Label: T(ctx, "account.recovery.cancel"), Variant: "primary", Type: "submit"})
-						</form>
-					}
-				}
-				@settingsApply(d)
-				@settingsNotify(d)
-				@settingsMail(d)
-				@settingsSignIn(d)
-				if BillingOn(ctx) {
-					@setting("plan") {
-						<p>{ T(ctx, "settings.plan_text") }</p>
-						<p>
-							@ui.Button(ui.ButtonProps{Label: T(ctx, "settings.plan_go"), Href: "/plan", Attrs: HX(ctx, "hx-boost", "false")})
-						</p>
-					}
-				}
-				if Enabled(ctx).Connections() || d.RunnerOff {
-					@settingsConnections(d)
-				}
-				@settingsLook(d)
-				@settingsData(d)
 			</div>
 		</div>
 	}
 }
 
-func (d SettingsData) sections(ctx context.Context) []string {
-	out := []string{"apply", "notify", "mail", "sign-in"}
-	if BillingOn(ctx) {
-		out = append(out, "plan")
+// Topic is one part of the settings and, in words, how it is set now.
+type Topic struct{ Key, Href, State string }
+
+// The pages of the plan have a frame of their own.
+func topicBoost(ctx context.Context, t Topic) templ.Attributes {
+	if t.Key == "plan" {
+		return HX(ctx, "hx-boost", "false")
 	}
-	if Enabled(ctx).Connections() || d.RunnerOff {
-		out = append(out, "connections")
+	return nil
+}
+
+templ settingsAlerts(d SettingsData) {
+	if d.Notice != "" {
+		@ui.Alert(ui.AlertProps{Tone: noticeTone(d.Failed), Text: d.Notice})
 	}
-	return append(out, "look", "data")
+	if d.Recovery != "" {
+		@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: d.Recovery}) {
+			<form method="post" action="/account/recovery/cancel">
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "account.recovery.cancel"), Variant: "primary", Type: "submit"})
+			</form>
+		}
+	}
 }
 
 func noticeTone(failed bool) ui.Tone {
@@ -118,8 +154,8 @@ func noticeTone(failed bool) ui.Tone {
 }
 
 templ setting(key string) {
-	<section class="card" id={ key } aria-labelledby={ key + "-title" }>
-		<h2 id={ key + "-title" }>{ T(ctx, "settings."+key) }</h2>
+	<section class="card" aria-labelledby={ key + "-title" }>
+		<h2 id={ key + "-title" }>{ T(ctx, "settings.part."+key) }</h2>
 		{ children... }
 	</section>
 }
@@ -131,23 +167,35 @@ templ settingsSave() {
 }
 
 templ settingsApply(d SettingsData) {
-	@setting("apply") {
-		<form method="post" action="/settings/apply" class="form" novalidate data-dirty-guard data-t-unsaved={ T(ctx, "settings.unsaved") }>
-			@modePicks(d.Form)
-			@ui.Input(dailyLimit(ctx, d.Form))
-			@ui.Picks(d.Form.picks(ctx, "fit", "settings.fit.", "strong", "good"))
-			if d.Papers {
-				@ui.Checkbox(switched(d.Form.check(ctx, "tailor_cv")))
-				@ui.Checkbox(switched(d.Form.check(ctx, "letters")))
+	<form method="post" action="/settings/apply" id="apply" class="stack-cards" novalidate data-dirty-guard data-t-unsaved={ T(ctx, "settings.unsaved") }>
+		@setting("send") {
+			<div class="form">
+				@modePicks(d.Form)
+				@ui.Input(dailyLimit(ctx, d.Form))
+				@ui.Picks(d.Form.picks(ctx, "fit", "settings.fit.", "strong", "good"))
+			</div>
+		}
+		if d.Papers || d.Model {
+			@setting("papers") {
+				<div class="form">
+					if d.Papers {
+						@ui.Checkbox(switched(d.Form.check(ctx, "tailor_cv")))
+						@ui.Checkbox(switched(d.Form.check(ctx, "letters")))
+					}
+					if d.Model {
+						@ui.Checkbox(switched(d.Form.check(ctx, "assist")))
+					}
+				</div>
 			}
-			@ui.Checkbox(ui.CheckProps{Name: "mandate", Label: T(ctx, "consent.text"), Checked: d.Form.Checks["mandate"], Error: d.Form.Errors["mandate"]})
-			@ui.Checkbox(d.Form.check(ctx, "accounts"))
-			if d.Model {
-				@ui.Checkbox(d.Form.check(ctx, "assist"))
-			}
-			@settingsSave()
-		</form>
-	}
+		}
+		@setting("allow") {
+			<div class="form">
+				@ui.Checkbox(ui.CheckProps{Name: "mandate", Label: T(ctx, "consent.text"), Checked: d.Form.Checks["mandate"], Error: d.Form.Errors["mandate"]})
+				@ui.Checkbox(d.Form.check(ctx, "accounts"))
+			</div>
+		}
+		@settingsSave()
+	</form>
 }
 
 func dailyLimit(ctx context.Context, f Form) ui.InputProps {
@@ -162,50 +210,71 @@ func switched(p ui.CheckProps) ui.CheckProps {
 	return p
 }
 
+// notifyKinds are the kinds of messages with the switch for mails and the one for devices, "" where there is none.
+var notifyKinds = [][2]string{{"needs_you", "push"}, {"new_jobs", "push_new_jobs"}, {"summary", "push_summary"}, {"weekly", ""}, {"news", ""}}
+
+func (d SettingsData) kindSwitch(ctx context.Context, kind, name, way string) ui.CheckProps {
+	return ui.CheckProps{Name: name, Label: T(ctx, "field.mail_"+kind) + ", " + T(ctx, "settings.way."+way), HideLabel: true, Checked: d.Form.Checks[name], Switch: true}
+}
+
 templ settingsNotify(d SettingsData) {
-	@setting("notify") {
-		<form method="post" action="/settings/notifications" class="form" novalidate data-dirty-guard>
-			<h3>{ T(ctx, "settings.by_mail", "email", d.Email) }</h3>
-			@ui.Checkbox(switched(d.Form.check(ctx, "mail_needs_you")))
-			@ui.Checkbox(switched(d.Form.check(ctx, "mail_new_jobs")))
-			@ui.Checkbox(switched(d.Form.check(ctx, "mail_summary")))
-			@ui.Checkbox(switched(d.Form.check(ctx, "mail_weekly")))
-			@ui.Checkbox(switched(d.Form.check(ctx, "mail_news")))
-			if d.Push || Enabled(ctx).Ntfy {
-				<h3>{ T(ctx, "settings.by_push") }</h3>
-				if d.Push {
-					<p>
-						@ui.Button(ui.ButtonProps{Label: T(ctx, "settings.push_here"), Size: "sm", Attrs: templ.Attributes{"data-push": "", "data-done": T(ctx, "settings.push_on")}})
-					</p>
-					@ui.Checkbox(switched(d.Form.check(ctx, "push")))
-				}
-				@ui.Checkbox(switched(d.Form.check(ctx, "push_new_jobs")))
-				@ui.Checkbox(switched(d.Form.check(ctx, "push_summary")))
+	{{ devices := d.Push || Enabled(ctx).Ntfy }}
+	<form method="post" action="/settings/notifications" class="stack-cards" novalidate data-dirty-guard data-t-unsaved={ T(ctx, "settings.unsaved") }>
+		@setting("kinds") {
+			<p class="card-note">{ T(ctx, "settings.by_mail", "email", d.Email) }</p>
+			<table class="kinds">
+				<thead>
+					<tr>
+						<th scope="col"><span class="ui-sr">{ T(ctx, "settings.what") }</span></th>
+						<th scope="col">{ T(ctx, "settings.way.mail") }</th>
+						if devices {
+							<th scope="col">{ T(ctx, "settings.way.device") }</th>
+						}
+					</tr>
+				</thead>
+				<tbody>
+					for _, k := range notifyKinds {
+						<tr>
+							<th scope="row">{ T(ctx, "field.mail_"+k[0]) }</th>
+							<td>
+								@ui.Checkbox(d.kindSwitch(ctx, k[0], "mail_"+k[0], "mail"))
+							</td>
+							if devices {
+								<td>
+									if k[1] != "" && (d.Push || k[1] != "push") {
+										@ui.Checkbox(d.kindSwitch(ctx, k[0], k[1], "device"))
+									}
+								</td>
+							}
+						</tr>
+					}
+				</tbody>
+			</table>
+			if d.Push {
+				<div class="actions">
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "settings.push_here"), Size: "sm", Attrs: templ.Attributes{"data-push": "", "data-done": T(ctx, "settings.push_on")}})
+				</div>
 			}
-			<div class="grid2">
-				@ui.Input(d.Form.input(ctx, "summary_time", "time", "off", 0))
+		}
+		@setting("times") {
+			<div class="form">
+				<div class="grid2">
+					@ui.Input(d.Form.input(ctx, "summary_time", "time", "off", 0))
+				</div>
+				@ui.Checkbox(switched(d.Form.check(ctx, "quiet")))
+				<div class="grid2 when-on">
+					@ui.Input(d.Form.input(ctx, "quiet_start", "time", "off", 0))
+					@ui.Input(d.Form.input(ctx, "quiet_end", "time", "off", 0))
+				</div>
 			</div>
-			@ui.Checkbox(switched(d.Form.check(ctx, "quiet")))
-			<div class="grid2 when-on">
-				@ui.Input(d.Form.input(ctx, "quiet_start", "time", "off", 0))
-				@ui.Input(d.Form.input(ctx, "quiet_end", "time", "off", 0))
-			</div>
-			if Enabled(ctx).Ntfy {
-				<details class="fold">
-					<summary>ntfy</summary>
-					@ui.Checkbox(d.Form.check(ctx, "ntfy"))
-					@ui.Input(d.Form.input(ctx, "ntfy_url", "url", "off", 300))
-					@ui.Input(d.Form.input(ctx, "ntfy_topic", "", "off", 200))
-					@ui.Input(d.Form.input(ctx, "ntfy_token", "password", "off", 200))
-				</details>
-			}
-			<div class="actions">
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "word.save"), Type: "submit", Variant: "primary", Size: "sm"})
-				<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-link" formaction="/settings/notifications/test">{ T(ctx, "settings.test") }</button>
-			</div>
-		</form>
-		if len(d.Searches) > 0 {
-			<h3>{ T(ctx, "settings.searches") }</h3>
+		}
+		<div class="actions">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "word.save"), Type: "submit", Variant: "primary"})
+			<button { HX(ctx)... } type="submit" class="ui-btn ui-btn-link" formaction="/settings/notifications/test">{ T(ctx, "settings.test") }</button>
+		</div>
+	</form>
+	if len(d.Searches) > 0 {
+		@setting("searches") {
 			<ul class="docs">
 				for _, s := range d.Searches {
 					<li>
@@ -221,11 +290,11 @@ templ settingsNotify(d SettingsData) {
 }
 
 templ settingsMail(d SettingsData) {
-	@setting("mail") {
+	@setting("address") {
 		if d.Address != "" {
 			<p>{ T(ctx, "settings.address_text") }</p>
 			<div class="copies">
-				<label for="own-address">{ T(ctx, "settings.address") }</label>
+				<label for="own-address" class="ui-sr">{ T(ctx, "settings.address") }</label>
 				<input id="own-address" class="ui-input" type="text" readonly value={ d.Address }/>
 				<button type="button" class="ui-btn ui-btn-secondary ui-btn-sm" data-copy="own-address" data-copied={ T(ctx, "kit.copied") }><span>{ T(ctx, "kit.copy_one") }</span></button>
 			</div>
@@ -237,46 +306,30 @@ templ settingsMail(d SettingsData) {
 		} else {
 			<p>{ T(ctx, "settings.address_none", "email", d.Email) }</p>
 		}
-		if Enabled(ctx).Mailbox {
-			<details class="fold" open?={ d.MailboxState == "failed" || d.Form.Errors["mailbox_port"] != "" }>
-				<summary>
-					{ T(ctx, "settings.mailbox") }
-					if d.MailboxState != "" {
-						<small>{ T(ctx, "settings.mailbox."+d.MailboxState, "when", d.Checked) }</small>
-					}
-				</summary>
-				<form method="post" action="/settings/mailbox" class="form" novalidate>
-					<p class="ui-hint">{ T(ctx, "settings.mailbox_text") }</p>
-					<div class="grid2">
-						@ui.Input(d.Form.input(ctx, "mailbox_host", "", "off", 253))
-						@ui.Input(d.Form.input(ctx, "mailbox_port", "number", "off", 5))
-						@ui.Input(d.Form.input(ctx, "mailbox_username", "", "off", 254))
-						@ui.Input(d.Form.input(ctx, "mailbox_password", "password", "new-password", 500))
-					</div>
-					@ui.Checkbox(switched(d.Form.check(ctx, "mailbox_enabled")))
-					@settingsSave()
-				</form>
-			</details>
-		}
-		if len(d.Accounts) > 0 {
-			<h3>{ T(ctx, "settings.accounts") }</h3>
+	}
+	@setting("accounts") {
+		if len(d.Accounts) == 0 {
+			<p class="card-note">{ T(ctx, "settings.accounts_none") }</p>
+		} else {
 			<p class="card-note">{ T(ctx, "settings.accounts_text") }</p>
 			<ul class="docs">
 				for _, a := range d.Accounts {
-					<li>
-						<form method="post" action="/settings/accounts/password" class="doc">
-							<input type="hidden" name="host" value={ a.Host }/>
-							<p><b>{ a.Host }</b><small>{ joinDot(a.Login, a.Created) }</small></p>
+					<li class="doc">
+						<p><b>{ a.Host }</b><small>{ joinDot(a.Login, a.Created) }</small></p>
+						<div class="doc-acts">
 							if a.Password != "" {
 								<code>{ a.Password }</code>
 							} else {
-								@ui.Button(ui.ButtonProps{Label: T(ctx, "settings.password_show"), Type: "submit", Variant: "link"})
+								<form method="post" action="/settings/accounts/password">
+									<input type="hidden" name="host" value={ a.Host }/>
+									@ui.Button(ui.ButtonProps{Label: T(ctx, "settings.password_show"), Type: "submit", Variant: "link"})
+								</form>
 							}
-						</form>
-						<form method="post" action="/settings/accounts/forget" data-confirm={ T(ctx, "settings.forget_confirm", "host", a.Host) }>
-							<input type="hidden" name="host" value={ a.Host }/>
-							@ui.Button(ui.ButtonProps{Label: T(ctx, "settings.forget"), Type: "submit", Variant: "link"})
-						</form>
+							<form method="post" action="/settings/accounts/forget" data-confirm={ T(ctx, "settings.forget_confirm", "host", a.Host) }>
+								<input type="hidden" name="host" value={ a.Host }/>
+								@ui.Button(ui.ButtonProps{Label: T(ctx, "settings.forget"), Type: "submit", Variant: "link"})
+							</form>
+						</div>
 					</li>
 				}
 			</ul>
@@ -285,9 +338,14 @@ templ settingsMail(d SettingsData) {
 }
 
 templ settingsSignIn(d SettingsData) {
-	@setting("sign-in") {
-		if d.PasskeysOn {
-			<h3>{ T(ctx, "passkey.title") }</h3>
+	@setting("address") {
+		<p class="card-note">{ T(ctx, "address.text", "email", d.Email) }</p>
+		<div class="actions">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "address.ask"), Href: "/account/address", Size: "sm"})
+		</div>
+	}
+	if d.PasskeysOn {
+		@setting("passkeys") {
 			<p class="card-note">{ T(ctx, "passkey.text") }</p>
 			if len(d.Passkeys) > 0 {
 				<ul class="docs">
@@ -315,29 +373,83 @@ templ settingsSignIn(d SettingsData) {
 			</div>
 			<p id="passkey-status" role="status" class="card-note"></p>
 		}
-		if len(d.Sessions) > 0 {
-			<h3>{ T(ctx, "account.sessions.title") }</h3>
+	}
+	if len(d.Sessions) > 0 {
+		@setting("sessions") {
 			<ul class="docs">
 				for _, s := range d.Sessions {
-					<li class="doc">
-						<p>
-							<b>{ T(ctx, "account.method."+s.Method) }</b>
-							<small>
-								if s.Current {
-									{ T(ctx, "account.sessions.current") }
-								} else {
-									{ T(ctx, "account.sessions.seen", "seen", s.LastSeen) }
-								}
-							</small>
-						</p>
+					<li>
+						<div class="doc">
+							<p><b>{ or(s.Device, T(ctx, "account.sessions.unknown")) }</b><small>{ joinDot(s.Seen(ctx), T(ctx, "account.method."+s.Method)) }</small></p>
+							if !s.Current {
+								<form method="post" action={ templ.URL("/account/sessions/" + s.ID + "/end") }>
+									<button type="submit" class="ui-btn ui-btn-link">{ T(ctx, "account.sessions.end") }<span class="ui-sr">: { s.Device }, { s.LastSeen }</span></button>
+								</form>
+							}
+						</div>
 					</li>
 				}
 			</ul>
-			if len(d.Sessions) > 1 {
-				<form method="post" action="/account/sessions/others">
+			if len(d.Sessions) > 2 {
+				<form method="post" action="/account/sessions/others" class="actions">
 					@ui.Button(ui.ButtonProps{Label: T(ctx, "account.sessions.sign_out_others"), Type: "submit", Size: "sm"})
 				</form>
 			}
+		}
+	}
+}
+
+// Seen says when the browser was here last.
+func (s SessionRow) Seen(ctx context.Context) string {
+	if s.Current {
+		return T(ctx, "account.sessions.current")
+	}
+	return T(ctx, "account.sessions.seen", "seen", s.LastSeen)
+}
+
+// AdvancedOn reports that something technical can be set; most people never open that page.
+func (d SettingsData) AdvancedOn(ctx context.Context) bool {
+	f := Enabled(ctx)
+	return f.Connections() || f.Mailbox || f.Ntfy || d.RunnerOff
+}
+
+templ settingsAdvanced(d SettingsData) {
+	<p class="card-note">{ T(ctx, "settings.advanced_text") }</p>
+	if Enabled(ctx).Connections() || d.RunnerOff {
+		@settingsConnections(d)
+	}
+	if Enabled(ctx).Mailbox {
+		@setting("mailbox") {
+			<p>
+				{ T(ctx, "settings.mailbox_text") }
+				if d.MailboxState != "" {
+					<b>{ T(ctx, "settings.mailbox."+d.MailboxState, "when", d.Checked) }</b>
+				}
+			</p>
+			<form method="post" action="/settings/mailbox" class="form" novalidate>
+				<div class="grid2">
+					@ui.Input(d.Form.input(ctx, "mailbox_host", "", "off", 253))
+					@ui.Input(d.Form.input(ctx, "mailbox_port", "number", "off", 5))
+					@ui.Input(d.Form.input(ctx, "mailbox_username", "", "off", 254))
+					@ui.Input(d.Form.input(ctx, "mailbox_password", "password", "new-password", 500))
+				</div>
+				@ui.Checkbox(switched(d.Form.check(ctx, "mailbox_enabled")))
+				@settingsSave()
+			</form>
+		}
+	}
+	if Enabled(ctx).Ntfy {
+		@setting("ntfy") {
+			<p>{ T(ctx, "settings.ntfy_text") }</p>
+			<form method="post" action="/settings/ntfy" class="form" novalidate>
+				@ui.Checkbox(switched(d.Form.check(ctx, "ntfy")))
+				<div class="grid2">
+					@ui.Input(d.Form.input(ctx, "ntfy_url", "url", "off", 300))
+					@ui.Input(d.Form.input(ctx, "ntfy_topic", "", "off", 200))
+				</div>
+				@ui.Input(d.Form.input(ctx, "ntfy_token", "password", "off", 200))
+				@settingsSave()
+			</form>
 		}
 	}
 }
@@ -381,7 +493,7 @@ templ settingsConnections(d SettingsData) {
 templ settingsLook(d SettingsData) {
 	@setting("look") {
 		<form method="post" action="/settings/language" class="form" { HX(ctx, "hx-boost", "false")... }>
-			<input type="hidden" name="back" value="/settings#look"/>
+			<input type="hidden" name="back" value="/settings/look"/>
 			<fieldset class="ui-picks">
 				<legend class="ui-label">{ T(ctx, "field.language") }</legend>
 				<div class="ui-picks-row">
@@ -392,7 +504,7 @@ templ settingsLook(d SettingsData) {
 			</fieldset>
 		</form>
 		<form method="post" action="/settings/theme" class="form" { HX(ctx, "hx-boost", "false")... }>
-			<input type="hidden" name="back" value="/settings#look"/>
+			<input type="hidden" name="back" value="/settings/look"/>
 			<fieldset class="ui-picks">
 				<legend class="ui-label">{ T(ctx, "settings.theme") }</legend>
 				<div class="ui-picks-row">
@@ -413,9 +525,7 @@ templ settingsData(d SettingsData) {
 				<form method="get" action="/account/export" { HX(ctx, "hx-boost", "false")... }>
 					@ui.Button(ui.ButtonProps{Label: T(ctx, "account.export"), Type: "submit", Size: "sm"})
 				</form>
-				<form method="post" action="/account/delete" data-confirm={ T(ctx, "account.delete_confirm") }>
-					@ui.Button(ui.ButtonProps{Label: T(ctx, "account.delete"), Type: "submit", Variant: "danger-quiet", Size: "sm"})
-				</form>
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "account.delete"), Href: "/account/delete", Variant: "danger-quiet", Size: "sm"})
 			</div>
 		}
 	}

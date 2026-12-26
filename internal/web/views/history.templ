@@ -1,0 +1,65 @@
+package views
+
+import (
+	"context"
+	"time"
+
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// HistoryData is what the agent has told so far.
+type HistoryData struct {
+	Name    string
+	Days    []HistoryDay
+	Earlier bool   // not the newest page
+	Next    string // the earlier ones
+}
+
+// HistoryDay is one day of it, the newest first.
+type HistoryDay struct {
+	Title string
+	Rows  []LogRow
+}
+
+// DayTitle is today, yesterday or the date with its weekday.
+func DayTitle(ctx context.Context, t time.Time) string {
+	day := func(t time.Time) string { return t.In(Zone(ctx)).Format(time.DateOnly) }
+	switch now := time.Now(); day(t) {
+	case day(now):
+		return T(ctx, "log.today")
+	case day(now.AddDate(0, 0, -1)):
+		return T(ctx, "log.yesterday")
+	}
+	return Weekday(ctx, t) + ", " + Date(ctx, t)
+}
+
+templ HistoryPage(d HistoryData) {
+	@Layout(Page{Title: T(ctx, "history.title"), UserName: d.Name}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "history.title"), Lead: T(ctx, "history.lead"), Back: "/", BackLabel: T(ctx, "nav.agent")})
+		<div class="cols cols-one">
+			<div>
+				if len(d.Days) == 0 {
+					@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "history.none"), Text: T(ctx, "log.none")})
+				}
+				for _, day := range d.Days {
+					<section class="card">
+						<h2>{ day.Title }</h2>
+						<ul class="log">
+							for _, l := range day.Rows {
+								@logRow(l)
+							}
+						</ul>
+					</section>
+				}
+				@ui.Pager(ui.PagerProps{Label: T(ctx, "history.title"), Prev: T(ctx, "history.newest"), Next: T(ctx, "history.earlier"), PrevHref: newest(d.Earlier), NextHref: d.Next})
+			</div>
+		</div>
+	}
+}
+
+func newest(earlier bool) string {
+	if earlier {
+		return "/history"
+	}
+	return ""
+}

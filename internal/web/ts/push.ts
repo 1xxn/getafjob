@@ -1,4 +1,5 @@
 // Push messages: one tap turns them on for this browser.
+import { registerWorker } from './worker';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -13,7 +14,7 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 
 async function enablePush(): Promise<boolean> {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) return false;
-  const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+  const reg = await registerWorker();
   const keyRes = await fetch('/push/key');
   if (!keyRes.ok) return false;
   const { publicKey } = (await keyRes.json()) as { publicKey?: string };

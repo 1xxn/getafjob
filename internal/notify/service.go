@@ -137,12 +137,13 @@ func (s *Service) Notify(ctx context.Context, n Notification) error {
 					errs = append(errs, fmt.Errorf("email window: %w", err))
 				}
 			}
+			l := s.locale(ctx, n.UserID)
 			if immediate || first {
-				emailBody := n.Body
+				emailBody := mailText(l, n)
 				if link != "" {
 					emailBody += "\n\n" + link
 				}
-				m := Email{Kind: string(n.Event), To: to, Locale: s.locale(ctx, n.UserID), Subject: n.Title, Body: emailBody}
+				m := Email{Kind: string(n.Event), To: to, Locale: l, Subject: n.Title, Body: emailBody, Button: button(l, n.Key)}
 				if n.Event != EventTest {
 					m.Off = s.offURL(n.UserID, kind)
 				}
@@ -158,7 +159,7 @@ func (s *Service) Notify(ctx context.Context, n Notification) error {
 					UserID:    n.UserID,
 					Kind:      kind,
 					Title:     n.Title,
-					Body:      n.Body,
+					Body:      mailText(l, n),
 					URL:       link,
 					CreatedAt: createdAt,
 				}); err != nil {
@@ -221,8 +222,9 @@ func (s *Service) FlushEmailBundles(ctx context.Context) (int, error) {
 			}
 			continue
 		}
-		subj, body := s.formatBundle(ctx, b)
-		if err := s.email.SendEmail(ctx, Email{Kind: b.Kind, To: to, Locale: s.locale(ctx, b.UserID), Subject: subj, Body: body, Off: s.offURL(b.UserID, b.Kind)}); err != nil {
+		l := s.locale(ctx, b.UserID)
+		subj, body := formatBundle(l, b)
+		if err := s.email.SendEmail(ctx, Email{Kind: b.Kind, To: to, Locale: l, Subject: subj, Body: body, Button: button(l, bundleKeys[b.Kind]), Off: s.offURL(b.UserID, b.Kind)}); err != nil {
 			s.logger.WarnContext(ctx, "sending email bundle", "user_id", b.UserID, "kind", b.Kind, "err", err)
 			continue
 		}
@@ -235,7 +237,7 @@ func (s *Service) FlushEmailBundles(ctx context.Context) (int, error) {
 	return sent, nil
 }
 
-func (s *Service) formatBundle(ctx context.Context, b PendingEmailBundle) (subj, body string) {
+func formatBundle(l i18n.Locale, b PendingEmailBundle) (subj, body string) {
 	if len(b.Items) == 1 {
 		it := b.Items[0]
 		body = it.Body
@@ -244,16 +246,15 @@ func (s *Service) formatBundle(ctx context.Context, b PendingEmailBundle) (subj,
 		}
 		return it.Title, body
 	}
-	l := s.locale(ctx, b.UserID)
 	subj = i18n.T(l, "notify.bundle."+b.Kind+".title", map[string]any{"n": len(b.Items)})
 	parts := make([]string, 0, len(b.Items))
 	for _, it := range b.Items {
-		lines := []string{"• " + it.Title}
-		if it.Body != "" {
-			lines = append(lines, "  "+it.Body)
+		lines := []string{"# " + it.Title}
+		if first, _, _ := strings.Cut(it.Body, "\n\n"); first != "" { // the rest is for a mail of its own
+			lines = append(lines, first)
 		}
 		if it.URL != "" {
-			lines = append(lines, "  "+it.URL)
+			lines = append(lines, "["+i18n.T(l, "mail.open_page", nil)+"]("+it.URL+")")
 		}
 		parts = append(parts, strings.Join(lines, "\n"))
 	}
@@ -316,7 +317,7 @@ func (s *Service) SendTestNotification(ctx context.Context, userID uuid.UUID) er
 		UserID:    userID,
 		Event:     EventTest,
 		Key:       "test",
-		URL:       "/settings/notifications",
+		URL:       "/settings/notify",
 		Priority:  PriorityHigh,
 		Tags:      []string{"bell", "white_check_mark"},
 		CreatedAt: now,

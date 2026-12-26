@@ -7,12 +7,14 @@ import (
 	"testing"
 )
 
-// One page with short sections; saving one switch leaves the others alone, and leaving with a change asks first.
+// One page per topic; saving one switch leaves the others alone, and leaving with a change asks first.
 func TestSettings(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 1440, 900, "light")
 	tab.Go("/settings")
 	tab.Axe("/settings")
 	tab.FullShot("settings")
+	tab.Click(`.topics a[href="/settings/notify"]`)
+	tab.WaitFor("location.pathname === '/settings/notify'")
 
 	box := `input[name="mail_summary"]`
 	state := func() string { return tab.Eval("return document.querySelector('" + box + "').checked") }
@@ -35,15 +37,15 @@ func TestSettings(t *testing.T) {
 	tab.WaitFor("document.getElementById('confirm-dialog').open")
 	tab.Click(`#confirm-dialog .ui-btn-secondary`)
 	tab.WaitFor("!document.getElementById('confirm-dialog').open")
-	if got := tab.Text("return location.pathname"); got != "/settings" {
+	if got := tab.Text("return location.pathname"); got != "/settings/notify" {
 		t.Fatalf("left for %s with unsaved changes without asking", got)
 	}
 	tab.Eval("for (const f of document.querySelectorAll('form[data-dirty]')) delete f.dataset.dirty; return ''") // or the browser asks at the end
 
 	phone := OpenIn(t, Demo(t), 375, 812, "dark")
-	phone.Go("/settings")
-	phone.NoOverflow("/settings")
-	phone.Axe("/settings on a phone")
+	phone.Go("/settings/notify")
+	phone.NoOverflow("/settings/notify")
+	phone.Axe("/settings/notify on a phone")
 	phone.FullShot("phone")
 }
 
@@ -51,7 +53,7 @@ func TestSettings(t *testing.T) {
 func TestOldAddresses(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 1440, 900, "light")
 	want := map[string]string{
-		"/preferences": "/me", "/autopilot": "/settings", "/searches": "/settings", "/account": "/settings", "/settings/notifications": "/settings",
+		"/preferences": "/me", "/autopilot": "/settings/apply", "/searches": "/settings/notify", "/account": "/settings/sign-in", "/settings/notifications": "/settings/notify",
 		"/profile": "/me", "/documents": "/me", "/answers": "/me", "/texts": "/me", "/tracker": "/applications", "/pipeline": "/applications",
 		"/approvals": "/", "/needs-input": "/", "/inbox": "/", "/live": "/", "/activity": "/",
 	}

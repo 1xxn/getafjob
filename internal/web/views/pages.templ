@@ -2,113 +2,207 @@ package views
 
 import "github.com/1xxn/getafjob/internal/web/views/ui"
 
-// pubHead is the heading of a page without sign-in: the title and one line of text.
-templ pubHead(title, text string) {
-	<div class="pub-head">
-		<h1>{ title }</h1>
-		if text != "" {
-			<p class="pub-text">{ text }</p>
-		}
-	</div>
+// visitorPage is a page with one thing on it: the heading, one line of text and what comes as children.
+templ visitorPage(d PublicData, title, text string, m PageMeta) {
+	{{ m.Title = title + " · getafjob" }}
+	@publicPage(d, m) {
+		<div class="slim">
+			<h1>{ title }</h1>
+			if text != "" {
+				<p class="soft">{ text }</p>
+			}
+			{ children... }
+		</div>
+	}
 }
 
-templ Login(email, notice string, passkeys bool, ways LoginWays) {
-	@Layout(Page{Title: T(ctx, "login.title")}) {
-		@pubHead(T(ctx, "login.title"), T(ctx, "login.text"))
-		if notice != "" {
-			@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: notice})
-		}
-		<form method="post" action="/login" class="pub-form" data-login>
-			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "email", Label: T(ctx, "login.email_label"),
-				Hint: T(ctx, "login.email_hint"), Required: true}, Type: "email", Value: email, Autocomplete: "email webauthn",
-				MaxLength: 254})
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "login.submit"), Type: "submit", Variant: "primary"})
-		</form>
-		if passkeys {
-			<div class="pub-alt" data-passkey-box hidden>
-				<p class="pub-or"><span>{ T(ctx, "login.or") }</span></p>
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "passkey.sign_in"),
-					Attrs: templ.Attributes{"data-passkey": "sign-in", "data-status": "passkey-status", "data-error": T(ctx, "passkey.failed"), "hidden": true}})
-				<p id="passkey-status" role="status" class="pub-status"></p>
-			</div>
-		}
-		if ways.Google {
-			<div class="pub-alt">
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "signup.google"), Href: "/login/google", Attrs: templ.Attributes{"hx-boost": "false"}})
-			</div>
-		}
-		if ways.SignUp {
-			<p class="pub-links">{ T(ctx, "login.new") } <a href="/signup">{ T(ctx, "signup.open.title") }</a></p>
+// LoginData fills the sign-in page.
+type LoginData struct {
+	PublicData
+	Email, Notice  string
+	Passkeys       bool
+	Google, SignUp bool // ways other than the link by mail
+}
+
+templ Login(d LoginData) {
+	@visitorPage(d.PublicData, T(ctx, "login.title"), T(ctx, "login.text"), PageMeta{Passkey: d.Passkeys}) {
+		<div class="card">
+			if d.Notice != "" {
+				<p class="say warn" role="alert">{ d.Notice }</p>
+			}
+			if d.Google {
+				<p class="actions"><a class="btn quiet" href="/login/google">{ T(ctx, "signup.google") }</a></p>
+			}
+			if d.Passkeys {
+				<div class="form" data-passkey-box hidden>
+					<button
+						type="button"
+						class="btn quiet"
+						hidden
+						data-passkey="sign-in"
+						data-status="passkey-status"
+						data-error={ T(ctx, "passkey.failed") }
+					>{ T(ctx, "passkey.sign_in") }</button>
+					<p id="passkey-status" role="status"></p>
+					if !d.Google {
+						<p class="or">{ T(ctx, "login.or") }</p>
+					}
+				</div>
+			}
+			if d.Google {
+				<p class="or">{ T(ctx, "login.or") }</p>
+			}
+			@emailForm(EmailForm{Action: "/login", Email: d.Email, Label: T(ctx, "login.submit"), Passkey: d.Passkeys})
+		</div>
+		if d.SignUp {
+			<p class="small">{ T(ctx, "login.new") } <a href="/signup">{ T(ctx, "signup.open.title") }</a></p>
 		}
 	}
 }
 
-templ LoginSent() {
-	@Layout(Page{Title: T(ctx, "login.sent.title")}) {
-		@pubHead(T(ctx, "login.sent.title"), T(ctx, "login.sent.text"))
-		<p class="pub-links"><a href="/login">{ T(ctx, "login.sent.again") }</a></p>
+// EmailForm asks for an address a link goes to.
+type EmailForm struct {
+	Action, Email, Label, Problem string
+	Passkey                       bool // the browser may offer passkeys in the field
+}
+
+templ emailForm(f EmailForm) {
+	<form
+		class="form"
+		method="post"
+		action={ templ.SafeURL(f.Action) }
+		if f.Action == "/login" {
+			data-login
+		}
+	>
+		<div class="field">
+			<label for="email">{ T(ctx, "login.email_label") }</label>
+			<input
+				id="email"
+				type="email"
+				name="email"
+				value={ f.Email }
+				required
+				maxlength="254"
+				if f.Passkey {
+					autocomplete="email webauthn"
+				} else {
+					autocomplete="email"
+				}
+				placeholder={ T(ctx, "signup.placeholder") }
+				if f.Problem != "" {
+					aria-invalid="true"
+					aria-describedby="email-problem"
+				}
+			/>
+		</div>
+		if f.Problem != "" {
+			<p class="say bad" id="email-problem" role="alert">{ f.Problem }</p>
+		}
+		<button type="submit" class="btn">{ f.Label }</button>
+	</form>
+}
+
+templ LoginSent(d PublicData) {
+	@visitorPage(d, T(ctx, "login.sent.title"), T(ctx, "login.sent.text"), PageMeta{}) {
+		<p class="small">{ T(ctx, "login.sent.spam") } <a href="/login">{ T(ctx, "login.sent.again") }</a></p>
 	}
 }
 
 // ConfirmLink asks for a click before a sign-in link is used, so mail scanners cannot use it up.
-templ ConfirmLink(action string) {
-	@Layout(Page{Title: T(ctx, "link.title")}) {
-		@pubHead(T(ctx, "link.title"), T(ctx, "link.text"))
-		<form method="post" action={ templ.SafeURL(action) } class="pub-form">
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "link.submit"), Type: "submit", Variant: "primary"})
+templ ConfirmLink(d PublicData, action string) {
+	@visitorPage(d, T(ctx, "link.title"), T(ctx, "link.text"), PageMeta{}) {
+		<form method="post" action={ templ.SafeURL(action) }>
+			<button type="submit" class="btn">{ T(ctx, "link.submit") }</button>
 		</form>
 	}
 }
 
-// Invite creates the invited account; signedIn is the address of a session already open in this browser, which the
-// new account replaces.
-templ Invite(action, email, signedIn, name string, terms bool) {
-	@Layout(Page{Title: T(ctx, "invite.title")}) {
-		@pubHead(T(ctx, "invite.title"), T(ctx, "invite.text", "email", email))
-		<form method="post" action={ templ.SafeURL(action) } class="pub-form">
-			if signedIn != "" {
-				@ui.Alert(ui.AlertProps{Tone: ui.Warning, Text: T(ctx, "invite.signed_in", "email", signedIn)})
+// InviteData fills the page that creates an account.
+type InviteData struct {
+	PublicData
+	Action, Email, Name string
+	SignedIn            string // address of a session already open in this browser, which the new account replaces
+}
+
+templ Invite(d InviteData) {
+	@visitorPage(d.PublicData, T(ctx, "invite.title"), T(ctx, "invite.text", "email", d.Email), PageMeta{}) {
+		<div class="card">
+			if d.SignedIn != "" {
+				<p class="say warn">{ T(ctx, "invite.signed_in", "email", d.SignedIn) }</p>
 			}
-			@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "name", Label: T(ctx, "invite.name_label"),
-				Hint: T(ctx, "invite.name_hint")}, Value: name, Autocomplete: "name", MaxLength: 200})
-			@ui.Button(ui.ButtonProps{Label: T(ctx, "invite.submit"), Type: "submit", Variant: "primary"})
-			if terms {
-				<p class="pub-text">{ T(ctx, "invite.terms") }</p>
-				<p class="pub-links">
-					<a href="/terms" target="_blank">{ T(ctx, "legal.terms.title") }</a>
-					<a href="/privacy" target="_blank">{ T(ctx, "legal.privacy.title") }</a>
+			<form class="form" method="post" action={ templ.SafeURL(d.Action) }>
+				<div class="field">
+					<label for="name">{ T(ctx, "invite.name_label") }</label>
+					<input id="name" name="name" value={ d.Name } autocomplete="name" maxlength="200"/>
+				</div>
+				<button type="submit" class="btn">{ T(ctx, "invite.submit") }</button>
+			</form>
+			if d.Legal.Operator.Known() {
+				<p class="small">
+					{ T(ctx, "signup.terms") }
+					<a href="/terms" target="_blank">{ T(ctx, "legal.terms.title") }</a>, <a href="/privacy" target="_blank">{ T(ctx, "legal.privacy.title") }</a>
 				</p>
-			}
-		</form>
-	}
-}
-
-// Problem is the page for errors and invalid links; text is already translated.
-// Maintenance is what everyone but admins sees while the instance is in maintenance; message is the admin's note.
-// Signed-out visitors get the way to the sign-in, which stays open for admins.
-templ Maintenance(message string, signedOut bool) {
-	@Layout(Page{Title: T(ctx, "maintenance.title")}) {
-		<div data-maintenance-page>
-			@pubHead(T(ctx, "maintenance.title"), T(ctx, "maintenance.text"))
-			if message != "" {
-				<p class="pub-note" data-maintenance-message>{ message }</p>
-			}
-			if signedOut {
-				<p class="pub-links"><a href="/login">{ T(ctx, "maintenance.admin_login") }</a></p>
 			}
 		</div>
 	}
 }
 
-templ Problem(title, text, userName string) {
-	@Layout(Page{Title: title, UserName: userName}) {
-		if userName != "" {
-			@ui.EmptyState(ui.EmptyProps{Title: title, Text: text}) {
-				@ui.Button(ui.ButtonProps{Label: T(ctx, "problem.home"), Href: "/"})
+// Maintenance is what everyone but admins sees while the instance is in maintenance; message is the admin's note.
+// Signed-out visitors get the way to the sign-in, which stays open for admins.
+templ Maintenance(d PublicData, message string) {
+	@visitorPage(d, T(ctx, "maintenance.title"), T(ctx, "maintenance.text"), PageMeta{}) {
+		<div data-maintenance-page>
+			if message != "" {
+				<p class="say" data-maintenance-message>{ message }</p>
 			}
-		} else {
-			@pubHead(title, text)
-			<p class="pub-links"><a href="/login">{ T(ctx, "problem.login") }</a></p>
+			if !d.User {
+				<p class="small"><a href="/login">{ T(ctx, "maintenance.admin_login") }</a></p>
+			}
+		</div>
+	}
+}
+
+// ProblemData is a page that says what went wrong and where to go from there.
+type ProblemData struct {
+	PublicData
+	Name, Title, Text string
+	Ways              []Link     // the first one is the best
+	New               *EmailForm // a new link in place of an old one
+}
+
+templ Problem(d ProblemData) {
+	if d.User {
+		@Layout(Page{Title: d.Title, UserName: d.Name}) {
+			@ui.PageHead(ui.HeadProps{Title: d.Title, Lead: d.Text})
+			<div class="actions problem">
+				for i, w := range d.Ways {
+					if i == 0 {
+						@ui.Button(ui.ButtonProps{Label: w.Text, Href: w.Href, Variant: "primary"})
+					} else {
+						@ui.Button(ui.ButtonProps{Label: w.Text, Href: w.Href})
+					}
+				}
+			</div>
+		}
+	} else {
+		@visitorPage(d.PublicData, d.Title, d.Text, PageMeta{}) {
+			if d.New != nil {
+				<div class="card">
+					@emailForm(*d.New)
+				</div>
+				<p class="actions small">
+					for _, w := range d.Ways {
+						<a href={ templ.SafeURL(w.Href) }>{ w.Text }</a>
+					}
+				</p>
+			} else {
+				<p class="actions">
+					for i, w := range d.Ways {
+						<a class={ "btn", templ.KV("quiet", i > 0) } href={ templ.SafeURL(w.Href) }>{ w.Text }</a>
+					}
+				</p>
+			}
 		}
 	}
 }

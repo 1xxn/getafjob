@@ -128,9 +128,9 @@ func TestVisitorBringsTheirCV(t *testing.T) {
 	a := newApp(t, public("open"))
 	a.demoJobs(300)
 	v := a.visitor()
-	want(t, v.get("/?lang=de"), http.StatusOK, `<html lang="de">`, `action="/preview"`, "Lebenslauf hier ablegen", `application/ld+json`)
-	want(t, v.get("/"), http.StatusOK, `<html lang="de">`) // the choice stays
-	want(t, v.get("/?lang=en"), http.StatusOK, `<html lang="en">`)
+	want(t, v.get("/?lang=de"), http.StatusOK, `<html lang="de"`, `action="/preview"`, "Lebenslauf hier ablegen", `application/ld+json`)
+	want(t, v.get("/"), http.StatusOK, `<html lang="de"`) // the choice stays
+	want(t, v.get("/?lang=en"), http.StatusOK, `<html lang="en"`)
 
 	want(t, v.drop("cv.pdf", nil), http.StatusUnprocessableEntity, "Please choose a file first", `aria-invalid="true"`)
 	want(t, v.drop("cv.txt", []byte("no document")), http.StatusUnprocessableEntity, "cannot be read")
@@ -220,7 +220,7 @@ func TestWaitlistAndLegalPages(t *testing.T) {
 	}
 	for _, path := range []string{"/imprint", "/terms", "/privacy"} {
 		for _, l := range []string{"en", "de"} {
-			want(t, v.get(path+"?lang="+l), http.StatusOK, "Musterstraße 1", `<html lang="`+l+`">`)
+			want(t, v.get(path+"?lang="+l), http.StatusOK, "Musterstraße 1", `<html lang="`+l+`"`)
 		}
 	}
 	// Without plans nothing talks about money.
@@ -320,7 +320,7 @@ func TestGoogleSignIn(t *testing.T) {
 
 	// An address Google only checked once gets a link by mail, like one that is typed.
 	n := a.mail.n
-	want(t, g.pick(t, a.visitor(), fakeoidc.Account{Subject: "2", Email: "erika@example.org"}), http.StatusOK, "Check your mail")
+	want(t, g.pick(t, a.visitor(), fakeoidc.Account{Subject: "2", Email: "erika@example.org"}), http.StatusOK, "Look in your mailbox")
 	if a.mail.n != n+1 || a.mail.last.To != "erika@example.org" {
 		t.Fatalf("mail to %s", a.mail.last.To)
 	}

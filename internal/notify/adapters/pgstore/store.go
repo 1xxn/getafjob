@@ -390,6 +390,18 @@ func (s *Store) SaveNewJobsThrough(ctx context.Context, userID uuid.UUID, throug
 	})
 }
 
+// NewUsers are the users with an account since a time.
+func (s *Store) NewUsers(ctx context.Context, since time.Time) (out []notify.NewUser, err error) {
+	err = s.system(ctx, func(qs *q.Queries) error {
+		rows, err := qs.NewUsers(ctx, since)
+		for _, r := range rows {
+			out = append(out, notify.NewUser{ID: r.ID, Created: r.CreatedAt, Started: r.MandateAt, News: r.News})
+		}
+		return err
+	})
+	return out, err
+}
+
 // WeeklyUsers want the weekly report and are due for one.
 func (s *Store) WeeklyUsers(ctx context.Context, since time.Time) (ids []uuid.UUID, err error) {
 	err = s.system(ctx, func(qs *q.Queries) error { ids, err = qs.WeeklyUsers(ctx, since); return err })

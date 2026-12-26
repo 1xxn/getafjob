@@ -259,14 +259,11 @@ func unseal(box *crypto.Box, b []byte) (st state, err error) {
 // read takes from a CV what the search and the page need.
 func read(cv cvimport.ParsedCV) state {
 	p := cv.Profile
-	c := matching.Criteria{Titles: cvimport.ProposeTitles(cv), Remote: true, Skills: p.Skills, YearsTotal: p.Work.YearsTotal}
-	for _, l := range p.Languages {
-		c.Languages = append(c.Languages, matching.Language{Name: l.Name, Level: l.Level})
-	}
+	want := profile.Preferences{Titles: cvimport.ProposeTitles(cv), Remote: true}
 	if p.Personal.City != "" {
-		c.Locations = []string{p.Personal.City}
+		want.Locations = []string{p.Personal.City}
 	}
-	c.RemoteRegions = profile.Snapshot{Profile: p}.Regions()
+	c := Criteria(profile.Snapshot{Profile: p, Preferences: want})
 	years, _ := strconv.Atoi(strings.TrimRight(p.Work.YearsTotal, "+ ")) // left out when not a plain number
 	return state{Criteria: c, View: View{Name: p.Personal.FirstName, FullName: strings.TrimSpace(p.Personal.FirstName + " " + p.Personal.LastName),
 		Email: p.Personal.Email, Years: years, Skills: mostUsed(cv), Wish: Wish{Titles: c.Titles, Place: p.Personal.City, Remote: true}}}
