@@ -335,7 +335,8 @@ func (c *Client) pass(ctx context.Context, id string) (billing.Subscription, err
 	if err := c.call(ctx, http.MethodGet, "/v1/payment_intents/"+url.PathEscape(id), url.Values{"expand[]": {"latest_charge"}}, "", &x); err != nil {
 		return billing.Subscription{}, err
 	}
-	days, _ := strconv.Atoi(x.Metadata["days"])
+	n, _ := strconv.ParseInt(x.Metadata["days"], 10, 16)
+	days := int(n)
 	if x.Status != "succeeded" || days <= 0 { // not paid (yet), or a payment for something else
 		return billing.Subscription{ID: x.ID, CustomerID: x.Customer, Status: billing.SubIncomplete}, nil
 	}

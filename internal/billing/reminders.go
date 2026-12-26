@@ -71,9 +71,11 @@ func (s *Service) remind(ctx context.Context, now time.Time) error {
 // reminded reads the job of a reminder. The contract is looked at again: who has paid since hears nothing.
 func (s *Service) reminded(ctx context.Context, j MailJob) (sub Subscription, day int, err error) {
 	id, text, _ := strings.Cut(j.Ref, "|")
-	if day, err = strconv.Atoi(text); err != nil {
+	n, err := strconv.ParseInt(text, 10, 16)
+	if err != nil {
 		return sub, 0, fmt.Errorf("billing: reminder %q", j.Ref)
 	}
+	day = int(n)
 	if sub, err = s.Store.Subscription(ctx, j.UserID); err != nil {
 		return sub, 0, err
 	}
