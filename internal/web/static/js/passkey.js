@@ -71,7 +71,7 @@ async function register(btn) {
       clientExtensionResults: cred.getClientExtensionResults()
     }
   });
-  if (res.ok) location.assign("/settings/account?added=1");
+  if (res.ok) location.assign(btn.dataset.next ?? "/settings/account?added=1");
   else await fail(btn, res);
 }
 async function signIn(btn) {
@@ -98,7 +98,7 @@ async function signIn(btn) {
       clientExtensionResults: cred.getClientExtensionResults()
     }
   });
-  if (res.ok) location.assign("/");
+  if (res.ok) location.assign(btn.dataset.next ?? "/");
   else await fail(btn, res);
 }
 var actions = { register, "sign-in": signIn };

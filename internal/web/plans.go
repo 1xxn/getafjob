@@ -29,7 +29,6 @@ func (s *Server) billingRoutes(mux *http.ServeMux) {
 		mux.Handle("POST /"+kind, s.page(s.declareSubmit(kind)))
 	}
 	mux.Handle("POST /billing/webhook", http.HandlerFunc(s.billingWebhook))
-	mux.Handle("POST /admin/business/declarations/{id}", s.adminOnly(s.adminDeclaration))
 }
 
 // plan is the plan of a signed-in user.
@@ -59,7 +58,7 @@ func (s *Server) billingProblem(r *http.Request, err error) string {
 	case errors.Is(err, billing.ErrStale):
 		key = "billing.error.stale"
 	case errors.Is(err, billing.ErrWithdrawals):
-		key, params = "billing.error.withdrawals", []any{"email", s.Public.Legal.Operator.Email}
+		key, params = "billing.error.withdrawals", []any{"email", s.legal(r.Context()).Operator.Email}
 	case errors.Is(err, billing.ErrNoContract):
 		key = "billing.error.no_contract"
 	case errors.Is(err, billing.ErrTooLate):
@@ -75,14 +74,18 @@ func (s *Server) billingProblem(r *http.Request, err error) string {
 
 // order puts together what the order page shows; false when it answered already.
 func (s *Server) order(w http.ResponseWriter, r *http.Request, u *identity.User) (views.OrderData, bool) {
-	o, ok := billing.OfferByKey(r.PathValue("plan"))
-	if !ok || o.PriceCents == 0 {
+	o, err := s.Billing.Offer(r.Context(), r.PathValue("plan"))
+	if err != nil && !errors.Is(err, billing.ErrNoPlan) {
+		s.failed(w, r, u, err)
+		return views.OrderData{}, false
+	}
+	if err != nil || o.PriceCents == 0 {
 		s.notFound(w, r, u)
 		return views.OrderData{}, false
 	}
 	if u == nil { // an order needs an account; it takes a minute and the free plan
 		to := "/login"
-		if s.Public.open() {
+		if s.takes(r.Context()) {
 			to = "/signup"
 		}
 		http.Redirect(w, r, to, http.StatusSeeOther)
@@ -129,8 +132,8 @@ func (s *Server) orderSubmit(w http.ResponseWriter, r *http.Request, u *identity
 			s.render(w, r, status, views.OrderPage(d))
 		}
 	}
-	o, ok := billing.OfferByKey(r.PathValue("plan"))
-	if u == nil || !ok || o.PriceCents == 0 {
+	o, err := s.Billing.Offer(ctx, r.PathValue("plan"))
+	if u == nil || err != nil || o.PriceCents == 0 {
 		s.order(w, r, u)
 		return
 	}
@@ -204,6 +207,14 @@ func (s *Server) showPlan(w http.ResponseWriter, r *http.Request, u *identity.Us
 		return
 	}
 	d := views.PlanData{PublicData: s.publicData(r, u), Plan: p, Notice: notice, Bad: bad}
+	for _, o := range d.Offers {
+		switch o.Key {
+		case billing.Free:
+			d.Free = o.PerMonth
+		case p.Next:
+			d.Next = o
+		}
+	}
 	bills, err := s.Billing.Invoices(ctx, u.ID)
 	if err != nil {
 		s.Logger.WarnContext(ctx, "invoices not read", "err", err)

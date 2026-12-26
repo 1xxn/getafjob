@@ -362,14 +362,14 @@ func (s *Server) PostAssistApprovalDecide(ctx context.Context, req PostAssistApp
 }
 
 // Mount registers the API on mux under /api/v1.
-func Mount(mux *http.ServeMux, assistSvc AssistService, jobs JobImporter) http.Handler {
+func Mount(mux *http.ServeMux, assistSvc AssistService, jobs JobImporter, on func(context.Context) bool) http.Handler {
 	server := &Server{Assist: assistSvc, Jobs: jobs, pairs: newPairLimiter(), imports: newImportLimiter()}
 	var middlewares []StrictMiddlewareFunc
 	if assistSvc != nil {
 		middlewares = append(middlewares, func(f StrictHandlerFunc, _ string) StrictHandlerFunc {
 			return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 				auth := r.Header.Get("Authorization")
-				if strings.HasPrefix(auth, "Bearer ") {
+				if strings.HasPrefix(auth, "Bearer ") && on(ctx) {
 					tokenPlain := strings.TrimPrefix(auth, "Bearer ")
 					if tok, err := assistSvc.Authenticate(ctx, tokenPlain); err == nil {
 						ctx = context.WithValue(ctx, userCtxKey, tok.UserID)
@@ -381,18 +381,17 @@ func Mount(mux *http.ServeMux, assistSvc AssistService, jobs JobImporter) http.H
 	}
 
 	opts := StdHTTPServerOptions{BaseURL: "/api/v1", BaseRouter: mux}
-	if assistSvc == nil { // the extension is switched off (ADR 0034): its endpoints do not exist
-		opts.Middlewares = []MiddlewareFunc{func(next http.Handler) http.Handler {
-			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if strings.HasPrefix(r.URL.Path, "/api/v1/assist/") {
-					w.Header().Set("Content-Type", "application/problem+json")
-					w.WriteHeader(http.StatusNotFound)
-					_ = json.NewEncoder(w).Encode(Problem{Status: http.StatusNotFound, Code: "api.not_found"})
-					return
-				}
-				next.ServeHTTP(w, r)
-			})
-		}}
-	}
+	// While the extension is switched off (ADR 0034) its endpoints do not exist
+	opts.Middlewares = []MiddlewareFunc{func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/api/v1/assist/") && (assistSvc == nil || !on(r.Context())) {
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(http.StatusNotFound)
+				_ = json.NewEncoder(w).Encode(Problem{Status: http.StatusNotFound, Code: "api.not_found"})
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}}
 	return HandlerWithOptions(NewStrictHandler(server, middlewares), opts)
 }

@@ -3,15 +3,17 @@ package views
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
 
 // RunState is what the agent does right now, in the top bar.
 type RunState struct {
-	Mode            string // on, paused or off
-	Sent, Limit     int    // today
-	Month, PerMonth int    // the plan's applications; PerMonth 0: no limit
+	Mode            string     // on, paused or off
+	Sent, Limit     int        // today
+	Month, PerMonth int        // the plan's applications; PerMonth 0: no limit
+	FreeAt          *time.Time // when the oldest of them stops counting
 }
 
 // Done reports that nothing more goes out today, Used that the plan's applications are used up.
@@ -23,6 +25,7 @@ func (r RunState) Used() bool { return r.PerMonth > 0 && r.Month >= r.PerMonth }
 // NavState are the numbers of the frame: what waits for the user, and what the agent does.
 type NavState struct {
 	NeedsYou int
+	Answers  int // of support, not read yet
 	Run      RunState
 }
 
@@ -36,9 +39,14 @@ type Shell struct {
 	Back     string           // current path and query, where the forms of the frame return to
 	Flash    string           // catalog key of a one-time message, shown as a toast
 	Nav      func() *NavState // nil or returning nil: no numbers
+	// Announcements reads what the operator tells everybody; nil: nothing to show.
+	Announcements func() []Announcement
 	// Maintenance shows admins the banner that the instance is in maintenance, with the button to end it.
 	Maintenance bool
 }
+
+// Announcement is a message of the operator in the language of the reader.
+type Announcement struct{ ID, Title, Text string }
 
 type shellKey struct{}
 

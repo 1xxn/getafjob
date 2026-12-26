@@ -27,7 +27,20 @@ type State struct {
 	On      bool
 	Message string    // optional note for visitors, e.g. when it ends
 	Since   time.Time // zero while off
+	Holds   []Hold    // why no application starts although the site is open
 }
+
+// Hold keeps applications from starting while the site stays open.
+type Hold struct {
+	Reason string // HoldRestore or HoldOperator
+	Since  time.Time
+}
+
+// Reasons of a hold.
+const (
+	HoldRestore  = "restore"  // set after a restore, until somebody had a look
+	HoldOperator = "operator" // set by hand
+)
 
 // Switch reads and sets the maintenance state; reads are cached for a short time.
 type Switch struct {
@@ -55,10 +68,15 @@ func (s *Switch) State(ctx context.Context) (State, error) {
 	var st State
 	err := db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, "SELECT message, since FROM maintenance").Scan(&st.Message, &st.Since)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
 		}
 		st.On = err == nil
+		rows, err := tx.Query(ctx, "SELECT reason, since FROM sending_holds ORDER BY since")
+		if err != nil {
+			return err
+		}
+		st.Holds, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Hold])
 		return err
 	})
 	if err != nil {
@@ -74,16 +92,36 @@ func (s *Switch) On(ctx context.Context) bool {
 	return st.On
 }
 
+// Held reports whether no application may start: in maintenance or while a hold is set. A read error keeps the last
+// known state.
+func (s *Switch) Held(ctx context.Context) bool {
+	st, _ := s.State(ctx)
+	return st.On || len(st.Holds) > 0
+}
+
+// Hold keeps applications from starting until Release.
+func (s *Switch) Hold(ctx context.Context, reason string) error {
+	return s.exec(ctx, "INSERT INTO sending_holds (reason) VALUES ($1) ON CONFLICT DO NOTHING", reason)
+}
+
+// Release ends every hold.
+func (s *Switch) Release(ctx context.Context) error {
+	return s.exec(ctx, "DELETE FROM sending_holds")
+}
+
 // Set turns maintenance on with message or off. Turning it on again replaces the message and keeps the start.
 func (s *Switch) Set(ctx context.Context, on bool, message string) error {
-	message = CleanMessage(message)
+	if !on {
+		return s.exec(ctx, "DELETE FROM maintenance")
+	}
+	return s.exec(ctx, `INSERT INTO maintenance (message) VALUES ($1)
+		ON CONFLICT (id) DO UPDATE SET message = excluded.message`, CleanMessage(message))
+}
+
+// exec changes the state; this process sees it at once, the others within cacheFor.
+func (s *Switch) exec(ctx context.Context, sql string, args ...any) error {
 	err := db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if !on {
-			_, err := tx.Exec(ctx, "DELETE FROM maintenance")
-			return err
-		}
-		_, err := tx.Exec(ctx, `INSERT INTO maintenance (message) VALUES ($1)
-			ON CONFLICT (id) DO UPDATE SET message = excluded.message`, message)
+		_, err := tx.Exec(ctx, sql, args...)
 		return err
 	})
 	s.mu.Lock()

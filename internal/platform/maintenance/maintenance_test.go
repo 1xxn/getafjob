@@ -53,3 +53,30 @@ func TestSwitch(t *testing.T) {
 		t.Error("other process still sees maintenance after the cache expired")
 	}
 }
+
+// A hold stops applications and nothing else; it ends for every process.
+func TestHold(t *testing.T) {
+	pool := dbtest.AppPool(t)
+	ctx := t.Context()
+	sw := New(pool)
+	if sw.Held(ctx) {
+		t.Fatal("held without a hold")
+	}
+	for range 2 {
+		if err := sw.Hold(ctx, HoldRestore); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st, err := New(pool).State(ctx); err != nil || st.On || len(st.Holds) != 1 || st.Holds[0].Reason != HoldRestore {
+		t.Fatalf("state = %+v, %v", st, err)
+	}
+	if !sw.Held(ctx) || sw.On(ctx) {
+		t.Error("a hold stops applications, not the site")
+	}
+	if err := sw.Release(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if sw.Held(ctx) {
+		t.Error("still held")
+	}
+}

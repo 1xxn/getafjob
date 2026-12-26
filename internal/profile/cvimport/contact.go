@@ -301,6 +301,7 @@ func (r *reader) address(pieces []string) {
 			p.City, p.PostalCode = s[m[2]:m[3]], s[m[6]:m[7]]
 			around(i, s[:m[0]])
 			after(i, s[m[1]:])
+			p.Country = cmp.Or(p.Country, "United States") // the state is not kept
 			r.placeSure = true
 			return
 		}
@@ -323,13 +324,15 @@ func (r *reader) address(pieces []string) {
 			return
 		}
 		if m := zipRx.FindStringSubmatchIndex(s); m != nil && !yearRx.MatchString(s[m[2]:m[3]]) || m != nil && i > 0 && streetRx.MatchString(clean[i-1]) {
-			code, city := s[m[2]:m[3]], s[m[4]:m[5]]
+			code, city, lives := s[m[2]:m[3]], s[m[4]:m[5]], ""
 			if at := strings.IndexByte(code, '-'); at > 0 && code[0] >= 'A' {
+				lives, _ = places.Living("", code, "") // D-20095
 				code = code[at+1:]
 			}
 			p.PostalCode, p.City = code, cityName(city)
 			around(i, s[:m[2]])
 			after(i, s[m[5]:])
+			p.Country = cmp.Or(p.Country, places.CountryName(lives, r.out.Language))
 			r.placeSure = true
 			return
 		}

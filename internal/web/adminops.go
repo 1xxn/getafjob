@@ -151,7 +151,7 @@ func (s *Server) adminRunners(w http.ResponseWriter, r *http.Request, u *identit
 		s.failed(w, r, u, err)
 		return
 	}
-	d := views.AdminRunnersData{Name: u.DisplayName, HomeRunner: s.Features.HomeRunner}
+	d := views.AdminRunnersData{Name: u.DisplayName, HomeRunner: s.features(r.Context()).HomeRunner}
 	if n, err := s.Ops.ServerRunnerUsers(r.Context(), now.AddDate(0, 0, -sharedIPDays)); err == nil && n > 1 {
 		d.SharedIP = n
 	}
@@ -253,14 +253,7 @@ func (s *Server) adminSourceSwitch(enabled bool) func(http.ResponseWriter, *http
 			s.notFound(w, r, u)
 			return
 		}
-		code := "admin.source_disabled"
-		if enabled {
-			code = "admin.source_enabled"
-		}
-		if err := s.Identity.RecordAdmin(r.Context(), u.ID, code, map[string]any{"source": id}); err != nil {
-			s.failed(w, r, u, err)
-			return
-		}
+		logDetail(r, "source", id)
 		http.Redirect(w, r, localBack(r.PostFormValue("back")), http.StatusSeeOther) //nolint:gosec // localBack keeps only paths on this site
 	}
 }
@@ -272,10 +265,6 @@ func (s *Server) adminCrawl(w http.ResponseWriter, r *http.Request, u *identity.
 		return
 	}
 	if _, err := s.Discovery.TriggerCrawl(r.Context()); err != nil {
-		s.failed(w, r, u, err)
-		return
-	}
-	if err := s.Identity.RecordAdmin(r.Context(), u.ID, "admin.crawl_started", nil); err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
@@ -364,13 +353,11 @@ func (s *Server) adminRetry(w http.ResponseWriter, r *http.Request, u *identity.
 		if errors.Is(err, context.Canceled) {
 			return
 		}
+		logNothing(r)
 		http.Redirect(w, r, "/admin/queue?done=retry_failed", http.StatusSeeOther)
 		return
 	}
-	if err := s.Identity.RecordAdmin(r.Context(), u.ID, "admin.job_retried", map[string]any{"job": id}); err != nil {
-		s.failed(w, r, u, err)
-		return
-	}
+	logDetail(r, "job", id)
 	http.Redirect(w, r, "/admin/queue?done=retried", http.StatusSeeOther)
 }
 
@@ -409,7 +396,10 @@ func (s *Server) adminAddBoard(w http.ResponseWriter, r *http.Request, u *identi
 		return
 	}
 	key := "flash.board.added"
-	if _, err := s.Discovery.AddBoard(r.Context(), strings.TrimSpace(r.PostFormValue("url"))); err != nil {
+	link := strings.TrimSpace(r.PostFormValue("url"))
+	logDetail(r, "url", link)
+	if _, err := s.Discovery.AddBoard(r.Context(), link); err != nil {
+		logNothing(r)
 		if key = boardErrorKey(err); key == "" {
 			s.failed(w, r, u, err)
 			return

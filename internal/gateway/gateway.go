@@ -80,7 +80,7 @@ type Server struct {
 	Secret  string // shared by the server's runners; empty: no runner can register
 	// HomeRunners accepts the keys of users' home runners (operator switch, ADR 0034); off, only the server's
 	// runners lease.
-	HomeRunners bool
+	HomeRunners func(ctx context.Context) bool
 	Logger      *slog.Logger
 	Notify      func(ctx context.Context, userID, appID uuid.UUID)
 	// NotifyCheck tells the user who is away that checks wait for them, once until a round (nil: no notice).
@@ -102,13 +102,17 @@ type Server struct {
 	// DeliverLink); such a run keeps its browser without the user. Nil: they do not.
 	ReadsMail func(ctx context.Context, userID uuid.UUID) bool
 	// Paused, when set and true, hands out no run (maintenance mode, #518); runs already going are parked elsewhere.
-	Paused    func(ctx context.Context) bool
-	handoffs  sync.Map // map[uuid.UUID]*HandoffSession
-	runners   sync.Map // map[string]runnerSession
-	runSteps  sync.Map // map[uuid.UUID]runStepState
-	frameAuth sync.Map // map[string]frameGrant, token -> run for screencast frames
-	seen      sync.Map // map[uuid.UUID]time.Time, run -> last call of its runner
-	sessionOf sync.Map // map[string]uuid.UUID, run token -> application of its live session
+	Paused func(ctx context.Context) bool
+	// Seen hears that a runner asks for work, every few seconds; nil: nobody.
+	Seen      func(ctx context.Context, r RunnerSeen)
+	leasing   sync.RWMutex // held for reading while a run is handed out
+	draining  bool         // behind leasing: no run is handed out any more
+	handoffs  sync.Map     // map[uuid.UUID]*HandoffSession
+	runners   sync.Map     // map[string]runnerSession
+	runSteps  sync.Map     // map[uuid.UUID]runStepState
+	frameAuth sync.Map     // map[string]frameGrant, token -> run for screencast frames
+	seen      sync.Map     // map[uuid.UUID]time.Time, run -> last call of its runner
+	sessionOf sync.Map     // map[string]uuid.UUID, run token -> application of its live session
 }
 
 // Lost runs: a runner calls at least every keepalive interval (agent: 20 s); after reapIdle without a call the
@@ -160,6 +164,34 @@ func (s *Server) ReapLost(ctx context.Context) {
 	}
 }
 
+// drainEvery is how often Drain looks whether everything is sent.
+const drainEvery = 300 * time.Millisecond
+
+// Drain prepares the end of the server: no run is handed out any more, runs that fill in a form or wait are set aside and
+// go on later, and it returns once none is submitting. The server has to answer calls until then. When ctx ends before,
+// its error says that a submit has no result yet. There is no way back.
+func (s *Server) Drain(ctx context.Context) error {
+	s.leasing.Lock() // waits for a run that is being handed out
+	s.draining = true
+	s.leasing.Unlock()
+	t := time.NewTicker(drainEvery)
+	defer t.Stop()
+	for {
+		n, err := s.Runs.Drain(ctx)
+		if err == nil && n == 0 {
+			return nil
+		}
+		if err != nil && ctx.Err() == nil && s.Logger != nil {
+			s.Logger.WarnContext(ctx, "drain", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+		}
+	}
+}
+
 // frameGrantTTL bounds how long a frame call trusts an earlier token check; frames only publish to viewers.
 const frameGrantTTL = 10 * time.Second
 
@@ -185,6 +217,8 @@ type runnerSession struct {
 	runnerID string
 	kind     runnerv1.RunnerKind
 	userID   uuid.UUID
+	version  string
+	places   int
 }
 
 // HandoffSession is the live view of one run: the runner publishes screencast frames for the whole run, any number
@@ -336,7 +370,7 @@ func (s *Server) runner(ctx context.Context) (runnerIdentity, error) {
 			return runnerIdentity{kind: runnerv1.RunnerKind_RUNNER_KIND_SERVER}, nil
 		}
 	}
-	if s.HomeRunners && s.Runs != nil {
+	if s.HomeRunners != nil && s.Runs != nil && s.HomeRunners(ctx) {
 		hash := sha256.Sum256([]byte(tok))
 		if userID, err := s.Runs.UserByHomeRunnerToken(ctx, hash[:]); err == nil && userID != uuid.Nil {
 			return runnerIdentity{kind: runnerv1.RunnerKind_RUNNER_KIND_HOME, userID: userID}, nil
@@ -405,7 +439,8 @@ func code(err error) error {
 	case errors.Is(err, application.ErrNeedsApproval):
 		return connect.NewError(connect.CodeAborted, err.Error())
 	case errors.Is(err, application.ErrExcluded), errors.Is(err, application.ErrDuplicate),
-		errors.Is(err, application.ErrCompanyWindow), errors.Is(err, application.ErrClosed):
+		errors.Is(err, application.ErrCompanyWindow), errors.Is(err, application.ErrClosed), errors.Is(err, application.ErrStopped),
+		errors.Is(err, application.ErrPlan):
 		return connect.NewError(connect.CodePermissionDenied, err.Error())
 	default:
 		return err
@@ -429,6 +464,8 @@ func (s *Server) Register(ctx context.Context, req *runnerv1.RegisterRequest) (*
 		runnerID: runnerID,
 		kind:     kind,
 		userID:   ident.userID,
+		version:  req.GetVersion(),
+		places:   int(req.GetMaxParallel()),
 	})
 	return &runnerv1.RegisterResponse{RunnerId: runnerID,
 		HeartbeatInterval: durationpb.New(30 * time.Second)}, nil
@@ -442,6 +479,25 @@ func (s *Server) Heartbeat(ctx context.Context, req *runnerv1.HeartbeatRequest) 
 	return &runnerv1.HeartbeatResponse{}, nil
 }
 
+// RunnerSeen is a runner that asks for work. After a restart of the server its version and places are not known.
+type RunnerSeen struct {
+	ID, Version string
+	Home        bool
+	Places      int
+}
+
+func (s *Server) sawRunner(ctx context.Context, id string, ident runnerIdentity) {
+	if s.Seen == nil {
+		return
+	}
+	x := RunnerSeen{ID: id, Home: ident.kind == runnerv1.RunnerKind_RUNNER_KIND_HOME}
+	if v, ok := s.runners.Load(id); ok {
+		r := v.(runnerSession)
+		x.Version, x.Places, x.Home = r.version, r.places, x.Home || r.kind == runnerv1.RunnerKind_RUNNER_KIND_HOME
+	}
+	s.Seen(ctx, x)
+}
+
 // Lease hands out the next run.
 func (s *Server) Lease(ctx context.Context, req *runnerv1.LeaseRequest) (*runnerv1.LeaseResponse, error) {
 	ident, err := s.runner(ctx)
@@ -452,7 +508,10 @@ func (s *Server) Lease(ctx context.Context, req *runnerv1.LeaseRequest) (*runner
 	if runnerID == "" || len(runnerID) > 100 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "runner id")
 	}
-	if s.Paused != nil && s.Paused(ctx) {
+	s.sawRunner(ctx, runnerID, ident)
+	s.leasing.RLock()
+	defer s.leasing.RUnlock()
+	if s.draining || s.Paused != nil && s.Paused(ctx) {
 		return &runnerv1.LeaseResponse{}, nil
 	}
 	// Kind and user come from the token: a home runner leases only its own user's runs, whatever runner id it

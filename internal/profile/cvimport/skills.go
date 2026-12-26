@@ -53,6 +53,15 @@ func splitItems(s string) []string {
 	return slices.DeleteFunc(out, func(v string) bool { return strings.TrimSpace(v) == "" })
 }
 
+// oneName reports a list whose last entry goes on in the next line: "Docker, GitLab" and "CI, Helm".
+func oneName(a, b string) bool {
+	if strings.HasSuffix(strings.TrimSpace(a), ",") {
+		return false
+	}
+	ia, ib := splitItems(a), splitItems(b)
+	return len(ia) > 0 && len(ib) > 0 && isTech(strings.TrimSpace(ia[len(ia)-1])+" "+strings.TrimSpace(ib[0]))
+}
+
 // skillsIn reads the entries of a list of skills: "Go (5 years)", "Linux (Debian, RHEL)", "Python: expert".
 func skillsIn(s string) []skillItem {
 	var out []skillItem
@@ -346,7 +355,7 @@ func (r *reader) skillsOf(ls []textLine, whole bool) {
 			continue
 		}
 		if joined != "" && prev.text != "" && len(l.Cells) == 1 && !l.Bullet && !whole && l.Gap < 0.4 && strings.ContainsAny(prev.text, ",;|•·") &&
-			(strings.HasSuffix(strings.TrimSpace(prev.text), ",") || l.Wrapped || lowerStart(text)) {
+			(strings.HasSuffix(strings.TrimSpace(prev.text), ",") || l.Wrapped || lowerStart(text) || oneName(prev.text, text)) {
 			joined = goOn(joined, text)
 		} else {
 			flush()

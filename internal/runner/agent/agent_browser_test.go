@@ -20,6 +20,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/go-rod/rod/lib/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	runnerv1 "github.com/1xxn/getafjob/internal/gen/proto/runner/v1"
@@ -39,6 +40,7 @@ type gateway struct {
 	handoff func(*runnerv1.HandoffRequest) (*runnerv1.HandoffResponse, error)
 	away    bool // the answer to an ask: nobody is there
 	page    string
+	kept    string // what the user typed
 	forms   []*runnerv1.ReportFormRequest
 	account bool // the user allows accounts
 	works   bool
@@ -107,6 +109,9 @@ func (g *gateway) Checkpoint(ctx context.Context, r *runnerv1.CheckpointRequest)
 		g.shots++
 	}
 	g.mu.Unlock()
+	if r.GetStep() == stepKept {
+		g.kept = string(r.GetDataJson())
+	}
 	g.log("checkpoint:" + r.GetStep())
 	return &runnerv1.CheckpointResponse{}, nil
 }
@@ -322,9 +327,61 @@ func (l *leasing) Lease(context.Context, *runnerv1.LeaseRequest) (*runnerv1.Leas
 	return &runnerv1.LeaseResponse{Run: r}, nil
 }
 
-// A run waiting for the user frees its slot; open browsers stay below twice the slots (#165).
+// lease lets the agent work on n queued runs, one at a time.
+func lease(t *testing.T, g *gateway, a *Agent, site string, n int) *leasing {
+	t.Helper()
+	l := &leasing{gateway: g}
+	for i := range n {
+		r := run(site)
+		r.RunId = "r" + string(rune('1'+i))
+		l.queue = append(l.queue, r)
+	}
+	srv := connect.NewServer()
+	runnerv1connect.RegisterRunnerServiceHandler(srv, l)
+	mux := http.NewServeMux()
+	connecthttp.Mount(mux, srv)
+	gs := httptest.NewServer(mux)
+	t.Cleanup(gs.Close)
+	a.Client = runnerv1connect.NewRunnerServiceClient(connect.NewClient(connecthttp.NewTransport(gs.Client(), gs.URL)))
+	a.Parallel, a.Poll = 1, 100*time.Millisecond
+	return l
+}
+
+// noAnswer is a user who looks on and says nothing.
+func noAnswer(req *runnerv1.HandoffRequest) (*runnerv1.HandoffResponse, error) {
+	if req.GetWait() {
+		time.Sleep(200 * time.Millisecond)
+	}
+	return &runnerv1.HandoffResponse{}, nil
+}
+
+// A runner that is told to stop gives its waiting run back and ends without starting the next one.
+func TestDrainEndsTheRunner(t *testing.T) {
+	g, a, site, subs := setup(t)
+	g.handoff = noAnswer
+	l := lease(t, g, a, site, 1)
+	done := make(chan error, 1)
+	go func() { done <- a.Run(t.Context()) }()
+	calls := func(name string) int { g.mu.Lock(); defer g.mu.Unlock(); return countCalls(g.calls, name) }
+	waitFor(t, 60*time.Second, func() bool { return calls("ask") == 1 })
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	if err := a.Drain(ctx); err != nil {
+		t.Fatalf("drain: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("agent: %v", err)
+	}
+	if calls("park:"+runnerStopped) != 1 || len(subs()) != 0 || l.leased != 1 {
+		t.Fatalf("calls %v, %d submits", g.calls, len(subs()))
+	}
+}
+
+// A run waiting for the user frees its slot; open browsers stay at twice the slots, and when there is work the one that
+// waited longest makes room (#165, #843).
 func TestWaitingRunsDoNotBlockOthers(t *testing.T) {
 	g, a, site, subs := setup(t)
+	a.QuestionHold, a.Yield = 5*time.Minute, 12*time.Second
 	release := make(chan struct{})
 	g.handoff = func(req *runnerv1.HandoffRequest) (*runnerv1.HandoffResponse, error) {
 		if !req.GetWait() {
@@ -341,20 +398,7 @@ func TestWaitingRunsDoNotBlockOthers(t *testing.T) {
 			return &runnerv1.HandoffResponse{}, nil
 		}
 	}
-	l := &leasing{gateway: g}
-	for i := range 3 {
-		r := run(site)
-		r.RunId = "r" + string(rune('1'+i))
-		l.queue = append(l.queue, r)
-	}
-	srv := connect.NewServer()
-	runnerv1connect.RegisterRunnerServiceHandler(srv, l)
-	mux := http.NewServeMux()
-	connecthttp.Mount(mux, srv)
-	gs := httptest.NewServer(mux)
-	t.Cleanup(gs.Close)
-	a.Client = runnerv1connect.NewRunnerServiceClient(connect.NewClient(connecthttp.NewTransport(gs.Client(), gs.URL)))
-	a.Parallel, a.Poll = 1, 100*time.Millisecond
+	l := lease(t, g, a, site, 3)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
@@ -374,8 +418,16 @@ func TestWaitingRunsDoNotBlockOthers(t *testing.T) {
 	if leased != 2 || asks() != 2 {
 		t.Fatalf("with one slot, two runs wait for the user (cap 2 browsers): leased %d, asks %d", leased, asks())
 	}
+	// The one that waited longest makes room.
+	waitFor(t, 60*time.Second, func() bool { return asks() == 3 })
+	g.mu.Lock()
+	parks := slices.DeleteFunc(slices.Clone(g.calls), func(c string) bool { return !strings.HasPrefix(c, "park:") })
+	g.mu.Unlock()
+	if len(parks) != 1 || !strings.HasPrefix(parks[0], "park:waiting for your answers") {
+		t.Fatalf("parked %v, want one that waits for answers", parks)
+	}
 	close(release)
-	waitFor(t, 90*time.Second, func() bool { return len(subs()) == 3 })
+	waitFor(t, 90*time.Second, func() bool { return len(subs()) == 2 })
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("agent: %v", err)
@@ -512,5 +564,50 @@ func TestRunWithAccountAndMailedLink(t *testing.T) {
 				t.Fatalf("a reported field names the user: %v", x)
 			}
 		}
+	}
+}
+
+// What the user typed into a form that was parked is kept for its next run, without passwords and consents and without
+// what the run had filled in itself.
+func TestTypedValuesAreKept(t *testing.T) {
+	g, a, _, _ := setup(t)
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, `<form><label for=a>First name</label><input id=a value=Max>
+			<label for=b>Notice period</label><input id=b><label for=c>Password</label><input id=c type=password>
+			<label for=d>Country</label><select id=d><option value="">Choose</option><option value=de>Germany</option></select>
+			<label><input type=checkbox id=e> I agree</label><button>Submit</button></form>`)
+	}))
+	t.Cleanup(site.Close)
+	b, err := browser.Launch(t.Context(), a.Browser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.Close(context.WithoutCancel(t.Context())) })
+	p, err := b.Page(proto.TargetCreateTarget{URL: site.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.WaitLoad(); err != nil {
+		t.Fatal(err)
+	}
+	w := &worker{agent: a, run: run(site.URL), page: p}
+	before := typed(p)
+	w.keep(t.Context(), before)
+	if g.kept != "" {
+		t.Fatalf("nothing was typed, kept %s", g.kept)
+	}
+	if _, err := p.Eval(`() => { for (const [id, v] of [["b", "3 months"], ["c", "secret"], ["d", "de"]]) document.getElementById(id).value = v;
+		document.getElementById("e").checked = true }`); err != nil {
+		t.Fatal(err)
+	}
+	w.keep(t.Context(), before)
+	var got struct{ Kept []kept }
+	if err := json.Unmarshal([]byte(g.kept), &got); err != nil {
+		t.Fatalf("%v: %q", err, g.kept)
+	}
+	slices.SortFunc(got.Kept, func(a, b kept) int { return strings.Compare(a.Question, b.Question) })
+	if want := []kept{{"Country", "Germany"}, {"Notice period", "3 months"}}; !slices.Equal(got.Kept, want) {
+		t.Fatalf("kept %v, want %v", got.Kept, want)
 	}
 }

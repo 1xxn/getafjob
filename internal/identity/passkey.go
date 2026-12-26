@@ -124,6 +124,9 @@ func (s *Service) BeginPasskeyRegistration(ctx context.Context, userID uuid.UUID
 	if len(w.creds) >= maxPasskeys {
 		return nil, uuid.Nil, ErrTooManyPasskeys
 	}
+	if err := s.mayAdd(ctx, w, token); err != nil {
+		return nil, uuid.Nil, err
+	}
 	exclude := make([]protocol.CredentialDescriptor, len(w.creds))
 	for i, c := range w.creds {
 		exclude[i] = c.Descriptor()
@@ -134,6 +137,23 @@ func (s *Service) BeginPasskeyRegistration(ctx context.Context, userID uuid.UUID
 	}
 	id, err := s.saveChallenge(ctx, &userID, challengeEnroll, sd)
 	return creation, id, err
+}
+
+// mayAdd keeps the mailbox of an operator from being a way into the console: once they have a passkey, only a session
+// that began with one adds another. Who lost all of them has them removed on the server (admin reset-passkeys).
+func (s *Service) mayAdd(ctx context.Context, w waUser, token string) error {
+	if !w.u.Role.Operator() || len(w.creds) == 0 {
+		return nil
+	}
+	h, _ := ParseToken(token)
+	_, sess, err := s.store.SessionByHash(ctx, h)
+	if err != nil {
+		return err
+	}
+	if sess.Method != MethodPasskey {
+		return ErrReauthRequired
+	}
+	return nil
 }
 
 // FinishPasskeyRegistration checks the authenticator's answer and stores the passkey under name.
@@ -157,6 +177,9 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, userID uuid.UUI
 	}
 	w, err := s.loadUser(ctx, userID)
 	if err != nil {
+		return err
+	}
+	if err := s.mayAdd(ctx, w, token); err != nil {
 		return err
 	}
 	cred, err := s.webauthn.CreateCredential(w, sd, parsed)
@@ -263,6 +286,11 @@ func (s *Service) Passkeys(ctx context.Context, userID uuid.UUID) ([]PasskeyInfo
 func (s *Service) DeletePasskey(ctx context.Context, userID uuid.UUID, token string, id []byte) error {
 	if _, err := s.freshSession(ctx, userID, token); err != nil {
 		return err
+	}
+	if w, err := s.loadUser(ctx, userID); err != nil {
+		return err
+	} else if w.u.Role.Operator() && len(w.creds) == 1 {
+		return ErrLastPasskey
 	}
 	ok, err := s.store.DeletePasskey(ctx, userID, id, AuditEvent{UserID: &userID, Actor: "user", Code: "identity.passkey_removed"})
 	if err == nil && !ok {

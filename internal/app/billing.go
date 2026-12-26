@@ -20,6 +20,7 @@ import (
 	"github.com/1xxn/getafjob/internal/billing/adapters/stripe"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/legal"
+	"github.com/1xxn/getafjob/internal/operator"
 	"github.com/1xxn/getafjob/internal/platform/config"
 	"github.com/1xxn/getafjob/internal/platform/crypto"
 	"github.com/1xxn/getafjob/internal/platform/mail"
@@ -30,13 +31,24 @@ import (
 // billingOn reports whether the instance sells plans.
 func billingOn(cfg config.Config) bool { return cfg.StripeKey != "" }
 
-// planLimit is how many applications users without a plan of their own may send in 30 days: the free plan where plans
-// are sold, else what the operator set.
+// freePerMonth is the allowance of the free plan until the operator sets another one.
+const freePerMonth = 5
+
+// planLimit is how many applications users without a plan of their own may send in 30 days until the operator changes
+// it: the free plan where plans are sold, else what the environment says.
 func planLimit(cfg config.Config) int {
 	if billingOn(cfg) && cfg.PerMonth == 0 {
-		return billing.Offers[0].PerMonth
+		return freePerMonth
 	}
 	return cfg.PerMonth
+}
+
+// allowance is that number as the operator set it, asked every time.
+func allowance(ops *operator.Service) func(context.Context) (application.Limits, error) {
+	return func(ctx context.Context) (application.Limits, error) {
+		x, err := ops.Settings(ctx)
+		return application.Limits{PerMonth: x.FreePerMonth, FirstMonth: x.FirstMonth}, err
+	}
 }
 
 // legalFacts are what the legal texts depend on.
@@ -85,7 +97,7 @@ func (m noticeMailer) Send(ctx context.Context, to string, l mail.Notice) error 
 
 // newBilling wires the plans. Without a key of the payment provider the service exists, but sells nothing.
 func newBilling(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, env *crypto.Envelope, ins *queue.Client,
-	ids *identity.Service, apps *application.Service, logger *slog.Logger,
+	ids *identity.Service, apps *application.Service, ops *operator.Service, logger *slog.Logger,
 ) (*billing.Service, error) {
 	secret, err := env.SystemSecret(ctx, "declarations", randomKey)
 	if err != nil {
@@ -95,16 +107,16 @@ func newBilling(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, env 
 	if err != nil {
 		return nil, err
 	}
-	s := &billing.Service{Store: billingstore.New(pool, box), Users: billingUsers{ids}, Jobs: billingJobs{ins}, Legal: legalFacts(cfg),
+	s := &billing.Service{Allowance: freeNow(ops), Store: billingstore.New(pool, box), Users: billingUsers{ids}, Jobs: billingJobs{ins}, Legal: currentFacts(cfg, ops),
 		Base: cfg.PublicURL, Zone: cfg.TimeZone, Logger: logger,
 		Usage: func(ctx context.Context, userID uuid.UUID) (int, int, error) {
 			u, err := apps.Usage(ctx, userID)
-			return u.Month, u.PerMonth, err
+			return u.Sent, u.PerMonth, err
 		}}
 	if !billingOn(cfg) {
 		return s, nil
 	}
-	sender, err := mail.New(cfg.SMTPURL.Reveal(), cfg.MailFrom, cfg.EgressProxy)
+	sender, err := newSender(cfg, ops)
 	if err != nil {
 		return nil, err
 	}

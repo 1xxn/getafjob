@@ -45,7 +45,9 @@ func (f *fakeAppStore) Get(_ context.Context, userID, id uuid.UUID) (application
 	if userID != f.userID || id != f.app.ID {
 		return application.App{}, application.ErrNotFound
 	}
-	return f.app, nil
+	app := f.app
+	app.PlaceAt = &app.UpdatedAt
+	return app, nil
 }
 
 func (f *fakeAppStore) ByJob(_ context.Context, userID uuid.UUID, jobID int64) (application.App, error) {
@@ -81,6 +83,10 @@ func (f *fakeAppStore) Evidence(_ context.Context, userID, id uuid.UUID) (applic
 		return application.Evidence{}, application.ErrNotFound
 	}
 	return f.ev, nil
+}
+
+func (f *fakeAppStore) Kept(context.Context, uuid.UUID, uuid.UUID) ([]application.Kept, error) {
+	return nil, nil
 }
 
 func (f *fakeAppStore) CheckpointScreenshot(_ context.Context, userID, appID uuid.UUID, checkpointID int64) (string, error) {
@@ -170,7 +176,7 @@ func (f *fakeAppStore) Approvals(context.Context, uuid.UUID) ([]application.Appr
 	return f.approvals, nil
 }
 
-func (f *fakeAppStore) PlanUsers(context.Context) ([]uuid.UUID, error) {
+func (f *fakeAppStore) PlanUsers(context.Context, int, int) ([]uuid.UUID, error) {
 	return nil, nil
 }
 
@@ -178,9 +184,14 @@ func (f *fakeAppStore) ActiveApplicationsCount(context.Context, uuid.UUID) (int,
 	return 0, nil
 }
 
-func (f *fakeAppStore) Plan(context.Context, uuid.UUID) (application.Plan, bool, error) {
-	return application.Plan{PerMonth: f.perMonth}, f.perMonth > 0, nil
+func (f *fakeAppStore) Places(context.Context, uuid.UUID, application.Limits, time.Time) (application.Places, error) {
+	free := time.Now().Add(72 * time.Hour)
+	return application.Places{PerMonth: f.perMonth, Sent: f.sent, FreeAt: &free}, nil
 }
+
+func (f *fakeAppStore) SetSendingStopped(context.Context, uuid.UUID, *time.Time) error { return nil }
+
+func (f *fakeAppStore) SetDeleting(context.Context, uuid.UUID, *time.Time) error { return nil }
 
 func (f *fakeAppStore) SetPlan(context.Context, uuid.UUID, application.Plan, time.Time) error {
 	return nil
@@ -212,8 +223,8 @@ func (f *fakeAppStore) SubmitsSince(context.Context, uuid.UUID, time.Time) (int,
 	return f.sent, nil
 }
 
-func (f *fakeAppStore) SentSince(context.Context, uuid.UUID, time.Time, time.Time) (int, error) {
-	return f.sent, nil
+func (f *fakeAppStore) GivePlaces(context.Context, uuid.UUID, application.Limits, time.Time) (int, error) {
+	return 0, nil
 }
 
 func (f *fakeAppStore) UserApplications(context.Context, uuid.UUID) ([]application.ApplicationSummary, error) {
@@ -359,7 +370,6 @@ type fakePortalsService struct {
 	dailyLimits  map[string]int
 }
 
-func (f *fakePortalsService) AdminEnabled() bool { return f.adminEnabled }
 func (f *fakePortalsService) ListAccounts(context.Context, uuid.UUID) ([]portals.AccountView, error) {
 	return f.accounts, nil
 }

@@ -1,6 +1,6 @@
 {"held_out": true, "language": "de", "kind": "table, dates left",
  "first_name": "Thomas", "last_name": "Krämer", "email": "thomas.kraemer@example.org", "phone": "0171 3920045",
- "street": "Lindenstraße 14a", "postal_code": "90402", "city": "Nürnberg", "birth_date": "1988-08-17", "nationality": "deutsch",
+ "street": "Lindenstraße 14a", "postal_code": "90402", "city": "Nürnberg", "country": "Deutschland", "birth_date": "1988-08-17", "nationality": "deutsch",
  "current_title": "DevOps Engineer",
  "stations": [
   {"title": "DevOps Engineer", "company": "Frankenwerk Digital GmbH", "location": "Nürnberg", "start": "2020-04", "current": true,

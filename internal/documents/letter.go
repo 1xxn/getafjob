@@ -367,11 +367,15 @@ func (d *draft) opening() string {
 	return d.write("opening", plainOpenings[d.lang], nil)
 }
 
+// wantedRx is the sentence that only names the titles they look for (profile.DraftStories).
+var wantedRx = regexp.MustCompile(`^(I am looking for a position as|Ich suche eine Stelle als) [^.]*\.?$`)
+
 // next is their own text on what they look for.
 func (d *draft) next() string {
 	for _, s := range d.k.Stories {
 		if s.Topic == "next" && s.Language == d.lang {
-			return flat(prose.Limit{Words: 65, Sentences: 4}.Fit(s.Text))
+			sentences := slices.DeleteFunc(prose.Sentences(s.Text), wantedRx.MatchString) // the letter says itself which position it is for
+			return flat(prose.Limit{Words: 65, Sentences: 4}.Fit(strings.Join(sentences, " ")))
 		}
 	}
 	return ""
@@ -697,15 +701,15 @@ func (d *draft) school() []string {
 		if strings.Contains(strings.ToLower(s.Degree), strings.ToLower(s.Field)) {
 			what = s.Degree
 		}
-		if what == "" || s.Institution == "" {
+		if what == "" || s.Institution == "" || unfinishedRx.MatchString(what) {
 			continue
 		}
 		training := trainingRx.MatchString(vocab.Normalize(what))
 		extra := map[string]string{"what": what, "school": s.Institution}
 		extra[map[bool]string{true: "?training", false: "?study"}[training]] = yes
-		if s.Current {
+		if end, ok := monthOf(s.End); s.Current || ok && end > d.now.Year()*12+int(d.now.Month())-1 {
 			extra["?still"] = yes
-		} else if end, ok := monthOf(s.End); ok {
+		} else if ok {
 			extra["end"] = strconv.Itoa(end / 12)
 		}
 		if out := d.write("school", schools[d.lang], extra); out != "" {
@@ -714,6 +718,9 @@ func (d *draft) school() []string {
 	}
 	return nil
 }
+
+// unfinishedRx marks studies or a training without a degree.
+var unfinishedRx = regexp.MustCompile(`(?i)ohne abschluss|abgebrochen|nicht abgeschlossen|(not|never) (completed|finished)|no degree|without (a )?degree|unfinished|incomplete|dropped out`)
 
 var aiRx = words(`copilot|claude code|cursor|(ai|ki|genai) (tools?|werkzeuge\w*|assist\w+|coding|assistenten|fluency|kompetenz)|ai native|ai first|ai assisted|chatgpt`)
 

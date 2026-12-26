@@ -75,7 +75,7 @@ docker compose -f deploy/compose.yaml -f deploy/compose.dev.yaml exec -T serve \
 
 # Or an invitation link for a new admin account
 docker compose -f deploy/compose.yaml -f deploy/compose.dev.yaml exec -T serve \
-  /usr/local/bin/getafjob admin invite -email max.mustermann@example.com -role admin
+  /usr/local/bin/getafjob admin invite -email max.mustermann@example.com -role owner
 ```
 
 Local endpoints:

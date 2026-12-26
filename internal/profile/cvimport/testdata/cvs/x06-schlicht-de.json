@@ -1,5 +1,5 @@
 {"held_out": true, "language": "de", "kind": "plain letter style: address on the right, date with a colon, company in brackets, dashes as bullets",
- "first_name": "Björn", "last_name": "Østergaard", "email": "bjoern.oe@example.org", "phone": "0481-0406931", "street": "Deichstr. 22", "postal_code": "25746", "city": "Heide", "birth_date": "1979-09-03",
+ "first_name": "Björn", "last_name": "Østergaard", "email": "bjoern.oe@example.org", "phone": "0481-0406931", "street": "Deichstr. 22", "postal_code": "25746", "city": "Heide", "country": "Deutschland", "birth_date": "1979-09-03",
  "current_title": "Softwareentwickler C#/.NET",
  "stations": [
   {"title": "Softwareentwickler C#/.NET", "company": "Westküste Software GmbH & Co. KG", "location": "Heide", "start": "2018-04", "current": true, "bullets": ["Weiterentwicklung einer Warenwirtschaft in C# und WPF", "Datenbankentwicklung mit SQL Server"]},

@@ -1,6 +1,6 @@
 # 0033. Navigation and settings
 
-- Status: accepted; navigation superseded by [0036](0036-start-as-inbox-and-application-phases.md)
+- Status: accepted; navigation superseded by [0036](0036-start-as-inbox-and-application-phases.md), settings by [0044](0044-agent-without-a-language-model.md)
 - Date: 2026-12-01
 - Deciders: maintainer
 - Amends: [0025](0025-boosted-navigation-and-live-dock.md)

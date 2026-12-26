@@ -1,6 +1,6 @@
 {"held_out": true, "language": "de", "kind": "no headings",
  "first_name": "Peter", "last_name": "Schulze", "email": "peter.schulze@example.org", "phone": "0391 555 01 88",
- "street": "Am Alten Markt 3", "postal_code": "39104", "city": "Magdeburg", "birth_date": "1979-05-05",
+ "street": "Am Alten Markt 3", "postal_code": "39104", "city": "Magdeburg", "country": "Deutschland", "birth_date": "1979-05-05",
  "current_title": "Datenbankadministrator",
  "stations": [
   {"title": "Datenbankadministrator", "company": "Elbtal Stadtwerke GmbH", "location": "Magdeburg", "start": "2015-10", "current": true},

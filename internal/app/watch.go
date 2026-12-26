@@ -45,7 +45,7 @@ type watchWorker struct {
 	boards  discovery.Watchlist
 	client  *sources.Client
 	terms   func(context.Context) (searchTerms, error)
-	portals []string
+	portals func(context.Context) []string
 	// crawled reports whether a crawl has started before; until then a pass does nothing, the crawl reads it all.
 	crawled func(context.Context) (bool, error)
 	logger  *slog.Logger
@@ -75,7 +75,7 @@ func (w *watchWorker) Work(ctx context.Context, job *river.Job[WatchArgs]) error
 		return err
 	}
 	srcs, boards := boardSources(ctx, w.client, list, w.logger)
-	srcs = append(watchSearches(w.client, terms, w.portals, w.pass.Add(1)-1), srcs...)
+	srcs = append(watchSearches(w.client, terms, w.portals(ctx), w.pass.Add(1)-1), srcs...)
 	rep, err := w.svc.Watch(ctx, srcs)
 	if err != nil {
 		return err
@@ -117,7 +117,7 @@ func (w *watchWorker) search(ctx context.Context, titles []string) error {
 	if err != nil {
 		return err
 	}
-	srcs := titleSearches(w.client, titles[:min(len(titles), searchTitles)], w.portals)
+	srcs := titleSearches(w.client, titles[:min(len(titles), searchTitles)], w.portals(ctx))
 	if len(srcs) == 0 {
 		return nil
 	}

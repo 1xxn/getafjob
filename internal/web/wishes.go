@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/1xxn/getafjob/internal/identity"
+	"github.com/1xxn/getafjob/internal/platform/places"
 	"github.com/1xxn/getafjob/internal/profile"
 	"github.com/1xxn/getafjob/internal/web/views"
 	"github.com/1xxn/getafjob/internal/wishes"
@@ -42,6 +43,8 @@ func changeWords(ctx context.Context, c wishes.Change) string {
 	switch c.Field {
 	case wishes.Places:
 		value = placeWords(ctx, value)
+	case wishes.Regions:
+		value = regionWord(ctx, value)
 	case wishes.NotKinds:
 		value = T(ctx, "kind."+value)
 	case wishes.Language:
@@ -63,6 +66,9 @@ func changeWords(ctx context.Context, c wishes.Change) string {
 func placeWords(ctx context.Context, p string) string {
 	place, km, ok := strings.Cut(p, " +")
 	if !ok {
+		if code := places.CountryCode(p); code != "" {
+			return places.CountryName(code, string(views.Locale(ctx)))
+		}
 		return p
 	}
 	return T(ctx, "wish.around", "place", place, "km", strings.TrimSuffix(km, " km"))
@@ -152,7 +158,7 @@ func searchSentence(ctx context.Context, l wishes.Look) string {
 	if l.Remote {
 		remote := T(ctx, "search.remote")
 		if len(l.Regions) > 0 {
-			remote = T(ctx, "search.remote_in", "where", orList(ctx, l.Regions))
+			remote = remoteIn(ctx, l.Regions)
 		}
 		places = append(places, remote)
 	}

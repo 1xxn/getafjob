@@ -320,7 +320,7 @@ func sayGerman(line string, current bool) (claim, bool) {
 	switch last := words[len(words)-1]; {
 	case strings.HasPrefix(line, "Verantwortlich für ") || strings.HasPrefix(line, "Zuständig für "):
 		return claim{verb: map[bool]string{true: "bin", false: "war"}[current], rest: "für " + strings.SplitN(line, " ", 3)[2] + " " + lowerFirst(words[0])}, !strings.Contains(line, ",")
-	case preteriteRx.MatchString(words[0]):
+	case preteriteRx.MatchString(words[0]) && !prose.Operation(line):
 		return claim{verb: lowerFirst(words[0]), rest: strings.Join(words[1:], " ")}, true
 	case participleRx.MatchString(last):
 		return perfect(line)

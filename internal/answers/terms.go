@@ -284,7 +284,7 @@ func (p *person) prove(t term) proof {
 	if t.field != nil && t.field.title != nil {
 		timed = slices.DeleteFunc(slices.Clone(out.at), func(s stint) bool { return !t.field.title.MatchString(words(s.Title)) })
 	}
-	if n, ok := p.years(false, func(s stint) bool {
+	if n, ok := p.years(func(s stint) bool {
 		return slices.ContainsFunc(timed, func(o stint) bool { return o.Name == s.Name && o.Title == s.Title && o.Start == s.Start })
 	}); ok {
 		out.years, out.dated = max(out.years, n), true

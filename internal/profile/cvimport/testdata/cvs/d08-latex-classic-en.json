@@ -1,5 +1,5 @@
 {"language": "en", "kind": "LaTeX, moderncv classic look, dates right-aligned in the left column",
- "first_name": "Oliver", "last_name": "Grant", "email": "oliver.grant@example.com", "phone": "+44 161 555 0111", "street": "5 Canal Row", "postal_code": "M1 5AN", "city": "Manchester", "github": "https://github.com/olivergrant-dev",
+ "first_name": "Oliver", "last_name": "Grant", "email": "oliver.grant@example.com", "phone": "+44 161 555 0111", "street": "5 Canal Row", "postal_code": "M1 5AN", "city": "Manchester", "country": "United Kingdom", "github": "https://github.com/olivergrant-dev",
  "current_title": "Embedded Software Engineer",
  "stations": [{"title": "Embedded Software Engineer", "company": "Pennine Instruments Ltd", "location": "Manchester", "start": "2020", "current": true, "bullets": ["Firmware for gas sensors in C and Rust on ARM Cortex-M. Owner of the bootloader and the update process in the field."]},
   {"title": "Firmware Developer", "company": "Contoso Medical Devices", "location": "Leeds", "start": "2017", "end": "2020", "bullets": ["Drivers and tests for an infusion pump under IEC 62304, with FreeRTOS and CMake."]},

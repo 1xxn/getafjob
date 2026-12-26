@@ -4,11 +4,15 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/1xxn/getafjob/internal/platform/career"
+	"github.com/1xxn/getafjob/internal/platform/places"
+	"github.com/1xxn/getafjob/internal/platform/vocab"
 	"github.com/1xxn/getafjob/internal/profile"
 )
 
@@ -82,6 +86,8 @@ type reader struct {
 	out          ParsedCV
 	nameSure     bool
 	placeSure    bool
+	countryGuess bool
+	yearsStated  bool
 	languageSure []bool
 	skillAt      map[string]int
 	workFields   []Field
@@ -495,6 +501,10 @@ func (r *reader) finish() {
 	for _, s := range r.out.Skills {
 		p.Skills = append(p.Skills, s.Name)
 	}
+	if p.Personal.Country == "" { // few people write it in their address
+		code, sure := places.Living(p.Personal.City, p.Personal.PostalCode, p.Personal.Phone)
+		p.Personal.Country, r.countryGuess = places.CountryName(code, r.out.Language), !sure
+	}
 	current := -1
 	for i, w := range r.out.Experiences {
 		if w.IsCurrent && (current < 0 || w.StartDate > r.out.Experiences[current].StartDate) {
@@ -511,6 +521,11 @@ func (r *reader) finish() {
 		}
 	}
 	p.Work.YearsTotal = profile.YearsOfExperience(dated, r.now)
+	// What the CV says wins. With "in Go" behind it, only when it counts the same career, a little differently.
+	counted, _ := strconv.Atoi(p.Work.YearsTotal)
+	if n, whole := career.Stated(p.Summary, func(what string) bool { return len(vocab.KnownSkills(what)) > 0 }); n > 0 && (whole || counted == 0 || max(n, counted)-min(n, counted) <= 2) {
+		p.Work.YearsTotal, r.yearsStated = strconv.Itoa(n), true
+	}
 	r.states()
 }
 
@@ -526,7 +541,8 @@ func (r *reader) states() {
 		add(f[0], f[1], true, "")
 	}
 	add("city", p.City, r.placeSure || p.Country != "" || placeScore(p.City) >= 4, ReasonGuessed)
-	for _, f := range [][2]string{{"country", p.Country}, {"linkedin", p.LinkedIn}, {"github", p.GitHub}, {"website", p.Website}, {"birth_date", p.BirthDate},
+	add("country", p.Country, !r.countryGuess, ReasonGuessed)
+	for _, f := range [][2]string{{"linkedin", p.LinkedIn}, {"github", p.GitHub}, {"website", p.Website}, {"birth_date", p.BirthDate},
 		{"nationality", p.Nationality}, {"summary", r.out.Profile.Summary}} {
 		add(f[0], f[1], true, "")
 	}
@@ -534,7 +550,7 @@ func (r *reader) states() {
 	r.out.Fields = append(r.out.Fields, r.workFields...)
 	add("education", strings.Repeat("x", min(len(r.out.Educations), 1)), true, "")
 	r.out.Fields = append(r.out.Fields, r.eduFields...)
-	complete := !slices.ContainsFunc(r.workFields, func(f Field) bool { return strings.HasSuffix(f.Key, ".dates") && f.State != Sure })
+	complete := r.yearsStated || !slices.ContainsFunc(r.workFields, func(f Field) bool { return strings.HasSuffix(f.Key, ".dates") && f.State != Sure })
 	add("years_total", w.YearsTotal, complete, ReasonPartial)
 	if last := &r.out.Fields[len(r.out.Fields)-1]; w.YearsTotal == "" && complete && len(r.out.Experiences) > 0 {
 		last.Reason = ReasonShort

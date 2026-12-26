@@ -46,6 +46,7 @@ Roles:
   runner       browser runner (Chromium), talks to the gateway only
   reader       Chromium that reads Workday boards after a bot check (ADR 0041)
   mail         receives mails for the application addresses (SMTP)
+  backup       copies database and files to another place (backup help)
   migrate      apply database migrations and exit
   admin        administrative commands (admin help)
 
@@ -79,6 +80,11 @@ func Main(ctx context.Context, args []string, env Env) int {
 		return run(ctx, env, "mail", mailRole)
 	case "migrate":
 		return run(ctx, env, "migrate", migrate)
+	case "backup":
+		if len(args) > 1 {
+			return backupCommand(ctx, args[1:], env)
+		}
+		return run(ctx, env, "backup", backupRole)
 	case "admin":
 		return admin(ctx, args[1:], env)
 	case "healthcheck":

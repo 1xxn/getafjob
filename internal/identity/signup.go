@@ -94,8 +94,8 @@ func (s *Service) SignUp(ctx context.Context, r SignUpRequest) error {
 	if err != nil || !ok {
 		return err
 	}
-	if _, err := s.store.UserByEmail(ctx, email); err == nil {
-		return s.RequestMagicLink(ctx, email)
+	if u, err := s.store.UserByMailbox(ctx, email); err == nil {
+		return s.RequestMagicLink(ctx, u.Email) // the mail goes to the address of the account, which is the same mailbox
 	} else if !errors.Is(err, ErrNotFound) {
 		return err
 	}
@@ -119,7 +119,7 @@ func (s *Service) SignUp(ctx context.Context, r SignUpRequest) error {
 	link := s.link("/invite/", token)
 	l := i18n.Parse(string(r.Locale))
 	body := i18n.T(l, "mail.signup.body", map[string]any{"link": link, "expires": s.stamp(l, expires)})
-	if err := s.mailer.Send(ctx, Mail{To: inv.Email, Locale: l, Subject: i18n.T(l, "mail.signup.subject", nil), Text: body, Button: i18n.T(l, "invite.submit", nil)}); err != nil {
+	if err := s.mailer.Send(ctx, Mail{Kind: "signup", To: inv.Email, Locale: l, Subject: i18n.T(l, "mail.signup.subject", nil), Text: body, Button: i18n.T(l, "invite.submit", nil)}); err != nil {
 		return fmt.Errorf("send sign-up link: %w", err)
 	}
 	return nil
@@ -131,7 +131,7 @@ func (s *Service) JoinWaitlist(ctx context.Context, r SignUpRequest) error {
 	if err != nil || !ok {
 		return err
 	}
-	if _, err := s.store.UserByEmail(ctx, email); err == nil {
+	if _, err := s.store.UserByMailbox(ctx, email); err == nil {
 		return nil
 	} else if !errors.Is(err, ErrNotFound) {
 		return err

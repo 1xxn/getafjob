@@ -3,11 +3,13 @@ package app
 import (
 	"bufio"
 	"context"
+	"errors"
 	"net"
 	"net/url"
 	"testing"
 	"time"
 
+	"github.com/1xxn/getafjob/internal/backup"
 	"github.com/1xxn/getafjob/internal/platform/config"
 	"github.com/1xxn/getafjob/internal/platform/db/dbtest"
 )
@@ -65,10 +67,13 @@ func TestSystemFactsBackupAndProxy(t *testing.T) {
 	if !got.LastBackup.IsZero() || got.EgressReachable != nil {
 		t.Fatalf("empty system: %+v", got)
 	}
-	if err := recordBackup(ctx, pool, 1<<20); err != nil {
+	if err := (journal{pool}).Done(ctx, backup.Dump, backup.Result{Bytes: 1 << 20}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := recordBackup(ctx, pool, 2<<20); err != nil {
+	if err := (journal{pool}).Done(ctx, backup.Dump, backup.Result{Bytes: 2 << 20}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := (journal{pool}).Done(ctx, backup.Dump, backup.Result{Bytes: 3 << 20}, errors.New("no room")); err != nil {
 		t.Fatal(err)
 	}
 	proxy, _ := url.Parse("http://egress:4750")

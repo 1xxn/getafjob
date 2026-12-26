@@ -27,6 +27,7 @@ type jobReader interface {
 
 type appReader interface {
 	ByJob(ctx context.Context, userID uuid.UUID, jobID int64) (application.App, error)
+	Kept(ctx context.Context, userID, appID uuid.UUID) ([]application.Kept, error)
 }
 
 type portalProvider interface {
@@ -112,12 +113,20 @@ func (d runData) RunData(ctx context.Context, userID uuid.UUID, jobID int64) (*r
 	if err != nil {
 		return nil, err
 	}
-	appKey, cv := "", uuid.Nil // consent answers fill only their own application (#625)
+	var kept []*runnerv1.Answer // typed by the user into the form of an earlier run; first, because it is for this very form
+	appKey, cv := "", uuid.Nil  // consent answers fill only their own application (#625)
 	if d.apps != nil {
 		if app, err := d.apps.ByJob(ctx, userID, jobID); err == nil {
 			appKey = app.ID.String()
 			if app.CvDocumentID != nil {
 				cv = *app.CvDocumentID
+			}
+			list, err := d.apps.Kept(ctx, userID, app.ID)
+			if err != nil {
+				return nil, err
+			}
+			for _, k := range list {
+				kept = append(kept, &runnerv1.Answer{Question: k.Question, Answer: k.Answer})
 			}
 		}
 	}
@@ -125,6 +134,7 @@ func (d runData) RunData(ctx context.Context, userID uuid.UUID, jobID int64) (*r
 		return nil, err
 	}
 	run := a.run(job, appKey, cv, d.now())
+	run.Answers = append(kept, run.Answers...)
 	if appID, err := uuid.Parse(appKey); err == nil && d.made != nil { // only an application can keep what it goes out with
 		if err := d.made.Keep(ctx, userID, appID, a.write(run, job, appID, cv)); err != nil {
 			return nil, err

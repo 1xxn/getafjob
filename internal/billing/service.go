@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,13 +21,19 @@ type Service struct {
 	Gateway Gateway
 	Users   Users
 	Usage   Usage
-	Jobs    Jobs
-	Mailer  Mailer
-	Legal   legal.Facts // texts in the confirmation of an order
-	Base    *url.URL
-	Zone    *time.Location
-	Logger  *slog.Logger
-	Now     func() time.Time
+	// Allowance is that of the free plan; nil: no limit.
+	Allowance Allowance
+	Jobs      Jobs
+	Mailer    Mailer
+	Legal     func(context.Context) legal.Facts // texts in the confirmation of an order
+	Base      *url.URL
+	Zone      *time.Location
+	Logger    *slog.Logger
+	Now       func() time.Time
+
+	mu     sync.Mutex // guards offers and read
+	offers []Offer
+	read   time.Time
 }
 
 // Enabled reports whether the instance sells plans.
@@ -62,7 +69,7 @@ func (s *Service) Plan(ctx context.Context, userID uuid.UUID) (Plan, error) {
 	if !s.Enabled() {
 		return Plan{Used: used, PerMonth: limit}, nil
 	}
-	p := Plan{Key: Free, Name: Offers[0].Name, PerMonth: limit, Used: used, Status: StatusFree}
+	p := Plan{Key: Free, Name: "Free", PerMonth: limit, Used: used, Status: StatusFree}
 	sub, err := s.running(ctx, userID)
 	if errors.Is(err, ErrNoContract) {
 		return p, nil
@@ -70,9 +77,9 @@ func (s *Service) Plan(ctx context.Context, userID uuid.UUID) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	o, ok := OfferByKey(sub.Granted)
-	if !ok {
-		o = Offer{Key: sub.Granted, Name: sub.Granted}
+	o, err := s.version(ctx, sub.Granted, sub.GrantedVersion)
+	if err != nil {
+		return Plan{}, err
 	}
 	p.Key, p.Name, p.PriceCents, p.Status = o.Key, o.Name, sub.PriceCents, StatusActive
 	if sub.Plan != sub.Granted {
@@ -116,8 +123,11 @@ func (s *Service) Checkout(ctx context.Context, userID uuid.UUID, plan string) (
 	if !s.Enabled() {
 		return "", ErrOff
 	}
-	o, ok := OfferByKey(plan)
-	if !ok || o.PriceCents == 0 {
+	o, err := s.Offer(ctx, plan)
+	if err != nil {
+		return "", err
+	}
+	if o.PriceCents == 0 {
 		return "", ErrNoPlan
 	}
 	if _, err := s.running(ctx, userID); err == nil {
@@ -166,7 +176,7 @@ func (s *Service) order(ctx context.Context, userID uuid.UUID, o Offer, now time
 	if err != nil {
 		return Order{}, err
 	}
-	order := Order{ID: id, UserID: userID, Plan: o.Key, PriceCents: o.PriceCents, TermsVersion: legal.Version, StartNow: now, CreatedAt: now}
+	order := Order{ID: id, UserID: userID, Plan: o.Key, Version: o.Version, PriceCents: o.PriceCents, TermsVersion: legal.Version, StartNow: now, CreatedAt: now}
 	return order, s.Store.AddOrder(ctx, order)
 }
 
@@ -201,23 +211,29 @@ func (s *Service) Quote(ctx context.Context, userID uuid.UUID, plan string) (cen
 		return 0, time.Time{}, err
 	}
 	at = s.now().Truncate(time.Second)
-	if paid(o, sub) {
-		return 0, at, nil
+	if free, err := s.paid(ctx, o, sub); err != nil || free {
+		return 0, at, err
 	}
 	cents, err = s.Gateway.Quote(ctx, sub, o, at)
 	return cents, at, err
 }
 
 // paid reports whether this period is paid for o already: a smaller plan, or the one the user is just leaving.
-func paid(o Offer, sub Subscription) bool { return o.PerMonth <= perMonth(sub.Granted) }
+func (s *Service) paid(ctx context.Context, o Offer, sub Subscription) (bool, error) {
+	have, err := s.version(ctx, sub.Granted, sub.GrantedVersion)
+	return o.PerMonth <= have.PerMonth, err
+}
 
 func (s *Service) change(ctx context.Context, userID uuid.UUID, plan string) (Subscription, Offer, error) {
 	sub, err := s.running(ctx, userID)
 	if err != nil {
 		return Subscription{}, Offer{}, err
 	}
-	o, ok := OfferByKey(plan)
-	if !ok || o.PriceCents == 0 {
+	o, err := s.Offer(ctx, plan)
+	if err != nil {
+		return Subscription{}, Offer{}, err
+	}
+	if o.PriceCents == 0 {
 		return Subscription{}, Offer{}, ErrNoPlan
 	}
 	if o.Key == sub.Plan {
@@ -247,7 +263,9 @@ func (s *Service) Change(ctx context.Context, userID uuid.UUID, plan string, at 
 		}
 	}
 	charge := &at
-	if paid(o, sub) {
+	if done, err := s.paid(ctx, o, sub); err != nil {
+		return err
+	} else if done {
 		charge = nil
 	}
 	if err := s.Gateway.Change(ctx, sub, o, order.ID, charge); err != nil {

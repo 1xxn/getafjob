@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strings"
 	"time"
 
@@ -77,6 +78,17 @@ func (s *Service) SavePreferences(ctx context.Context, prefs Preferences) error 
 	return s.store.SavePreferences(ctx, prefs)
 }
 
+// fitWord is how well a job of that score fits, in the steps the app shows.
+func fitWord(score int) string {
+	switch {
+	case score >= 80:
+		return "very_good"
+	case score >= 60:
+		return "good"
+	}
+	return "some"
+}
+
 // Notify delivers a notification across all enabled channels for the recipient.
 func (s *Service) Notify(ctx context.Context, n Notification) error {
 	prefs, err := s.store.GetPreferences(ctx, n.UserID)
@@ -87,6 +99,10 @@ func (s *Service) Notify(ctx context.Context, n Notification) error {
 
 	if n.Key != "" {
 		l := s.locale(ctx, n.UserID)
+		if score, ok := n.Params["fit"].(int); ok {
+			n.Params = maps.Clone(n.Params)
+			n.Params["fit"] = i18n.T(l, "notify.fit."+fitWord(score), nil)
+		}
 		n.Title, n.Body = i18n.T(l, "notify."+n.Key+".title", n.Params), i18n.T(l, "notify."+n.Key+".body", n.Params)
 	}
 
@@ -126,7 +142,7 @@ func (s *Service) Notify(ctx context.Context, n Notification) error {
 				if link != "" {
 					emailBody += "\n\n" + link
 				}
-				m := Email{To: to, Locale: s.locale(ctx, n.UserID), Subject: n.Title, Body: emailBody}
+				m := Email{Kind: string(n.Event), To: to, Locale: s.locale(ctx, n.UserID), Subject: n.Title, Body: emailBody}
 				if n.Event != EventTest {
 					m.Off = s.offURL(n.UserID, kind)
 				}
@@ -206,7 +222,7 @@ func (s *Service) FlushEmailBundles(ctx context.Context) (int, error) {
 			continue
 		}
 		subj, body := s.formatBundle(ctx, b)
-		if err := s.email.SendEmail(ctx, Email{To: to, Locale: s.locale(ctx, b.UserID), Subject: subj, Body: body, Off: s.offURL(b.UserID, b.Kind)}); err != nil {
+		if err := s.email.SendEmail(ctx, Email{Kind: b.Kind, To: to, Locale: s.locale(ctx, b.UserID), Subject: subj, Body: body, Off: s.offURL(b.UserID, b.Kind)}); err != nil {
 			s.logger.WarnContext(ctx, "sending email bundle", "user_id", b.UserID, "kind", b.Kind, "err", err)
 			continue
 		}

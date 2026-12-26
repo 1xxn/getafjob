@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="refresh" content="300">
+<title>Status · getafjob</title>
+<style>
+:root{color-scheme:light dark;{{.Light}}--good:#2f6fb0;--some:#b26a00;--bad:#c02b2b}
+@media (prefers-color-scheme:dark){:root{ {{- .Dark}}--good:#6cabe6;--some:#e0a040;--bad:#f07a7a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);line-height:1.5}
+main{max-width:44rem;margin:0 auto;padding:32px 16px}
+.brand{margin:0 0 24px;font-weight:600;color:var(--accent)}
+section{margin-top:16px;padding:20px;background:var(--surface);border:1px solid var(--border);border-radius:12px}
+h1{margin:0;font-size:1.5rem;line-height:1.25}
+h2{margin:0 0 8px;font-size:1.0625rem}
+p{margin:4px 0 0;color:var(--text-2)}
+.text{white-space:pre-line;overflow-wrap:anywhere}
+.state{border-left:6px solid var(--good)}
+.state.maintenance{border-left-color:var(--some)}
+.state.down{border-left-color:var(--bad)}
+ol{display:flex;gap:2px;height:36px;margin:12px 0 0;padding:0;list-style:none}
+li{flex:1;border-radius:2px;background:var(--border)}
+.ok{background:var(--good)}
+.some{background:linear-gradient(var(--some) 50%,var(--good) 50%)}
+.bad{background:var(--bad)}
+a{color:var(--accent)}
+.hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+</head>
+<body>
+<main>
+<p class="brand">getafjob</p>
+<section class="state {{.S.State}}">
+{{if eq .S.State "up"}}<h1>getafjob is running</h1><p lang="de">getafjob läuft.</p>
+{{else if eq .S.State "maintenance"}}<h1>getafjob is being updated</h1><p lang="de">getafjob wird gerade aktualisiert.</p>
+{{else}}<h1>getafjob does not answer</h1><p>Your data is safe, and nothing is sent twice. We are on it.</p><p lang="de">getafjob antwortet nicht. Deine Daten sind sicher, und nichts wird doppelt gesendet. Wir kümmern uns darum.</p>
+{{end}}<p>Since <time datetime="{{iso .S.Since}}">{{time .S.Since}}</time>, checked <time datetime="{{iso .S.Checked}}">{{time .S.Checked}}</time>. <a href="{{.Site}}">Open getafjob</a></p>
+</section>
+{{range .Incidents}}<section>
+<h2>{{if .ClosedAt}}Solved: {{end}}{{.Title}}</h2>
+<p><time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time>{{with .ClosedAt}} to <time datetime="{{iso .}}">{{time .}}</time>{{end}}</p>
+{{with .Body}}<p class="text">{{.}}</p>{{end}}
+</section>
+{{end}}<section>
+<h2>Last 90 days <span lang="de">/ Letzte 90 Tage</span></h2>
+{{with .Share}}<p>{{.}} % of the checks were answered.</p>{{end}}
+<ol>{{range .Bars}}<li class="{{.Class}}" title="{{.Date}}: {{.Text}}"><span class="hidden">{{.Date}}: {{.Text}}</span></li>{{end}}</ol>
+</section>
+</main>
+</body>
+</html>

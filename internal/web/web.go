@@ -5,11 +5,13 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +28,7 @@ import (
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/matching"
 	"github.com/1xxn/getafjob/internal/notify"
+	"github.com/1xxn/getafjob/internal/operator"
 	"github.com/1xxn/getafjob/internal/platform/events"
 	"github.com/1xxn/getafjob/internal/platform/httpx"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
@@ -34,6 +37,7 @@ import (
 	"github.com/1xxn/getafjob/internal/portals"
 	"github.com/1xxn/getafjob/internal/profile"
 	"github.com/1xxn/getafjob/internal/profile/cvimport"
+	"github.com/1xxn/getafjob/internal/support"
 	"github.com/1xxn/getafjob/internal/tracking"
 	"github.com/1xxn/getafjob/internal/web/views"
 	"github.com/1xxn/getafjob/internal/wishes"
@@ -71,7 +75,6 @@ type AssistService interface {
 
 // PortalsService manages portal sessions and accounts for Easy Apply.
 type PortalsService interface {
-	AdminEnabled() bool
 	ListAccounts(ctx context.Context, userID uuid.UUID) ([]portals.AccountView, error)
 	SaveCookies(ctx context.Context, userID uuid.UUID, portal string, cookiesJSON []byte, dailyLimit int) error
 	Disconnect(ctx context.Context, userID uuid.UUID, portal string) error
@@ -124,16 +127,19 @@ type Server struct {
 	Features       views.Features     // optional features the operator switched on (ADR 0034)
 	TimeZone       *time.Location     // instance time zone of UI times, summaries and quiet hours
 	System         SystemService      // nil: the system page shows the build only
+	Operator       *operator.Service  // settings, log and figures of the console
 	Ops            AdminOps           // nil: no runner, source and queue pages
 	Maintenance    MaintenanceService // nil: no maintenance mode
 	Public         Public             // pages and sign-up for visitors
 	Billing        *billing.Service   // plans; nil or without a provider: none are sold
+	Support        *support.Service   // nil or without an operator: nobody to write to
 	PushStore      webpush.Store
 	VAPIDPublicKey string
 	Logger         *slog.Logger
 	limiter        *limiter
 	uploads        *limiter // CVs of visitors
 	declared       *limiter // cancellations and withdrawals without sign-in
+	asks           *limiter // messages of visitors to support
 }
 
 // Register adds all UI routes to mux.
@@ -152,6 +158,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("GET /speculation-rules", cacheFor(time.Hour, http.HandlerFunc(speculationRules)))
 
 	s.publicRoutes(mux)
+	s.helpRoutes(mux)
 	mux.Handle("GET /login", s.page(s.loginForm))
 	mux.Handle("POST /login", s.limited(s.page(s.loginSubmit)))
 	mux.Handle("GET /login/link/{token}", s.page(s.linkConfirm))
@@ -161,6 +168,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /logout", s.page(s.logout))
 	mux.Handle("GET /shell/state", s.page(s.shellState))
 	mux.Handle("POST /pause", s.page(s.pause))
+	mux.Handle("POST /announcements/{id}/close", s.page(s.announcementClose))
 	mux.Handle("POST /tell", s.limited(s.page(s.tell)))
 	mux.Handle("POST /tell/{id}/undo", s.page(s.tellUndo))
 	mux.Handle("POST /later", s.page(s.later))
@@ -254,27 +262,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	for _, old := range []string{"/approvals", "/needs-input", "/inbox", "/live"} {
 		mux.Handle("GET "+old, http.HandlerFunc(oldInbox))
 	}
-	mux.Handle("GET /admin", http.RedirectHandler("/admin/users", http.StatusSeeOther))
-	mux.Handle("GET /admin/users", s.adminOnly(s.adminUsers))
-	mux.Handle("POST /admin/invites", s.limited(s.adminOnly(s.adminInvite)))
-	mux.Handle("POST /admin/invites/{id}/revoke", s.adminOnly(s.adminRevoke))
-	mux.Handle("POST /admin/users/{id}/role", s.adminOnly(s.adminRole))
-	mux.Handle("POST /admin/users/{id}/sign-out", s.adminOnly(s.adminSignOut))
-	mux.Handle("POST /admin/users/{id}/disable", s.adminOnly(s.adminDisable(true)))
-	mux.Handle("POST /admin/users/{id}/enable", s.adminOnly(s.adminDisable(false)))
-	mux.Handle("POST /admin/users/{id}/delete", s.adminOnly(s.adminDelete))
-	mux.Handle("GET /admin/business", s.adminOnly(s.adminBusiness))
-	mux.Handle("GET /admin/system", s.adminOnly(s.adminSystem))
-	mux.Handle("POST /admin/maintenance", s.adminOnly(s.adminMaintenance))
-	mux.Handle("GET /admin/runners", s.adminOnly(s.adminRunners))
-	mux.Handle("GET /admin/sources", s.adminOnly(s.adminSources))
-	mux.Handle("GET /admin/sources/live", s.adminOnly(s.adminCrawlLive))
-	mux.Handle("POST /admin/sources", s.limited(s.adminOnly(s.adminAddBoard)))
-	mux.Handle("POST /admin/sources/crawl", s.limited(s.adminOnly(s.adminCrawl)))
-	mux.Handle("POST /admin/sources/{id}/enable", s.adminOnly(s.adminSourceSwitch(true)))
-	mux.Handle("POST /admin/sources/{id}/disable", s.adminOnly(s.adminSourceSwitch(false)))
-	mux.Handle("GET /admin/queue", s.adminOnly(s.adminQueue))
-	mux.Handle("POST /admin/queue/{id}/retry", s.adminOnly(s.adminRetry))
+	s.operate(mux, s.consoleRoutes()...)
 	mux.Handle("GET /setup", s.page(s.setupStart))
 	mux.Handle("GET /setup/{step}", s.page(s.setupPage))
 	mux.Handle("POST /setup/{step}", s.page(s.setupSave))
@@ -314,8 +302,11 @@ func (s *Server) page(h func(http.ResponseWriter, *http.Request, *identity.User)
 			}
 		}
 		ctx := context.WithValue(views.WithZone(views.WithLocale(r.Context(), l), s.TimeZone), tokenKey{}, token)
-		ctx = views.WithFeatures(ctx, s.Features)
+		ctx = views.WithFeatures(ctx, s.features(r.Context()))
 		ctx = templ.WithNonce(ctx, httpx.Nonce(ctx))
+		if r.Method == http.MethodGet {
+			ctx = context.WithValue(ctx, onceKey{}, &onceARequest{})
+		}
 		r = r.WithContext(ctx)
 		maint := s.maintenanceState(ctx)
 		if s.blockedForMaintenance(w, r, u, maint) {
@@ -323,7 +314,17 @@ func (s *Server) page(h func(http.ResponseWriter, *http.Request, *identity.User)
 		}
 		sh := s.shell(w, r, u)
 		sh.Maintenance = maint.On && sh.Admin
-		h(w, r.WithContext(views.WithShell(ctx, sh)), u)
+		r = r.WithContext(views.WithShell(ctx, sh))
+		defer func() {
+			if p := recover(); p != nil {
+				if err, ok := p.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+					panic(p)
+				}
+				s.Logger.ErrorContext(ctx, "page panicked", "route", r.Pattern, "stack", string(debug.Stack()))
+				s.failed(w, r, u, fmt.Errorf("panic: %v", p))
+			}
+		}()
+		h(w, r, u)
 	})
 }
 
@@ -356,15 +357,32 @@ func (s *Server) problem(w http.ResponseWriter, r *http.Request, u *identity.Use
 	s.render(w, r, status, views.Problem(views.T(r.Context(), title), text, name))
 }
 
-// failed logs an unexpected error and shows a generic page (no details for the client). It logs the route pattern,
+// failed logs an unexpected error and shows a generic page with a number to ask about (no details for the client). It logs the route pattern,
 // not the path: paths of sign-in and invitation links carry one-time tokens.
 func (s *Server) failed(w http.ResponseWriter, r *http.Request, u *identity.User, err error) {
+	s.problem(w, r, u, http.StatusInternalServerError, "error.generic.title", views.T(r.Context(), "error.generic.text", "number", s.noteError(r, u, err)))
+}
+
+// noteError logs an error, stores it for the console and returns its number.
+func (s *Server) noteError(r *http.Request, u *identity.User, err error) string {
 	msg := ""
 	if err != nil {
 		msg = strings.ReplaceAll(strings.ReplaceAll(err.Error(), "\r", " "), "\n", " ")
 	}
-	s.Logger.ErrorContext(r.Context(), "request failed", "route", r.Pattern, "err", msg)
-	s.problem(w, r, u, http.StatusInternalServerError, "error.generic.title", views.T(r.Context(), "error.generic.text"))
+	number := operator.NewNumber()
+	s.Logger.ErrorContext(r.Context(), "request failed", "route", r.Pattern, "err", msg, "number", number)
+	if s.Operator != nil && !isCanceled(err) {
+		f := operator.Failure{Kind: operator.FaultPage, Place: r.Pattern, Err: err, Number: number}
+		if u != nil {
+			f.UserID = u.ID
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
+		defer cancel()
+		if err := s.Operator.Fail(ctx, f); err != nil {
+			s.Logger.WarnContext(ctx, "error not stored", "err", err)
+		}
+	}
+	return number
 }
 
 func (s *Server) notFound(w http.ResponseWriter, r *http.Request, u *identity.User) {

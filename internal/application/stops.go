@@ -21,7 +21,7 @@ const (
 	StopForm      Stop = "form"      // the form could not be filled in or did not move on
 	StopRefused   Stop = "refused"   // the form did not take the application, or the click showed no effect
 	StopExternal  Stop = "external"  // nothing getafjob can fill in: a portal, an e-mail address, no form
-	StopGuard     Stop = "guard"     // not sent on purpose: excluded, duplicate, company limit
+	StopGuard     Stop = "guard"     // not sent on purpose: excluded, duplicate, company limit, stopped account
 )
 
 // StopOf reads the reason of a park or failure.
@@ -49,7 +49,8 @@ func StopOf(reason string) Stop {
 	case has("account:", "sign-in"):
 		return StopAccount
 	case r == strings.ToLower(ErrExcluded.Error()), r == strings.ToLower(ErrDuplicate.Error()),
-		r == strings.ToLower(ErrCompanyWindow.Error()), r == strings.ToLower(ErrClosed.Error()):
+		r == strings.ToLower(ErrCompanyWindow.Error()), r == strings.ToLower(ErrClosed.Error()),
+		r == strings.ToLower(ErrStopped.Error()):
 		return StopGuard
 	case has("external:", "no application form", "open the posting: not a web address"):
 		return StopExternal

@@ -38,8 +38,11 @@ type ExportData struct {
 	Mails         []MailSummary              `json:"mails,omitempty"`
 	SiteAccounts  []SiteAccountSummary       `json:"site_accounts,omitempty"`
 	Wishes        []WishSummary              `json:"wishes,omitempty"`
-	Contracts     any                        `json:"contracts,omitempty"`
-	AuditEvents   []AuditSummary             `json:"audit_events,omitempty"`
+	Support       []ConversationSummary      `json:"support,omitempty"`
+	// MailLog are the mails getafjob sent them in the last 30 days: kind, time and whether they arrived.
+	MailLog     []MailLogSummary `json:"mail_log,omitempty"`
+	Contracts   any              `json:"contracts,omitempty"`
+	AuditEvents []AuditSummary   `json:"audit_events,omitempty"`
 }
 
 // UserSummary holds user account basics.
@@ -160,6 +163,13 @@ type MailboxSummary struct {
 	LastCheckedAt *time.Time `json:"last_checked_at,omitempty"`
 }
 
+// MailLogSummary is a mail getafjob sent to the user.
+type MailLogSummary struct {
+	Kind   string    `json:"kind"`
+	At     time.Time `json:"at"`
+	Result string    `json:"result"`
+}
+
 // WishSummary is a sentence the user told the agent.
 type WishSummary struct {
 	Said   string    `json:"said"`
@@ -188,6 +198,23 @@ type MailSummary struct {
 	At            time.Time  `json:"at"`
 	Kind          string     `json:"kind"`
 	Folder        string     `json:"folder"`
+}
+
+// ConversationSummary is a conversation with support.
+type ConversationSummary struct {
+	Number   int64                   `json:"number"`
+	Topic    string                  `json:"topic"`
+	OpenedAt time.Time               `json:"opened_at"`
+	Messages []SupportMessageSummary `json:"messages"`
+}
+
+// SupportMessageSummary is a message of a conversation with support, or something that happened there.
+type SupportMessageSummary struct {
+	From  string    `json:"from"` // customer, operator or system
+	Text  string    `json:"text,omitempty"`
+	Event string    `json:"event,omitempty"`
+	Files []string  `json:"files,omitempty"` // names in the archive
+	At    time.Time `json:"at"`
 }
 
 // EventSummary is one timeline event of an application.
@@ -271,6 +298,7 @@ func WriteArchive(w io.Writer, data ExportData, files map[string][]byte) error {
 		"mails":         data.Mails,
 		"site_accounts": data.SiteAccounts,
 		"wishes":        data.Wishes,
+		"mail_log":      data.MailLog,
 		"passkeys":      data.Passkeys,
 		"sessions":      data.Sessions,
 		"contracts":     data.Contracts,

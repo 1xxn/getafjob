@@ -114,7 +114,17 @@ func album() []picture {
 		{"me-search", "week", "/me?q=visa", ""}, {"me-new", "new", "/me", ""}, {"jobs", "week", "/jobs", ""}, {"jobs-none", "nothing", "/jobs", ""}, {"job", "week", "/jobs/3", ""}, {"settings", "week", "/settings", ""}, {"report", "week", "/report", ""},
 		{"not-found", "week", "/nothing", ""}, {"agent-question", "ask", "/", ""}, {"agent-round", "round", "/", ""}, {"round-start", "round", "/round", ""},
 		{"setup-found-check", "ask", "/setup/found", ""}, {"start", "none", "/", ""}, {"signup", "none", "/signup", ""}, {"login", "none", "/login", ""}, {"admin-users", "admin", "/admin/users", ""}, {"admin-system", "admin", "/admin/system", ""}, {"admin-runners", "admin", "/admin/runners", ""},
-		{"admin-sources", "admin", "/admin/sources", ""}, {"admin-queue", "admin", "/admin/queue", ""}}
+		{"admin-sources", "admin", "/admin/sources", ""}, {"admin-queue", "admin", "/admin/queue", ""},
+		{"admin-gate", "gate", "/admin/users", ""}, {"agent-banner", "banner", "/", ""}}
+	chat, link := "/help/messages/"+labChat.String(), labLink()
+	openHelp := `document.querySelector('[data-help]').click(); await new Promise(r => setTimeout(r, 900))`
+	out = append(out, picture{"help-panel", "week", "/", openHelp}, picture{"help-panel-chat", "chat", "/applications", openHelp + `; document.querySelector('.help-mine a, .chat')?.click?.(); await new Promise(r => setTimeout(r, 900))`},
+		picture{"help-search", "week", "/me", openHelp + `; const f = document.querySelector('[data-help-search]'); f.value = document.documentElement.lang === 'de' ? 'kündigen' : 'cancel'; f.dispatchEvent(new Event('input', {bubbles: true})); await new Promise(r => setTimeout(r, 900)); document.querySelector('.help-list summary').click()`},
+		picture{"help", "chat", "/help", ""}, picture{"help-all", "week", "/help/all", ""}, picture{"help-answer", "week", "/help/why-stopped", ""}, picture{"help-write", "week", "/help/write?app=" + w.apps.byKey("stuck").String(), ""},
+		picture{"help-write-panel", "week", week("hand"), `document.querySelector('.card-foot [data-help]').click(); await new Promise(r => setTimeout(r, 900))`},
+		picture{"help-chat", "chat", chat, ""}, picture{"help-solved", "solved", chat, ""}, picture{"help-error", "chat", chat, `document.querySelector('.chat-form textarea').value = 'x'.repeat(20); document.querySelector('.chat-typing').hidden = false`},
+		picture{"public-help", "none", "/help", ""}, picture{"public-help-none", "none", "/help?q=giraffe", ""}, picture{"public-answer", "none", "/help/where-answers-come-from", `document.querySelector('.ask-card summary').click()`},
+		picture{"public-chat", "none", "/help/m/" + link, ""}, picture{"public-confirm", "solved", "/help/m/" + link, ""})
 	for _, step := range views.SetupSteps {
 		out = append(out, picture{"setup-" + step, "week", "/setup/" + step, ""})
 	}
@@ -124,7 +134,7 @@ func album() []picture {
 		picture{"agent-out", "week", "/", `document.querySelector('[data-left-out] summary').click()`},
 		picture{"application-letter", "week", planned, `document.querySelector('#letter-form').closest('details').open = true`},
 		picture{"menu", "week", "/", `document.querySelector('[popovertarget], .ui-menu summary').click()`},
-		picture{"me-station", "week", "/me", `document.querySelector('.stations a').click()`},
+		picture{"me-station", "week", "/me", `document.querySelector('.stations a').click(); await new Promise(r => setTimeout(r, 600)); const f = document.querySelector('[data-points]'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); f.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true})); f.setRangeText('Go', f.selectionStart, f.selectionEnd, 'end')`},
 		picture{"application-doc", "week", week("sent"), `document.querySelector('#sent summary').click()`},
 		picture{"settings-delete", "week", "/settings", `document.querySelector('form[action="/account/delete"] button').click()`})
 }

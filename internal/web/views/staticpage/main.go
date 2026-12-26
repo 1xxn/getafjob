@@ -8,9 +8,8 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"regexp"
-	"strings"
 
+	"github.com/1xxn/getafjob/internal/web/csstokens"
 	"github.com/1xxn/getafjob/internal/web/views"
 )
 
@@ -41,7 +40,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	light, dark, err := colors(string(css))
+	light, dark, err := csstokens.Declarations(string(css), tokens...)
 	if err != nil {
 		fail(err)
 	}
@@ -53,27 +52,6 @@ func main() {
 	if err := os.WriteFile(out, b.Bytes(), 0o644); err != nil { //nolint:gosec // a public page, committed
 		fail(err)
 	}
-}
-
-// colors returns the declarations of the light tokens (first definition) and of those the dark scheme overrides.
-func colors(css string) (light, dark string, err error) {
-	darkAt := strings.Index(css, "prefers-color-scheme: dark")
-	if darkAt < 0 {
-		return "", "", fmt.Errorf("ui.css: no dark scheme")
-	}
-	var l, d strings.Builder
-	for _, name := range tokens {
-		rx := regexp.MustCompile(`--` + regexp.QuoteMeta(name) + `:\s*([^;]+);`)
-		m := rx.FindStringSubmatch(css)
-		if m == nil {
-			return "", "", fmt.Errorf("ui.css: no token --%s", name)
-		}
-		fmt.Fprintf(&l, "--%s:%s;", name, m[1])
-		if m := rx.FindStringSubmatch(css[darkAt:]); m != nil {
-			fmt.Fprintf(&d, "--%s:%s;", name, m[1])
-		}
-	}
-	return l.String(), d.String(), nil
 }
 
 func fail(err error) {

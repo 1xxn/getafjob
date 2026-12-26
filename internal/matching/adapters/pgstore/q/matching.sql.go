@@ -568,6 +568,18 @@ func (q *Queries) SaveMatches(ctx context.Context, arg SaveMatchesParams) error 
 	return err
 }
 
+const staleRatings = `-- name: StaleRatings :one
+SELECT EXISTS (SELECT 1 FROM matches m JOIN jobs j ON j.id = m.job_id WHERE m.rules < $1::integer AND j.status = 'open')
+`
+
+// System role: whether an open job still has a rating by older rules.
+func (q *Queries) StaleRatings(ctx context.Context, rules int32) (bool, error) {
+	row := q.db.QueryRow(ctx, staleRatings, rules)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const userMatches = `-- name: UserMatches :many
 SELECT j.id, j.title, j.company, j.location, j.workplace, m.score, m.decision, m.reasons, m.computed_at
 FROM matches m JOIN jobs j ON j.id = m.job_id

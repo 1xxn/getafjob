@@ -6,23 +6,28 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/1xxn/getafjob/internal/application"
 	applicationstore "github.com/1xxn/getafjob/internal/application/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/identity/adapters/pgstore"
+	"github.com/1xxn/getafjob/internal/operator"
 	"github.com/1xxn/getafjob/internal/platform/config"
 	"github.com/1xxn/getafjob/internal/platform/db"
 )
 
-// adminUserPlan shows or sets how many applications a user may send in 30 days.
+// adminUserPlan shows or sets how many applications a user may send in 30 days, and whether anything goes out for them.
 func adminUserPlan(ctx context.Context, args []string, env Env) int {
 	fs := flag.NewFlagSet("admin user-plan", flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
 	email := fs.String("email", "", "e-mail address of the account (required)")
 	perMonth := fs.Int("per-month", -1, "applications in 30 days; 0: no limit; left out: only show")
+	reason := fs.String("reason", "", "why, for the operator log (required with -per-month)")
+	sending := fs.String("sending", "", "off: nothing goes out for the account (its contract does not allow it), on: again; left out: as it is")
 	until := fs.String("until", "", "last day of the plan (YYYY-MM-DD); left out: no end")
-	if err := fs.Parse(args); err != nil || *email == "" || fs.NArg() != 0 {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: getafjob admin user-plan -email max.mustermann@example.com [-per-month 100 [-until 2027-01-31]]")
+	if err := fs.Parse(args); err != nil || *email == "" || *perMonth >= 0 && *reason == "" || fs.NArg() != 0 || *sending != "" && *sending != "on" && *sending != "off" {
+		_, _ = fmt.Fprintln(env.Stderr, "usage: getafjob admin user-plan -email max.mustermann@example.com [-per-month 100 -reason \"beta tester\" [-until 2027-01-31]] [-sending on|off]")
 		return ExitUsage
 	}
 	cfg, err := config.Load(env.Config)
@@ -51,10 +56,17 @@ func adminUserPlan(ctx context.Context, args []string, env Env) int {
 		_, _ = fmt.Fprintln(env.Stderr, "no account with this address")
 		return ExitError
 	}
-	apps := application.NewService(applicationstore.New(pool)).WithPlanLimit(planLimit(cfg))
+	ops := newOperator(cfg, pool, nil)
+	apps := application.NewService(applicationstore.New(pool)).WithPlanLimit(allowance(ops))
 	if *perMonth >= 0 {
-		if err := apps.SetPlan(ctx, u.ID, application.Plan{PerMonth: *perMonth, Until: end}); err != nil {
+		if err := ops.Give(ctx, uuid.Nil, u.ID, operator.Gift{PerMonth: *perMonth, Reason: *reason, Until: end}); err != nil {
 			_, _ = fmt.Fprintln(env.Stderr, "plan not saved:", err)
+			return ExitError
+		}
+	}
+	if *sending != "" {
+		if err := apps.StopSending(ctx, u.ID, *sending == "off"); err != nil {
+			_, _ = fmt.Fprintln(env.Stderr, "not changed:", err)
 			return ExitError
 		}
 	}
@@ -67,6 +79,6 @@ func adminUserPlan(ctx context.Context, args []string, env Env) int {
 	if use.PerMonth > 0 {
 		limit = fmt.Sprintf("of %d", use.PerMonth)
 	}
-	_, _ = fmt.Fprintf(env.Stdout, "sent in 30 days: %d (%s)\n", use.Month, limit)
+	_, _ = fmt.Fprintf(env.Stdout, "sent in 30 days: %d (%s)\n", use.Sent, limit)
 	return ExitOK
 }

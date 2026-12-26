@@ -6,18 +6,7 @@ package q
 
 import (
 	"time"
-
-	"github.com/google/uuid"
 )
-
-type AuditEvent struct {
-	ID        int64
-	UserID    *uuid.UUID
-	Actor     string
-	Code      string
-	Params    []byte
-	CreatedAt time.Time
-}
 
 type Waitlist struct {
 	Email     string

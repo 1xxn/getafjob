@@ -1,6 +1,6 @@
 # 0042. The autopilot applies on its own
 
-- Status: accepted
+- Status: accepted; the levels are superseded by [0044](0044-agent-without-a-language-model.md)
 - Date: 2026-12-24
 - Deciders: maintainer
 

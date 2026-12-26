@@ -2,6 +2,15 @@
 
 Production runs the same container topology as local development (`deploy/compose.yaml`), layered with [deploy/compose.prod.yaml](deploy/compose.prod.yaml) to pull signed GHCR images, enable Let's Encrypt/ZeroSSL ACME via Caddy, and apply memory/PID resource limits.
 
+**The short way:** [deploy/install.sh](../deploy/install.sh) does sections 1 to 3 on a fresh Debian or Ubuntu server, with questions and checks:
+
+```bash
+apt-get update && apt-get install -y git
+git clone https://github.com/1xxn/getafjob /opt/getafjob && /opt/getafjob/deploy/install.sh
+```
+
+Running the service day by day is in the [operator handbook](operations.md), records and texts for data protection in [privacy-records.md](privacy-records.md).
+
 ## 1. Prerequisites
 
 - Linux server with Docker Engine and Docker Compose v2.
@@ -9,17 +18,19 @@ Production runs the same container topology as local development (`deploy/compos
 - An outbound SMTP server (`GETAFJOB_SMTP_URL`) for invitations, recovery links, and notifications.
 - *(Optional for automated CD)* GitHub Actions environment secrets (`DEPLOY_SSH_HOST`, `DEPLOY_SSH_KEY`, `DEPLOY_SSH_USER`, `DEPLOY_SSH_PORT`, `DEPLOY_SSH_KNOWN_HOSTS`) used by [.github/workflows/deploy.yml](.github/workflows/deploy.yml).
 
-### AppArmor on Ubuntu 23.10+ / Debian
+### AppArmor on Ubuntu
 
 Chromium's renderer namespace sandbox needs unprivileged user namespaces. Look at [deploy/seccomp/README.md](deploy/seccomp/README.md): on hosts with AppArmor `apparmor_restrict_unprivileged_userns=1`, add an AppArmor policy permitting `userns` for the runner container or configure the host profile accordingly instead of disabling `--no-sandbox`.
 
 ## 2. Host Setup & Secrets
 
-Keep production secrets outside the repository directory (default `/etc/getafjob/secrets`, owned by `root:root`, mode `0600`):
+Keep production secrets outside the repository directory. The directory belongs to root alone (0700); the files in it are readable (0444), because Compose mounts them with the mode of the host and the services do not run as root:
 
 ```bash
 sudo install -d -m 0700 -o root -g root /etc/getafjob/secrets /var/lib/getafjob/deploy
 ```
+
+`deploy/deploy.sh` makes every random secret that is missing, also those a new version adds.
 
 Required secret files in `$GETAFJOB_SECRETS_DIR`:
 
@@ -31,49 +42,42 @@ Required secret files in `$GETAFJOB_SECRETS_DIR`:
 | `runner_secret` | >= 32 character shared secret (`getafjob admin gen-secret`) for runner-to-gateway RPC |
 | `reader_secret` | >= 32 character shared secret (`getafjob admin gen-secret`) for worker-to-reader requests (ADR 0041) |
 | `smtp_url` | e.g. `smtps://user:pass@smtp.example.com:465` or `smtp://user:pass@smtp.example.com:587` |
-| `backup_password` | *(Optional)* Restic repository encryption password (`deploy/backup.sh`) |
+| `db_backup_password` | Random string for the role `getafjob_backup`, which reads everything and writes nothing. Only `migrate` and `backup` get it |
+| `backup_password` | Random string that encrypts the backups. **Keep a copy of it and of `master_key` in another place** |
+| `backup_access_key`, `backup_secret_key` | Key pair for S3, or user and password of a rest server; empty otherwise |
+| `backup_ssh_key`, `backup_known_hosts` | Private key and the server's keys for `sftp:`; empty otherwise |
 
-Set runtime environment variables (see [docs/configuration.md](configuration.md) for every option):
+Settings go into `/etc/getafjob/getafjob.env` (staging: `/etc/getafjob/staging/getafjob.env`), one `NAME=value` a line; [configuration.md](configuration.md) has all of them:
 
 ```bash
-export GETAFJOB_ENV=production
-export GETAFJOB_VERSION=v0.1.0
-export GETAFJOB_DOMAIN=jobs.example.com
-export GETAFJOB_ACME_EMAIL=ops@example.com
-export GETAFJOB_SECRETS_DIR=/etc/getafjob/secrets
+GETAFJOB_DOMAIN=jobs.example.com
+GETAFJOB_ACME_EMAIL=ops@example.com
+GETAFJOB_BACKUP_REPOSITORY=s3:https://s3.example.com/getafjob-backups
 ```
 
 ## 3. Deploying & Rolling Back
 
-[deploy/deploy.sh](deploy/deploy.sh) handles full rollouts and automatic rollback on failure:
-
 ```bash
-# Deploy a tagged release (verifies GHCR cosign signatures, runs migrate, starts stack, checks /healthz)
-./deploy/deploy.sh --domain jobs.example.com v0.1.0
+ln -s /opt/getafjob/deploy/getafjob /usr/local/bin/getafjob
+getafjob update v0.1.0     # or without a version: the newest release
+getafjob rollback
 ```
 
-What `deploy.sh` runs in sequence:
-1. Records the currently running tag as the rollback target (`$STATE_DIR/<project>.previous`).
-2. Pulls `ghcr.io/1xxn/getafjob`, `ghcr.io/1xxn/getafjob-runner`, and `ghcr.io/1xxn/getafjob-egress` for the target version.
-3. Verifies Cosign OIDC image signatures in production (pass `--skip-cosign` only if deploying custom/unsigned images).
-4. Runs `docker compose run --rm migrate` (database migrations follow expand/contract patterns).
-5. Starts updated containers (`up -d --remove-orphans`) and polls `https://$GETAFJOB_DOMAIN/healthz`.
-6. Rolls back automatically to the previous version if `up` or health checks time out.
-
-Manual rollback:
-
-```bash
-./deploy/rollback.sh              # roll back to previous recorded version
-./deploy/rollback.sh v0.0.9       # roll back to an explicit version
-```
+Both run [deploy/deploy.sh](../deploy/deploy.sh); what it does step by step is in the [handbook](operations.md#updates). Production runs signed images only, so `cosign` has to be installed. The workflow [deploy.yml](../.github/workflows/deploy.yml) does the same over SSH.
 
 After initial startup, generate your first admin invitation. The worker adds the built-in employer board catalog
 before its first crawl (`getafjob admin boards import` does the same by hand).
 
 ```bash
-docker compose -f deploy/compose.yaml -f deploy/compose.prod.yaml exec -T serve \
-  /usr/local/bin/getafjob admin invite -email you@example.com -role admin
+getafjob admin invite -email you@example.com -role owner
 ```
+
+An `owner` runs the instance, `support` sees customers and applications only. The console opens for nobody without a
+passkey: on your first visit you set one up. After that only a sign-in with a passkey adds another, so whoever gets into
+your mailbox does not get into the console. Add a second one on another device. If you lose them all,
+`admin reset-passkeys -email you@example.com` on the server lets you begin again. What cannot be undone asks for the
+passkey once more. Every action in the console and on the command line is in the operator log, which nobody can change
+from the application.
 
 ### Take users without an invitation
 
@@ -172,30 +176,7 @@ The privacy policy names it by itself. You need a data processing agreement with
 
 ## 4. Backup & Restore
 
-[deploy/backup.sh](deploy/backup.sh) and [deploy/restore.sh](deploy/restore.sh) create and restore encrypted `restic` snapshots of PostgreSQL (`pg_dump`) and the blob volume (using host `restic` if installed or the pinned `restic/restic` container):
-
-```bash
-# Local repository (default deploy/backups/restic) or remote (s3:, b2:, sftp:, rest:, azure:, gs:)
-export RESTIC_REPOSITORY=s3:https://s3.example.com/getafjob-backups
-export AWS_ACCESS_KEY_ID=...
-export AWS_SECRET_ACCESS_KEY=...
-export RESTIC_PASSWORD_FILE=/etc/getafjob/secrets/backup_password
-
-# Create snapshot (excludes secrets by default; add --include-secrets to bundle secrets into the encrypted snapshot)
-./deploy/backup.sh
-
-# Record backup size in the UI / system status page
-docker compose -f deploy/compose.yaml -f deploy/compose.prod.yaml exec -T serve \
-  /usr/local/bin/getafjob admin backup-done -bytes 12345678
-```
-
-Restore latest (or specific) snapshot:
-
-```bash
-./deploy/restore.sh --snapshot latest --yes
-```
-
-Verify backup/restore end-to-end against a clean local stack with `./deploy/test-restore.sh` (`go tool task test:restore`).
+The service `backup` runs with the others and needs only its place, `GETAFJOB_BACKUP_REPOSITORY`. Kinds, times, restore and what happens afterwards: [handbook](operations.md#backup).
 
 ### Postgres major upgrades
 
@@ -231,14 +212,12 @@ script's default previous image to the last image of the old major. Rehearsal: `
 Blocks non-admin requests (`503 Service Unavailable`) and pauses background queue dispatch:
 
 ```bash
-docker compose -f deploy/compose.yaml -f deploy/compose.prod.yaml exec -T serve \
-  /usr/local/bin/getafjob admin maintenance on -message "Upgrading PostgreSQL, back in 10 minutes."
+getafjob maintenance on -message "Upgrading PostgreSQL, back in 10 minutes."
 
-docker compose -f deploy/compose.yaml -f deploy/compose.prod.yaml exec -T serve \
-  /usr/local/bin/getafjob admin maintenance off
+getafjob maintenance off
 ```
 
-When `serve` is stopped or restarting, Caddy serves its static 503 maintenance page automatically from `deploy/maintenance/index.html` ([deploy/Caddyfile](deploy/Caddyfile)).
+When `serve` is stopped or restarting, Caddy holds requests for 20 seconds and then serves a page that loads again on its own from `deploy/maintenance/index.html` ([deploy/caddy/Caddyfile](../deploy/caddy/Caddyfile)).
 
 ### User & Data Management
 
@@ -259,36 +238,21 @@ disguise ([ADR 0015](adr/0015-humans-handle-checks-no-disguise.md)); each person
 
 - Switch on home runners (`GETAFJOB_HOME_RUNNER_ENABLED=true`) and, where wanted, the browser extension
   (`GETAFJOB_EXTENSION_ENABLED=true`).
-- Each person connects a home runner under Settings > Integrations and picks it under Settings > Automation.
+- Each person connects a home runner under Settings and picks it there for sending.
 
 From two people in 30 days on the server runners, Admin > Runners shows a warning with the count. A single person
 on their own instance needs nothing of this.
 
-## 6. Observability (Optional)
+## 6. Observability
 
-Enable the `observability` Compose profile (`otel-collector`, `prometheus`, `tempo`, `loki`, `grafana`) and set `GETAFJOB_OTEL_ENDPOINT=http://otel-collector:4318`:
-
-```bash
-GETAFJOB_OTEL_ENDPOINT=http://otel-collector:4318 \
-  docker compose -f deploy/compose.yaml -f deploy/compose.prod.yaml --profile observability up -d
-```
-
-Grafana (`127.0.0.1:3000`), Prometheus (`127.0.0.1:9090`), Tempo (`127.0.0.1:3200`), and Loki (`127.0.0.1:3100`) bind strictly to localhost so you can tunnel via SSH without exposing telemetry ports publicly.
-
-### Alerts
-
-Prometheus checks `deploy/observability/alerts.yaml`: worker or site down, errors on the pages, a stuck queue, applications
-planned but none sent, forms of one job system failing, mails not going out, payments failing or calls of Stripe not worked off,
-declarations waiting for you, old backups. Alertmanager (`127.0.0.1:9093`) shows them, and mails them once you gave it an
-address:
+Metrics and alerts are on in production and need about 100 MB of memory: [handbook](operations.md#alerts). For dashboards, traces and logs start the profile, too:
 
 ```bash
-cp deploy/observability/alertmanager.yaml /etc/getafjob/alertmanager.yaml   # fill in the server and your address
-export GETAFJOB_ALERTMANAGER_CONFIG=/etc/getafjob/alertmanager.yaml
-export GETAFJOB_ALERTMANAGER_PASSWORD=/etc/getafjob/alert-mail-password     # the file with the password alone
+echo GETAFJOB_OTEL_CONFIG=config.yaml >> /etc/getafjob/getafjob.env
+getafjob compose --profile observability up -d
 ```
 
-A server that is off cannot say so: let a service elsewhere open `https://<domain>/healthz` every minute.
+Grafana (`127.0.0.1:3000`, with the traces of Tempo and the logs of Loki), Prometheus (`127.0.0.1:9090`) and Alertmanager (`127.0.0.1:9093`) listen on localhost only; use an SSH tunnel.
 
 The page Business in the admin area shows accounts, active agents, applications sent and confirmed, the share that went
 out without asking anybody, and the plans.

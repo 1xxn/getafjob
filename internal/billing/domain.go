@@ -61,6 +61,7 @@ type Subscription struct {
 	ID, CustomerID         string
 	OrderID                uuid.UUID // the order it follows from
 	Plan, Granted          string    // Granted is the plan until PeriodEnd when the user changed to a smaller one
+	GrantedVersion         int       // of the plan in Granted, as it was ordered
 	PriceCents             int
 	Status                 string
 	StartedAt              time.Time
@@ -77,6 +78,7 @@ type Order struct {
 	ID             uuid.UUID
 	UserID         uuid.UUID
 	Plan           string
+	Version        int // of the plan
 	PriceCents     int
 	TermsVersion   string    // texts the user agreed to
 	StartNow       time.Time // when they asked to start before the withdrawal period ends

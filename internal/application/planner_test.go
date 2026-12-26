@@ -26,6 +26,7 @@ type fakePlannerStore struct {
 	guard      map[int64]error
 	apps       map[int64]application.App
 	queued     []int64
+	waiting    int // applications without a place in the plan
 }
 
 func newFakePlannerStore() *fakePlannerStore {
@@ -62,6 +63,10 @@ func (f *fakePlannerStore) Questions(context.Context, uuid.UUID, uuid.UUID) ([]a
 
 func (f *fakePlannerStore) Evidence(context.Context, uuid.UUID, uuid.UUID) (application.Evidence, error) {
 	return application.Evidence{}, nil
+}
+
+func (f *fakePlannerStore) Kept(context.Context, uuid.UUID, uuid.UUID) ([]application.Kept, error) {
+	return nil, nil
 }
 
 func (f *fakePlannerStore) CheckpointScreenshot(context.Context, uuid.UUID, uuid.UUID, int64) (string, error) {
@@ -159,7 +164,7 @@ func (f *fakePlannerStore) Approvals(context.Context, uuid.UUID) ([]application.
 	return nil, nil
 }
 
-func (f *fakePlannerStore) PlanUsers(context.Context) ([]uuid.UUID, error) {
+func (f *fakePlannerStore) PlanUsers(context.Context, int, int) ([]uuid.UUID, error) {
 	return f.users, nil
 }
 
@@ -167,10 +172,24 @@ func (f *fakePlannerStore) ActiveApplicationsCount(_ context.Context, userID uui
 	return f.active[userID], nil
 }
 
-func (f *fakePlannerStore) Plan(_ context.Context, u uuid.UUID) (application.Plan, bool, error) {
-	p, ok := f.plans[u]
-	return p, ok, nil
+func (f *fakePlannerStore) Places(_ context.Context, u uuid.UUID, lim application.Limits, now time.Time) (application.Places, error) {
+	a := application.Account{MaySend: true}
+	if p, ok := f.plans[u]; ok {
+		a.Plan = &p
+	}
+	n, _ := lim.Allowance(a, now)
+	return application.Places{PerMonth: n, Sent: f.submits[u], Held: f.active[u], Waiting: f.waiting}, nil
 }
+
+func (f *fakePlannerStore) GivePlaces(context.Context, uuid.UUID, application.Limits, time.Time) (int, error) {
+	return 0, nil
+}
+
+func (f *fakePlannerStore) SetSendingStopped(context.Context, uuid.UUID, *time.Time) error {
+	return nil
+}
+
+func (f *fakePlannerStore) SetDeleting(context.Context, uuid.UUID, *time.Time) error { return nil }
 
 func (f *fakePlannerStore) SetPlan(_ context.Context, u uuid.UUID, p application.Plan, _ time.Time) error {
 	f.plans[u] = p
@@ -207,10 +226,6 @@ func (f *fakePlannerStore) PlannerReach(_ context.Context, userID uuid.UUID, _ i
 }
 
 func (f *fakePlannerStore) SubmitsSince(_ context.Context, userID uuid.UUID, _ time.Time) (int, error) {
-	return f.submits[userID], nil
-}
-
-func (f *fakePlannerStore) SentSince(_ context.Context, userID uuid.UUID, _, _ time.Time) (int, error) {
 	return f.submits[userID], nil
 }
 
@@ -292,7 +307,7 @@ func TestPlanner(t *testing.T) {
 	}
 
 	svc := application.NewService(store).WithClock(func() time.Time { return now })
-	st, err := svc.Plan(t.Context())
+	st, err := svc.PlanFor(t.Context(), store.users...)
 	if err != nil {
 		t.Fatalf("Plan() unexpected error: %v", err)
 	}
@@ -314,11 +329,11 @@ func TestPlanner(t *testing.T) {
 		busy := true
 		svc := application.NewService(fresh).WithClock(func() time.Time { return now }).
 			WithRating(func(_ context.Context, id uuid.UUID) (bool, error) { return busy && id == u1, nil })
-		if st, err := svc.Plan(t.Context()); err != nil || st.JobsPlanned != 0 {
+		if st, err := svc.PlanFor(t.Context(), store.users...); err != nil || st.JobsPlanned != 0 {
 			t.Fatalf("planned %d, %v while rating", st.JobsPlanned, err)
 		}
 		busy = false
-		if st, err := svc.Plan(t.Context()); err != nil || st.JobsPlanned == 0 {
+		if st, err := svc.PlanFor(t.Context(), store.users...); err != nil || st.JobsPlanned == 0 {
 			t.Fatalf("planned %d, %v after rating", st.JobsPlanned, err)
 		}
 	})
@@ -335,7 +350,7 @@ func TestPlanner(t *testing.T) {
 		store2.guard[101] = application.ErrExcluded // job 101 excluded by hard filter
 
 		svc2 := application.NewService(store2).WithClock(func() time.Time { return now })
-		st2, err := svc2.Plan(t.Context())
+		st2, err := svc2.PlanFor(t.Context(), store2.users...)
 		if err != nil {
 			t.Fatalf("Plan() unexpected error: %v", err)
 		}
@@ -357,7 +372,7 @@ func TestPlanner(t *testing.T) {
 		store3.candidates[u1] = []application.PlannerCandidate{{JobID: 101, Score: 95}}
 
 		svc3 := application.NewService(store3).WithClock(func() time.Time { return now })
-		st3, err := svc3.Plan(t.Context())
+		st3, err := svc3.PlanFor(t.Context(), store3.users...)
 		if err != nil {
 			t.Fatalf("Plan() unexpected error: %v", err)
 		}
@@ -417,12 +432,16 @@ func TestPlannerHonorsThePlan(t *testing.T) {
 		store.candidates[u] = append(store.candidates[u], application.PlannerCandidate{JobID: int64(i + 1), Score: 90})
 	}
 	store.submits[u] = 3
-	svc := application.NewService(store).WithClock(func() time.Time { return now }).WithPlanLimit(3)
+	svc := application.NewService(store).WithClock(func() time.Time { return now }).WithPlanLimit(application.Limits{PerMonth: 3}.Fixed)
 	if st, err := svc.PlanFor(t.Context(), u); err != nil || st.JobsPlanned != 0 {
 		t.Fatalf("planned %d, %v; the free applications are used up", st.JobsPlanned, err)
 	}
+	if err := svc.CheckGuard(t.Context(), u, 1); err != nil {
+		t.Fatalf("guard = %v; a job the user picks may wait for the next free place", err)
+	}
+	store.waiting = 3
 	if err := svc.CheckGuard(t.Context(), u, 1); !errors.Is(err, application.ErrPlan) {
-		t.Fatalf("guard = %v, want ErrPlan", err)
+		t.Fatalf("guard = %v, want ErrPlan once a whole period waits", err)
 	}
 	end := now.Add(time.Hour)
 	if err := svc.SetPlan(t.Context(), u, application.Plan{PerMonth: 5, Until: &end}); err != nil {

@@ -7,8 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/1xxn/getafjob/internal/application"
-	"github.com/1xxn/getafjob/internal/documents"
+	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
 	"github.com/1xxn/getafjob/internal/profile"
 	"github.com/1xxn/getafjob/internal/web/views"
@@ -75,15 +77,32 @@ func TestLetterOfAnApplication(t *testing.T) {
 
 // Many forms have no place for a letter: then the company does not have it, whatever the browser was handed.
 func TestLetterNoFormTook(t *testing.T) {
-	letter := documents.Sent{LetterPage: &documents.HTMLDoc{Name: "cover-letter.pdf"}}
-	for want, f := range map[string]views.SentField{"text": {Source: "textblock#1", Value: "Dear"}, "file": {Source: "document#2", Value: "cover-letter.pdf"}} {
-		if !holdsLetter(f, letter) {
-			t.Errorf("the letter in a %s field is overlooked", want)
+	s := newScenery("week", i18n.EN).srv
+	yes := []views.SentField{{Source: "profile.personal.email", Value: "x"}, {Source: "document#1", Value: "Max_Mustermann_CV.pdf"}, {Source: "textblock#1", Value: "Dear"}}
+	asFile := []views.SentField{{Source: "document#2", Value: "Max_Mustermann_Cover_letter.pdf"}, {Source: "document#1", Value: "Max_Mustermann_CV.pdf"}}
+	for _, c := range []struct {
+		name               string
+		state              application.State
+		key                string
+		fields             []views.SentField
+		letter, unsure, cv bool
+	}{
+		{"planned, the form asks", application.Queued, "", yes, true, false, true},
+		{"planned, the form does not ask", application.Queued, "", yes[:2], false, false, true},
+		{"planned, the form asks for nothing but a name", application.Queued, "", yes[:1], false, false, false},
+		{"planned, nobody has read the form", application.Queued, "", nil, true, true, true},
+		{"filled in, as a file", application.NeedsInput, "review", asFile, true, false, true},
+		{"filled in, no place for it", application.NeedsInput, "review", yes[:2], false, false, true},
+		{"halfway", application.NeedsInput, "answers", yes[:2], true, true, true},
+		{"sent, no place for it", application.Submitted, "sent", yes[:2], false, false, true},
+	} {
+		d := views.AppDetail{Key: c.key, Fields: c.fields}
+		s.appPapers(t.Context(), &identity.User{ID: uuid.New()}, application.App{ID: uuid.New(), JobID: 1, State: c.state}, &d)
+		if d.Letter == "" || d.LetterLeft == c.letter || d.LetterIfAsked != c.unsure || d.CVLeft == c.cv {
+			t.Errorf("%s: letter %v, left out %v, if asked %v, CV left out %v", c.name, d.Letter != "", d.LetterLeft, d.LetterIfAsked, d.CVLeft)
 		}
-	}
-	for _, f := range []views.SentField{{Source: "document#1", Value: "Max_Mustermann_CV.pdf"}, {Source: "profile.personal.email", Value: "x"}} {
-		if holdsLetter(f, letter) {
-			t.Errorf("%+v counts as the letter", f)
+		if d.CVFile == "Max_Mustermann_Cover_letter.pdf" {
+			t.Errorf("%s: the letter counts as the CV", c.name)
 		}
 	}
 }

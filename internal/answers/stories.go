@@ -88,11 +88,11 @@ func (p *person) tell(r *reading, q inquiry, f finding, asked bool) (*Answer, bo
 		}
 	}
 	for _, n := range spans {
-		unit, unitDe := " years", " Jahren"
+		unit, unitDe := " years", " Jahre"
 		if n == "1" {
 			unit, unitDe = " year", " Jahr"
 		}
-		out = append(out, r.say("I have worked with "+prose.List(years[n], lang)+" for "+n+unit+".", "Mit "+prose.List(years[n], lang)+" arbeite ich seit "+n+unitDe+"."))
+		out = append(out, r.say("I have "+n+unit+" of experience with "+prose.List(years[n], lang)+".", "Ich habe "+n+unitDe+" Erfahrung mit "+prose.List(years[n], lang)+"."))
 	}
 	if len(known) > 0 {
 		out = append(out, r.say("I know "+prose.List(known, lang)+".", prose.List(known, lang)+" kenne ich."))
@@ -282,7 +282,8 @@ func (p *person) shared() []string {
 	return out[:min(maxShared, len(out))]
 }
 
-// why combines what the user looks for next with what the posting and the profile share. It praises nobody.
+// why combines what the user looks for next with what the posting and the profile share. It praises nobody and gives no
+// reason the user has not given.
 func (p *person) why(r *reading) (*Answer, bool) {
 	next, ok := p.story(storyNext, r)
 	if !ok {
@@ -297,14 +298,14 @@ func (p *person) why(r *reading) (*Answer, bool) {
 	if job.Company == "" {
 		return r.prose([]string{next}, basis...)
 	}
-	reason := r.say(" because it is the kind of work I am looking for.", ", weil es die Art von Arbeit ist, die ich suche.")
+	out := []string{what + "."}
 	if both := p.shared(); len(both) > 0 {
-		reason = r.say(" because the work is about "+prose.List(both, lang)+", which I already work with.", ", weil es um "+prose.List(both, lang)+" geht, womit ich schon arbeite.")
+		out = append(out, r.say("The posting names "+prose.List(both, lang)+", which I know.", "In der Anzeige stehen "+prose.List(both, lang)+", damit kenne ich mich aus."))
 		for _, s := range both {
 			basis = append(basis, "skill:"+s)
 		}
 	}
-	return r.prose([]string{what + reason, next}, basis...)
+	return r.prose(append(out, next), basis...)
 }
 
 // plainTitle is a job title without what stands in brackets and behind a bar.
@@ -332,7 +333,7 @@ func (p *person) fits(r *reading) (*Answer, bool) {
 	}
 	out := []string{first + "."}
 	if both := p.shared(); len(both) > 0 {
-		out = append(out, r.say("Your posting names "+prose.List(both, lang)+", and I work with them.", "In der Anzeige stehen "+prose.List(both, lang)+", damit arbeite ich."))
+		out = append(out, r.say("Your posting names "+prose.List(both, lang)+", which I know.", "In der Anzeige stehen "+prose.List(both, lang)+", damit kenne ich mich aus."))
 		for _, s := range both {
 			basis = append(basis, "skill:"+s)
 		}

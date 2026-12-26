@@ -169,6 +169,25 @@ const (
 	monthsAYear = 12
 )
 
+// negotiable is the expectation of a user who names no number (profile.Negotiable).
+const negotiable = "negotiable"
+
+// openPay answers a question about the wanted pay without a number; a field that needs one is for the user.
+func (p *person) openPay(r *reading, key string) (*Answer, bool) {
+	text := r.label + " " + r.hint
+	if r.box() || r.q.Input == "date" || r.q.Input == "number" || digitsRx.MatchString(text) || notWishRx.MatchString(r.label) || currentPayRx.MatchString(r.label) ||
+		bonusRx.MatchString(r.label) && !plainRx.MatchString(r.label) || r.asks > 0 && has(r.ask, `^(are|is|would|do you (agree|accept)|bist|ist|passt)\b`) {
+		return nil, true
+	}
+	if r.q.Choice() {
+		v, ok := r.only(func(_ int, o string) bool {
+			return has(o, `\b(negotiable|verhandelbar|verhandlungssache|nach vereinbarung)\b`)
+		})
+		return derived(v, ok, key)
+	}
+	return derived(r.say("Negotiable", "Verhandelbar"), r.free(), key)
+}
+
 func salary(p *person, r *reading) (*Answer, bool) {
 	if has(r.label, `\b(currency|waehrung)\b`) && !salaryRx.MatchString(r.label) {
 		if has(r.label, `\b(location|country|local|where)\b`) { // the money of the job, not of the wish
@@ -185,6 +204,9 @@ func salary(p *person, r *reading) (*Answer, bool) {
 		return nil, false
 	}
 	const key = "fact:work.salary_expectation"
+	if p.fact("work.salary_expectation") == negotiable {
+		return p.openPay(r, key)
+	}
 	lo, hi, ok := amounts(p.fact("work.salary_expectation"))
 	if !ok || r.box() || r.q.Input == "date" {
 		return nil, true

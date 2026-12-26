@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"net"
 	"net/http"
@@ -41,7 +40,7 @@ func (f systemFacts) Facts(ctx context.Context) (web.SystemFacts, error) {
 		}
 		var at time.Time
 		var bytes int64
-		err := tx.QueryRow(ctx, "SELECT finished_at, bytes FROM backups ORDER BY finished_at DESC, id DESC LIMIT 1").Scan(&at, &bytes)
+		err := tx.QueryRow(ctx, "SELECT finished_at, bytes FROM backups WHERE kind = 'dump' AND error = '' ORDER BY finished_at DESC, id DESC LIMIT 1").Scan(&at, &bytes)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return nil
@@ -90,39 +89,4 @@ func probeProxy(ctx context.Context, proxy *url.URL) bool {
 	}
 	_ = res.Body.Close()
 	return true
-}
-
-// adminBackupDone records a finished backup for the system page; deploy/backup.sh calls it after the snapshot.
-func adminBackupDone(ctx context.Context, args []string, env Env) int {
-	fs := flag.NewFlagSet("admin backup-done", flag.ContinueOnError)
-	fs.SetOutput(env.Stderr)
-	bytes := fs.Int64("bytes", 0, "size of the backed up data in bytes")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *bytes < 0 {
-		_, _ = fmt.Fprintln(env.Stderr, "usage: getafjob admin backup-done -bytes N")
-		return ExitUsage
-	}
-	cfg, err := config.Load(env.Config)
-	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "configuration error:\n%v\n", err)
-		return ExitUsage
-	}
-	pool, err := db.Open(ctx, cfg.DatabaseURL, cfg.DatabasePassword, "getafjob-admin")
-	if err != nil {
-		_, _ = fmt.Fprintln(env.Stderr, err)
-		return ExitError
-	}
-	defer pool.Close()
-	if err := recordBackup(ctx, pool, *bytes); err != nil {
-		_, _ = fmt.Fprintln(env.Stderr, "record backup:", err)
-		return ExitError
-	}
-	_, _ = fmt.Fprintln(env.Stdout, "backup recorded")
-	return ExitOK
-}
-
-func recordBackup(ctx context.Context, pool *pgxpool.Pool, bytes int64) error {
-	return db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, "INSERT INTO backups (bytes) VALUES ($1)", bytes)
-		return err
-	})
 }

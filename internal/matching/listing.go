@@ -41,6 +41,7 @@ type Filter struct {
 	AfterJob      int64      // only jobs after it (new since a list was shown, List.Latest); 0: all
 	MinScore      int        // only jobs with at least this score; 0: all
 	Page          int        // from 1
+	ItemsOnly     bool       // leaves out Counts, BlockedCount and Latest, which cost more than the list
 }
 
 // Item is one job in a list.
@@ -178,6 +179,9 @@ func (l *Listings) List(ctx context.Context, userID uuid.UUID, f Filter) (List, 
 	items, total, err := l.r.ListMatches(ctx, userID, f, (f.Page-1)*PageSize, PageSize)
 	if err != nil {
 		return List{}, err
+	}
+	if f.ItemsOnly {
+		return List{Items: items, Total: total}, nil
 	}
 	counts, blocked, err := l.r.MatchCounts(ctx, userID)
 	if err != nil {

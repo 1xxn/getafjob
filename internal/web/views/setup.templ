@@ -71,19 +71,35 @@ type PaperExample struct {
 }
 
 // SkillAsk is a technology the user's jobs ask for and the profile lacks.
-type SkillAsk struct{ Name, Label string } // Label: Name in the reader's language
+type SkillAsk struct {
+	Name, Label string // Label: Name in the reader's language
+	Shown       bool   // the CV names it
+}
 
 // FirstSkills is how many the screen shows at once: on a phone more is a wall.
 const FirstSkills = 12
 
-// skillGroups are the first ones to tap, the technologies most of the jobs ask for and a few of the others, and the
-// rest by its kind.
+// skillGroups are the first ones to tap, what the CV shows, the technologies most of the jobs ask for and a few of the
+// others, and the rest by its kind.
 func (d SetupData) skillGroups() (first, asks, kinds, tools []SkillAsk) {
-	k, t := min(3, len(d.Kinds)), min(2, len(d.Tools))
-	a := min(FirstSkills-k-t, len(d.Asks))
-	k = min(FirstSkills-a-t, len(d.Kinds))
-	t = min(FirstSkills-a-k, len(d.Tools))
-	first = slices.Concat(d.Asks[:a], d.Kinds[:k], d.Tools[:t])
+	for _, list := range []*[]SkillAsk{&d.Asks, &d.Kinds, &d.Tools} {
+		var rest []SkillAsk
+		for _, a := range *list {
+			if a.Shown {
+				first = append(first, a)
+			} else {
+				rest = append(rest, a)
+			}
+		}
+		*list = rest
+	}
+	room := max(FirstSkills-len(first), 0)
+	k := min(3, len(d.Kinds), room)
+	t := min(2, len(d.Tools), room-k)
+	a := min(room-k-t, len(d.Asks))
+	k = min(room-a-t, len(d.Kinds))
+	t = min(room-a-k, len(d.Tools))
+	first = slices.Concat(first, d.Asks[:a], d.Kinds[:k], d.Tools[:t])
 	return first, d.Asks[a:], d.Kinds[k:], d.Tools[t:]
 }
 
@@ -305,7 +321,11 @@ func foundTrigger(comparing bool) string {
 func checkInput(ctx context.Context, f Form, name string) ui.InputProps {
 	kinds := map[string][2]string{"first_name": {"", "given-name"}, "last_name": {"", "family-name"}, "email": {"email", "email"},
 		"phone": {"tel", "tel"}, "city": {"", "address-level2"}, "country": {"", "country-name"}, "linkedin": {"url", "url"}, "years_total": {"number", "off"}}
-	return f.input(ctx, name, kinds[name][0], kinds[name][1], 200)
+	p := f.input(ctx, name, kinds[name][0], kinds[name][1], 200)
+	if name == "years_total" {
+		p.Hint = T(ctx, "setup.check.years")
+	}
+	return p
 }
 
 templ setupLook(d SetupData) {
@@ -359,16 +379,17 @@ templ setupPay(d SetupData) {
 			{{ p.Options = append(p.Options, ui.Option{Value: strconv.Itoa(a), Label: Amount(ctx, itoa(a)) + " €", Selected: d.Form.Values["amount"] == strconv.Itoa(a)}) }}
 		}
 		if len(d.Amounts) > 0 {
+			{{ p.Options = append(p.Options, ui.Option{Value: "negotiable", Label: UpperFirst(T(ctx, "me.negotiable")), Selected: d.Form.Values["amount"] == "negotiable"}) }}
 			{{ p.Options = append(p.Options, ui.Option{Value: "other", Label: T(ctx, "setup.pay.other"), Selected: d.Form.Values["amount"] == "other"}) }}
 			@ui.Picks(p)
 		}
 		<div class={ templ.KV("when-other", len(d.Amounts) > 0) }>
-			@ui.Input(money(d.Form.input(ctx, "salary_expectation", "", "off", 40), false))
+			@ui.Input(payInput(ctx, d.Form))
 		</div>
 	}
 }
 
-// setupSkills settles the profile: what the user leaves out here they have not done.
+// setupSkills asks what they have worked with, and on its own whether that is all.
 templ setupSkills(d SetupData) {
 	@setupQuestion(d, T(ctx, "setup.skills.title"), T(ctx, "setup.skills.text")) {
 		{{ first, asks, kinds, tools := d.skillGroups() }}
@@ -388,14 +409,21 @@ templ setupSkills(d SetupData) {
 				@skillYears(d.Known, false)
 			</details>
 		}
+		@ui.Picks(settledPicks(ctx, d.Form.Checks["settled"], false))
 	}
+}
+
+// settledPicks ask whether the profile is complete, so that forms get a no for the rest. asked: they have answered before.
+func settledPicks(ctx context.Context, settled, asked bool) ui.PicksProps {
+	return ui.PicksProps{Name: "settled", Legend: T(ctx, "field.settled"), Stack: true, Options: []ui.Option{
+		{Value: "1", Label: T(ctx, "me.settled_yes"), Selected: settled}, {Value: "0", Label: T(ctx, "me.settled_no"), Selected: asked && !settled}}}
 }
 
 templ skillPicks(id, legend string, asks []SkillAsk) {
 	if len(asks) > 0 {
 		{{ p := ui.PicksProps{ID: id, Name: "know", Legend: legend, Many: true} }}
 		for _, a := range asks {
-			{{ p.Options = append(p.Options, ui.Option{Value: a.Name, Label: a.Label}) }}
+			{{ p.Options = append(p.Options, ui.Option{Value: a.Name, Label: a.Label, Selected: a.Shown}) }}
 			<input type="hidden" name="asked" value={ a.Name }/>
 		}
 		@ui.Picks(p)

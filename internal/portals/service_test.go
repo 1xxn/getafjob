@@ -117,7 +117,7 @@ func TestServiceSaveAndGetCookies(t *testing.T) {
 	store := newFakeStore()
 	cipher := &fakeCipher{}
 	autonomy := &fakeAutonomy{enabled: true, terms: true}
-	svc := NewService(store, cipher, autonomy, true)
+	svc := NewService(store, cipher, autonomy, on)
 
 	userID := uuid.New()
 	rawCookies := []byte(`[{"name":"li_at","value":"secret_token"}]`)
@@ -152,7 +152,7 @@ func TestServiceAdminDisabled(t *testing.T) {
 	store := newFakeStore()
 	cipher := &fakeCipher{}
 	autonomy := &fakeAutonomy{enabled: true, terms: true}
-	svc := NewService(store, cipher, autonomy, false) // admin switch OFF
+	svc := NewService(store, cipher, autonomy, off) // admin switch OFF
 
 	userID := uuid.New()
 	err := svc.SaveCookies(context.Background(), userID, PortalLinkedIn, []byte(`[]`), 5)
@@ -170,7 +170,7 @@ func TestServiceUserNotOptedIn(t *testing.T) {
 	store := newFakeStore()
 	cipher := &fakeCipher{}
 	autonomy := &fakeAutonomy{enabled: false, terms: false} // user not opted in
-	svc := NewService(store, cipher, autonomy, true)
+	svc := NewService(store, cipher, autonomy, on)
 
 	userID := uuid.New()
 	err := svc.SaveCookies(context.Background(), userID, PortalLinkedIn, []byte(`[]`), 5)
@@ -188,7 +188,7 @@ func TestServiceRateLimitsAndConcurrency(t *testing.T) {
 	store := newFakeStore()
 	cipher := &fakeCipher{}
 	autonomy := &fakeAutonomy{enabled: true, terms: true}
-	svc := NewService(store, cipher, autonomy, true)
+	svc := NewService(store, cipher, autonomy, on)
 
 	userID := uuid.New()
 	_ = svc.SaveCookies(context.Background(), userID, PortalIndeed, []byte(`[{"name":"SHP","value":"1"}]`), 3)
@@ -219,7 +219,7 @@ func TestServiceListAccounts(t *testing.T) {
 	store := newFakeStore()
 	cipher := &fakeCipher{}
 	autonomy := &fakeAutonomy{enabled: true, terms: true}
-	svc := NewService(store, cipher, autonomy, true)
+	svc := NewService(store, cipher, autonomy, on)
 
 	userID := uuid.New()
 	_ = svc.SaveCookies(context.Background(), userID, PortalLinkedIn, []byte(`[]`), 5)
@@ -247,7 +247,7 @@ func TestServiceSetDailyLimit(t *testing.T) {
 	store := newFakeStore()
 	cipher := &fakeCipher{}
 	autonomy := &fakeAutonomy{enabled: true, terms: true}
-	svc := NewService(store, cipher, autonomy, true)
+	svc := NewService(store, cipher, autonomy, on)
 
 	userID := uuid.New()
 	_ = svc.SaveCookies(context.Background(), userID, PortalLinkedIn, []byte(`[]`), 5)
@@ -269,7 +269,7 @@ func TestServiceSetDailyLimit(t *testing.T) {
 // Cookies from a new sign-in in the remote browser replace the old ones and keep the user's daily limit (#514).
 func TestRefreshCookiesKeepsTheDailyLimit(t *testing.T) {
 	store := newFakeStore()
-	svc := NewService(store, &fakeCipher{}, &fakeAutonomy{enabled: true, terms: true}, true)
+	svc := NewService(store, &fakeCipher{}, &fakeAutonomy{enabled: true, terms: true}, on)
 	userID := uuid.New()
 	ctx := context.Background()
 	if err := svc.SaveCookies(ctx, userID, PortalLinkedIn, []byte(`[{"name":"li_at","value":"old"}]`), 3); err != nil {
@@ -286,3 +286,6 @@ func TestRefreshCookiesKeepsTheDailyLimit(t *testing.T) {
 		t.Errorf("cookies after refresh: %s", got)
 	}
 }
+
+func on(context.Context) bool  { return true }
+func off(context.Context) bool { return false }

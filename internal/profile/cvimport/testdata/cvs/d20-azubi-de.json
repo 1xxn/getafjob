@@ -1,5 +1,5 @@
 {"language": "de", "kind": "young applicant, apprenticeship, school, internships, ratings in tables",
- "first_name": "Jonas", "last_name": "Yıldırım", "email": "jonas.yildirim@example.org", "phone": "0171/3920066", "street": "Zechenstr. 101", "postal_code": "45879", "city": "Gelsenkirchen", "birth_date": "2004-01-30", "nationality": "deutsch / türkisch",
+ "first_name": "Jonas", "last_name": "Yıldırım", "email": "jonas.yildirim@example.org", "phone": "0171/3920066", "street": "Zechenstr. 101", "postal_code": "45879", "city": "Gelsenkirchen", "country": "Deutschland", "birth_date": "2004-01-30", "nationality": "deutsch / türkisch",
  "current_title": "Junior Systemadministrator",
  "stations": [{"title": "Junior Systemadministrator", "company": "Ruhrpott Datentechnik GmbH", "location": "Essen", "start": "2026-08", "current": true, "bullets": ["Betreuung kleiner Unternehmen vor Ort und aus der Ferne"]},
   {"title": "Praktikum im IT-Support", "company": "Klinikum Westpark", "location": "Bochum", "start": "2022-06", "end": "2022-07"},

@@ -3,38 +3,58 @@ package agent
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/1xxn/getafjob/internal/runner/engine"
 )
 
-func TestSlotsFreeWhileRunsWaitButCapBrowsers(t *testing.T) {
-	s := newSlots(2)
+func TestSlotsFreeWhileRunsWait(t *testing.T) {
+	s := newSlots(2, 50*time.Millisecond)
 	ctx := context.WithValue(t.Context(), waitKey{}, s)
 	if !s.free() {
 		t.Fatal("empty runner must lease")
 	}
-	s.update(1, 0)
-	s.update(1, 0)
+	s.start()
+	s.start()
 	if s.free() {
 		t.Fatal("two working runs fill two slots")
 	}
-	markWaiting(ctx, true)
+	var parked []string
+	wait := func(name string) *wait { return startWaiting(ctx, func() { parked = append(parked, name) }) }
+	a := wait("a")
 	if !s.free() {
 		t.Fatal("a run waiting for the user frees its slot")
 	}
-	s.update(1, 0)
-	markWaiting(ctx, true)
-	s.update(1, 0)
+	s.start()
+	b := wait("b")
+	s.start()
 	if s.free() {
-		t.Fatal("four open browsers reach the cap of twice the slots")
+		t.Fatal("two slots work, two browsers wait")
 	}
-	markWaiting(ctx, false)
-	s.update(-1, 0)
-	s.update(-1, 0)
+	c := wait("c")
+	if s.free() {
+		t.Fatal("four browsers, and nobody has waited long")
+	}
+	time.Sleep(100 * time.Millisecond)
+	a.touch() // its user is at it
 	if !s.free() {
-		t.Fatal("finished runs free slots")
+		t.Fatal("a runner full of waiting browsers must go on")
 	}
-	if newSlots(0).parallel != 1 {
+	s.start()
+	if len(parked) != 1 || parked[0] != "b" {
+		t.Fatalf("parked %v, want the one that waited longest without its user", parked)
+	}
+	begin := time.Now()
+	go func() { time.Sleep(200 * time.Millisecond); b.done(); s.end() }()
+	if s.room(ctx, 5*time.Second); time.Since(begin) < 150*time.Millisecond || time.Since(begin) > 3*time.Second {
+		t.Fatalf("the new run started after %v, the browser closed after 200ms", time.Since(begin))
+	}
+	a.done()
+	c.done()
+	if s.free() {
+		t.Fatal("four working runs")
+	}
+	if newSlots(0, 0).parallel != 1 {
 		t.Fatal("zero means one slot")
 	}
 }

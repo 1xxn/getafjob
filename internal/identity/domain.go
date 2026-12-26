@@ -21,12 +21,16 @@ type Role string
 
 // Roles.
 const (
-	RoleAdmin Role = "admin"
-	RoleUser  Role = "user"
+	RoleOwner   Role = "owner"   // runs the service: everything
+	RoleSupport Role = "support" // helps customers: customers, applications and messages
+	RoleUser    Role = "user"
 )
 
 // Valid reports whether r is a known role.
-func (r Role) Valid() bool { return r == RoleAdmin || r == RoleUser }
+func (r Role) Valid() bool { return r == RoleUser || r.Operator() }
+
+// Operator reports whether the role opens the console.
+func (r Role) Operator() bool { return r == RoleOwner || r == RoleSupport }
 
 // Method is how a session was created.
 type Method string
@@ -98,8 +102,16 @@ type User struct {
 	Role        Role
 	Locale      i18n.Locale
 	Disabled    bool
+	SignIn      Method // how the session began and when; set by the session lookup only
+	SignedIn    time.Time
 	DockLayout  string // "<side>:<size>" of the live dock, empty for the default; set by the session lookup only
 }
+
+// ByPasskey reports whether the session began with a passkey. The console opens for nothing else.
+func (u User) ByPasskey() bool { return u.SignIn == MethodPasskey }
+
+// JustSignedIn reports whether that was recent enough for what cannot be undone.
+func (u User) JustSignedIn(now time.Time) bool { return now.Sub(u.SignedIn) < SessionFresh }
 
 // Session is a signed-in browser.
 type Session struct {

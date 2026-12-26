@@ -112,6 +112,8 @@ type AppDetail struct {
 	LetterOpen   bool     // the user may still change it
 	LetterEdited bool     // it is in the user's own words
 	LetterLocked bool     // the browser has it already
+	LetterLeft, CVLeft bool // the form has no place for it, so the company does not get it
+	LetterIfAsked bool // whether the form has one is not known yet
 	OwnCV                    bool   // a CV made for this job can be looked at
 	CVFile                   string // name of the file that was sent
 	Letter                   string // the cover letter
@@ -130,6 +132,7 @@ type AppDetail struct {
 	WithdrawText             string
 	Thread                   []MailRow
 	CanReply                 bool
+	CanAsk                   bool // support answers questions about it
 	Prep                     *Prep
 	Kit                      *Kit
 }
@@ -146,7 +149,7 @@ func (d AppDetail) slots() []MailSlot {
 
 // has reports that the company has something from the user, or will have.
 func (d AppDetail) has() bool {
-	return len(d.Fields) > 0 || d.Letter != "" || d.CVFile != "" || d.AfterShot != "" || d.ConfirmationURL != ""
+	return len(d.Fields) > 0 || d.Letter != "" && !d.LetterLeft || d.CVFile != "" || d.AfterShot != "" || d.ConfirmationURL != ""
 }
 
 templ AppPage(d AppDetail) {
@@ -255,6 +258,8 @@ templ appNext(d AppDetail) {
 					}
 					@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "link"})
 				</div>
+			case "waits_plan":
+				@appPost(d.ID, "skip", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.skip"), Variant: "link"})
 			case "held":
 				<div class="actions">
 					@appPost(d.ID, "release", d.self(), ui.ButtonProps{Label: T(ctx, "apps.do.release"), Variant: "primary"})
@@ -293,6 +298,9 @@ templ appNext(d AppDetail) {
 				} else {
 					@interviewDate(d)
 				}
+		}
+		if d.CanAsk {
+			<p class="card-foot"><a href={ templ.URL("/help/write?app=" + d.ID) } data-help { HX(ctx, "hx-boost", "false")... }>{ T(ctx, "help.ask_app") }</a></p>
 		}
 	</section>
 }
@@ -359,7 +367,7 @@ templ whatTheyHave(d AppDetail) {
 			}
 		</h2>
 		<div class="docs">
-			if d.CVFile != "" || d.OwnCV {
+			if (d.CVFile != "" || d.OwnCV) && !d.CVLeft {
 				<div class="doc">
 					<p>
 						<b>{ T(ctx, "app.has.cv") }</b>
@@ -376,7 +384,7 @@ templ whatTheyHave(d AppDetail) {
 					}
 				</div>
 			}
-			if d.Letter != "" {
+			if d.Letter != "" && !d.LetterLeft {
 				<details class="doc">
 					<summary>
 						<b>{ T(ctx, "app.has.letter") }</b>
@@ -385,6 +393,9 @@ templ whatTheyHave(d AppDetail) {
 								{ T(ctx, "app.has.letter_yours") }
 							} else {
 								{ T(ctx, "app.has.letter_text") }
+							}
+							if d.LetterIfAsked {
+								{ T(ctx, "app.has.if_asked") }
 							}
 						</small>
 					</summary>

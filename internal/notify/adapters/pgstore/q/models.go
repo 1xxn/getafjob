@@ -44,4 +44,5 @@ type NotifyPreference struct {
 	NewJobs             bool
 	EmailNewJobs        bool
 	EmailWeekly         bool
+	EmailNews           bool
 }

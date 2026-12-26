@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -164,6 +165,12 @@ type fakeApps struct {
 	screenshots []string
 	settings    application.Settings
 	purged      bool
+	deleting    []bool
+}
+
+func (f *fakeApps) Deleting(_ context.Context, _ uuid.UUID, on bool) error {
+	f.deleting = append(f.deleting, on)
+	return nil
 }
 
 func (f *fakeApps) UserApplications(_ context.Context, _ uuid.UUID) ([]application.ApplicationSummary, error) {
@@ -286,7 +293,9 @@ func TestExportGeneratesValidZip(t *testing.T) {
 	fStations := &fakeStations{works: []profile.WorkExperience{{Company: "Musterfirma GmbH", Title: "Lead Engineer"}}}
 	extras := fakeExtras{appID: fApps.apps[0].ID}
 	svc := privacy.NewService(fIds, fProf, fItems, fDocs, fApps, fMatch, fKeys, fBlobs).WithStations(fStations).
-		WithExtras(privacy.Extras{Notes: extras, Made: extras, Searches: extras, Blocklist: extras, Notify: extras, Mailbox: extras}).
+		WithExtras(privacy.Extras{MailLog: func(context.Context, uuid.UUID) ([]privacy.MailLogSummary, error) {
+			return []privacy.MailLogSummary{{Kind: "magic_link", Result: "sent"}}, nil
+		}, Notes: extras, Made: extras, Searches: extras, Blocklist: extras, Notify: extras, Mailbox: extras}).
 		WithClock(func() time.Time { return now })
 
 	var buf bytes.Buffer
@@ -330,6 +339,9 @@ func TestExportGeneratesValidZip(t *testing.T) {
 	}
 	if !strings.Contains(entries["profile.json"], "Musterfirma GmbH") || !strings.Contains(entries["profile.json"], "TU Musterstadt") {
 		t.Errorf("profile.json missing work history or education: %s", entries["profile.json"])
+	}
+	if !strings.Contains(entries["settings.json"], "magic_link") {
+		t.Error("the export lacks the log of mails")
 	}
 	all := entries["profile.json"] + entries["applications.json"] + entries["settings.json"]
 	for _, want := range []string{"Call back on Friday", "Dear hiring team", "My own words", "Kubernetes remote", "Spamcorp", "max-jobs", "imap.example.org", "hr@acme.example.org"} {
@@ -387,6 +399,31 @@ func TestDeleteAccountPurgesBlobsAndKeys(t *testing.T) {
 	}
 	if len(fBlobs.deleted) != 3 { // 1 document + 2 screenshots
 		t.Errorf("expected 3 deleted blobs, got %d: %v", len(fBlobs.deleted), fBlobs.deleted)
+	}
+}
+
+type contract struct{ err error }
+
+func (c contract) Contracts(context.Context, uuid.UUID) (any, error) { return nil, nil }
+func (c contract) Close(context.Context, uuid.UUID) error            { return c.err }
+
+// While an account is being deleted nothing goes out for it; when the contract cannot be ended, nothing is deleted and
+// the account goes on as before.
+func TestDeletionStopsApplications(t *testing.T) {
+	u := uuid.New()
+	for name, c := range map[string]struct {
+		contract contract
+		want     []bool
+		deleted  uuid.UUID
+	}{
+		"deleted":          {contract{}, []bool{true}, u},
+		"contract goes on": {contract{errors.New("provider down")}, []bool{true, false}, uuid.Nil},
+	} {
+		ids, apps := &fakeIdentity{}, &fakeApps{}
+		err := privacy.NewService(ids, nil, nil, nil, apps, nil, nil, nil).WithContracts(c.contract).DeleteAccount(t.Context(), u)
+		if (err != nil) != (c.contract.err != nil) || !slices.Equal(apps.deleting, c.want) || ids.deleted != c.deleted {
+			t.Errorf("%s: %v, stopped %v, deleted %s", name, err, apps.deleting, ids.deleted)
+		}
 	}
 }
 

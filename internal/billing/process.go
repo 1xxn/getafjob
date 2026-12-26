@@ -80,9 +80,19 @@ func (s *Service) Sync(ctx context.Context, subscriptionID string) error {
 		}
 		known = false
 	}
-	sub.SyncedAt, sub.Granted = at, sub.Plan
-	if known && old.PeriodStart.Equal(sub.PeriodStart) && perMonth(old.Granted) > perMonth(sub.Plan) {
-		sub.Granted = old.Granted // paid until the period ends
+	o, err := s.ordered(ctx, sub)
+	if err != nil {
+		return err
+	}
+	sub.SyncedAt, sub.Granted, sub.GrantedVersion = at, sub.Plan, o.Version
+	if known && old.PeriodStart.Equal(sub.PeriodStart) {
+		have, err := s.version(ctx, old.Granted, old.GrantedVersion)
+		if err != nil {
+			return err
+		}
+		if have.PerMonth > o.PerMonth {
+			sub.Granted, sub.GrantedVersion, o = old.Granted, old.GrantedVersion, have // paid until the period ends
+		}
 	}
 	switch {
 	case sub.Status != SubPastDue:
@@ -95,7 +105,7 @@ func (s *Service) Sync(ctx context.Context, subscriptionID string) error {
 	if err := s.Store.SaveSubscription(ctx, userID, sub); err != nil {
 		return err
 	}
-	if err := s.grant(ctx, userID, sub, at); err != nil {
+	if err := s.grant(ctx, userID, sub, o.PerMonth, at); err != nil {
 		return err
 	}
 	if sub.OrderID != uuid.Nil && sub.Status == SubActive {
@@ -120,7 +130,7 @@ func (s *Service) Sync(ctx context.Context, subscriptionID string) error {
 
 // grant writes the limit the contract gives. It carries its own end, so a plan nobody pays any more ends even when
 // nothing runs to end it.
-func (s *Service) grant(ctx context.Context, userID uuid.UUID, sub Subscription, at time.Time) error {
+func (s *Service) grant(ctx context.Context, userID uuid.UUID, sub Subscription, perMonth int, at time.Time) error {
 	if !sub.Running() {
 		return s.Store.Revoke(ctx, userID)
 	}
@@ -131,7 +141,7 @@ func (s *Service) grant(ctx context.Context, userID uuid.UUID, sub Subscription,
 	case sub.EndsAt != nil:
 		until = *sub.EndsAt
 	}
-	return s.Store.Grant(ctx, userID, perMonth(sub.Granted), until, at)
+	return s.Store.Grant(ctx, userID, perMonth, until, at)
 }
 
 // endDouble undoes a second contract that was paid although one runs, and pays all of it back.

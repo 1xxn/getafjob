@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/1xxn/getafjob/internal/answers"
+	"github.com/1xxn/getafjob/internal/platform/places"
 	"github.com/1xxn/getafjob/internal/runner/browser"
 	"github.com/1xxn/getafjob/internal/runner/engine"
 	"github.com/1xxn/getafjob/internal/runner/executor"
@@ -76,7 +77,7 @@ type Planner struct {
 	// abroad: the page itself points to a country the user does not live in.
 	abroad bool
 	// named is the country the permit questions of the page are about, when they name just one.
-	named *place
+	named *places.Area
 }
 
 var (

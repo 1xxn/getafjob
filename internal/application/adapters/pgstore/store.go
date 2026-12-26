@@ -117,6 +117,7 @@ func (s *Store) Get(ctx context.Context, userID, id uuid.UUID) (a application.Ap
 			Wanted:          r.WantedAt,
 			Retries:         int(r.Retries),
 			RetryAt:         r.RetryAt,
+			PlaceAt:         r.PlaceAt,
 		}
 		return err
 	})
@@ -152,6 +153,7 @@ func (s *Store) ByJob(ctx context.Context, userID uuid.UUID, jobID int64) (a app
 			Wanted:          r.WantedAt,
 			Retries:         int(r.Retries),
 			RetryAt:         r.RetryAt,
+			PlaceAt:         r.PlaceAt,
 		}
 		return nil
 	})
@@ -243,17 +245,101 @@ func (s *Store) Waiting(ctx context.Context, userID uuid.UUID) (out []applicatio
 	return out, err
 }
 
-// Plan returns the user's own plan, false without one.
-func (s *Store) Plan(ctx context.Context, userID uuid.UUID) (p application.Plan, ok bool, err error) {
-	err = s.user(ctx, userID, func(qs *q.Queries) error {
-		r, err := qs.UserPlan(ctx, userID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
+// account reads what the right to send and the plan of a user rest on.
+func account(ctx context.Context, qs *q.Queries, userID uuid.UUID) (a application.Account, err error) {
+	r, err := qs.Account(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return a, nil // the account is gone: it may not send
+	}
+	a = application.Account{Created: r.CreatedAt, MaySend: r.MaySend, SentBefore: int(r.SentBefore), BeforeUntil: r.BeforeUntil}
+	if r.PerMonth != nil {
+		a.Plan = &application.Plan{PerMonth: int(*r.PerMonth), Until: r.Until}
+	}
+	return a, err
+}
+
+func places(ctx context.Context, qs *q.Queries, userID uuid.UUID, a application.Account, lim application.Limits, now time.Time) (p application.Places, err error) {
+	n, since := lim.Allowance(a, now)
+	r, err := qs.PlaceCounts(ctx, q.PlaceCountsParams{UserID: userID, Since: since, UnderWay: application.SubmitUnderWay(now)})
+	p = application.Places{PerMonth: n, Sent: int(r.Sent), Held: int(r.Held), Waiting: int(r.Waiting)}
+	if a.Plan == nil && a.BeforeUntil != nil && now.Before(*a.BeforeUntil) && a.SentBefore > 0 {
+		p.Sent += a.SentBefore
+		if r.Sent == 0 {
+			p.FreeAt = a.BeforeUntil
+			return p, err
 		}
-		p, ok = application.Plan{PerMonth: int(r.PerMonth), Until: r.Until}, err == nil
+	}
+	if p.Sent > 0 {
+		at := r.Oldest.Add(application.PlanWindow)
+		// The first month may have its own number; after it the count starts anew.
+		if first := a.Created.Add(application.PlanWindow); a.Plan == nil && lim.FirstMonth > 0 && now.Before(first) && first.Before(at) {
+			at = first
+		}
+		p.FreeAt = &at
+	}
+	return p, err
+}
+
+// Places counts the places of the user's plan.
+func (s *Store) Places(ctx context.Context, userID uuid.UUID, lim application.Limits, now time.Time) (p application.Places, err error) {
+	err = s.user(ctx, userID, func(qs *q.Queries) error {
+		a, err := account(ctx, qs, userID)
+		if err != nil {
+			return err
+		}
+		p, err = places(ctx, qs, userID, a, lim, now)
 		return err
 	})
-	return p, ok, err
+	return p, err
+}
+
+// GivePlaces gives free places to queued applications that wait for one.
+func (s *Store) GivePlaces(ctx context.Context, userID uuid.UUID, lim application.Limits, now time.Time) (n int, err error) {
+	err = s.user(ctx, userID, func(qs *q.Queries) error {
+		if err := qs.LockAccount(ctx, userID); err != nil {
+			return err
+		}
+		a, err := account(ctx, qs, userID)
+		if err != nil {
+			return err
+		}
+		p, err := places(ctx, qs, userID, a, lim, now)
+		if err != nil || p.Waiting == 0 {
+			return err
+		}
+		give := p.Waiting
+		if left, limited := p.Left(); limited {
+			give = min(give, left)
+		}
+		c, err := qs.GivePlaces(ctx, q.GivePlacesParams{UserID: userID, Now: now, N: int32(give)}) //nolint:gosec // a user's applications
+		n = int(c)
+		return err
+	})
+	return n, err
+}
+
+// SetSendingStopped stops everything for an account since at, or allows it again (system role).
+func (s *Store) SetSendingStopped(ctx context.Context, userID uuid.UUID, at *time.Time) error {
+	return s.mark(ctx, func(qs *q.Queries) (int64, error) {
+		return qs.SetSendingStopped(ctx, q.SetSendingStoppedParams{UserID: userID, At: at})
+	})
+}
+
+// SetDeleting stops everything for an account that is being deleted since at, or allows it again (system role).
+func (s *Store) SetDeleting(ctx context.Context, userID uuid.UUID, at *time.Time) error {
+	return s.mark(ctx, func(qs *q.Queries) (int64, error) {
+		return qs.SetDeleting(ctx, q.SetDeletingParams{UserID: userID, At: at})
+	})
+}
+
+func (s *Store) mark(ctx context.Context, set func(*q.Queries) (int64, error)) error {
+	return db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
+		n, err := set(q.New(tx))
+		if err == nil && n == 0 {
+			return application.ErrNotFound
+		}
+		return err
+	})
 }
 
 // SetPlan stores a user's plan (system role: users cannot change their own).
@@ -285,9 +371,14 @@ func (s *Store) Apply(ctx context.Context, userID uuid.UUID, a application.App, 
 		}
 	}
 	return s.user(ctx, userID, func(qs *q.Queries) error {
+		place, err := allowed(ctx, qs, userID, a, c)
+		if err != nil {
+			return err
+		}
 		n, err := qs.SetState(ctx, q.SetStateParams{ToState: string(c.To), At: c.At, ID: a.ID, UserID: userID,
 			FromState: string(c.From), Version: a.Version, HandoffUntil: c.HandoffUntil, Urgent: c.Urgent,
-			Retries: int16(min(max(c.Retries, 0), 100)), RetryAt: c.RetryAt, WantedAt: c.Wanted, StartAt: c.StartAt})
+			Retries: int16(min(max(c.Retries, 0), 100)), RetryAt: c.RetryAt, WantedAt: c.Wanted, StartAt: c.StartAt,
+			Place: string(place)})
 		if err != nil {
 			return err
 		}
@@ -335,6 +426,52 @@ func (s *Store) Apply(ctx context.Context, userID uuid.UUID, a application.App, 
 		}
 		return nil
 	})
+}
+
+// allowed checks what a change needs of the account and returns what becomes of the application's place. What counts
+// against the plan changes only behind the lock, so that parallel runs never overdraw it.
+func allowed(ctx context.Context, qs *q.Queries, userID uuid.UUID, a application.App, c application.Change) (application.Place, error) {
+	submit := c.Event == application.EvBeginSubmit
+	ask := c.Place == application.PlaceAsk
+	if ask && a.PlaceAt != nil {
+		return application.PlaceKeep, nil
+	}
+	if !submit && !ask && c.Event != application.EvStart {
+		return c.Place, nil
+	}
+	if err := qs.LockAccount(ctx, userID); err != nil {
+		return "", err
+	}
+	acc, err := account(ctx, qs, userID)
+	if err != nil {
+		return "", err
+	}
+	if !ask && !acc.MaySend {
+		return "", application.ErrStopped
+	}
+	if c.Event == application.EvStart {
+		return c.Place, nil
+	}
+	p, err := places(ctx, qs, userID, acc, c.Limits, c.At)
+	if err != nil {
+		return "", err
+	}
+	if submit {
+		if p.PerMonth > 0 && p.Sent >= p.PerMonth {
+			return "", application.ErrPlan
+		}
+		return c.Place, nil
+	}
+	left, limited := p.Left()
+	if !limited || left > 0 {
+		return application.PlaceTake, nil
+	}
+	if c.Wanted != nil || a.Wanted != nil || c.Actor == application.ActorUser {
+		if n, err := qs.FreePlannedPlace(ctx, userID); err != nil || n == 1 {
+			return application.PlaceTake, err
+		}
+	}
+	return application.PlaceKeep, nil // it has none: it waits
 }
 
 // origin is scheme://host of a page URL; a URL without one stays as it is, so it never matches a vetted origin.
@@ -404,6 +541,16 @@ func (s *Store) UnfinishedRuns(ctx context.Context) (out []application.Unfinishe
 	return out, err
 }
 
+// SubmittingRuns counts the runs that have been submitting since a time or later (system role).
+func (s *Store) SubmittingRuns(ctx context.Context, since time.Time) (n int, err error) {
+	err = db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
+		c, err := q.New(tx).SubmittingRuns(ctx, since)
+		n = int(c)
+		return err
+	})
+	return n, err
+}
+
 // HandoffsDue lists waiting applications whose window ends before the given time (system role).
 func (s *Store) HandoffsDue(ctx context.Context, before time.Time) (hs []application.Handoff, err error) {
 	err = db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
@@ -457,6 +604,9 @@ func (s *Store) Evidence(ctx context.Context, userID, id uuid.UUID) (ev applicat
 	}
 	sawSubmit := false
 	for _, c := range cps {
+		if c.Step == application.StepKept {
+			continue // it shows where it was filled in
+		}
 		var d struct {
 			Filled []struct {
 				ID     string `json:"field_id"`
@@ -539,6 +689,35 @@ func (s *Store) Evidence(ctx context.Context, userID, id uuid.UUID) (ev applicat
 	return ev, nil
 }
 
+// Kept returns what the user typed into the forms of earlier runs, the latest value of each question.
+func (s *Store) Kept(ctx context.Context, userID, appID uuid.UUID) (out []application.Kept, err error) {
+	var rows []q.KeptStepsRow
+	if err := s.user(ctx, userID, func(qs *q.Queries) (err error) {
+		rows, err = qs.KeptSteps(ctx, q.KeptStepsParams{ApplicationID: appID, UserID: userID})
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		if len(r.Sealed) > 0 && s.sealer != nil {
+			if r.Data, err = s.sealer.Open(ctx, userID, stepPurpose(r.RunID), r.Sealed); err != nil {
+				return nil, err
+			}
+		}
+		var d struct {
+			Kept []application.Kept `json:"kept"`
+		}
+		if err := json.Unmarshal(r.Data, &d); err != nil {
+			return nil, err
+		}
+		for _, k := range d.Kept {
+			out = slices.DeleteFunc(out, func(x application.Kept) bool { return x.Question == k.Question })
+			out = append(out, k)
+		}
+	}
+	return out, nil
+}
+
 // CheckpointScreenshot returns the blob key of a checkpoint screenshot belonging to an application of the user.
 func (s *Store) CheckpointScreenshot(ctx context.Context, userID, appID uuid.UUID, checkpointID int64) (key string, err error) {
 	err = s.user(ctx, userID, func(qs *q.Queries) error {
@@ -586,13 +765,18 @@ var _ application.RunStore = (*Store)(nil)
 func (s *Store) LeaseNext(ctx context.Context, runnerID string, tokenHash []byte, runnerChoice string, userID *uuid.UUID,
 	lim application.LeaseLimits,
 ) (l application.Lease, ok bool, err error) {
+	systems, err := json.Marshal(application.SystemIndex(lim.Systems))
+	if err != nil {
+		return l, false, err
+	}
 	err = db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
 		qs := q.New(tx)
 		if err := qs.LockLeases(ctx); err != nil {
 			return err
 		}
 		c, err := qs.LeaseCandidate(ctx, q.LeaseCandidateParams{Now: lim.Now, GapStart: lim.GapStart,
-			PortalGapStart: lim.PortalGapStart, HostParallel: int64(lim.HostParallel), RunnerChoice: runnerChoice, UserID: userID})
+			PortalGapStart: lim.PortalGapStart, HostParallel: int64(lim.HostParallel), RunnerChoice: runnerChoice, UserID: userID,
+			Systems: systems, ExpressLimit: int64(lim.ExpressLimit), Rules: int32(lim.Rules)}) //nolint:gosec // a small version number
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -600,7 +784,8 @@ func (s *Store) LeaseNext(ctx context.Context, runnerID string, tokenHash []byte
 			return err
 		}
 		id, err := qs.InsertRun(ctx, q.InsertRunParams{ApplicationID: c.ID, UserID: c.UserID, RunnerID: runnerID,
-			Host: c.Host, TokenHash: tokenHash, LeasedAt: lim.Now, ExpiresAt: lim.Expires, Portal: c.Portal})
+			Host: c.Host, TokenHash: tokenHash, LeasedAt: lim.Now, ExpiresAt: lim.Expires, Portal: c.Portal,
+			System: c.System, Picked: c.Urgent, Home: runnerChoice != string(application.RunnerServer)})
 		if err != nil {
 			return err
 		}
@@ -967,10 +1152,10 @@ func (s *Store) SetAdapter(ctx context.Context, r application.RunRef, adapter st
 	})
 }
 
-// PlanUsers lists active users whose autopilot applies on its own (system role).
-func (s *Store) PlanUsers(ctx context.Context) (ids []uuid.UUID, err error) {
+// PlanUsers lists the users of a slot whom the planner has something to do for (system role).
+func (s *Store) PlanUsers(ctx context.Context, slot, of int) (ids []uuid.UUID, err error) {
 	err = db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
-		ids, err = q.New(tx).PlanUsers(ctx)
+		ids, err = q.New(tx).PlanUsers(ctx, q.PlanUsersParams{Slot: int32(slot), Slots: int32(of)}) //nolint:gosec // a share of the users
 		return err
 	})
 	return ids, err
@@ -1004,7 +1189,7 @@ func (s *Store) PlannerCandidates(ctx context.Context, userID uuid.UUID, c appli
 	if c.MinScore < 0 || c.MinScore > 100 || c.StrongScore < 0 || c.StrongScore > 100 {
 		return nil, fmt.Errorf("%w: min_score out of range", application.ErrInvalidSettings)
 	}
-	params := q.PlannerCandidatesParams{UserID: userID, MinScore: int16(c.MinScore), StrongScore: int16(c.StrongScore), Accounts: c.Accounts, Portals: applymode.Portals()}
+	params := q.PlannerCandidatesParams{UserID: userID, MinScore: int16(c.MinScore), StrongScore: int16(c.StrongScore), Accounts: c.Accounts, Portals: applymode.Portals(), Rules: int32(c.Rules)} //nolint:gosec // a small version number
 	err = s.user(ctx, userID, func(qs *q.Queries) error {
 		rows, err := qs.PlannerCandidates(ctx, params)
 		if err != nil {
@@ -1038,16 +1223,6 @@ func (s *Store) PlannerReach(ctx context.Context, userID uuid.UUID, minScore int
 	score := int16(minScore)
 	err = s.user(ctx, userID, func(qs *q.Queries) error {
 		c, err := qs.PlannerReach(ctx, q.PlannerReachParams{UserID: userID, MinScore: score, Portals: applymode.Portals()})
-		n = int(c)
-		return err
-	})
-	return n, err
-}
-
-// SentSince counts the applications that went out since a time, and the submits begun after underWay without a result.
-func (s *Store) SentSince(ctx context.Context, userID uuid.UUID, since, underWay time.Time) (n int, err error) {
-	err = s.user(ctx, userID, func(qs *q.Queries) error {
-		c, err := qs.SentSince(ctx, q.SentSinceParams{UserID: userID, Since: since, UnderWay: underWay})
 		n = int(c)
 		return err
 	})
@@ -1233,6 +1408,7 @@ func (s *Store) PipelineApplications(ctx context.Context, userID uuid.UUID) (out
 				Wanted:          r.WantedAt,
 				RetryAt:         r.RetryAt,
 				StartAt:         r.StartAt,
+				NoPlace:         r.NoPlace,
 				Company:         r.Company,
 				Title:           r.Title,
 				Location:        r.Location,
@@ -1331,7 +1507,7 @@ func (s *Store) QueueItems(ctx context.Context, userID uuid.UUID) ([]application
 		rows, err := qs.QueuedApplications(ctx, userID)
 		for _, r := range rows {
 			out = append(out, application.QueueItem{ID: r.ID, JobID: r.JobID, Title: r.Title, Company: r.Company,
-				Paused: r.QueuePaused, StartAt: r.StartAt})
+				Paused: r.QueuePaused, StartAt: r.StartAt, NoPlace: r.NoPlace})
 		}
 		return err
 	})

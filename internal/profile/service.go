@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/1xxn/getafjob/internal/platform/places"
 )
 
 const sealPurpose = "profile"
@@ -49,16 +51,33 @@ type Snapshot struct {
 	Version     int64
 }
 
-// Regions are where a remote job must be for the user: the regions they named, else the country of their profile
-// (#619). Nil when neither is known: then every remote job counts.
+// Regions are where a remote job must be for the user: the regions they named, else the country they live in (#619), else
+// where they may work. Nil when none is known: then no remote job is sure to fit.
 func (s Snapshot) Regions() []string {
 	if len(s.Preferences.RemoteRegions) > 0 {
 		return s.Preferences.RemoteRegions
 	}
-	if c := strings.TrimSpace(s.Profile.Personal.Country); c != "" {
-		return []string{c}
+	permit := s.Permit()
+	if home := s.Profile.Personal.Home(); home != "" && (len(permit) == 0 || places.Allowed(permit, home)) {
+		return []string{places.CountryName(home, "en")}
 	}
-	return nil
+	return permit
+}
+
+// Permit is where the user may work: countries, or "EU" with the EEA and Switzerland. Nil when they have not said.
+func (s Snapshot) Permit() []string {
+	list, _ := s.Profile.Work.MayWork()
+	return list
+}
+
+// Home is the code of the country the user lives in: the one they name, else the one their address and phone number tell;
+// "" when it is not known.
+func (p Personal) Home() string {
+	if c := places.CountryCode(p.Country); c != "" {
+		return c
+	}
+	c, _ := places.Living(p.City, p.PostalCode, p.Phone)
+	return c
 }
 
 // Get loads the user's profile and preferences (empty ones if there are none yet).

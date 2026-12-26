@@ -340,3 +340,16 @@ document.addEventListener("click", (e) => {
   e.target.closest("[data-dismiss]")?.closest(".ui-toast")?.remove();
 });
 lastMain = document.getElementById("main");
+document.addEventListener("keydown", (e) => {
+  const f = e.target;
+  if (!(f instanceof HTMLTextAreaElement) || !f.matches("[data-points]") || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  const start = f.value.lastIndexOf("\n", f.selectionStart - 1) + 1;
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    if (f.value.slice(start, f.selectionStart).trim() === "•") f.setRangeText("", start, f.selectionStart, "end");
+    else f.setRangeText("\n• ", f.selectionStart, f.selectionEnd, "end");
+    f.dispatchEvent(new Event("input", { bubbles: true }));
+  } else if (e.key.length === 1 && f.value === "") {
+    f.setRangeText("• ", 0, 0, "end");
+  }
+});

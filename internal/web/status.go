@@ -28,6 +28,7 @@ type stand struct {
 	Review    bool   // waits for the user to look at it and send it
 	RetryAt   *time.Time
 	Paused    bool // planned, but held back by the user (earlier versions)
+	NoPlace   bool // queued, but the plan has no place left
 	Interview *time.Time
 }
 
@@ -47,6 +48,9 @@ func (s stand) status() (group, key string) {
 	case application.Queued:
 		if s.Paused {
 			return groupWork, "held"
+		}
+		if s.NoPlace {
+			return groupWork, "waits_plan"
 		}
 		return groupWork, "planned"
 	case application.Running, application.Submitting:

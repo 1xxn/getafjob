@@ -1,0 +1,503 @@
+package views
+
+import (
+	"github.com/1xxn/getafjob/internal/support"
+	"github.com/1xxn/getafjob/internal/support/articles"
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// helpPanel is the place help opens in, beside the page or, on a phone, over it. js/help.js fills it; without the script
+// the button is a link to the same pages.
+templ helpPanel() {
+	<dialog id="help" class="help" aria-labelledby="help-title" { HX(ctx, "hx-boost", "false")... }>
+		<header class="help-head">
+			<button type="button" class="ui-btn-icon" data-help-back hidden aria-label={ T(ctx, "help.back") } title={ T(ctx, "help.back") }>
+				@ui.Icon("chevron-left")
+			</button>
+			<h2 id="help-title" tabindex="-1">{ T(ctx, "help.title") }</h2>
+			<button type="button" class="ui-btn-icon" data-help-close aria-label={ T(ctx, "shell.close") } title={ T(ctx, "shell.close") }>
+				@ui.Icon("x")
+			</button>
+		</header>
+		<div class="help-view" data-help-view data-failed={ T(ctx, "help.failed") } aria-busy="true"></div>
+	</dialog>
+}
+
+templ helpButton(n *NavState) {
+	<a class="help-open" href="/help" data-help { HX(ctx, "hx-boost", "false")... }>
+		@ui.Icon("help")
+		<span class="help-word">{ T(ctx, "help.title") }</span>
+		<span class="help-new" data-help-new hidden?={ n == nil || n.Answers == 0 }><span class="ui-sr">{ T(ctx, "help.state.answer") }</span></span>
+	</a>
+}
+
+// HelpPage is the help of a signed-in user as a page of its own.
+templ HelpPage(d HelpData) {
+	@Layout(Page{Title: T(ctx, "help.title"), UserName: d.Name, Slim: true}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "help.headline")})
+		<div class="card help-page">
+			@HelpHome(d)
+		</div>
+	}
+}
+
+// HelpHome is where help begins: what is being talked about, the common questions, then the way to a person.
+templ HelpHome(d HelpData) {
+	<div class="help-home" data-help-name={ T(ctx, "help.title") }>
+		if len(d.Mine) > 0 {
+			<section class="help-mine" aria-labelledby="help-mine">
+				<h3 id="help-mine">{ T(ctx, "help.mine") }</h3>
+				<ul>
+					for _, c := range d.recent() {
+						<li>
+							<a href={ templ.URL("/help/messages/" + c.ID.String()) } class={ templ.KV("help-fresh", c.Unread > 0) }>
+								<span><b>{ T(ctx, "help.topic."+string(c.Topic)) }</b><small>{ T(ctx, "help.number", "number", c.Number) }, { Since(ctx, c.LastAt) }</small></span>
+								<span class="help-state">{ chatState(ctx, c) }</span>
+							</a>
+						</li>
+					}
+				</ul>
+				if len(d.recent()) < len(d.Mine) {
+					<p><a href="/help/messages">{ T(ctx, "help.mine_all", "n", len(d.Mine)) }</a></p>
+				}
+			</section>
+		}
+		if !d.All {
+			@helpSearch(d.Query)
+			<div data-help-results>
+				@HelpResults(d)
+			</div>
+		}
+		if d.CanWrite {
+			@helpWrite(d.Promise, d.Query)
+		}
+	</div>
+}
+
+templ helpSearch(query string) {
+	<form class="help-search" method="get" action="/help" role="search">
+		<label class="chat-sr" for="help-q">{ T(ctx, "help.search") }</label>
+		@ui.Icon("search")
+		<input id="help-q" type="search" name="q" value={ query } placeholder={ T(ctx, "help.search") } maxlength="200" autocomplete="off" data-help-search/>
+	</form>
+}
+
+// HelpResults are the questions that fit, each with its answer inside.
+templ HelpResults(d HelpData) {
+	if d.Query != "" && len(d.Articles) == 0 {
+		<p class="help-none" role="status">{ T(ctx, "help.none") }</p>
+	} else {
+		<h3 class="help-common" role="status">
+			if d.Query != "" {
+				{ T(ctx, "help.found", "n", len(d.Articles)) }
+			} else {
+				{ T(ctx, "help.common") }
+			}
+		</h3>
+		<div class="help-list">
+			for _, a := range d.Articles {
+				<details name="help">
+					<summary>
+						<span>{ a.Question }</span>
+						@ui.Icon("chevron-down")
+					</summary>
+					<div class="help-text">
+						@helpText(a)
+					</div>
+				</details>
+			}
+		</div>
+		if d.Query == "" {
+			<p class="help-more"><a href="/help/all">{ T(ctx, "help.all") }</a></p>
+		}
+	}
+}
+
+templ helpText(a articles.Article) {
+	for _, p := range a.Text {
+		<p>
+			for _, s := range p {
+				if s.Href != "" {
+					<a href={ templ.URL(s.Href) }>{ s.Text }</a>
+				} else {
+					{ s.Text }
+				}
+			}
+		</p>
+	}
+}
+
+// helpWrite is the way to a person, with the truth about when they answer.
+templ helpWrite(p support.Promise, query string) {
+	<div class="help-write">
+		<div>
+			<b>{ T(ctx, "help.not_found") }</b>
+			@presence(p)
+		</div>
+		if query != "" {
+			<a class="ui-btn ui-btn-primary" href={ templ.URL("/help/write?q=" + urlQuery(query)) }>{ T(ctx, "help.write") }</a>
+		} else {
+			<a class="ui-btn ui-btn-primary" href="/help/write">{ T(ctx, "help.write") }</a>
+		}
+	</div>
+}
+
+templ presence(p support.Promise) {
+	<span class={ "chat-presence", templ.KV("chat-here", p.Here) } data-chat-presence>
+		<i aria-hidden="true"></i>
+		{ promise(ctx, p) }
+	</span>
+}
+
+// WritePage is the form to write to support as a page of its own.
+templ WritePage(name string, d AskData) {
+	@Layout(Page{Title: T(ctx, "help.write"), UserName: name, Slim: true}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "help.write"), Back: "/help", BackLabel: T(ctx, "help.title")})
+		<div class="card help-page">
+			@WriteForm(d)
+		</div>
+	}
+}
+
+// WriteForm starts a conversation.
+templ WriteForm(d AskData) {
+	<form class="form help-form" method="post" action="/help/messages" enctype="multipart/form-data" data-help-name={ T(ctx, "help.write") }>
+		if d.Problem != "" {
+			@ui.Alert(ui.AlertProps{Tone: ui.Danger, Text: d.Problem})
+		}
+		if d.App != nil {
+			<div class="help-about">
+				<input type="hidden" name="app" value={ d.App.ID }/>
+				<input type="hidden" name="topic" value="application"/>
+				<p><small>{ T(ctx, "help.about") }</small><b>{ d.App.Title }</b><span>{ d.App.Company }</span></p>
+				@ui.Checkbox(ui.CheckProps{ID: "help-look", Name: "look", Label: T(ctx, "help.look.ask"), Hint: T(ctx, "help.look.ask_text"), Checked: d.Look})
+			</div>
+		} else {
+			@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{ID: "help-topic", Name: "topic", Label: T(ctx, "help.topic")}, Options: topicOptions(ctx, d)})
+		}
+		@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "help-text", Name: "text", Label: T(ctx, "help.text"), Required: true}, Value: d.Text, Rows: 5, MaxLength: support.MaxText})
+		@chatFiles("help-files")
+		<div class="actions">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "help.send"), Type: "submit", Variant: "primary"})
+			@presence(d.Promise)
+		</div>
+	</form>
+}
+
+// chatFiles attaches pictures and PDFs. The field covers its button, so it works by click, by key and by dropping a file.
+templ chatFiles(id string) {
+	<div class="chat-files">
+		<input id={ id } type="file" name="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" aria-describedby={ id + "-hint" } data-chat-files/>
+		<label for={ id }>
+			@ui.Icon("file")
+			<span>{ T(ctx, "help.attach") }</span>
+		</label>
+		<small id={ id + "-hint" } data-chat-names>{ T(ctx, "help.attach_hint") }</small>
+	</div>
+}
+
+// ChatPage is a conversation as a page of its own.
+templ ChatPage(d ChatData) {
+	@Layout(Page{Title: T(ctx, "help.number", "number", d.T.Number), UserName: d.Name, Slim: true}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "help.number", "number", d.T.Number), Back: "/help", BackLabel: T(ctx, "help.title")})
+		<div class="card help-page">
+			@Chat(d)
+		</div>
+	}
+}
+
+// Chat is a conversation. js/help.js keeps it live; without the script it is read and answered like any page.
+templ Chat(d ChatData) {
+	<section class="chat" data-chat={ d.Self } data-chat-events={ d.Events } data-help-name={ T(ctx, "help.number", "number", d.T.Number) } aria-label={ T(ctx, "help.number", "number", d.T.Number) }>
+		<div class="chat-top" data-chat-part="top">
+			<p>
+				if d.App != nil {
+					<a href={ templ.URL("/applications/" + d.App.ID) }>{ joinDot(d.App.Title, d.App.Company) }</a>
+				} else {
+					<b>{ T(ctx, "help.topic."+string(d.T.Topic)) }</b>
+				}
+			</p>
+			if d.T.State != support.Done {
+				@presence(d.Promise)
+			}
+		</div>
+		<ol class="chat-log" data-chat-log tabindex="0" aria-label={ T(ctx, "help.log") }>
+			for i, m := range d.T.Messages {
+				if newDay(ctx, d.T.Messages, i) {
+					<li class="chat-day" data-id={ "day-" + m.ID.String() }>{ Weekday(ctx, m.At) }, { Date(ctx, m.At) }</li>
+				}
+				@chatMessage(d, m, i == d.seenAt())
+			}
+		</ol>
+		<p class="chat-typing" data-chat-typing hidden role="status">
+			<i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i>
+			{ T(ctx, "help.typing") }
+		</p>
+		<div class="chat-end" data-chat-part="end">
+			if d.T.State == support.Done {
+				@chatDone(d)
+			}
+			if d.App != nil && !d.visitor() {
+				@chatLook(d)
+			}
+		</div>
+		<form class="chat-form" method="post" action={ templ.URL(d.Send) } enctype="multipart/form-data" data-chat-form>
+			if d.Problem != "" {
+				<p class="chat-problem" role="alert">{ d.Problem }</p>
+			}
+			if !d.visitor() {
+				<input type="hidden" name="to" value={ d.T.ID.String() }/>
+			}
+			<label class="chat-sr" for="chat-text">{ T(ctx, "help.text") }</label>
+			<textarea id="chat-text" name="text" rows="2" maxlength={ itoa(support.MaxText) } placeholder={ T(ctx, "help.reply") }>{ d.Text }</textarea>
+			<div class="chat-send">
+				if !d.visitor() {
+					@chatFiles("chat-file")
+				}
+				<button type="submit" class="btn ui-btn ui-btn-primary">{ T(ctx, "help.send") }</button>
+			</div>
+		</form>
+		if d.T.State == support.WaitsForYou {
+			<form class="chat-solve" method="post" action={ templ.URL(d.Self + "/solve") } data-chat-act>
+				<button type="submit" class="chat-link" name="helpful" value="1">{ T(ctx, "help.solved") }</button>
+			</form>
+		}
+	</section>
+}
+
+templ chatMessage(d ChatData, m support.Message, seen bool) {
+	if m.Kind == support.System {
+		<li class="chat-event" data-id={ m.ID.String() }>{ T(ctx, "help.event."+m.Code) } <time datetime={ m.At.UTC().Format("2006-01-02T15:04:05Z") }>{ m.At.In(Zone(ctx)).Format("15:04") }</time></li>
+	} else {
+		<li class={ "chat-msg", templ.KV("chat-own", m.Kind == support.FromCustomer) } data-id={ m.ID.String() }>
+			if w := who(ctx, m); w != "" {
+				<span class="chat-who">{ w }</span>
+			} else {
+				<span class="chat-sr">{ T(ctx, "help.you") }</span>
+			}
+			<div class="chat-bubble">
+				if m.Text != "" {
+					<p>{ m.Text }</p>
+				}
+				for _, f := range m.Files {
+					if f.Picture() {
+						<a class="chat-picture" href={ templ.URL(d.Files + f.ID.String()) } target="_blank" rel="noopener"><img src={ d.Files + f.ID.String() } alt={ f.Name } loading="lazy"/></a>
+					} else {
+						<a class="chat-file" href={ templ.URL(d.Files + f.ID.String()) } target="_blank" rel="noopener">
+							@ui.Icon("file")
+							<span>{ f.Name }</span>
+						</a>
+					}
+				}
+				if m.Code == support.CodeLeftOut {
+					<p class="chat-note">{ T(ctx, "help.left_out") }</p>
+				}
+			</div>
+			<span class="chat-when">
+				<time datetime={ m.At.UTC().Format("2006-01-02T15:04:05Z") }>{ m.At.In(Zone(ctx)).Format("15:04") }</time>
+				if seen {
+					· { T(ctx, "help.seen") }
+				}
+			</span>
+		</li>
+	}
+}
+
+// chatDone asks whether it helped.
+templ chatDone(d ChatData) {
+	<div class="chat-done">
+		if d.T.Helpful == nil {
+			<p><b>{ T(ctx, "help.helped") }</b></p>
+			<form method="post" action={ templ.URL(d.Self + "/solve") } data-chat-act>
+				<button type="submit" class="btn quiet ui-btn ui-btn-secondary ui-btn-sm" name="helpful" value="1">{ T(ctx, "word.yes") }</button>
+				<button type="submit" class="btn quiet ui-btn ui-btn-secondary ui-btn-sm" name="helpful" value="0">{ T(ctx, "word.no") }</button>
+			</form>
+		} else if *d.T.Helpful {
+			<p>{ T(ctx, "help.helped_yes") }</p>
+		} else {
+			<p>{ T(ctx, "help.helped_no") }</p>
+		}
+	</div>
+}
+
+// chatLook gives and takes the permission to look at the application.
+templ chatLook(d ChatData) {
+	<form class="chat-look" method="post" action={ templ.URL(d.Self + "/look") } data-chat-act>
+		if d.mayLook() {
+			<p>{ T(ctx, "help.look.on", "when", DateTime(ctx, d.T.LookUntil)) }</p>
+			<button type="submit" class="chat-link" name="on" value="0">{ T(ctx, "help.look.end") }</button>
+		} else {
+			<p>{ T(ctx, "help.look.off") }</p>
+			<button type="submit" class="chat-link" name="on" value="1">{ T(ctx, "help.look.allow") }</button>
+		}
+	</form>
+}
+
+// PublicHelp lists all questions for visitors, or what they searched for, and lets them write.
+templ PublicHelp(p PublicData, d HelpData) {
+	@publicPage(p, PageMeta{Title: T(ctx, "help.public.title"), Description: T(ctx, "help.public.description"), Index: d.Query == "", Help: true}) {
+		<div class="slim help-public">
+			<h1>{ T(ctx, "help.headline") }</h1>
+			@helpSearch(d.Query)
+			<div data-help-results>
+				@PublicResults(d)
+			</div>
+			if d.CanWrite {
+				@askCard(d.Ask)
+			}
+		</div>
+	}
+}
+
+// PublicResults are the questions as links, by topic or as they fit the search.
+templ PublicResults(d HelpData) {
+	if d.Query != "" {
+		if len(d.Articles) == 0 {
+			<p class="help-none" role="status">{ T(ctx, "help.none") }</p>
+		} else {
+			<h2 class="help-common" role="status">{ T(ctx, "help.found", "n", len(d.Articles)) }</h2>
+			@helpLinks(d.Articles)
+		}
+	} else {
+		for _, t := range support.Topics {
+			if list := ofTopic(d.Articles, t); len(list) > 0 {
+				<h2 class="help-common">{ T(ctx, "help.topic."+string(t)) }</h2>
+				@helpLinks(list)
+			}
+		}
+	}
+}
+
+templ helpLinks(list []articles.Article) {
+	<ul class="help-links">
+		for _, a := range list {
+			<li><a href={ helpSlug(a) }>{ a.Question }</a></li>
+		}
+	</ul>
+}
+
+// AllHelp shows a signed-in user every question by topic.
+templ AllHelp(d HelpData) {
+	<div class="help-home" data-help-name={ T(ctx, "help.all") }>
+		@PublicResults(d)
+	</div>
+}
+
+// AllHelpPage is AllHelp as a page of its own.
+templ AllHelpPage(d HelpData) {
+	@Layout(Page{Title: T(ctx, "help.all"), UserName: d.Name, Slim: true}) {
+		@ui.PageHead(ui.HeadProps{Title: T(ctx, "help.all"), Back: "/help", BackLabel: T(ctx, "help.title")})
+		<div class="card help-page">
+			@AllHelp(d)
+		</div>
+	}
+}
+
+// HelpAnswer is one question in the panel or on a page of a signed-in user.
+templ HelpAnswer(a articles.Article, more []articles.Article) {
+	<article class="help-home help-text" data-help-name={ T(ctx, "help.title") }>
+		<h3>{ a.Question }</h3>
+		@helpText(a)
+		if len(more) > 0 {
+			<h4 class="help-common">{ T(ctx, "help.more") }</h4>
+			@helpLinks(more)
+		}
+	</article>
+}
+
+// HelpAnswerPage is HelpAnswer as a page of its own.
+templ HelpAnswerPage(name string, a articles.Article, more []articles.Article) {
+	@Layout(Page{Title: a.Question, UserName: name, Slim: true}) {
+		@ui.PageHead(ui.HeadProps{Title: a.Question, Back: "/help", BackLabel: T(ctx, "help.title")})
+		<div class="card help-page help-text">
+			@helpText(a)
+			if len(more) > 0 {
+				<h2 class="help-common">{ T(ctx, "help.more") }</h2>
+				@helpLinks(more)
+			}
+		</div>
+	}
+}
+
+// PublicAnswer is one question with an address of its own, for visitors and search engines.
+templ PublicAnswer(p PublicData, a articles.Article, more []articles.Article, ask *AskData) {
+	@publicPage(p, PageMeta{Title: a.Question, Description: Clip(a.Plain(), 155), Index: true, Help: true}) {
+		<article class="slim help-public help-text">
+			<p class="small"><a href="/help">{ T(ctx, "help.public.back") }</a></p>
+			<h1>{ a.Question }</h1>
+			@helpText(a)
+			if len(more) > 0 {
+				<h2 class="help-common">{ T(ctx, "help.more") }</h2>
+				@helpLinks(more)
+			}
+			if ask != nil {
+				@askCard(*ask)
+			}
+		</article>
+	}
+}
+
+// askCard is the form for somebody without an account.
+templ askCard(d AskData) {
+	<details class="card ask-card" id="write" open?={ d.Problem != "" }>
+		<summary>
+			<b>{ T(ctx, "help.not_found") }</b>
+			<span class="btn quiet" aria-hidden="true">{ T(ctx, "help.write") }</span>
+		</summary>
+		<form class="form" method="post" action="/help/ask">
+			if d.Problem != "" {
+				<p class="say bad" role="alert">{ d.Problem }</p>
+			}
+			<div class="field">
+				<label for="ask-email">{ T(ctx, "help.ask.email") }</label>
+				<input id="ask-email" type="email" name="email" value={ d.Email } required maxlength="254" autocomplete="email" aria-describedby="ask-email-hint"/>
+				<p class="small" id="ask-email-hint">{ T(ctx, "help.ask.email_hint") }</p>
+			</div>
+			<div class="field ask-trap" aria-hidden="true">
+				<label for="ask-website">Website</label>
+				<input id="ask-website" name="website" tabindex="-1" autocomplete="off"/>
+			</div>
+			<div class="field">
+				<label for="ask-text">{ T(ctx, "help.text") }</label>
+				<textarea id="ask-text" name="text" rows="5" required maxlength={ itoa(support.MaxText) }>{ d.Text }</textarea>
+			</div>
+			<div class="actions">
+				<button class="btn" type="submit">{ T(ctx, "help.send") }</button>
+				@presence(d.Promise)
+			</div>
+		</form>
+	</details>
+}
+
+// AskSent tells a visitor that one click in their mail is missing.
+templ AskSent(p PublicData, email string) {
+	@publicPage(p, PageMeta{Title: T(ctx, "help.ask.sent")}) {
+		<div class="slim">
+			<h1>{ T(ctx, "help.ask.sent") }</h1>
+			<p>{ T(ctx, "help.ask.sent_text", "email", email) }</p>
+			<p class="soft">{ T(ctx, "help.ask.sent_spam") }</p>
+		</div>
+	}
+}
+
+// VisitorChat is the conversation of somebody without an account; the link in their mail opens it.
+templ VisitorChat(p PublicData, d ChatData) {
+	@publicPage(p, PageMeta{Title: T(ctx, "help.number", "number", d.T.Number), Help: true}) {
+		<div class="slim help-public">
+			if d.T.State == support.Unconfirmed {
+				<h1>{ T(ctx, "help.confirm.title") }</h1>
+				<blockquote class="card">{ d.T.Messages[0].Text }</blockquote>
+				<form method="post" action={ templ.URL(d.Self + "/confirm") }>
+					<button class="btn" type="submit">{ T(ctx, "help.confirm.send") }</button>
+				</form>
+				<p class="small">{ T(ctx, "help.confirm.text") }</p>
+			} else {
+				<h1>{ T(ctx, "help.number", "number", d.T.Number) }</h1>
+				<div class="card">
+					@Chat(d)
+				</div>
+				<p class="small">{ T(ctx, "help.visitor.keep") }</p>
+			}
+		</div>
+	}
+}

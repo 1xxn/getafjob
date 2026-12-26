@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/1xxn/getafjob/internal/platform/places"
 	"github.com/1xxn/getafjob/internal/runner/browser"
 	"github.com/1xxn/getafjob/internal/runner/executor"
 )
@@ -89,14 +90,14 @@ func (p *Planner) location(f browser.Field, q question, _ page) (executor.Value,
 	}
 	alt := []string{city}
 	if country != "" {
-		alt = append(append(alt, country), regionNames(countryCode(country))...)
+		alt = append(append(alt, country), places.RegionsOf(places.CountryCode(country))...)
 	}
 	return p.from("personal.city", full, alt...)
 }
 
 func (p *Planner) country(_ browser.Field, _ question, _ page) (executor.Value, bool) {
 	c, _ := p.fact("personal.country")
-	return p.from("personal.country", c, regionNames(countryCode(c))...)
+	return p.from("personal.country", c, places.RegionsOf(places.CountryCode(c))...)
 }
 
 // station returns a fact, or the same of the newest position when the profile does not have it.
@@ -316,6 +317,12 @@ func (p *Planner) salary(f browser.Field, q question, _ page) (executor.Value, b
 	if !ok {
 		return executor.Value{}, false
 	}
+	if v == "negotiable" { // no number: only a line of text can say so
+		if f.InputType == "number" || len(f.Options) > 0 || plainRx.MatchString(q.all) || currentPayRx.MatchString(q.all) {
+			return executor.Value{}, false
+		}
+		return p.from(key, map[bool]string{true: "Verhandelbar", false: "Negotiable"}[p.K.Language == "de"])
+	}
 	raw := f.Label + " " + f.Hint + " " + f.Section
 	if chooseMoney.MatchString(q.core) {
 		return p.from(key, "EUR", "Euro")
@@ -422,22 +429,18 @@ func (p *Planner) nationality(f browser.Field, _ question, _ page) (executor.Val
 	if !ok {
 		return executor.Value{}, false
 	}
-	var alt []string
-	if n, ok := nationOf(countryCode(v)); ok {
-		people := splitNames(n.people)
-		alt = append(splitNames(n.names), people...)
-		if len(f.Options) == 0 && p.K.Language == "de" && len(people) > 1 && executor.Normalize(v) == people[0] {
-			v = strings.ToUpper(people[1][:1]) + people[1][1:] // "Deutsch" on a German form
-		}
+	names, people := places.Names(places.CountryCode(v))
+	if len(f.Options) == 0 && p.K.Language == "de" && len(people) > 1 && executor.Normalize(v) == people[0] {
+		v = strings.ToUpper(people[1][:1]) + people[1][1:] // "Deutsch" on a German form
 	}
-	return p.from(key, v, alt...)
+	return p.from(key, v, append(names, people...)...)
 }
 
 // jobCountries are the countries the job is in, as far as its location says.
 func (p *Planner) jobCountries() []string {
 	var out []string
-	for _, pl := range jobPlaces(p.K.Profile["job.location"]) {
-		for _, c := range pl.countries {
+	for _, pl := range places.JobAreas(p.K.Profile["job.location"]) {
+		for _, c := range pl.Countries {
 			if !slices.Contains(out, c) {
 				out = append(out, c)
 			}

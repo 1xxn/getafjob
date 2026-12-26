@@ -1,0 +1,19 @@
+package views
+
+import "github.com/1xxn/getafjob/internal/web/views/ui"
+
+// announcementBanners shows what the operator tells everybody, until it is closed.
+templ announcementBanners(list []Announcement, back string) {
+	for _, a := range list {
+		<section class="ui-alert ui-tone-info notice" data-announcement={ a.ID } aria-label={ T(ctx, "announcement.label") }>
+			<p class="ui-alert-title">{ a.Title }</p>
+			for _, p := range paragraphs(a.Text) {
+				<p>{ p }</p>
+			}
+			<form method="post" action={ templ.SafeURL("/announcements/" + a.ID + "/close") }>
+				<input type="hidden" name="back" value={ back }/>
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "announcement.close"), Type: "submit", Size: "sm"})
+			</form>
+		</section>
+	}
+}

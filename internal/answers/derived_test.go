@@ -185,6 +185,31 @@ func TestSalary(t *testing.T) {
 	})
 }
 
+// Somebody who names no number says so where words are taken; a field that needs a number waits for them.
+func TestSalaryNegotiable(t *testing.T) {
+	k := newcomer()
+	k.Facts["work.salary_expectation"] = "negotiable"
+	for _, c := range []struct {
+		q    Question
+		want string
+	}{
+		{Question{Label: "What are your salary expectations?", Required: true}, "Negotiable"},
+		{Question{Label: "Wie hoch ist deine Gehaltsvorstellung?", Required: true}, "Verhandelbar"},
+		{Question{Label: "Salary expectation", Input: "number", Required: true}, ""},
+		{Question{Label: "What are your salary expectations?", Options: []string{"50-60k", "60-70k", "Negotiable"}, Required: true}, "Negotiable"},
+		{Question{Label: "What are your salary expectations?", Options: []string{"50-60k", "60-70k"}, Required: true}, ""},
+		{Question{Label: "What is your current salary?", Required: true}, ""},
+	} {
+		got := ""
+		if a := ask(k, c.q); a != nil {
+			got = a.Value
+		}
+		if got != c.want {
+			t.Errorf("%s %v: %q, want %q", c.q.Label, c.q.Options, got, c.want)
+		}
+	}
+}
+
 func TestStartAndNotice(t *testing.T) {
 	const terms = "Available immediately|1 week|2 weeks|1 month|2 months|3 months|More than 3 months"
 	check(t, []wording{
@@ -350,6 +375,19 @@ func TestExperience(t *testing.T) {
 	})
 	if a := ask(applicant(), Question{Label: "Which of these have you used in production?", Input: "checkbox_group", Options: []string{"Kubernetes", "Docker", "Pulumi", "Terraform (what we use)", "None"}}); value(a) != "Kubernetes; Terraform (what we use)" {
 		t.Errorf("tools = %q", value(a))
+	}
+}
+
+// A student job is no professional experience, unless the user states another number.
+func TestExperienceWithoutStudentJobs(t *testing.T) {
+	k := newcomer()
+	k.Work = []Station{{Name: "Beispiel AG", Title: "Backend Engineer", Start: "2020-01", End: "2023-12", Bullets: []string{"Services in Go"}},
+		{Name: "Beispiel Labor GmbH", Title: "Werkstudent Backend", Start: "2017-01", End: "2019-12", Bullets: []string{"Tests in Go"}}}
+	k.Skills = []string{"Go"}
+	for _, q := range []string{"How many years of professional experience do you have?", "How many years of experience do you have with Go?"} {
+		if a := ask(k, Question{Label: q, Required: true}); a == nil || a.Value != "4" {
+			t.Errorf("%s: %+v", q, a)
+		}
 	}
 }
 

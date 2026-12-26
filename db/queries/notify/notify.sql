@@ -9,7 +9,7 @@ INSERT INTO notify_preferences (
     ntfy_enabled, ntfy_url, ntfy_topic, ntfy_token,
     daily_summary_enabled, daily_summary_time,
     quiet_hours_enabled, quiet_hours_start, quiet_hours_end,
-    new_jobs, email_new_jobs, email_weekly,
+    new_jobs, email_new_jobs, email_weekly, email_news,
     created_at, updated_at
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
@@ -17,7 +17,7 @@ INSERT INTO notify_preferences (
     $9, $10, $11, $12,
     $13, $14,
     $15, $16, $17,
-    $19, $20, $21,
+    $19, $20, $21, $22,
     $18, $18
 )
 ON CONFLICT (user_id) DO UPDATE SET
@@ -40,6 +40,7 @@ ON CONFLICT (user_id) DO UPDATE SET
     new_jobs = EXCLUDED.new_jobs,
     email_new_jobs = EXCLUDED.email_new_jobs,
     email_weekly = EXCLUDED.email_weekly,
+    email_news = EXCLUDED.email_news,
     updated_at = EXCLUDED.updated_at;
 
 -- name: ListEnabledDailySummaryUsers :many

@@ -15,7 +15,7 @@ trap '"${compose[@]}" start serve >/dev/null' EXIT
 page="$(mktemp)"
 code="$(curl -sk -o "$page" -w '%{http_code}' "$base/jobs")"
 [ "$code" = "503" ] && ok "fallback answers 503" || bad "fallback answers $code, want 503"
-grep -q '<h1>Maintenance</h1>' "$page" && grep -q '<h1>Wartung</h1>' "$page" && ok "fallback page in EN and DE" ||
+grep -q '<h1>Back in a moment</h1>' "$page" && grep -q '<h1>Gleich wieder da</h1>' "$page" && ok "fallback page in EN and DE" ||
   bad "fallback page content"
 headers="$(curl -sk -D - -o /dev/null "$base/")"
 grep -qi '^retry-after:' <<<"$headers" && ok "fallback Retry-After" || bad "fallback Retry-After"

@@ -1,5 +1,5 @@
 {"language": "de", "kind": "two columns made of a table with two rows, short years with month names",
- "first_name": "Carolin", "last_name": "Neumann", "email": "carolin.neumann@example.org", "phone": "+49 511 555 0125", "street": "Calenberger Esplanade 4", "postal_code": "30169", "city": "Hannover",
+ "first_name": "Carolin", "last_name": "Neumann", "email": "carolin.neumann@example.org", "phone": "+49 511 555 0125", "street": "Calenberger Esplanade 4", "postal_code": "30169", "city": "Hannover", "country": "Deutschland",
  "current_title": "IT-Security-Spezialistin",
  "stations": [{"title": "IT-Security-Spezialistin", "company": "Leinewelle Versicherungen", "location": "Hannover", "start": "2022-01", "current": true, "bullets": ["Betrieb des SIEM und Bearbeitung von Vorfällen", "Durchführung von Penetrationstests mit Burp Suite", "Vorbereitung der Zertifizierung nach ISO 27001"]},
   {"title": "Netzwerkadministratorin", "company": "Harzer Hüttenwerke AG", "location": "Goslar", "start": "2017-08", "end": "2021-12", "bullets": ["Betrieb der Firewalls und des WLAN an drei Standorten"]}],

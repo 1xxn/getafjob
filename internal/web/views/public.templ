@@ -44,6 +44,10 @@ templ publicPage(d PublicData, m PageMeta) {
 				<meta http-equiv="refresh" content={ "0; url=" + m.Forward }/>
 			}
 			<link rel="stylesheet" href={ Asset("public.css") }/>
+			if m.Help {
+				<link rel="stylesheet" href={ Asset("support.css") }/>
+				<script type="module" src={ Asset("js/help.js") } nonce={ templ.GetNonce(ctx) }></script>
+			}
 			<link rel="icon" href={ Asset("icon.svg") } type="image/svg+xml"/>
 			if m.Script {
 				<script type="module" src={ Asset("js/public.js") } nonce={ templ.GetNonce(ctx) }></script>
@@ -60,6 +64,7 @@ templ publicPage(d PublicData, m PageMeta) {
 					if d.Legal.Billing {
 						<a href="/plans">{ T(ctx, "public.prices.link") }</a>
 					}
+					<a href="/help">{ T(ctx, "help.title") }</a>
 					if d.User {
 						<a href="/">{ T(ctx, "public.app") }</a>
 					} else {
@@ -126,7 +131,7 @@ templ dropBox(problem string) {
 
 // Landing says what getafjob does and lets a visitor try it.
 templ Landing(d PublicData, problem string) {
-	@publicPage(d, PageMeta{Title: T(ctx, "public.title"), Description: T(ctx, "public.description"), Index: true, Script: true}) {
+	@publicPage(d, PageMeta{Title: T(ctx, "public.title"), Description: T(ctx, "public.description"), Index: true, Script: true, Help: true}) {
 		<section class="hero">
 			<div>
 				<h1>{ T(ctx, "public.headline") }</h1>
@@ -210,6 +215,10 @@ templ Landing(d PublicData, problem string) {
 					</details>
 				}
 			</div>
+			<p><a href="/help">{ T(ctx, "help.all") }</a></p>
+			if d.Ask != nil {
+				@askCard(*d.Ask)
+			}
 		</section>
 		<section class="part" aria-labelledby="data">
 			<h2 id="data">{ T(ctx, "public.privacy.title") }</h2>

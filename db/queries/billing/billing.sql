@@ -9,8 +9,8 @@ ON CONFLICT (user_id) DO UPDATE SET customer_id = EXCLUDED.customer_id;
 SELECT user_id FROM billing_customers WHERE customer_id = $1;
 
 -- name: AddOrder :exec
-INSERT INTO billing_orders (id, user_id, plan, price_cents, terms_version, start_now_at, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7);
+INSERT INTO billing_orders (id, user_id, plan, price_cents, terms_version, start_now_at, created_at, plan_version)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 
 -- name: SetSession :exec
 UPDATE billing_orders SET session_id = $2 WHERE id = $1;
@@ -52,9 +52,9 @@ SELECT s.*, c.customer_id FROM billing_subscriptions s JOIN billing_customers c 
 
 -- name: SaveSubscription :exec
 INSERT INTO billing_subscriptions (user_id, subscription_id, plan, granted, price_cents, status, started_at, period_start,
-  period_end, ends_at, grace_until, synced_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-ON CONFLICT (user_id) DO UPDATE SET subscription_id = EXCLUDED.subscription_id, plan = EXCLUDED.plan, granted = EXCLUDED.granted,
+  period_end, ends_at, grace_until, synced_at, granted_version)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+ON CONFLICT (user_id) DO UPDATE SET subscription_id = EXCLUDED.subscription_id, plan = EXCLUDED.plan, granted = EXCLUDED.granted, granted_version = EXCLUDED.granted_version,
   price_cents = EXCLUDED.price_cents, status = EXCLUDED.status, started_at = EXCLUDED.started_at,
   period_start = EXCLUDED.period_start, period_end = EXCLUDED.period_end, ends_at = EXCLUDED.ends_at,
   grace_until = EXCLUDED.grace_until, synced_at = EXCLUDED.synced_at
@@ -130,3 +130,6 @@ DELETE FROM billing_declarations WHERE user_id IS NULL AND ends_at < $1;
 
 -- name: CloseDeclaration :exec
 UPDATE billing_declarations SET ends_at = $2, mailed_at = $2 WHERE id = $1 AND ends_at IS NULL;
+
+-- name: Offers :many
+SELECT * FROM plans ORDER BY key, version;

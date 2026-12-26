@@ -262,7 +262,7 @@ func TestPauseEnds(t *testing.T) {
 		if err != nil || (got.Paused != nil) != tt.paused || got.AutoQueue() == tt.paused || (got.PausedUntil != nil) != (tt.paused && tt.until != nil) {
 			t.Errorf("until %v: %+v, %v", tt.until, got, err)
 		}
-		users, err := st.PlanUsers(ctx)
+		users, err := st.PlanUsers(ctx, 0, 1)
 		if err != nil || slices.Contains(users, u) == tt.paused {
 			t.Errorf("until %v: planned %v, %v", tt.until, users, err)
 		}

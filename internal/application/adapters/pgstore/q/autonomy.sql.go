@@ -413,26 +413,6 @@ func (q *Queries) SaveSettings(ctx context.Context, arg SaveSettingsParams) erro
 	return err
 }
 
-const sentSince = `-- name: SentSince :one
-SELECT count(*) FROM submit_attempts WHERE user_id = $1 AND started_at >= $2
-  AND (outcome = 'submitted' OR (outcome IS NULL AND started_at > $3))
-`
-
-type SentSinceParams struct {
-	UserID   uuid.UUID
-	Since    time.Time
-	UnderWay time.Time
-}
-
-// Applications that count against a plan: the form took them. One on its way counts for the hour it may take, so that
-// a plan cannot be overdrawn; one that failed, is unclear or was undone never counts.
-func (q *Queries) SentSince(ctx context.Context, arg SentSinceParams) (int64, error) {
-	row := q.db.QueryRow(ctx, sentSince, arg.UserID, arg.Since, arg.UnderWay)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const setRunAdapter = `-- name: SetRunAdapter :exec
 UPDATE runs SET adapter = $3 WHERE id = $1 AND user_id = $2
 `
@@ -465,9 +445,10 @@ func (q *Queries) SubmitsSince(ctx context.Context, arg SubmitsSinceParams) (int
 }
 
 const userByHomeRunnerToken = `-- name: UserByHomeRunnerToken :one
-SELECT user_id FROM autonomy_settings WHERE home_runner_token_hash = $1
+SELECT user_id FROM autonomy_settings WHERE home_runner_token_hash = $1 AND may_send(user_id)
 `
 
+// The key of an account that may not send opens nothing.
 func (q *Queries) UserByHomeRunnerToken(ctx context.Context, homeRunnerTokenHash []byte) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, userByHomeRunnerToken, homeRunnerTokenHash)
 	var user_id uuid.UUID

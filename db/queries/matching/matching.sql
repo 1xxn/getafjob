@@ -174,3 +174,7 @@ WHERE a.user_id = sqlc.arg(user_id) AND (
     WHERE e.application_id = a.id AND e.actor = 'user' AND e.event IN ('queue', 'requeue', 'approve', 'submitted')))))
 ORDER BY a.updated_at DESC, a.id
 LIMIT sqlc.arg(max_rows);
+
+-- name: StaleRatings :one
+-- System role: whether an open job still has a rating by older rules.
+SELECT EXISTS (SELECT 1 FROM matches m JOIN jobs j ON j.id = m.job_id WHERE m.rules < sqlc.arg(rules)::integer AND j.status = 'open');

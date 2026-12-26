@@ -84,7 +84,7 @@ async function register(btn: HTMLButtonElement): Promise<void> {
       clientExtensionResults: cred.getClientExtensionResults(),
     },
   });
-  if (res.ok) location.assign("/settings/account?added=1");
+  if (res.ok) location.assign(btn.dataset.next ?? "/settings/account?added=1");
   else await fail(btn, res);
 }
 
@@ -112,7 +112,7 @@ async function signIn(btn: HTMLButtonElement): Promise<void> {
       clientExtensionResults: cred.getClientExtensionResults(),
     },
   });
-  if (res.ok) location.assign("/");
+  if (res.ok) location.assign(btn.dataset.next ?? "/");
   else await fail(btn, res);
 }
 

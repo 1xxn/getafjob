@@ -1,4 +1,4 @@
-package planner
+package places
 
 import (
 	"slices"
@@ -6,10 +6,10 @@ import (
 )
 
 func TestPlaces(t *testing.T) {
-	codes := func(ps []place) []string {
+	codes := func(ps []Area) []string {
 		var out []string
 		for _, p := range ps {
-			for _, c := range p.countries {
+			for _, c := range p.Countries {
 				if !slices.Contains(out, c) {
 					out = append(out, c)
 				}
@@ -31,7 +31,7 @@ func TestPlaces(t *testing.T) {
 		"Do you live in Munich?":                                   {"DE"},
 		"Which languages do you speak (English, German, Turkish)?": nil,
 	} {
-		if got := codes(placesIn(text)); !slices.Equal(got, want) {
+		if got := codes(AreasIn(text)); !slices.Equal(got, want) {
 			t.Errorf("%q = %v, want %v", text, got, want)
 		}
 	}
@@ -40,16 +40,16 @@ func TestPlaces(t *testing.T) {
 		"Eschweiler": {"DE"}, "CH-Bronschhofen": {"CH"}, "DE_Ulm": {"DE"}, "Remote": nil, "Kalix, SE": {"SE"}, "Atlanta, GA - Remote; Denver, CO": {"US"},
 		"London; Malmö": {"GB", "SE"}, "Remote - Germany": {"DE"}, "Buenos Aires, AR": {"AR"}, "Göteborg, SE": {"SE"},
 	} {
-		if got := codes(jobPlaces(loc)); !slices.Equal(got, want) {
+		if got := codes(JobAreas(loc)); !slices.Equal(got, want) {
 			t.Errorf("job location %q = %v, want %v", loc, got, want)
 		}
 	}
-	for name, want := range map[string]string{"Deutschland": "DE", "germany": "DE", "UK": "GB", "Berlin": "", "German": "DE", "EU": "", "at": "AT"} {
-		if got := countryCode(name); got != want {
-			t.Errorf("countryCode(%q) = %q, want %q", name, got, want)
+	for name, want := range map[string]string{"Deutschland": "DE", "germany": "DE", "UK": "GB", "Berlin": "", "German": "DE", "EU": "", "at": "AT", "Ghana": "GH", "Côte d’Ivoire": "CI", "Atlantis": ""} {
+		if got := CountryCode(name); got != want {
+			t.Errorf("CountryCode(%q) = %q, want %q", name, got, want)
 		}
 	}
-	if !sameCity("Munich", "München") || sameCity("Berlin", "Bonn") {
-		t.Error("sameCity")
+	if !SameCity("Munich", "München") || SameCity("Berlin", "Bonn") {
+		t.Error("SameCity")
 	}
 }

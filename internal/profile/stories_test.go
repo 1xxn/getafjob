@@ -8,7 +8,7 @@ import (
 
 func draftsOf(p Profile, work []WorkExperience, edu []EducationStation, lang string) map[string]string {
 	out := map[string]string{}
-	for _, s := range DraftStories(p, work, edu, lang) {
+	for _, s := range DraftStories(p, []string{"Platform Engineer", "SRE"}, work, edu, lang) {
 		out[s.Topic] = s.Text
 	}
 	return out
@@ -23,19 +23,19 @@ func TestDraftStories(t *testing.T) {
 	}
 	for lang, want := range map[string]map[string]string{
 		"en": {
-			StoryNext:    "I work as Platform Engineer at Beispiel GmbH, mostly with Go and Kubernetes. I am looking for a role where I can use this experience on a new product.",
-			StoryProud:   "At Beispiel GmbH I build payment services in Go on Kubernetes. This is the work I am most proud of.",
+			StoryNext:    "I work as Platform Engineer at Beispiel GmbH, among other things with Go and Kubernetes. I am looking for a position as Platform Engineer or SRE.",
+			StoryProud:   "At Beispiel GmbH I build payment services in Go on Kubernetes.",
 			StoryAI:      "I use Claude Code every day in my work.",
 			StoryProblem: "At Muster IT AG I reduced build times by 40 percent.",
 			StoryTeam:    "At Beispiel GmbH I lead a team of four engineers. I work remotely.",
-			StoryLearn:   "I keep learning by working towards certificates: CKA.",
+			StoryLearn:   "My certificates: CKA.",
 		},
 		"de": {
-			StoryNext:  "Ich arbeite als Platform Engineer bei der Beispiel GmbH, vor allem mit Go und Kubernetes. Ich suche eine Stelle, in der ich diese Erfahrung in ein neues Produkt einbringen kann.",
-			StoryProud: "Ich habe Schnittstellen in Go entwickelt. Das war bei der Muster IT AG. Darauf bin ich am meisten stolz.",
+			StoryNext:  "Ich arbeite als Platform Engineer bei der Beispiel GmbH, unter anderem mit Go und Kubernetes. Ich suche eine Stelle als Platform Engineer oder SRE.",
+			StoryProud: "Ich habe Schnittstellen in Go entwickelt. Das war bei der Muster IT AG.",
 			StoryAI:    "Ich nutze Claude Code jeden Tag bei der Arbeit.",
 			StoryTeam:  "Ich arbeite remote.",
-			StoryLearn: "Ich bilde mich mit Zertifikaten weiter: CKA.",
+			StoryLearn: "Meine Zertifikate: CKA.",
 		},
 	} {
 		got := draftsOf(p, work, nil, lang)
@@ -45,8 +45,24 @@ func TestDraftStories(t *testing.T) {
 			}
 		}
 	}
-	if got := DraftStories(Profile{}, nil, nil, "en"); len(got) != 0 {
+	if got := DraftStories(Profile{}, nil, nil, nil, "en"); len(got) != 0 {
 		t.Errorf("drafts out of nothing: %+v", got)
+	}
+}
+
+// What nobody told is not said: no skills the position does not name, no use of AI tools at work, no feeling and no motive.
+func TestDraftsStateFactsOnly(t *testing.T) {
+	p := Profile{Skills: []string{"Rust", "ChatGPT"}}
+	work := []WorkExperience{{Company: "Beispiel GmbH", Title: "Developer", StartDate: "2022-03", IsCurrent: true, WorkplaceType: WorkplaceOnsite, DescriptionBullets: []string{"Built a shop for 20 customers"}}}
+	got := draftsOf(p, work, nil, "en")
+	for topic, want := range map[string]string{StoryNext: "I work as Developer at Beispiel GmbH. I am looking for a position as Platform Engineer or SRE.",
+		StoryProud: "At Beispiel GmbH I built a shop for 20 customers.", StoryAI: "My skills include ChatGPT.", StoryTeam: "I work in the office."} {
+		if got[topic] != want {
+			t.Errorf("%s = %q, want %q", topic, got[topic], want)
+		}
+	}
+	if got := DraftStories(p, nil, work, nil, "en"); slices.ContainsFunc(got, func(s Story) bool { return s.Topic == StoryNext }) {
+		t.Error("a wish nobody named")
 	}
 }
 

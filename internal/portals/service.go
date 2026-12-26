@@ -15,21 +15,21 @@ var ErrSessionExpired = errors.New("portal session has expired: please sign in a
 
 // Service coordinates portal session management, cookie encryption, rate limits, and ban risk compliance.
 type Service struct {
-	store        Store
-	cipher       SessionCipher
-	autonomy     AutonomySettingsReader
-	adminEnabled bool
-	now          func() time.Time
+	store    Store
+	cipher   SessionCipher
+	autonomy AutonomySettingsReader
+	on       func(context.Context) bool
+	now      func() time.Time
 }
 
-// NewService returns a new portals Service.
-func NewService(store Store, cipher SessionCipher, autonomy AutonomySettingsReader, adminEnabled bool) *Service {
+// NewService returns a new portals Service; on is the switch of the operator.
+func NewService(store Store, cipher SessionCipher, autonomy AutonomySettingsReader, on func(context.Context) bool) *Service {
 	return &Service{
-		store:        store,
-		cipher:       cipher,
-		autonomy:     autonomy,
-		adminEnabled: adminEnabled,
-		now:          time.Now,
+		store:    store,
+		cipher:   cipher,
+		autonomy: autonomy,
+		on:       on,
+		now:      time.Now,
 	}
 }
 
@@ -38,14 +38,9 @@ func (s *Service) SetNow(now func() time.Time) {
 	s.now = now
 }
 
-// AdminEnabled reports whether the Easy Apply module is enabled by the system administrator.
-func (s *Service) AdminEnabled() bool {
-	return s.adminEnabled
-}
-
 // SaveCookies encrypts the provided raw cookies JSON and stores an active session.
 func (s *Service) SaveCookies(ctx context.Context, userID uuid.UUID, portal string, cookiesJSON []byte, dailyLimit int) error {
-	if !s.adminEnabled {
+	if !s.on(ctx) {
 		return ErrEasyApplyDisabled
 	}
 	portal = strings.ToLower(strings.TrimSpace(portal))
@@ -101,7 +96,7 @@ func (s *Service) RefreshCookies(ctx context.Context, userID uuid.UUID, portal s
 
 // GetDecryptedCookies retrieves and decrypts the session cookies for a portal.
 func (s *Service) GetDecryptedCookies(ctx context.Context, userID uuid.UUID, portal string) ([]byte, error) {
-	if !s.adminEnabled {
+	if !s.on(ctx) {
 		return nil, ErrEasyApplyDisabled
 	}
 	portal = strings.ToLower(strings.TrimSpace(portal))
@@ -165,7 +160,7 @@ func (s *Service) SetDailyLimit(ctx context.Context, userID uuid.UUID, portal st
 
 // CanApply checks whether an Easy Apply run may be executed for the user on this portal.
 func (s *Service) CanApply(ctx context.Context, userID uuid.UUID, portal string) (bool, string, error) {
-	if !s.adminEnabled {
+	if !s.on(ctx) {
 		return false, "Easy Apply module is disabled by administrator", nil
 	}
 	portal = strings.ToLower(strings.TrimSpace(portal))

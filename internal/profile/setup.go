@@ -1,8 +1,11 @@
 package profile
 
 import (
+	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/1xxn/getafjob/internal/platform/vocab"
 )
 
 // Ask is something the setup asks the user because forms do.
@@ -129,4 +132,38 @@ func SetupAsks(p Profile) []Ask {
 
 func (p *Profile) hasSkill(name string) bool {
 	return slices.ContainsFunc(p.Skills, func(s string) bool { return strings.EqualFold(s, name) })
+}
+
+// practiceRx are the words in which CVs show a kind of work.
+var practiceRx = map[string]*regexp.Regexp{
+	"REST APIs":               regexp.MustCompile(`(?i)\brest(ful)?\b[ -]*(api|service|schnittstelle|endpoint|interface)|\brestful\b`),
+	"SQL":                     regexp.MustCompile(`(?i)\bsql\b|postgres|mysql|mariadb|sql server|\bt-sql\b|pl/sql`),
+	"Scrum":                   regexp.MustCompile(`(?i)\bscrum\b`),
+	"Automated tests":         regexp.MustCompile(`(?i)automat\w* (\w+ )?tests?\b|test automation|testautomatisierung|\b(unit|integration|end-to-end|e2e|integrations)[ -]?tests?\b|\b(junit|pytest|cypress|selenium|playwright)\b`),
+	"Code reviews":            regexp.MustCompile(`(?i)\bcode[ -]?reviews?\b`),
+	"Microservices":           regexp.MustCompile(`(?i)\bmicro-?services?\b`),
+	"On-call":                 regexp.MustCompile(`(?i)\bon[ -]call\b|\brufbereitschaft|\bbereitschafts?(dienst)?\b`),
+	"Mentoring":               regexp.MustCompile(`(?i)\bmentor(ing|ed|s|in|e|te)?\b`),
+	"Technical documentation": regexp.MustCompile(`(?i)\btechnical (documentation|writing)\b|\btechnische[rn]? dokumentation|\brunbooks?\b`),
+	"Customer contact":        regexp.MustCompile(`(?i)\bcustomer (contact|support|meetings|workshops)\b|\bkunden(kontakt|betreuung|beratung|support|termine)`),
+	"Startup":                 regexp.MustCompile(`(?i)\bstart-?ups?\b`),
+	"B2B SaaS":                regexp.MustCompile(`(?i)\bb2b\b|\bsaas\b`),
+}
+
+// Shown returns whether a CV shows a skill, a tool or one of the Practices in words, so that the setup marks it.
+func Shown(p Profile, work []WorkExperience) func(name string) bool {
+	lines := append(slices.Clone(p.Skills), p.Certifications...)
+	lines = append(lines, p.Summary)
+	for _, w := range work {
+		lines = append(append(lines, w.Title), w.DescriptionBullets...)
+	}
+	text := strings.Join(lines, "\n")
+	norm := vocab.Normalize(strings.Join(lines, " / "))
+	return func(name string) bool {
+		if rx := practiceRx[name]; rx != nil {
+			return rx.MatchString(text)
+		}
+		w := strings.TrimSpace(vocab.Normalize(name))
+		return w != "" && strings.Contains(norm, " "+w+" ")
+	}
 }

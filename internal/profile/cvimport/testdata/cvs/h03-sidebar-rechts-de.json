@@ -1,6 +1,6 @@
 {"held_out": true, "language": "de", "kind": "two columns, side bar right, company first, several roles at one company",
  "first_name": "Annika", "last_name": "Vogelsang", "email": "annika.vogelsang@example.org", "phone": "0221 4710 512",
- "street": "Severinswall 88", "postal_code": "50678", "city": "Köln", "linkedin": "https://linkedin.com/in/annika-vogelsang",
+ "street": "Severinswall 88", "postal_code": "50678", "city": "Köln", "country": "Deutschland", "linkedin": "https://linkedin.com/in/annika-vogelsang",
  "current_title": "Lead Data Scientist",
  "stations": [
   {"title": "Lead Data Scientist", "company": "Rheinblick Versicherung AG", "location": "Köln", "start": "2023-03", "current": true,

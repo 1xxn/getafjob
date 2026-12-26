@@ -1,5 +1,5 @@
 {"held_out": true, "language": "de", "kind": "dark side bar left with pills, title and date on one line, company below",
- "first_name": "Jonas", "last_name": "Schulte-Braun", "email": "j.schulte-braun@example.org", "phone": "0221 04069 118", "street": "Lindenallee 14a", "postal_code": "50968", "city": "Köln",
+ "first_name": "Jonas", "last_name": "Schulte-Braun", "email": "j.schulte-braun@example.org", "phone": "0221 04069 118", "street": "Lindenallee 14a", "postal_code": "50968", "city": "Köln", "country": "Deutschland",
  "github": "https://github.com/jschultebraun", "current_title": "Fullstack-Entwickler",
  "stations": [
   {"title": "Fullstack-Entwickler", "company": "Domblick Mobility GmbH", "location": "Köln", "start": "2020-07", "current": true, "bullets": ["Entwicklung eines Buchungsportals mit Angular und NestJS für rund 60.000 Fahrgäste im Monat, von der ersten Skizze bis zum Betrieb", "Einführung automatischer Tests mit Cypress"]},

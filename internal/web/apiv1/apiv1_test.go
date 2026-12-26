@@ -86,7 +86,7 @@ func (f *fakeAssistService) DecideApproval(_ context.Context, _, appID uuid.UUID
 
 func TestGetMeta(t *testing.T) {
 	mux := http.NewServeMux()
-	Mount(mux, nil, nil)
+	Mount(mux, nil, nil, always)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/meta", nil))
 	if rec.Code != http.StatusOK {
@@ -104,7 +104,7 @@ func TestGetMeta(t *testing.T) {
 // With the extension switched off its endpoints do not exist, also for an old token (ADR 0034, #703).
 func TestAssistOffIs404(t *testing.T) {
 	mux := http.NewServeMux()
-	Mount(mux, nil, nil)
+	Mount(mux, nil, nil, always)
 	for _, path := range []string{"/api/v1/assist/pair", "/api/v1/assist/profile", "/api/v1/assist/jobs"} {
 		rec := httptest.NewRecorder()
 		method := http.MethodPost
@@ -123,7 +123,7 @@ func TestAssistOffIs404(t *testing.T) {
 
 func TestUnknownRouteIs404(t *testing.T) {
 	mux := http.NewServeMux()
-	Mount(mux, nil, nil)
+	Mount(mux, nil, nil, always)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/nope", nil))
 	if rec.Code != http.StatusNotFound {
@@ -146,7 +146,7 @@ func TestAssistEndpoints(t *testing.T) {
 	}
 
 	mux := http.NewServeMux()
-	Mount(mux, svc, nil)
+	Mount(mux, svc, nil, always)
 
 	// 1. Unauthorized access to /assist/profile
 	rec := httptest.NewRecorder()
@@ -266,7 +266,7 @@ func TestAssistEndpoints(t *testing.T) {
 // Pairing attempts are rate limited, so pairing codes cannot be guessed by trying many.
 func TestPairIsRateLimited(t *testing.T) {
 	mux := http.NewServeMux()
-	Mount(mux, &fakeAssistService{}, nil)
+	Mount(mux, &fakeAssistService{}, nil, always)
 	codes := map[int]int{}
 	for range 15 {
 		body, _ := json.Marshal(PairRequest{Code: "WRONG", ClientName: "Firefox"})
@@ -300,7 +300,7 @@ func TestPostAssistJob(t *testing.T) {
 	tok, _, _ := svc.Pair(t.Context(), "GAJ-TEST", "Chrome")
 	jobs := &fakeImporter{}
 	mux := http.NewServeMux()
-	Mount(mux, svc, jobs)
+	Mount(mux, svc, jobs, always)
 	post := func(bearer, page string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(ImportJobRequest{Url: "https://de.indeed.com/viewjob?jk=1", Page: page})
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/assist/jobs", bytes.NewReader(body))
@@ -336,7 +336,7 @@ func TestPostAssistJob(t *testing.T) {
 	}
 
 	mux = http.NewServeMux()
-	Mount(mux, svc, nil)
+	Mount(mux, svc, nil, always)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/assist/jobs", strings.NewReader(`{"url":"https://example.com/","page":""}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -346,3 +346,5 @@ func TestPostAssistJob(t *testing.T) {
 		t.Errorf("without importer: status = %d", rec.Code)
 	}
 }
+
+func always(context.Context) bool { return true }

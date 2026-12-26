@@ -1,5 +1,5 @@
 {"held_out": true, "language": "de", "kind": "consultant profile, a table for each project, employment after it",
- "first_name": "Ralf", "last_name": "Sommerfeld", "email": "ralf@sommerfeld-it.example.com", "postal_code": "45130", "city": "Essen", "website": "http://www.sommerfeld-it.example.com", "current_title": "Data Engineer",
+ "first_name": "Ralf", "last_name": "Sommerfeld", "email": "ralf@sommerfeld-it.example.com", "postal_code": "45130", "city": "Essen", "country": "Deutschland", "website": "http://www.sommerfeld-it.example.com", "current_title": "Data Engineer",
  "stations": [
   {"title": "Data Engineer", "company": "Ruhrgas Handel AG", "location": "Essen", "start": "2024-02", "current": true, "bullets": ["Aufbau eines Data Lakehouse auf Databricks"]},
   {"title": "ETL-Entwickler", "company": "Lippe Logistik GmbH", "location": "Dortmund", "start": "2021-06", "end": "2024-01", "bullets": ["Ablösung von Informatica durch Airflow"]},

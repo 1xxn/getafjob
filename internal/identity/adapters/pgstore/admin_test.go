@@ -36,7 +36,7 @@ func TestSetDisabled(t *testing.T) {
 	ctx := t.Context()
 	u, session := signIn(t, e)
 
-	link, _, err := e.svc.Invite(ctx, identity.InviteRequest{Email: "erika.mustermann@example.com", Role: identity.RoleAdmin})
+	link, _, err := e.svc.Invite(ctx, identity.InviteRequest{Email: "erika.mustermann@example.com", Role: identity.RoleOwner})
 	if err != nil {
 		t.Fatal(err)
 	}

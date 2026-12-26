@@ -1,17 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif">
-<rect width="1200" height="630" fill="#eef2ef"/>
-<circle cx="88" cy="86" r="22" fill="#0a6b4c"/><path d="M82 76 100 86 82 96Z" fill="#fff"/><text x="124" y="97" font-size="32" font-weight="700" letter-spacing="-.6" fill="#10201b">getafjob</text>
-<text x="64" y="238" font-size="54" font-weight="680" letter-spacing="-1.8" fill="#10201b">Lade deinen Lebenslauf</text>
-<text x="64" y="300" font-size="54" font-weight="680" letter-spacing="-1.8" fill="#10201b">hoch. Den Rest der Job-</text>
-<text x="64" y="362" font-size="54" font-weight="680" letter-spacing="-1.8" fill="#10201b">suche übernehmen wir.</text>
-<text x="64" y="440" font-size="27" fill="#43544c">Findet passende IT-Stellen, füllt die</text>
-<text x="64" y="478" font-size="27" fill="#43544c">Formulare der Firmen aus und schickt sie ab.</text>
-<rect x="724" y="120" width="412" height="390" rx="26" fill="#10201b" opacity=".06"/><rect x="720" y="112" width="412" height="390" rx="26" fill="#fff"/>
-<rect x="748" y="140" width="356" height="132" rx="18" fill="#0a6b4c"/>
+<rect width="1200" height="630" fill="#f4f4f8"/>
+<circle cx="88" cy="86" r="22" fill="#4a46c8"/><path d="M82 76 100 86 82 96Z" fill="#fff"/><text x="124" y="97" font-size="32" font-weight="700" letter-spacing="-.6" fill="#17171f">getafjob</text>
+<text x="64" y="238" font-size="54" font-weight="680" letter-spacing="-1.8" fill="#17171f">Lade deinen Lebenslauf</text>
+<text x="64" y="300" font-size="54" font-weight="680" letter-spacing="-1.8" fill="#17171f">hoch. Den Rest der Job-</text>
+<text x="64" y="362" font-size="54" font-weight="680" letter-spacing="-1.8" fill="#17171f">suche übernehmen wir.</text>
+<text x="64" y="440" font-size="27" fill="#4a4a58">Findet passende IT-Stellen, füllt die</text>
+<text x="64" y="478" font-size="27" fill="#4a4a58">Formulare der Firmen aus und schickt sie ab.</text>
+<rect x="724" y="120" width="412" height="390" rx="26" fill="#17171f" opacity=".06"/><rect x="720" y="112" width="412" height="390" rx="26" fill="#fff"/>
+<rect x="748" y="140" width="356" height="132" rx="18" fill="#4a46c8"/>
 <text x="774" y="195" font-size="32" font-weight="650" letter-spacing="-.6" fill="#fff">214 offene Stellen</text>
 <text x="774" y="237" font-size="32" font-weight="650" letter-spacing="-.6" fill="#fff">passen zu dir, Max.</text>
-<circle cx="764" cy="330" r="13" fill="#0a6b4c"/><path d="M758 330 l4.5 4.5 8-9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="790" y="336" font-size="18.5" fill="#10201b" font-weight="500">Formular ausgefüllt, 14 von 14 Feldern</text>
-<circle cx="764" cy="384" r="13" fill="#0a6b4c"/><path d="M758 384 l4.5 4.5 8-9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="790" y="390" font-size="18.5" fill="#10201b" font-weight="500">Gesendet und bestätigt</text>
-<circle cx="764" cy="438" r="13" fill="#1c4fb8"/><path d="M758 438 l4.5 4.5 8-9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="790" y="444" font-size="18.5" fill="#1c4fb8" font-weight="650">Zum Gespräch eingeladen</text>
-<text x="724" y="546" font-size="19" fill="#56665f">Beispiel mit erfundenen Daten</text>
+<circle cx="764" cy="330" r="13" fill="#4a46c8"/><path d="M758 330 l4.5 4.5 8-9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="790" y="336" font-size="18.5" fill="#17171f" font-weight="500">Formular ausgefüllt, 14 von 14 Feldern</text>
+<circle cx="764" cy="384" r="13" fill="#4a46c8"/><path d="M758 384 l4.5 4.5 8-9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="790" y="390" font-size="18.5" fill="#17171f" font-weight="500">Gesendet und bestätigt</text>
+<circle cx="764" cy="438" r="13" fill="#4a46c8"/><path d="M758 438 l4.5 4.5 8-9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="790" y="444" font-size="18.5" fill="#4a46c8" font-weight="650">Zum Gespräch eingeladen</text>
+<text x="724" y="546" font-size="19" fill="#5e5e6e">Beispiel mit erfundenen Daten</text>
 </svg>

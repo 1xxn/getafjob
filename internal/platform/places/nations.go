@@ -1,12 +1,9 @@
-package planner
+package places
 
 import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/1xxn/getafjob/internal/platform/places"
-	"github.com/1xxn/getafjob/internal/runner/executor"
 )
 
 // Forms name countries, regions and cities in questions, options and job locations. A place is read as a set of
@@ -107,9 +104,9 @@ var nations = []nation{
 var (
 	eu = []string{"DE", "AT", "FR", "NL", "BE", "LU", "ES", "PT", "IT", "IE", "DK", "SE", "FI", "PL", "CZ", "SK", "HU", "RO", "BG",
 		"GR", "HR", "SI", "EE", "LV", "LT", "MT", "CY"}
-	// freeMovement is where a citizen of the EU may work: the EEA and Switzerland. "EU" in the profile means this.
-	freeMovement = append(slices.Clone(eu), "IS", "NO", "LI", "CH")
-	europe       = append(slices.Clone(freeMovement), "GB", "RS", "BA", "ME", "AL", "MK", "UA", "MD", "BY")
+	// FreeMovement is where a citizen of the EU may work: the EEA and Switzerland. "EU" in the profile means this.
+	FreeMovement = append(slices.Clone(eu), "IS", "NO", "LI", "CH")
+	europe       = append(slices.Clone(FreeMovement), "GB", "RS", "BA", "ME", "AL", "MK", "UA", "MD", "BY")
 	africaMiddle = []string{"TR", "IL", "AE", "SA", "EG", "MA", "ZA", "NG", "KE", "ET"}
 	latam        = []string{"MX", "BR", "AR", "CL", "CO", "PE", "CR"}
 	northAmerica = []string{"US", "CA"}
@@ -118,8 +115,8 @@ var (
 
 // regions are the groups of countries forms name.
 var regions = map[string][]string{
-	"eu": eu, "european union": eu, "europaeische union": eu, "europaeischen union": eu, "eea": freeMovement, "ewr": freeMovement,
-	"eu eea": freeMovement, "efta": {"IS", "NO", "LI", "CH"}, "dach": {"DE", "AT", "CH"}, "dach region": {"DE", "AT", "CH"},
+	"eu": eu, "european union": eu, "europaeische union": eu, "europaeischen union": eu, "eea": FreeMovement, "ewr": FreeMovement,
+	"eu eea": FreeMovement, "efta": {"IS", "NO", "LI", "CH"}, "dach": {"DE", "AT", "CH"}, "dach region": {"DE", "AT", "CH"},
 	"europe": europe, "europa": europe, "european region": europe, "emea": append(slices.Clone(europe), africaMiddle...),
 	"latam": latam, "latin america": latam, "lateinamerika": latam, "south america": {"BR", "AR", "CL", "CO", "PE"},
 	"noram": northAmerica, "north america": northAmerica, "nordamerika": northAmerica, "amer": append(slices.Clone(northAmerica), latam...),
@@ -127,26 +124,26 @@ var regions = map[string][]string{
 	"benelux": {"BE", "NL", "LU"},
 }
 
-// place is what a text names: a country, a city of it or a region.
-type place struct {
-	name      string // normalized, as written
-	countries []string
-	city      bool
+// Area is what a text names: a country, a city of it or a region.
+type Area struct {
+	Name      string // normalized, as written
+	Countries []string
+	City      bool
 }
 
 // gazetteer finds the places by their normalized name.
-var gazetteer = func() map[string]place {
-	g := map[string]place{}
+var gazetteer = func() map[string]Area {
+	g := map[string]Area{}
 	for _, n := range nations {
 		for _, name := range splitNames(n.names) {
-			g[name] = place{name: name, countries: []string{n.code}}
+			g[name] = Area{Name: name, Countries: []string{n.code}}
 		}
 		for _, c := range splitNames(n.cities) {
-			g[c] = place{name: c, countries: []string{n.code}, city: true}
+			g[c] = Area{Name: c, Countries: []string{n.code}, City: true}
 		}
 	}
 	for name, codes := range regions {
-		g[name] = place{name: name, countries: codes}
+		g[name] = Area{Name: name, Countries: codes}
 	}
 	return g
 }()
@@ -170,25 +167,25 @@ var (
 	stateRx     = regexp.MustCompile(`,\s*(AL|AK|AZ|AR|CA|CO|CT|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)\b|\b(NYC|SF|NY)\b`)
 )
 
-// placesIn returns the countries, regions and known cities a text names, in order and without repeats.
-func placesIn(text string) []place {
-	var out []place
-	add := func(p place) {
-		if !slices.ContainsFunc(out, func(o place) bool { return o.name == p.name }) {
+// AreasIn returns the countries, regions and known cities a text names, in order and without repeats.
+func AreasIn(text string) []Area {
+	var out []Area
+	add := func(p Area) {
+		if !slices.ContainsFunc(out, func(o Area) bool { return o.Name == p.Name }) {
 			out = append(out, p)
 		}
 	}
 	for _, m := range codeRx.FindAllStringSubmatch(text, -1) {
 		switch strings.ReplaceAll(m[1], ".", "") {
 		case "EU":
-			add(place{name: "eu", countries: eu})
+			add(Area{Name: "eu", Countries: eu})
 		case "UK", "GB":
-			add(place{name: "uk", countries: []string{"GB"}})
+			add(Area{Name: "uk", Countries: []string{"GB"}})
 		default:
-			add(place{name: "us", countries: []string{"US"}})
+			add(Area{Name: "us", Countries: []string{"US"}})
 		}
 	}
-	words := strings.Fields(executor.Normalize(text))
+	words := strings.Fields(key(text))
 	for i := 0; i < len(words); {
 		n := min(maxPlaceWords, len(words)-i)
 		for ; n > 0; n-- {
@@ -203,39 +200,39 @@ func placesIn(text string) []place {
 	return out
 }
 
-// jobPlaces reads a job location ("Berlin, Germany; Remote - US"), whose parts are places and little else.
-func jobPlaces(location string) []place {
-	var out []place
+// JobAreas reads a job location ("Berlin, Germany; Remote - US"), whose parts are places and little else.
+func JobAreas(location string) []Area {
+	var out []Area
 	for part := range strings.FieldsFuncSeq(location, func(r rune) bool { return r == ';' || r == '|' }) {
-		found := placesIn(part)
-		if m := stateRx.FindStringSubmatch(part); m != nil && !slices.ContainsFunc(found, func(p place) bool { return p.countries[0] == m[1] }) {
-			found = []place{{name: executor.Normalize(part), countries: []string{"US"}, city: true}} // "Cambridge, MA"
+		found := AreasIn(part)
+		if m := stateRx.FindStringSubmatch(part); m != nil && !slices.ContainsFunc(found, func(p Area) bool { return p.Countries[0] == m[1] }) {
+			found = []Area{{Name: key(part), Countries: []string{"US"}, City: true}} // "Cambridge, MA"
 		}
 		if len(found) == 0 {
-			if ps := places.In(part); len(ps) > 0 { // smaller towns in Germany, Austria and Switzerland
-				found = []place{{name: executor.Normalize(ps[0][0].Name), countries: []string{ps[0][0].Country}, city: true}}
+			if ps := In(part); len(ps) > 0 { // smaller towns in Germany, Austria and Switzerland
+				found = []Area{{Name: key(ps[0][0].Name), Countries: []string{ps[0][0].Country}, City: true}}
 			}
 		}
-		if m := placeCodeRx.FindStringSubmatch(part); m != nil && (len(found) == 0 || found[0].city) {
-			found = []place{{name: executor.Normalize(part), countries: []string{m[1]}, city: true}} // the code is more certain than the name
+		if m := placeCodeRx.FindStringSubmatch(part); m != nil && (len(found) == 0 || found[0].City) {
+			found = []Area{{Name: key(part), Countries: []string{m[1]}, City: true}} // the code is more certain than the name
 		}
 		out = append(out, found...)
 	}
 	return out
 }
 
-// sameCity reports whether two names mean the same city ("Munich", "München").
-func sameCity(a, b string) bool {
-	if na := executor.Normalize(a); na == "" || na == executor.Normalize(b) {
+// SameCity reports whether two names mean the same city ("Munich", "München").
+func SameCity(a, b string) bool {
+	if na := key(a); na == "" || na == key(b) {
 		return na != ""
 	}
-	pa, pb := places.Lookup(a), places.Lookup(b)
+	pa, pb := Lookup(a), Lookup(b)
 	return len(pa) > 0 && len(pb) > 0 && pa[0].ID == pb[0].ID
 }
 
-// countryCode returns the ISO code of a country as a user or a form writes it, "" if it is none.
-func countryCode(name string) string {
-	n := executor.Normalize(name)
+// CountryCode returns the ISO code of a country as a user or a form writes it, "" if it is none.
+func CountryCode(name string) string {
+	n := key(name)
 	if len(n) == 2 {
 		up := strings.ToUpper(n)
 		if up == "UK" {
@@ -245,27 +242,29 @@ func countryCode(name string) string {
 			return up
 		}
 	}
-	if p, ok := gazetteer[n]; ok && !p.city && len(p.countries) == 1 {
-		return p.countries[0]
+	if p, ok := gazetteer[n]; ok && !p.City && len(p.Countries) == 1 {
+		return p.Countries[0]
 	}
 	for _, x := range nations {
 		if slices.Contains(splitNames(x.people), n) {
 			return x.code
 		}
 	}
-	return ""
+	return allCountries()[n]
 }
 
-func nationOf(code string) (nation, bool) {
-	i := slices.IndexFunc(nations, func(n nation) bool { return n.code == code })
-	if i < 0 {
-		return nation{}, false
+// Names are what a country and its people are called, normalized; the people's adjective comes first.
+func Names(code string) (names, people []string) {
+	for _, n := range nations {
+		if n.code == code {
+			return splitNames(n.names), splitNames(n.people)
+		}
 	}
-	return nations[i], true
+	return nil, nil
 }
 
-// regionNames are the regions a country lies in, smallest first, for lists that offer only regions.
-func regionNames(code string) []string {
+// RegionsOf are the regions a country lies in, smallest first, for lists that offer only regions.
+func RegionsOf(code string) []string {
 	var out []string
 	for _, r := range []string{"dach", "nordics", "benelux", "eu", "european union", "eea", "europe", "noram", "north america", "latam", "latin america",
 		"apac", "asia", "americas", "emea"} {
@@ -275,3 +274,24 @@ func regionNames(code string) []string {
 	}
 	return out
 }
+
+// Permitted are the countries of a permit to work: country names, or "EU", which includes the EEA and Switzerland.
+func Permitted(permit []string) []string {
+	var out []string
+	for _, entry := range permit {
+		if strings.EqualFold(strings.TrimSpace(entry), "EU") {
+			out = append(out, FreeMovement...)
+		} else if c := CountryCode(entry); c != "" {
+			out = append(out, c)
+		} else if areas := AreasIn(entry); len(areas) > 0 {
+			out = append(out, areas[0].Countries...)
+		}
+	}
+	return out
+}
+
+// Allowed reports whether a permit includes a country.
+func Allowed(permit []string, code string) bool { return slices.Contains(Permitted(permit), code) }
+
+// InEU reports a member state of the European Union.
+func InEU(code string) bool { return slices.Contains(eu, code) }

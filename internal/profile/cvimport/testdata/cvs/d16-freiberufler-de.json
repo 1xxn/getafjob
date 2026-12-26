@@ -1,5 +1,5 @@
 {"language": "de", "kind": "freelancer profile, projects as tables with labels",
- "first_name": "Holger", "last_name": "Lindemann", "email": "kontakt@lindemann-it.example.org", "phone": "040 66969 118", "postal_code": "20099", "city": "Hamburg",
+ "first_name": "Holger", "last_name": "Lindemann", "email": "kontakt@lindemann-it.example.org", "phone": "040 66969 118", "postal_code": "20099", "city": "Hamburg", "country": "Deutschland",
  "current_title": "Senior Java-Entwickler",
  "stations": [{"title": "Senior Java-Entwickler", "company": "Hanse Krankenversicherung AG", "start": "2024-02", "current": true, "bullets": ["Neubau der Leistungsabrechnung als Microservices. Anbindung der Gesundheitskarte."]},
   {"title": "Softwareentwickler", "company": "Reederei Elbwind GmbH", "start": "2021-06", "end": "2024-01", "bullets": ["Entwicklung einer Oberfläche für die Verfolgung von Containern."]},

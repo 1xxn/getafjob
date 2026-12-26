@@ -26,6 +26,7 @@ import (
 	"github.com/1xxn/getafjob/internal/legal"
 	"github.com/1xxn/getafjob/internal/matching"
 	"github.com/1xxn/getafjob/internal/notify"
+	"github.com/1xxn/getafjob/internal/operator"
 	"github.com/1xxn/getafjob/internal/platform/events"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
 	"github.com/1xxn/getafjob/internal/platform/jobkind"
@@ -46,18 +47,22 @@ type scenery struct {
 	apps  *labApps
 }
 
-var scenes = []string{"week", "first", "nothing", "paused", "limit", "used", "waits", "off", "new", "bare", "many", "ask", "round", "admin", "none", "mails", "silent", "account"}
+var scenes = []string{"week", "first", "nothing", "paused", "limit", "used", "waits", "off", "new", "bare", "many", "ask", "round", "admin", "none", "mails", "silent", "account", "chat", "solved", "gate", "banner"}
 
 func newScenery(name string, l i18n.Locale) scenery {
 	now := time.Now()
 	uid := uuid.MustParse("00000000-0000-4000-8000-000000000001")
 	tok, hash := identity.NewToken()
 	role := identity.RoleUser
-	if name == "admin" {
-		role = identity.RoleAdmin
+	method := identity.MethodMagicLink
+	switch name {
+	case "admin":
+		role, method = identity.RoleOwner, identity.MethodPasskey
+	case "gate": // an operator who has no passkey yet
+		role = identity.RoleOwner
 	}
-	ids := identity.NewService(labIdentity{user: identity.User{ID: uid, Email: "max.mustermann@example.org", DisplayName: "Max Mustermann", Role: role, Locale: l},
-		sess: identity.Session{UserID: uid, Method: "magic_link", CreatedAt: now, LastSeen: now, ExpiresAt: now.Add(24 * time.Hour)}, hash: hash}, nil, nil)
+	ids := identity.NewService(labIdentity{user: identity.User{ID: uid, Email: "max.mustermann@example.org", DisplayName: "Max Mustermann", Role: role, Locale: l, SignIn: method, SignedIn: now},
+		sess: identity.Session{UserID: uid, Method: method, CreatedAt: now, LastSeen: now, ExpiresAt: now.Add(24 * time.Hour)}, hash: hash}, nil, nil)
 	var seal plainSealer
 	prof := labProfile(l)
 	prefs := profile.Preferences{Titles: []string{"Backend Engineer", "Platform Engineer", "Site Reliability Engineer"}, Locations: []string{"Berlin"}, Remote: true,
@@ -82,6 +87,7 @@ func newScenery(name string, l i18n.Locale) scenery {
 		Discovery: &labDiscovery{first: name == "first"}, Apps: application.NewService(apps), Notify: labNotify{apps: apps, now: now}, Tracking: &fakeTrackingSvc{},
 		Events: events.NewHub(), Found: labResolutions(), Shots: labShots{}, Handoffs: labHandoffs{}, TimeZone: time.Local, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), VAPIDPublicKey: "key", Privacy: labPrivacy{},
 		Features: views.Features{Mailbox: true, Billing: true}}
+	srv.Support = newLabSupport(name, l, uid, now, apps)
 	if name != "bare" {
 		srv.Foresight = labForesight{l: l, quiet: name != "week" && name != "many" && name != "ask"}
 		srv.Papers = labPapers{l: l, apps: apps}
@@ -94,7 +100,12 @@ func newScenery(name string, l i18n.Locale) scenery {
 		srv.Public = Public{SignUp: "open", Base: &url.URL{Scheme: "https", Host: "jobs.example.org"}, Preview: preview.NewService(labPreviews{}, nil, nil),
 			Legal: legal.Facts{Operator: legal.Operator{Name: "Max Mustermann", Email: "post@example.org", Address: []string{"Musterstr. 1", "12345 Berlin"}}, Billing: true, Inbox: true}}
 	case "admin":
-		srv.Ops, srv.System = labOps{}, labOps{}
+		srv.Ops, srv.System, srv.Operator = labOps{}, labOps{}, labOperator(nil)
+	case "gate":
+		srv.Operator = labOperator(nil)
+	case "banner":
+		srv.Operator = labOperator([]operator.Banner{{Title: pick(l, "Maintenance on Sunday evening", "Wartung am Sonntagabend"),
+			Text: pick(l, "From 8 to 9 pm nobody can sign in. Your agent goes on by itself afterwards.", "Von 20 bis 21 Uhr kann sich niemand anmelden. Dein Agent macht danach von selbst weiter.")}})
 	}
 	if name != "new" {
 		ctx := context.Background()
@@ -169,8 +180,28 @@ func (s labIdentity) TouchSession(context.Context, identity.Hash, time.Time) err
 
 func (s labIdentity) Audit(context.Context, identity.AuditEvent) error { return nil }
 
-func (s labIdentity) AdminAudit(_ context.Context, _ int) ([]identity.AuditEntry, error) {
-	return nil, nil
+func (s labIdentity) UserByID(context.Context, uuid.UUID) (identity.User, []identity.Passkey, error) {
+	return s.user, nil, nil
+}
+
+// labOperator is the console's service without a database.
+func labOperator(banners []operator.Banner) *operator.Service {
+	return operator.New(labOperatorStore{banners: banners}, operator.Options{Defaults: operator.Settings{SignUp: operator.SignUpClosed}})
+}
+
+type labOperatorStore struct {
+	operator.Store
+	banners []operator.Banner
+}
+
+func (labOperatorStore) Settings(context.Context) ([]operator.Stored, error) { return nil, nil }
+
+func (labOperatorStore) Entries(context.Context, operator.EntryFilter, int64, int) ([]operator.Entry, error) {
+	return []operator.Entry{{ID: 1, At: time.Now(), Code: "admin.user_disabled", SubjectName: "erika.mustermann@example.org"}}, nil
+}
+
+func (s labOperatorStore) Banners(context.Context, uuid.UUID, string, time.Time) ([]operator.Banner, error) {
+	return s.banners, nil
 }
 
 func (s labIdentity) SetLocale(context.Context, uuid.UUID, string) error { return nil }
@@ -342,7 +373,7 @@ func (a *labApps) Get(_ context.Context, uid, id uuid.UUID) (application.App, er
 	if !ok || uid != a.userID {
 		return application.App{}, application.ErrNotFound
 	}
-	return application.App{ID: id, JobID: x.JobID, State: x.State, UpdatedAt: x.UpdatedAt, ApprovalAsked: x.ApprovalAskedAt, RetryAt: x.RetryAt, ApprovalReasons: []application.Reason{application.ReasonLevel}}, nil
+	return application.App{ID: id, JobID: x.JobID, State: x.State, UpdatedAt: x.UpdatedAt, PlaceAt: &x.UpdatedAt, ApprovalAsked: x.ApprovalAskedAt, RetryAt: x.RetryAt, ApprovalReasons: []application.Reason{application.ReasonLevel}}, nil
 }
 
 func (a *labApps) ByJob(ctx context.Context, uid uuid.UUID, job int64) (application.App, error) {
@@ -592,7 +623,8 @@ func (f labForesight) ByHand(context.Context, uuid.UUID, int) ([]foresight.Candi
 
 func (f labForesight) Preview(context.Context, uuid.UUID, int64) ([]foresight.Entry, error) {
 	return []foresight.Entry{{Label: "First name", Value: "Max", Source: "profile.personal.first_name"}, {Label: "Last name", Value: "Mustermann", Source: "profile.personal.last_name"},
-		{Label: "Notice period", Value: "3 months", Source: "profile.work.notice_period"}}, nil
+		{Label: "Notice period", Value: "3 months", Source: "profile.work.notice_period"}, {Label: "CV", Value: "Max_Mustermann_CV.pdf", Source: "document#1"},
+		{Label: "Cover letter", Value: "Dear hiring team", Source: "textblock#1"}}, nil
 }
 
 // labPreviews knows only how many jobs are open, which the start page says.

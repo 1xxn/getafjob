@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -155,5 +156,48 @@ func TestProtectUploadLimit(t *testing.T) {
 		if rec.Code != c.want {
 			t.Errorf("%s with %d bytes: %d", c.path, c.size, rec.Code)
 		}
+	}
+}
+
+// A stream that never ends by itself must not hold up the shutdown: Closing tells it to stop.
+func TestRunEndsStreams(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	open := make(chan struct{})
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_ = http.NewResponseController(w).Flush()
+		close(open)
+		<-Closing(r.Context())
+	})
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, NewServer(addr, h, quiet()), 20*time.Second, quiet())
+	}()
+	var res *http.Response
+	for range 50 {
+		if res, err = http.Get("http://" + addr); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	<-open
+	begin := time.Now()
+	stop()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(begin); d > 5*time.Second {
+		t.Errorf("shutdown took %s", d)
 	}
 }

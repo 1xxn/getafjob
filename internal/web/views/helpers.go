@@ -223,3 +223,11 @@ func Clip(s string, n int) string {
 	}
 	return strings.TrimRight(cut, " ,.;:") + "..."
 }
+
+// bulletText is a list as text to edit, one point a line.
+func bulletText(points []string) string {
+	if len(points) == 0 {
+		return ""
+	}
+	return "• " + strings.Join(points, "\n• ")
+}

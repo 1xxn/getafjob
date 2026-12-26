@@ -22,9 +22,10 @@ func main() {
 
 func run(dir string) error {
 	files := map[string]func() string{
-		"db_password": random, "db_app_password": random, "master_key": random, "runner_secret": random,
+		"db_password": random, "db_app_password": random, "db_backup_password": random, "master_key": random, "runner_secret": random,
 		"reader_secret":   random,
-		"backup_password": random, "smtp_url": func() string { return "smtp+insecure://mailpit:1025" },
+		"backup_password": random, "backup_access_key": empty, "backup_secret_key": empty, "backup_ssh_key": empty, "backup_known_hosts": empty,
+		"smtp_url": func() string { return "smtp+insecure://mailpit:1025" },
 	}
 	for name, value := range files {
 		path := filepath.Join(dir, name)
@@ -40,6 +41,9 @@ func run(dir string) error {
 	}
 	return nil
 }
+
+// empty is for secrets that only some places for backups need; Compose wants the file.
+func empty() string { return "" }
 
 // random is what "getafjob admin gen-secret" prints: 32 random bytes, base64url, and a line break.
 func random() string {

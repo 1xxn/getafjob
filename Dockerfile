@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
-# One Dockerfile, three images and one for development:
+# One Dockerfile, four images and one for development:
 #   app:    serve, worker, migrate, admin (distroless, non-root; with the embedding model for matching)
 #   runner: browser runner on headless-shell (Chromium with sandbox, non-root)
 #   egress: smokescreen egress proxy (blocks private networks and cloud metadata)
+#   backup: the tools of Postgres and restic, driven by the program (role backup), and restores
 #   partners: stand-ins for Stripe and Google in the development stack (deploy/compose.partners.yaml)
 
 FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS build
@@ -49,6 +50,32 @@ COPY deploy/egress/go.mod deploy/egress/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w" -o /out/smokescreen github.com/stripe/smokescreen
+
+# restic comes from the build module in deploy/restic for the same reason.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS restic
+ARG TARGETOS
+ARG TARGETARCH
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath
+WORKDIR /restic
+COPY deploy/restic/go.mod deploy/restic/go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w" -o /out/restic github.com/restic/restic/cmd/restic
+
+# The same image as the database (deploy/compose.yaml): copies of a cluster only fit its own major. It runs as the user
+# of the app, who owns the files; restoring the cluster runs as postgres (70).
+FROM postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f AS backup
+RUN apk upgrade --no-cache && apk add --no-cache openssh-client-default && rm -f /usr/local/bin/gosu && \
+    echo 'getafjob:x:65532:65532::/tmp:/sbin/nologin' >> /etc/passwd && echo 'getafjob:x:65532:' >> /etc/group && \
+    install -d -o 65532 -g 65532 -m 0700 /var/lib/getafjob /var/lib/getafjob/backup /var/lib/getafjob/blobs /backups && \
+    chmod 0755 /var/lib/getafjob
+COPY --from=restic /out/restic /usr/local/bin/restic
+COPY --from=build /out/getafjob /usr/local/bin/getafjob
+ENV GETAFJOB_HEALTH_ADDR=:8081
+USER 65532:65532
+EXPOSE 8081
+ENTRYPOINT ["/usr/local/bin/getafjob"]
+CMD ["backup"]
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329 AS app
 COPY --from=build /out/getafjob /usr/local/bin/getafjob

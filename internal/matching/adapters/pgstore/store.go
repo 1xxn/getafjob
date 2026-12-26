@@ -102,6 +102,15 @@ func (s *Store) SaveMatches(ctx context.Context, userID uuid.UUID, rs []matching
 	})
 }
 
+// Stale reports whether an open job still has a rating by rules older than matching.RulesVersion.
+func (s *Store) Stale(ctx context.Context) (stale bool, err error) {
+	err = db.InSystemTx(ctx, s.pool, func(tx pgx.Tx) error {
+		stale, err = q.New(tx).StaleRatings(ctx, matching.RulesVersion)
+		return err
+	})
+	return stale, err
+}
+
 var _ matching.Reader = (*Store)(nil)
 
 func date(d pgtype.Date) time.Time {

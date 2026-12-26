@@ -15,7 +15,7 @@ func TestAdminInvite(t *testing.T) {
 		"GETAFJOB_PUBLIC_URL":        "https://jobs.example.org",
 	}
 	env, out, errb := testEnv(vars)
-	if code := Main(t.Context(), []string{"admin", "invite", "-email", "max.mustermann@example.com", "-role", "admin"}, env); code != ExitOK {
+	if code := Main(t.Context(), []string{"admin", "invite", "-email", "max.mustermann@example.com", "-role", "owner"}, env); code != ExitOK {
 		t.Fatalf("code %d: %s", code, errb.String())
 	}
 	if !strings.HasPrefix(out.String(), "https://jobs.example.org/invite/") || !strings.Contains(out.String(), "valid until") {

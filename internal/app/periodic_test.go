@@ -201,7 +201,9 @@ func TestJobQueueAssignments(t *testing.T) {
 		{"daily_summary", (DailySummaryArgs{}).InsertOpts().Queue, queue.Mail},
 		{"search_alert", (SearchAlertArgs{}).InsertOpts().Queue, queue.Mail},
 		{"email_bundles", (EmailBundleArgs{}).InsertOpts().Queue, queue.Mail},
-		{"plan", (PlanArgs{}).InsertOpts().Queue, queue.Apply},
+		{"plan", (PlanArgs{}).InsertOpts().Queue, queue.Plan},
+		{"plan round", (PlanRoundArgs{}).InsertOpts().Queue, queue.Plan},
+		{"plan slot", (PlanSlotArgs{}).InsertOpts().Queue, queue.Plan},
 		{"recover", (RecoverArgs{}).InsertOpts().Queue, queue.Apply},
 		{"handoff", (HandoffArgs{}).InsertOpts().Queue, queue.Apply},
 	}

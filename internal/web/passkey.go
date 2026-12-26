@@ -63,8 +63,7 @@ func (s *Server) passkeyFailed(w http.ResponseWriter, r *http.Request, err error
 	case errors.Is(err, identity.ErrPasskeysOff):
 		s.jsonError(w, r, http.StatusNotFound, "passkey.failed")
 	default:
-		s.Logger.ErrorContext(r.Context(), "request failed", "route", r.Pattern, "err", err)
-		s.jsonError(w, r, http.StatusInternalServerError, "error.generic.text")
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": views.T(r.Context(), "error.generic.text", "number", s.noteError(r, nil, err))})
 	}
 	return true
 }

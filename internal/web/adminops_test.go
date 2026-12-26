@@ -88,7 +88,7 @@ func (f *fakeOps) Retry(_ context.Context, id int64) error {
 func TestAdminOpsPages(t *testing.T) {
 	ops := &fakeOps{enabled: map[int64]bool{7: true}}
 	a := newApp(t, func(s *web.Server) { s.Ops = ops })
-	admin := signedInAs(t, a, "ops-admin@example.org", identity.RoleAdmin)
+	admin := signedInAs(t, a, "ops-admin@example.org", identity.RoleOwner)
 	user := signedIn(t, a)
 
 	for path, want := range map[string]string{

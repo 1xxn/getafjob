@@ -88,9 +88,26 @@ groups:
           summary: A cancellation or withdrawal waits for you
           description: It counts from the day it arrived. The page Business in the admin area lists it.
       - alert: BackupOld
-        expr: max(getafjob_backup_age) > 129600 or (absent(getafjob_backup_age) and on() getafjob_accounts{kind="all"} > 0)
+        expr: >-
+          max by (kind) (getafjob_backup_age{kind=~"base|dump"}) > 100800
+          or max by (kind) (getafjob_backup_age{kind=~"keys|files"}) > 21600
+          or max by (kind) (getafjob_backup_age{kind="wal"}) > 3600
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: "No backup ({{ $labels.kind }}) for {{ $value | humanizeDuration }}"
+          description: "`getafjob status` shows why. If the server were lost now, everything since then would be gone."
+      - alert: BackupMissing
+        expr: absent(getafjob_backup_age{kind="base"}) and on() getafjob_accounts{kind="all"} > 0
+        for: 6h
+        labels: { severity: ticket }
+        annotations:
+          summary: There is no backup at all
+          description: The service backup does not run or cannot reach its target. `getafjob status` shows why.
+      - alert: BackupUnproven
+        expr: max(getafjob_backup_age{kind="check"}) > 187200
         for: 1h
         labels: { severity: ticket }
         annotations:
-          summary: No backup for more than 36 hours
-          description: Run deploy/backup.sh and look why the timer did not.
+          summary: The backup was not restored for a check for more than two days
+          description: "`getafjob status` shows why the check failed. Until it works again nobody knows whether the backup can be restored."

@@ -16,6 +16,7 @@ type NtfyClient interface {
 
 // Email is a mail to a user. Off is the link that switches mails of its kind off; empty: they cannot be.
 type Email struct {
+	Kind                   string // what the mail is, for the operator's log
 	To, Subject, Body, Off string
 	Locale                 i18n.Locale
 }

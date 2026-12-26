@@ -25,7 +25,15 @@ const (
 	TopicCrawl   = "crawl"   // a crawl started or finished; for every user
 	TopicMatches = "matches" // the user's jobs (no user: everyone's) were rated again
 	TopicMail    = "mail"    // a mail came for one of the user's applications
+	TopicSupport = "support" // something in a conversation with support; App is the conversation, From the side it comes from
 )
+
+// Typing is the event of somebody who writes right now. It is not replayed.
+const Typing = "typing"
+
+// Desk stands for all operators: what customers write to support is published to it, and the stream of an operator
+// follows it too.
+var Desk = uuid.MustParse("00000000-0000-4000-8000-00000000de5c")
 
 // Event is one change; it carries ids, states and a topic only. An event without a user goes to every user.
 type Event struct {
@@ -70,7 +78,9 @@ func (h *Hub) Publish(e Event) {
 		}
 		return
 	}
-	h.recent[e.User] = append(h.recent[e.User], e)
+	if e.Event != Typing {
+		h.recent[e.User] = append(h.recent[e.User], e)
+	}
 	if r := h.recent[e.User]; len(r) > replay {
 		h.recent[e.User] = r[len(r)-replay:]
 	}
@@ -148,7 +158,7 @@ func listenOnce(ctx context.Context, pool *pgxpool.Pool, hub *Hub) error {
 			return err
 		}
 		var p payload
-		if json.Unmarshal([]byte(n.Payload), &p) != nil || (p.User == uuid.Nil && p.Topic != TopicCrawl && p.Topic != TopicMatches) {
+		if json.Unmarshal([]byte(n.Payload), &p) != nil || (p.User == uuid.Nil && p.Topic != TopicCrawl && p.Topic != TopicMatches && p.Topic != TopicSupport) {
 			continue
 		}
 		hub.Publish(Event{User: p.User, Topic: p.Topic, App: p.App, Event: p.Event, From: p.From, To: p.To})
@@ -157,10 +167,16 @@ func listenOnce(ctx context.Context, pool *pgxpool.Pool, hub *Hub) error {
 
 // Notify sends an event on the channel from a worker (user uuid.Nil: every user); listening servers forward it.
 func Notify(ctx context.Context, pool *pgxpool.Pool, topic, event string, user uuid.UUID) error {
-	b, err := json.Marshal(payload{User: user, Topic: topic, Event: event})
+	b, err := Payload(Event{User: user, Topic: topic, Event: event})
 	if err != nil {
 		return err
 	}
-	_, err = pool.Exec(ctx, "SELECT pg_notify($1, $2)", Channel, string(b))
+	_, err = pool.Exec(ctx, "SELECT pg_notify($1, $2)", Channel, b)
 	return err
+}
+
+// Payload is an event as the channel carries it, for a store that notifies within its own transaction.
+func Payload(e Event) (string, error) {
+	b, err := json.Marshal(payload{User: e.User, Topic: e.Topic, App: e.App, Event: e.Event, From: e.From, To: e.To})
+	return string(b), err
 }

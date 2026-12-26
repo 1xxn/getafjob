@@ -12,6 +12,38 @@ import (
 	"github.com/google/uuid"
 )
 
+const account = `-- name: Account :one
+SELECT least(u.created_at, r.since)::timestamptz AS created_at, may_send(u.id)::boolean AS may_send, p.per_month, p.until,
+  coalesce(r.sent, 0)::integer AS sent_before, r.until AS before_until
+FROM users u LEFT JOIN user_plans p ON p.user_id = u.id LEFT JOIN returned_users r ON r.user_id = u.id
+WHERE u.id = $1
+`
+
+type AccountRow struct {
+	CreatedAt   time.Time
+	MaySend     bool
+	PerMonth    *int32
+	Until       *time.Time
+	SentBefore  int32
+	BeforeUntil *time.Time
+}
+
+// What the plan and the right to send of an account rest on.
+// Somebody who deleted an account and came back keeps its first day and what it sent, until that no longer counts.
+func (q *Queries) Account(ctx context.Context, id uuid.UUID) (AccountRow, error) {
+	row := q.db.QueryRow(ctx, account, id)
+	var i AccountRow
+	err := row.Scan(
+		&i.CreatedAt,
+		&i.MaySend,
+		&i.PerMonth,
+		&i.Until,
+		&i.SentBefore,
+		&i.BeforeUntil,
+	)
+	return i, err
+}
+
 const activeApplicationsCount = `-- name: ActiveApplicationsCount :one
 SELECT count(*)
 FROM applications
@@ -44,19 +76,116 @@ func (q *Queries) CompanyOpen(ctx context.Context, arg CompanyOpenParams) (int64
 	return count, err
 }
 
+const freePlannedPlace = `-- name: FreePlannedPlace :execrows
+UPDATE applications SET place_at = NULL
+WHERE id = (SELECT a.id FROM applications a
+  WHERE a.user_id = $1 AND a.state = 'queued' AND a.place_at IS NOT NULL AND a.wanted_at IS NULL
+    AND NOT a.urgent AND a.approved_at IS NULL
+  ORDER BY a.start_at DESC NULLS LAST, a.queue_pos DESC NULLS LAST, a.id DESC LIMIT 1
+  FOR UPDATE)
+`
+
+// Takes the place of the last application the autopilot planned, for one the user wants.
+func (q *Queries) FreePlannedPlace(ctx context.Context, userID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, freePlannedPlace, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const givePlaces = `-- name: GivePlaces :execrows
+UPDATE applications SET place_at = $1::timestamptz, urgent = false
+WHERE id IN (SELECT a.id FROM applications a
+  WHERE a.user_id = $2 AND a.state = 'queued' AND a.place_at IS NULL
+  ORDER BY (a.wanted_at IS NULL), a.queue_pos NULLS LAST, a.id LIMIT $3
+  FOR UPDATE)
+`
+
+type GivePlacesParams struct {
+	Now    time.Time
+	UserID uuid.UUID
+	N      int32
+}
+
+// The next n queued applications that wait for the plan get a place: what the user chose first. Nobody is waiting in
+// front of the screen for them any more.
+func (q *Queries) GivePlaces(ctx context.Context, arg GivePlacesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, givePlaces, arg.Now, arg.UserID, arg.N)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const lockAccount = `-- name: LockAccount :exec
+SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// Changes of what an account may send, and of its places, go one after the other. Blocks no row that only refers to it.
+func (q *Queries) LockAccount(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockAccount, id)
+	return err
+}
+
+const placeCounts = `-- name: PlaceCounts :one
+SELECT s.sent, s.oldest, a.held, a.waiting
+FROM (SELECT count(*)::integer AS sent, coalesce(min(x.started_at), 'epoch')::timestamptz AS oldest FROM submit_attempts x
+    WHERE x.user_id = $1 AND x.started_at >= $2
+      AND (x.outcome = 'submitted' OR (x.outcome IS NULL AND x.started_at > $3))) s,
+  (SELECT count(*) FILTER (WHERE y.place_at IS NOT NULL)::integer AS held,
+    count(*) FILTER (WHERE y.state = 'queued' AND y.place_at IS NULL)::integer AS waiting
+    FROM applications y WHERE y.user_id = $1) a
+`
+
+type PlaceCountsParams struct {
+	UserID   uuid.UUID
+	Since    time.Time
+	UnderWay time.Time
+}
+
+type PlaceCountsRow struct {
+	Sent    int32
+	Oldest  time.Time
+	Held    int32
+	Waiting int32
+}
+
+// sent: the form took them; one on its way counts for the hour it may take, one that failed, is unclear or was undone
+// never. held: places of applications that are not sent yet. waiting: queued without a place.
+func (q *Queries) PlaceCounts(ctx context.Context, arg PlaceCountsParams) (PlaceCountsRow, error) {
+	row := q.db.QueryRow(ctx, placeCounts, arg.UserID, arg.Since, arg.UnderWay)
+	var i PlaceCountsRow
+	err := row.Scan(
+		&i.Sent,
+		&i.Oldest,
+		&i.Held,
+		&i.Waiting,
+	)
+	return i, err
+}
+
 const planUsers = `-- name: PlanUsers :many
 
 SELECT u.id
 FROM users u
-JOIN autonomy_settings s ON s.user_id = u.id
-WHERE u.disabled_at IS NULL AND s.level IN ('approve', 'autonomous') AND (s.paused_at IS NULL OR s.paused_until <= now()) AND s.daily_limit > 0
-ORDER BY u.created_at, u.id
+LEFT JOIN autonomy_settings s ON s.user_id = u.id
+WHERE (hashtext(u.id::text) & 2147483647) % $1::int = $2::int AND may_send(u.id)
+  AND (s.level IN ('approve', 'autonomous') AND (s.paused_at IS NULL OR s.paused_until <= now()) AND s.daily_limit > 0
+    OR EXISTS (SELECT 1 FROM applications a WHERE a.user_id = u.id AND a.state = 'queued' AND a.place_at IS NULL))
+ORDER BY u.id
 `
 
+type PlanUsersParams struct {
+	Slots int32
+	Slot  int32
+}
+
 // Planner queries (#36, ADR 0016).
-// System role: active users whose autopilot applies on its own (not off, not paused, with a daily limit).
-func (q *Queries) PlanUsers(ctx context.Context) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, planUsers)
+// System role: the users of a slot (by the hash of their ID, slot of slots) whose autopilot applies on its own (not off,
+// not paused, with a daily limit) or who have applications that wait for their plan.
+func (q *Queries) PlanUsers(ctx context.Context, arg PlanUsersParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, planUsers, arg.Slots, arg.Slot)
 	if err != nil {
 		return nil, err
 	}
@@ -79,9 +208,10 @@ const plannerCandidates = `-- name: PlannerCandidates :many
 SELECT a.job_id, a.score, a.standing
 FROM agent_jobs a
 WHERE a.user_id = $1 AND NOT a.planned AND a.score >= $2::smallint
-  AND NOT EXISTS (SELECT 1 FROM unnest($3::text[]) p WHERE a.host = p OR a.host LIKE '%.' || p)
-  AND (a.standing IN ('ready', 'unknown') OR a.standing = 'account' AND $4::boolean
-    OR a.standing = 'waiting' AND a.score >= $5::smallint)
+  AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.user_id = a.user_id AND m.job_id = a.job_id AND m.rules < $3::int)
+  AND NOT EXISTS (SELECT 1 FROM unnest($4::text[]) p WHERE a.host = p OR a.host LIKE '%.' || p)
+  AND (a.standing IN ('ready', 'unknown') OR a.standing = 'account' AND $5::boolean
+    OR a.standing = 'waiting' AND a.score >= $6::smallint)
 ORDER BY CASE a.standing WHEN 'ready' THEN 0 WHEN 'waiting' THEN 2 ELSE 1 END, a.score / 5 DESC, a.first_seen DESC, a.score DESC, a.job_id
 LIMIT 50
 `
@@ -89,6 +219,7 @@ LIMIT 50
 type PlannerCandidatesParams struct {
 	UserID      uuid.UUID
 	MinScore    int16
+	Rules       int32
 	Portals     []string
 	Accounts    bool
 	StrongScore int16
@@ -102,11 +233,12 @@ type PlannerCandidatesRow struct {
 
 // What the autopilot may start on its own: first what it can fill in alone, then forms nobody has read, then strong fits
 // with an open question. Of about equal fits the newest goes first: early applications are read. A job that needs an
-// account with the employer only when the user allows one. Misfits and forms behind a bot check never.
+// account with the employer only when the user allows one. Misfits, forms behind a bot check and ratings older than rules never.
 func (q *Queries) PlannerCandidates(ctx context.Context, arg PlannerCandidatesParams) ([]PlannerCandidatesRow, error) {
 	rows, err := q.db.Query(ctx, plannerCandidates,
 		arg.UserID,
 		arg.MinScore,
+		arg.Rules,
 		arg.Portals,
 		arg.Accounts,
 		arg.StrongScore,
@@ -192,7 +324,8 @@ WITH unfit AS (
           AND EXISTS (SELECT 1 FROM form_checks c WHERE c.user_id = a.user_id AND c.job_id = a.job_id AND c.checked_at <= a.updated_at)))
   FOR UPDATE OF a SKIP LOCKED
 ), kept AS (
-  UPDATE applications a SET state = 'matched', version = a.version + 1, updated_at = $5::timestamptz, start_at = NULL
+  UPDATE applications a SET state = 'matched', version = a.version + 1, updated_at = $5::timestamptz, start_at = NULL,
+    place_at = NULL
   FROM unfit WHERE a.id = unfit.id AND unfit.marked
   RETURNING a.id
 ), noted AS (
@@ -231,6 +364,40 @@ func (q *Queries) PutBackPlanned(ctx context.Context, arg PutBackPlannedParams) 
 	return result.RowsAffected(), nil
 }
 
+const setDeleting = `-- name: SetDeleting :execrows
+UPDATE users SET deleting_at = $1::timestamptz WHERE id = $2
+`
+
+type SetDeletingParams struct {
+	At     *time.Time
+	UserID uuid.UUID
+}
+
+func (q *Queries) SetDeleting(ctx context.Context, arg SetDeletingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setDeleting, arg.At, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setSendingStopped = `-- name: SetSendingStopped :execrows
+UPDATE users SET sending_stopped_at = $1::timestamptz WHERE id = $2
+`
+
+type SetSendingStoppedParams struct {
+	At     *time.Time
+	UserID uuid.UUID
+}
+
+func (q *Queries) SetSendingStopped(ctx context.Context, arg SetSendingStoppedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setSendingStopped, arg.At, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setUserPlan = `-- name: SetUserPlan :exec
 INSERT INTO user_plans (user_id, per_month, until, updated_at) VALUES ($1, $2, $3, $4)
 ON CONFLICT (user_id) DO UPDATE SET per_month = EXCLUDED.per_month, until = EXCLUDED.until, updated_at = EXCLUDED.updated_at,
@@ -252,20 +419,4 @@ func (q *Queries) SetUserPlan(ctx context.Context, arg SetUserPlanParams) error 
 		arg.UpdatedAt,
 	)
 	return err
-}
-
-const userPlan = `-- name: UserPlan :one
-SELECT per_month, until FROM user_plans WHERE user_id = $1
-`
-
-type UserPlanRow struct {
-	PerMonth int32
-	Until    *time.Time
-}
-
-func (q *Queries) UserPlan(ctx context.Context, userID uuid.UUID) (UserPlanRow, error) {
-	row := q.db.QueryRow(ctx, userPlan, userID)
-	var i UserPlanRow
-	err := row.Scan(&i.PerMonth, &i.Until)
-	return i, err
 }

@@ -1,5 +1,5 @@
 {"language": "en", "kind": "design template with cards and dots, US places",
- "first_name": "Grace", "last_name": "Okonkwo-Bell", "email": "grace@okonkwo.example.com", "phone": "(555) 555-0147", "city": "Portland", "website": "https://okonkwo.example.com",
+ "first_name": "Grace", "last_name": "Okonkwo-Bell", "email": "grace@okonkwo.example.com", "phone": "(555) 555-0147", "city": "Portland", "country": "United States", "website": "https://okonkwo.example.com",
  "current_title": "Senior Product Designer",
  "stations": [{"title": "Senior Product Designer", "company": "Timberline Health", "location": "Portland, OR", "start": "2021-03", "current": true, "bullets": ["Lead designer for a patient portal used by two million people", "Set up a research panel together with nurses and doctors"]},
   {"title": "UX Designer", "company": "Northwind Traders", "location": "Seattle, WA", "start": "2017-07", "end": "2021-02", "bullets": ["Redesigned the returns flow and cut support calls by a third"]},

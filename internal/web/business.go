@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/1xxn/getafjob/internal/billing"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
 	"github.com/1xxn/getafjob/internal/web/views"
@@ -78,7 +77,12 @@ func (s *Server) adminBusiness(w http.ResponseWriter, r *http.Request, u *identi
 			s.failed(w, r, u, err)
 			return
 		}
-		for _, o := range billing.Offers {
+		offers, err := s.Billing.Offers(ctx)
+		if err != nil {
+			s.failed(w, r, u, err)
+			return
+		}
+		for _, o := range offers {
 			if o.PriceCents > 0 {
 				d.Plans = append(d.Plans, views.AdminPlanRow{Name: o.Name, Count: n.Paying[o.Key]})
 			}
@@ -112,5 +116,6 @@ func (s *Server) adminDeclaration(w http.ResponseWriter, r *http.Request, u *ide
 		s.failed(w, r, u, err)
 		return
 	}
+	logDetail(r, "declaration", id)
 	http.Redirect(w, r, "/admin/business?done=declaration", http.StatusSeeOther)
 }

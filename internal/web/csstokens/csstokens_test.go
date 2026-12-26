@@ -1,4 +1,4 @@
-package main
+package csstokens
 
 import (
 	"os"
@@ -6,12 +6,13 @@ import (
 	"testing"
 )
 
-func TestColorsFromTokens(t *testing.T) {
-	css, err := os.ReadFile("../../static/ui.css") // the test runs in its own directory
+func TestDeclarations(t *testing.T) {
+	tokens := []string{"bg", "surface", "border", "text", "text-2", "accent", "font"}
+	css, err := os.ReadFile("../static/ui.css") // the test runs in its own directory
 	if err != nil {
 		t.Fatal(err)
 	}
-	light, dark, err := colors(string(css))
+	light, dark, err := Declarations(string(css), tokens...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +24,7 @@ func TestColorsFromTokens(t *testing.T) {
 	if !strings.Contains(dark, "--bg:") || strings.Contains(dark, "--font:") {
 		t.Errorf("dark = %q", dark)
 	}
-	if _, _, err := colors(":root{--bg:#fff;}"); err == nil {
+	if _, _, err := Declarations(":root{--bg:#fff;}", "bg"); err == nil {
 		t.Error("css without a dark scheme accepted")
 	}
 }

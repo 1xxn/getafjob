@@ -223,7 +223,7 @@ func (a ahead) Suggest(q foresight.Question) string {
 	who := a.who
 	who.Profile.Settled = true
 	job := application.Job{Title: q.Label} // for the language
-	for _, s := range profile.DraftStories(who.Profile, who.work, who.edu, formLanguage("", job)) {
+	for _, s := range profile.DraftStories(who.Profile, who.Preferences.Titles, who.work, who.edu, formLanguage("", job)) {
 		if !slices.ContainsFunc(who.Profile.Stories, func(o profile.Story) bool { return o.Topic == s.Topic && o.Language == s.Language }) {
 			who.Profile.SetStory(s)
 		}
@@ -299,7 +299,7 @@ func (w *formsWorker) Work(ctx context.Context, _ *river.Job[FormsArgs]) error {
 	}
 	w.logger.InfoContext(ctx, "forms read", "read", st.Read, "known", st.Known, "failed", st.Failed, "refused", st.Refused)
 	if c, cerr := river.ClientFromContextSafely[pgx.Tx](ctx); cerr == nil {
-		if _, err := c.Insert(ctx, PlanArgs{}, nil); err != nil {
+		if _, err := c.Insert(ctx, PlanRoundArgs{}, nil); err != nil {
 			w.logger.WarnContext(ctx, "planner not queued", "err", err)
 		}
 	}

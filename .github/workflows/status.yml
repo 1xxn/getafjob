@@ -1,0 +1,62 @@
+name: Status page
+
+# Looks every ten minutes from outside whether the site answers, and puts a page about it on GitHub Pages, away from the
+# server. Off until the variables are set: GETAFJOB_STATUS_URL (the site) and Pages with the source "GitHub Actions".
+# An issue with the label "incident" by a maintainer shows on the page as long as it is open. docs/operations.md
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: status-page
+  cancel-in-progress: false
+
+jobs:
+  status:
+    name: check and publish
+    if: vars.GETAFJOB_STATUS_URL != ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    permissions:
+      contents: read
+      issues: read # incidents
+      pages: write # read the address of the page and publish it
+      id-token: write # deploy-pages proves which workflow it comes from
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: check
+        name: check the site and write the page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SITE: ${{ vars.GETAFJOB_STATUS_URL }}
+        run: |
+          page="$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.html_url | rtrimstr("/")')"
+          gh api "repos/$GITHUB_REPOSITORY/issues?labels=incident&state=all&per_page=20" > "$RUNNER_TEMP/incidents.json"
+          go run ./deploy/status -url "${SITE%/}" -page "$page" -incidents "$RUNNER_TEMP/incidents.json" -out "$RUNNER_TEMP/page" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/page
+      - id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: tell the maintainer (GitHub mails a failed run)
+        if: steps.check.outputs.alarm == 'true'
+        env:
+          SITE: ${{ vars.GETAFJOB_STATUS_URL }}
+        run: |
+          echo "::error::$SITE has not answered for two checks"
+          exit 1

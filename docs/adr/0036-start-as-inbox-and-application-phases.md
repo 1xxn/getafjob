@@ -1,6 +1,6 @@
 # 0036. Start as the inbox, application phases and the final vocabulary
 
-- Status: accepted
+- Status: accepted; navigation superseded by [0044](0044-agent-without-a-language-model.md), the vocabulary holds
 - Date: 2026-12-02
 - Deciders: maintainer
 - Supersedes: the navigation of [0033](0033-navigation-and-settings.md) and the states and glossary of

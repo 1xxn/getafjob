@@ -44,7 +44,7 @@ func TestPgstorePlannerAndPacing(t *testing.T) {
 	}
 
 	// 1. PlanUsers
-	users, err := st.PlanUsers(ctx)
+	users, err := st.PlanUsers(ctx, 0, 1)
 	if err != nil {
 		t.Fatalf("PlanUsers() err = %v", err)
 	}

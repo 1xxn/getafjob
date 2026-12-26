@@ -36,6 +36,8 @@ type App struct {
 	HandedOver bool
 	// Wanted is when the user chose this job themselves; nil: the autopilot did.
 	Wanted *time.Time
+	// PlaceAt is since when the application holds a place of the user's plan; a queued one without waits for the plan.
+	PlaceAt *time.Time
 	// Retries counts the automatic tries after a stop, RetryAt is when the next one is due (nil: none).
 	Retries int
 	RetryAt *time.Time
@@ -109,6 +111,9 @@ type Change struct {
 	RetryAt *time.Time
 	// StartAt is when a planned application starts; nil: as soon as a runner is free.
 	StartAt *time.Time
+	// Place is what becomes of its place in the plan; Limits are the instance's numbers for PlaceAsk and the submit.
+	Place  Place
+	Limits Limits
 }
 
 // Waiting is an application whose last run asked something.
@@ -245,9 +250,14 @@ type Store interface {
 	Questions(ctx context.Context, userID, id uuid.UUID) ([]Question, error)
 	// Evidence returns the filled fields, screenshots, confirmation page, and timeline of an application.
 	Evidence(ctx context.Context, userID, id uuid.UUID) (Evidence, error)
+	// Kept returns what the user typed into the forms of earlier runs, the latest value of each question.
+	Kept(ctx context.Context, userID, appID uuid.UUID) ([]Kept, error)
 	// CheckpointScreenshot returns the blob key of a checkpoint screenshot belonging to an application of the user.
 	CheckpointScreenshot(ctx context.Context, userID, appID uuid.UUID, checkpointID int64) (string, error)
-	// Apply writes a change if the application is still at app.Version; ErrConflict otherwise.
+	// Apply writes a change if the application is still at app.Version; ErrConflict otherwise. In the same transaction,
+	// one after the other per user, it finds a place in the plan for what is queued (PlaceAsk; without one it is queued
+	// all the same and waits) and refuses a start or submit of an account that may not send (ErrStopped) and a submit
+	// beyond the plan (ErrPlan).
 	Apply(ctx context.Context, userID uuid.UUID, app App, c Change) error
 	// Candidate collects what the guards need for a job of the user.
 	Candidate(ctx context.Context, userID uuid.UUID, jobID int64) (Candidate, error)
@@ -281,16 +291,23 @@ type Store interface {
 	// NavCounts counts what the navigation shows: applications waiting for an answer or for approval, and runs.
 	NavCounts(ctx context.Context, userID uuid.UUID) (NavCounts, error)
 
-	// Plan returns the user's own plan, false without one; SetPlan stores it (system role).
-	Plan(ctx context.Context, userID uuid.UUID) (Plan, bool, error)
+	// Places counts the places of the user's plan.
+	Places(ctx context.Context, userID uuid.UUID, lim Limits, now time.Time) (Places, error)
+	// GivePlaces gives free places to queued applications that wait for one, those the user chose first.
+	GivePlaces(ctx context.Context, userID uuid.UUID, lim Limits, now time.Time) (int, error)
+	// SetPlan stores a plan of the user's own (system role).
 	SetPlan(ctx context.Context, userID uuid.UUID, p Plan, at time.Time) error
+	// SetSendingStopped and SetDeleting stop everything for an account since at; nil allows it again (system role).
+	SetSendingStopped(ctx context.Context, userID uuid.UUID, at *time.Time) error
+	SetDeleting(ctx context.Context, userID uuid.UUID, at *time.Time) error
 	// RetryDue lists stopped applications whose next automatic try is due (system role).
 	RetryDue(ctx context.Context, now time.Time) ([]Ref, error)
 	// Waiting lists the user's applications whose last run asked something, oldest first.
 	Waiting(ctx context.Context, userID uuid.UUID) ([]Waiting, error)
 
-	// PlanUsers lists active users whose autopilot applies on its own (system role).
-	PlanUsers(ctx context.Context) ([]uuid.UUID, error)
+	// PlanUsers lists the active users whose autopilot applies on its own or whose applications wait for their plan, as far
+	// as they belong to slot, one of of equal parts (system role).
+	PlanUsers(ctx context.Context, slot, of int) ([]uuid.UUID, error)
 	// ActiveApplicationsCount counts applications in queued, running, or submitting for the user.
 	ActiveApplicationsCount(ctx context.Context, userID uuid.UUID) (int, error)
 	// PlannerCandidates returns the jobs the autopilot may choose, in the order it should: what it can fill in alone,
@@ -304,9 +321,6 @@ type Store interface {
 	PlannerReach(ctx context.Context, userID uuid.UUID, minScore int) (int, error)
 	// SubmitsSince counts the submit attempts of the user started since at.
 	SubmitsSince(ctx context.Context, userID uuid.UUID, since time.Time) (int, error)
-	// SentSince counts the applications that went out since a time, and the submits begun after underWay that have no
-	// result yet.
-	SentSince(ctx context.Context, userID uuid.UUID, since, underWay time.Time) (int, error)
 	// UserApplications returns all applications of the user, ordered by creation descending.
 	UserApplications(ctx context.Context, userID uuid.UUID) ([]ApplicationSummary, error)
 	// UserScreenshots returns all distinct screenshot blob keys belonging to the user's run checkpoints.
@@ -364,6 +378,7 @@ type PipelineApplication struct {
 	Wanted          *time.Time // when the user chose the job themselves
 	RetryAt         *time.Time // when a stopped one is tried again on its own
 	StartAt         *time.Time // when a planned one starts
+	NoPlace         bool       // queued, but waits for a place in the plan
 	Company         string
 	Title           string
 	Location        string

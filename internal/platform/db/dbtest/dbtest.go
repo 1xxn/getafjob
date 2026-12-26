@@ -3,8 +3,10 @@ package dbtest
 
 import (
 	"context"
+	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -95,7 +97,7 @@ func AppURL(t *testing.T) (config.Secret, config.Secret) {
 	if _, err := queue.Migrate(ctx, owner); err != nil {
 		t.Fatalf("migrate queue: %v", err)
 	}
-	if err := db.SetAppRolePassword(ctx, owner, appPassword); err != nil {
+	if err := db.SetRolePassword(ctx, owner, db.AppRole, appPassword); err != nil {
 		t.Fatal(err)
 	}
 	return config.Secret(strings.Replace(url.Reveal(), "getafjob:"+ownerPassword+"@", db.AppRole+"@", 1)), appPassword
@@ -111,4 +113,13 @@ func AppPool(t *testing.T) *pgxpool.Pool {
 	}
 	t.Cleanup(pool.Close)
 	return pool
+}
+
+// Owner is the owner's connection URL to the database of pool, for what the application role may not do.
+func Owner(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	c := pool.Config().ConnConfig
+	u := url.URL{Scheme: "postgres", User: url.UserPassword("getafjob", ownerPassword), Host: net.JoinHostPort(c.Host, strconv.Itoa(int(c.Port))),
+		Path: "/" + c.Database, RawQuery: "sslmode=disable"}
+	return u.String()
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"time"
 
 	"github.com/google/uuid"
@@ -243,6 +244,15 @@ func (s *Service) collect(ctx context.Context, userID uuid.UUID) (ExportData, ma
 		return ExportData{}, nil, err
 	}
 
+	if s.extras.Support != nil {
+		list, attached, err := s.extras.Support.Conversations(ctx, userID)
+		if err != nil {
+			return fail("support", err)
+		}
+		data.Support = list
+		maps.Copy(files, attached)
+	}
+
 	if s.contracts != nil {
 		if data.Contracts, err = s.contracts.Contracts(ctx, userID); err != nil {
 			return fail("contracts", err)
@@ -316,6 +326,12 @@ func (s *Service) collectExtras(ctx context.Context, userID uuid.UUID, data *Exp
 				Subject: x.Subject, Text: x.Text, Files: x.Files, At: x.At, Kind: string(x.Kind), Folder: x.Folder})
 		}
 	}
+	if e.MailLog != nil {
+		var err error
+		if data.MailLog, err = e.MailLog(ctx, userID); err != nil {
+			return fmt.Errorf("export the log of mails: %w", err)
+		}
+	}
 	if e.Wishes != nil {
 		var err error
 		if data.Wishes, err = e.Wishes.Wishes(ctx, userID); err != nil {
@@ -340,10 +356,21 @@ func (s *Service) collectExtras(ctx context.Context, userID uuid.UUID, data *Exp
 func (s *Service) DeleteAccount(ctx context.Context, userID uuid.UUID) error {
 	var errs []error
 
+	// From here on nothing goes out for them, also while the rest takes its time.
+	if s.apps != nil {
+		if err := s.apps.Deleting(ctx, userID, true); err != nil && !errors.Is(err, application.ErrNotFound) {
+			return fmt.Errorf("stop applications: %w", err)
+		}
+	}
+
 	// First the contract: without it nothing is deleted, or the user would go on paying.
 	if s.contracts != nil {
 		if err := s.contracts.Close(ctx, userID); err != nil {
-			return fmt.Errorf("end contract: %w", err)
+			err = fmt.Errorf("end contract: %w", err)
+			if s.apps != nil {
+				err = errors.Join(err, s.apps.Deleting(context.WithoutCancel(ctx), userID, false))
+			}
+			return err
 		}
 	}
 
@@ -374,6 +401,12 @@ func (s *Service) DeleteAccount(ctx context.Context, userID uuid.UUID) error {
 	if s.extras.Mailbox != nil {
 		if err := s.extras.Mailbox.PurgeFiles(ctx, userID); err != nil {
 			errs = append(errs, fmt.Errorf("delete mails: %w", err))
+		}
+	}
+
+	if s.extras.Support != nil {
+		if err := s.extras.Support.PurgeFiles(ctx, userID); err != nil {
+			errs = append(errs, fmt.Errorf("delete files of support: %w", err))
 		}
 	}
 

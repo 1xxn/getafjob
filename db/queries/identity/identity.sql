@@ -152,7 +152,7 @@ ORDER BY created_at DESC;
 DELETE FROM invitations WHERE id = $1 AND accepted_at IS NULL;
 
 -- name: LockAdmins :many
-SELECT id FROM users WHERE role = 'admin' AND disabled_at IS NULL FOR UPDATE;
+SELECT id FROM users WHERE role = 'owner' AND disabled_at IS NULL FOR UPDATE;
 
 -- name: SetUserRole :execrows
 UPDATE users SET role = $2 WHERE id = $1;
@@ -160,9 +160,6 @@ UPDATE users SET role = $2 WHERE id = $1;
 -- name: SetUserDisabled :execrows
 UPDATE users SET disabled_at = sqlc.narg(disabled_at) WHERE id = sqlc.arg(id);
 
--- name: AdminAuditEvents :many
-SELECT id, user_id, actor, code, params, created_at FROM audit_events
-WHERE actor = 'admin' ORDER BY id DESC LIMIT $1;
 
 -- name: SetDockLayout :execrows
 UPDATE users SET dock_layout = $2 WHERE id = $1;
@@ -193,3 +190,32 @@ FROM user_identities i JOIN users u ON u.id = i.user_id WHERE i.provider = $1 AN
 -- name: LinkIdentity :exec
 INSERT INTO user_identities (provider, subject, user_id, created_at) VALUES ($1, $2, $3, $4)
 ON CONFLICT (provider, subject) DO NOTHING;
+
+-- name: UserByMailbox :one
+-- The first account of the mailbox behind an address, however the address is written (address_key).
+SELECT id, email, display_name, role, locale, disabled_at FROM users
+WHERE users.address_key = address_key(sqlc.arg(address)::text) ORDER BY created_at LIMIT 1;
+
+-- name: Leaving :one
+-- What stays of a deleted account for 30 days: its mailbox (hashed by the caller), when it began and what it had sent.
+SELECT coalesce(u.address_key, '')::text AS mailbox, least(u.created_at, r.since)::timestamptz AS since,
+  ((SELECT count(*) FROM submit_attempts t WHERE t.user_id = u.id AND t.outcome = 'submitted' AND t.started_at > sqlc.arg(counted_since))
+    + CASE WHEN r.until > sqlc.arg(at) THEN r.sent ELSE 0 END)::integer AS sent
+FROM users u LEFT JOIN returned_users r ON r.user_id = u.id WHERE u.id = sqlc.arg(user_id);
+
+-- name: KeepDeleted :exec
+INSERT INTO deleted_addresses (hash, since, sent, deleted_at) VALUES ($1, $2, $3, $4)
+ON CONFLICT (hash) DO UPDATE SET since = least(deleted_addresses.since, EXCLUDED.since),
+  sent = greatest(deleted_addresses.sent, EXCLUDED.sent), deleted_at = EXCLUDED.deleted_at;
+
+-- name: Mailbox :one
+SELECT coalesce(address_key, '')::text FROM users WHERE id = $1;
+
+-- name: Returned :exec
+-- The account goes on where the deleted one of the same mailbox stopped.
+INSERT INTO returned_users (user_id, since, sent, until)
+SELECT sqlc.arg(user_id), d.since, d.sent, d.deleted_at + interval '30 days' FROM deleted_addresses d
+WHERE d.hash = sqlc.arg(hash) AND d.deleted_at > sqlc.arg(kept_since)::timestamptz;
+
+-- name: DeletePasskeys :execrows
+DELETE FROM passkeys WHERE user_id = $1;

@@ -10,28 +10,6 @@ var roleGroups = vocab.RoleGroups
 // specialised ones.
 type skill = vocab.Skill
 
-// regionAliases names a remote region in the ways postings write it; a remote job in a wider region (Europe)
-// counts for a country in it.
-var regionAliases = map[string][]string{
-	"germany":     {"germany", "deutschland", "dach", "de", "europe", "europa", "eu", "emea", "cet", "cest"},
-	"austria":     {"austria", "oesterreich", "dach", "europe", "europa", "eu", "emea", "cet"},
-	"switzerland": {"switzerland", "schweiz", "dach", "europe", "europa", "eu", "emea", "cet"},
-	"dach":        {"dach", "germany", "deutschland", "austria", "oesterreich", "switzerland", "schweiz"},
-	// the country of a German profile, as the CV or the user writes it
-	"deutschland": {"germany", "deutschland", "dach", "de", "europe", "europa", "eu", "emea", "cet", "cest"},
-	"oesterreich": {"austria", "oesterreich", "dach", "europe", "europa", "eu", "emea", "cet"},
-	"schweiz":     {"switzerland", "schweiz", "dach", "europe", "europa", "eu", "emea", "cet"},
-	"eu":          {"eu", "europe", "europa", "emea", "european union"},
-	"europe":      {"europe", "europa", "eu", "emea"},
-}
-
-// everywhere are remote locations that cover every region.
-var everywhere = terms([]string{"anywhere", "worldwide", "weltweit", "global", "remote first"})
-
-// remoteWords mark a location as remote.
-var remoteWords = terms([]string{"remote", "home office", "homeoffice", "work from home", "mobiles arbeiten",
-	"telearbeit", "fully remote", "distributed"})
-
 // generic title words say nothing about the role on their own.
 var generic = map[string]bool{"engineer": true, "developer": true, "entwickler": true, "manager": true,
 	"specialist": true, "spezialist": true, "mitarbeiter": true, "consultant": true, "berater": true, "and": true,

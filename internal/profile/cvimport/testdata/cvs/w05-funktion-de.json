@@ -1,5 +1,5 @@
 {"held_out": true, "language": "de", "kind": "classic table, company above the title, two functions in one entry, maiden name",
- "first_name": "Karin", "last_name": "Schuster", "email": "karin.schuster@example.org", "phone": "0851 / 0406 77", "street": "Inngasse 12", "postal_code": "94032", "city": "Passau", "birth_date": "1974-10-30", "current_title": "Leiterin der Anwendungsentwicklung", "optional_stations": ["Elternzeit"],
+ "first_name": "Karin", "last_name": "Schuster", "email": "karin.schuster@example.org", "phone": "0851 / 0406 77", "street": "Inngasse 12", "postal_code": "94032", "city": "Passau", "country": "Deutschland", "birth_date": "1974-10-30", "current_title": "Leiterin der Anwendungsentwicklung", "optional_stations": ["Elternzeit"],
  "stations": [
   {"title": "Leiterin der Anwendungsentwicklung", "company": "Dreiflüsse Maschinenbau GmbH", "location": "Passau", "start": "2011-10", "current": true, "bullets": ["zuvor Softwareentwicklerin", "Verantwortung für das ERP-System, ABAP-Entwicklung"]},
   {"title": "Programmiererin", "company": "Ilztal Versand KG", "location": "Freyung", "start": "2004-03", "end": "2011-09", "bullets": ["Entwicklung in RPG und Java auf AS/400"]},

@@ -51,6 +51,9 @@ type Gateway interface {
 
 // Store keeps orders, contracts and declarations.
 type Store interface {
+	// Offers are all versions of the plans for money, by plan and version.
+	Offers(ctx context.Context) ([]Offer, error)
+
 	CustomerID(ctx context.Context, userID uuid.UUID) (string, error) // ErrNotFound
 	SaveCustomer(ctx context.Context, userID uuid.UUID, customerID string, at time.Time) error
 	UserByCustomer(ctx context.Context, customerID string) (uuid.UUID, error) // ErrNotFound
@@ -113,6 +116,9 @@ type Users interface {
 
 // Usage says how many applications count against the plan and what the limit is (0: none).
 type Usage func(ctx context.Context, userID uuid.UUID) (used, perMonth int, err error)
+
+// Allowance is what the free plan gives in 30 days (0: no limit).
+type Allowance func(ctx context.Context) (int, error)
 
 // Jobs hands work to the queue; the same job is there only once.
 type Jobs interface {

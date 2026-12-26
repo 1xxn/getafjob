@@ -87,3 +87,14 @@ func TestGlyphText(t *testing.T) {
 		t.Error("iconFont")
 	}
 }
+
+// Word writes its lists with the fonts Symbol and Wingdings, whose signs stand in the private area of Unicode.
+func TestSignsOfWordLists(t *testing.T) {
+	for _, sign := range []string{"\uf0b7", "\uf0a7", "\uf0d8", "\uf0fc", "•", "▪", "–"} {
+		cv := ParseAll("Berufserfahrung\n\nPlatform Engineer\nMuster GmbH, Berlin\n01/2021 - heute\n" +
+			sign + " Betrieb der Testumgebungen in Docker\n" + sign + " Aufbau der Pipelines in GitLab CI\n" + sign + " Beratung der Teams\n")
+		if len(cv.Experiences) != 1 || len(cv.Experiences[0].DescriptionBullets) != 3 || cv.Experiences[0].DescriptionBullets[0] != "Betrieb der Testumgebungen in Docker" {
+			t.Errorf("%q: %+v", sign, cv.Experiences)
+		}
+	}
+}

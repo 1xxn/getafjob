@@ -34,6 +34,8 @@ func Open(ctx context.Context, url, password config.Secret, appName string) (*pg
 		pc.ConnConfig.Password = password.Reveal()
 	}
 	pc.ConnConfig.RuntimeParams["application_name"] = appName
+	// pgx takes one connection per core, at least 4: on a small server too few, as the live events hold one for good.
+	pc.MaxConns = max(pc.MaxConns, 10)
 	pc.MaxConnLifetime = time.Hour
 	pc.MaxConnIdleTime = 15 * time.Minute
 	pc.HealthCheckPeriod = 30 * time.Second

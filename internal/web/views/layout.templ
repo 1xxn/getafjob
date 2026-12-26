@@ -17,6 +17,9 @@ templ Layout(p Page) {
 			<meta name="color-scheme" content="light dark"/>
 			<title>{ p.Title } · getafjob</title>
 			<link rel="stylesheet" href={ Asset("ui.css") }/>
+			if p.UserName != "" {
+				<link rel="stylesheet" href={ Asset("support.css") }/>
+			}
 			<link rel="preload" href={ Asset("icons.svg") } as="image" type="image/svg+xml"/>
 			<link rel="icon" href={ Asset("icon.svg") } type="image/svg+xml"/>
 			<link rel="manifest" href={ Asset("manifest.webmanifest") }/>
@@ -29,6 +32,7 @@ templ Layout(p Page) {
 				<script type="module" src={ Asset("js/shell.js") } nonce={ templ.GetNonce(ctx) }></script>
 				<script type="module" src={ Asset("js/events.js") } nonce={ templ.GetNonce(ctx) }></script>
 				<script type="module" src={ Asset("js/live.js") } nonce={ templ.GetNonce(ctx) }></script>
+				<script type="module" src={ Asset("js/help.js") } nonce={ templ.GetNonce(ctx) }></script>
 				<script type="module" src={ Asset("js/tags.js") } nonce={ templ.GetNonce(ctx) }></script>
 			}
 		</head>

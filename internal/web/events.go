@@ -1,14 +1,19 @@
 package web
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/platform/events"
+	"github.com/1xxn/getafjob/internal/platform/httpx"
 )
 
 // eventHeartbeat keeps proxies from closing an idle stream.
@@ -21,6 +26,11 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request, u *identity
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	s.stream(w, r, u.ID, u)
+}
+
+// stream follows the events for one listener: a user or, without one, a visitor's conversation with support.
+func (s *Server) stream(w http.ResponseWriter, r *http.Request, listener uuid.UUID, u *identity.User) {
 	if s.Events == nil {
 		http.Error(w, "events unavailable", http.StatusServiceUnavailable)
 		return
@@ -34,9 +44,23 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request, u *identity
 	w.WriteHeader(http.StatusOK)
 
 	last, _ := strconv.ParseUint(r.Header.Get("Last-Event-ID"), 10, 64)
-	past, ch, cancel := s.Events.Subscribe(u.ID, last)
+	past, ch, cancel := s.Events.Subscribe(listener, last)
 	defer cancel()
-	if s.Presence != nil {
+	var desk <-chan events.Event
+	beat := func() {}
+	if s.Support.On() && u != nil && u.Role != identity.RoleUser { // operators hear what customers write
+		more, dch, stop := s.Events.Subscribe(events.Desk, last)
+		defer stop()
+		desk, past = dch, append(past, more...)
+		slices.SortFunc(past, func(a, b events.Event) int { return cmp.Compare(a.ID, b.ID) })
+		beat = func() {
+			if err := s.Support.Beat(r.Context(), u.ID); err != nil && !isCanceled(err) {
+				s.Logger.WarnContext(r.Context(), "operator's page not counted", "err", err)
+			}
+		}
+		beat()
+	}
+	if s.Presence != nil && u != nil {
 		defer s.Presence.Open(u.ID)()
 	}
 	send := func(id uint64, data events.Event) bool {
@@ -64,11 +88,18 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request, u *identity
 		select {
 		case <-r.Context().Done():
 			return
+		case <-httpx.Closing(r.Context()): // the page connects again on its own
+			return
 		case e := <-ch:
 			if !send(e.ID, e) {
 				return
 			}
+		case e := <-desk:
+			if !send(e.ID, e) {
+				return
+			}
 		case <-ping.C:
+			beat()
 			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil || rc.Flush() != nil {
 				return
 			}
@@ -76,9 +107,12 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request, u *identity
 	}
 }
 
-// eventName is the SSE event type: "jobs" for the crawl and new ratings (job lists, the dashboard), "app" for
+// eventName is the SSE event type: "support" for conversations with support, "jobs" for the crawl and new ratings (job lists, the dashboard), "app" for
 // application changes and mails.
 func eventName(e events.Event) string {
+	if e.Topic == events.TopicSupport {
+		return "support"
+	}
 	if e.Topic == events.TopicCrawl || e.Topic == events.TopicMatches {
 		return "jobs"
 	}

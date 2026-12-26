@@ -109,14 +109,17 @@ func open(t *testing.T) *shop {
 	if err != nil {
 		t.Fatal(err)
 	}
-	apps := application.NewService(applicationstore.New(pool)).WithPlanLimit(billing.Offers[0].PerMonth).WithClock(func() time.Time { return s.at })
+	apps := application.NewService(applicationstore.New(pool)).WithPlanLimit(application.Limits{PerMonth: 5}.Fixed).WithClock(func() time.Time { return s.at })
 	base, _ := url.Parse("https://jobs.example.org")
 	s.svc = &billing.Service{Store: pgstore.New(pool, box), Users: s, Jobs: s, Mailer: s, Base: base, Zone: time.UTC,
 		Gateway: &stripe.Client{HTTP: http.DefaultClient, Base: srv.URL, Key: "sk_test", Webhook: secret, Now: func() time.Time { return s.at }},
-		Legal:   legal.Facts{Billing: true, Operator: legal.Operator{Name: "Muster GmbH", Email: "kontakt@example.org", Address: []string{"Musterweg 1"}}},
+		Legal: func(context.Context) legal.Facts {
+			return legal.Facts{Billing: true, Operator: legal.Operator{Name: "Muster GmbH", Email: "kontakt@example.org", Address: []string{"Musterweg 1"}}}
+		},
+		Allowance: func(context.Context) (int, error) { return 5, nil },
 		Usage: func(ctx context.Context, id uuid.UUID) (int, int, error) {
 			u, err := apps.Usage(ctx, id)
-			return u.Month, u.PerMonth, err
+			return u.Sent, u.PerMonth, err
 		},
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return s.at }}
 	s.stripe.Deliver = func(payload []byte, signature string) {
@@ -270,6 +273,32 @@ func TestOrderAndRenewal(t *testing.T) {
 	}
 	if page, err := s.svc.Portal(t.Context(), u); err != nil || !strings.Contains(page, "/portal") {
 		t.Fatalf("portal %s, %v", page, err)
+	}
+}
+
+// A new price or allowance holds for new orders only.
+func TestContractKeepsItsVersionOfThePlan(t *testing.T) {
+	s := open(t)
+	early, late := s.user("max", i18n.EN), s.user("erika", i18n.EN)
+	s.order(early, billing.Plus)
+	if err := db.InSystemTx(t.Context(), s.pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(t.Context(), `INSERT INTO plans (key, version, name, per_month, price_cents, valid_from) VALUES ('plus', 2, 'Plus', 40, 2100, $1), ('plus', 3, 'Plus', 10, 900, $2)`,
+			s.at.Add(time.Hour), s.at.AddDate(1, 0, 0))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.later(2 * time.Hour)
+	if o, err := s.svc.Offer(t.Context(), billing.Plus); err != nil || o.Version != 2 || o.PriceCents != 2100 {
+		t.Fatalf("for sale %+v, %v", o, err)
+	}
+	s.order(late, billing.Plus)
+	s.later(32 * day)
+	if p := s.want(early, billing.Plus, billing.StatusActive, 60); p.PriceCents != 1900 {
+		t.Errorf("the early contract %+v", p)
+	}
+	if p := s.want(late, billing.Plus, billing.StatusActive, 40); p.PriceCents != 2100 {
+		t.Errorf("the late contract %+v", p)
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/1xxn/getafjob/internal/documents"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/matching"
+	"github.com/1xxn/getafjob/internal/platform/places"
 	"github.com/1xxn/getafjob/internal/profile"
 	"github.com/1xxn/getafjob/internal/profile/cvimport"
 	"github.com/1xxn/getafjob/internal/web/views"
@@ -114,7 +115,7 @@ func (s *Server) storyDrafts(ctx context.Context, u *identity.User) ([]profile.S
 			return nil, err
 		}
 	}
-	drafts := profile.DraftStories(snap.Profile, work, edu, string(views.Locale(ctx)))
+	drafts := profile.DraftStories(snap.Profile, snap.Preferences.Titles, work, edu, string(views.Locale(ctx)))
 	var out []profile.Story
 	for _, topic := range profile.StoryTopics {
 		st := story(ctx, snap.Profile, topic)
@@ -159,11 +160,12 @@ func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, u *identity
 		d.Form = m.form(ctx, "start")
 	case "permit":
 		d.Form = m.form(ctx, "permit")
-		if _, known := m.snap.Profile.Work.MayWork(); !known && inEU(m.snap.Profile.Personal.Country) {
-			d.Suggested, d.Form.Checks["work_eu"] = m.snap.Profile.Personal.Country, true
+		if _, known := m.snap.Profile.Work.MayWork(); !known && livesInEU(m.snap.Profile.Personal) {
+			d.Suggested, d.Form.Checks["work_eu"] = places.CountryName(m.snap.Profile.Personal.Home(), string(views.Locale(ctx))), true
 		}
 	case "skills":
 		d.Known = m.skills()
+		d.Form = m.form(ctx, "settled")
 		err = s.skillAsks(ctx, u, m.snap.Profile, &d)
 	case "stories":
 		for _, x := range stories {
@@ -238,7 +240,8 @@ func unsureValues(r *http.Request) []string {
 	return slices.DeleteFunc(strings.Split(c.Value, "|"), func(k string) bool { return !unsureKey.MatchString(k) })
 }
 
-// checked are the facts the setup asks for when the CV does not say them for sure.
+// checked are the facts the setup asks for when the CV does not say them for sure. The years of experience are always
+// shown: letters and forms name them.
 var checked = []string{"first_name", "last_name", "phone", "city", "country", "years_total", "linkedin"}
 
 // setupFound shows what fits and what the CV says; open are the values the reader is not sure of.
@@ -249,7 +252,7 @@ func (s *Server) setupFound(ctx context.Context, u *identity.User, m mine, open 
 		unsure = append(unsure, strings.TrimPrefix(a.Key, "personal."))
 	}
 	for _, f := range checked {
-		if slices.Contains(unsure, f) {
+		if f == "years_total" || slices.Contains(unsure, f) {
 			d.Check = append(d.Check, f)
 		}
 	}
@@ -434,12 +437,18 @@ func (s *Server) setupPay(ctx context.Context, u *identity.User, m mine, d *view
 	if err != nil {
 		return err
 	}
-	have := plainAmount(m.snap.Profile.Work.SalaryExpectation)
+	have, ok := profile.ReadSalary(m.snap.Profile.Work.SalaryExpectation)
+	if !ok {
+		have = ""
+	}
 	if from > 0 && to > from {
 		d.From, d.To = from, to
 		named := (from + to) / 2000 * 1000
 		if n, err := strconv.Atoi(have); err == nil {
 			named = n // what the user said before is one of the choices
+		} else if have == profile.Negotiable {
+			named = 0
+			d.Form.Values["amount"] = have
 		} else if have != "" {
 			named = 0
 			d.Form.Values["amount"] = "other"
@@ -458,13 +467,21 @@ func (s *Server) setupPay(ctx context.Context, u *identity.User, m mine, d *view
 }
 
 // skillAsks are what the user may have worked with: what their jobs ask for, and the kinds of work and AI tools forms ask
-// about and CVs seldom name. They come before the profile is settled, or a "no" that follows could be wrong.
+// about and CVs seldom name. What the CV shows is marked.
 func (s *Server) skillAsks(ctx context.Context, u *identity.User, p profile.Profile, d *views.SetupData) error {
+	var work []profile.WorkExperience
+	if s.Stations != nil {
+		var err error
+		if work, err = s.Stations.WorkExperiences(ctx, u.ID); err != nil {
+			return err
+		}
+	}
+	shown := profile.Shown(p, work)
 	seen := map[string]bool{}
 	add := func(list *[]views.SkillAsk, name, label string) {
 		if key := strings.ToLower(name); !seen[key] {
 			seen[key] = true
-			*list = append(*list, views.SkillAsk{Name: name, Label: label})
+			*list = append(*list, views.SkillAsk{Name: name, Label: label, Shown: shown(name)})
 		}
 	}
 	for _, a := range profile.SetupAsks(p) {
@@ -496,15 +513,8 @@ func practiceName(ctx context.Context, name string) string {
 	return name
 }
 
-// inEU reports a country whose people may work in the whole EU, by its English or German name.
-func inEU(country string) bool {
-	names := []string{"austria", "österreich", "belgium", "belgien", "bulgaria", "bulgarien", "croatia", "kroatien", "cyprus", "zypern", "czechia",
-		"czech republic", "tschechien", "denmark", "dänemark", "estonia", "estland", "finland", "finnland", "france", "frankreich", "germany", "deutschland",
-		"greece", "griechenland", "hungary", "ungarn", "ireland", "irland", "italy", "italien", "latvia", "lettland", "lithuania", "litauen", "luxembourg",
-		"luxemburg", "malta", "netherlands", "niederlande", "poland", "polen", "portugal", "romania", "rumänien", "slovakia", "slowakei", "slovenia",
-		"slowenien", "spain", "spanien", "sweden", "schweden"}
-	return slices.Contains(names, strings.ToLower(strings.TrimSpace(country)))
-}
+// livesInEU reports a home in a country whose people may work in the whole EU.
+func livesInEU(p profile.Personal) bool { return places.InEU(p.Home()) }
 
 // setupSave stores the answer of a screen and moves on; what is wrong shows the screen again.
 func (s *Server) setupSave(w http.ResponseWriter, r *http.Request, u *identity.User) {
@@ -531,24 +541,30 @@ func (s *Server) setupSave(w http.ResponseWriter, r *http.Request, u *identity.U
 		errs, err = s.saveLook(r, u, m)
 	case "pay":
 		old := m
-		if v := posted(r); v("amount") != "" && v("amount") != "other" {
-			m.snap.Profile.Work.SalaryExpectation = plainAmount(v("amount"))
-		} else {
-			m.snap.Profile.Work.SalaryExpectation = plainAmount(v("salary_expectation"))
+		v := posted(r)
+		pick := func(name string) string {
+			if a := v("amount"); a != "" && a != "other" {
+				return a
+			}
+			return v(name)
 		}
-		err = s.saveMine(ctx, u, old, m)
+		if errs = readFacts(pick, map[string]*string{"salary_expectation": &m.snap.Profile.Work.SalaryExpectation}); len(errs) == 0 {
+			err = s.saveMine(ctx, u, old, m)
+		}
 	case "start", "permit":
 		old := m
 		if step == "permit" {
-			readVisaFree(r, &m.snap.Profile.Work)
+			errs = readVisaFree(r, &m.snap.Profile.Work)
 			m.snap.Profile.Work.WillingToRelocate = profile.ParseTri(posted(r)("relocate"))
-			if posted(r)("work_eu") == "on" && inEU(m.snap.Profile.Personal.Country) {
+			if posted(r)("work_eu") == "on" && livesInEU(m.snap.Profile.Personal) {
 				m.snap.Profile.Work.NeedsSponsorship = profile.No // may work where they live
 			}
 		} else {
-			readStart(r, &m.snap.Profile.Work)
+			errs = readStart(r, &m.snap.Profile.Work)
 		}
-		err = s.saveMine(ctx, u, old, m)
+		if len(errs) == 0 {
+			err = s.saveMine(ctx, u, old, m)
+		}
 	case "skills":
 		err = s.saveKnowledge(r, u)
 	case "stories":
@@ -602,12 +618,16 @@ func (s *Server) saveFound(r *http.Request, u *identity.User, m mine) ([]profile
 	old, v := m, posted(r)
 	for _, f := range checked {
 		val := v(f)
-		if val == "" {
-			continue
-		}
-		if f == "years_total" {
+		switch {
+		case f == "years_total" && r.PostForm.Has(f):
+			if _, code := profile.ReadFact("work."+f, val); code != "" {
+				return []profile.FieldError{{Field: f, Code: code}}, nil
+			}
 			m.snap.Profile.Work.YearsTotal = val
-		} else {
+		case val != "":
+			if _, code := profile.ReadFact("personal."+f, val); code != "" {
+				return []profile.FieldError{{Field: f, Code: code}}, nil
+			}
 			m.snap.Profile.SetFact("personal."+f, val)
 		}
 	}
@@ -639,7 +659,8 @@ func (s *Server) saveLook(r *http.Request, u *identity.User, m mine) ([]profile.
 	return nil, s.Looks.SaveLook(ctx, u.ID, before, after)
 }
 
-// saveKnowledge adds the technologies the user knows and settles the profile: what they left out they have not done.
+// saveKnowledge adds the technologies the user knows. That they have not done the rest is a question of its own: only a
+// clear yes settles the profile.
 func (s *Server) saveKnowledge(r *http.Request, u *identity.User) error {
 	add := slices.DeleteFunc(slices.Clone(r.PostForm["know"]), func(k string) bool { return !slices.Contains(r.PostForm["asked"], k) })
 	add = append(add, profile.Lines(r.PostFormValue("new_skills"))...)
@@ -653,7 +674,9 @@ func (s *Server) saveKnowledge(r *http.Request, u *identity.User) error {
 			}
 			p.SkillYears[name] = n
 		}
-		p.Settled = true
+		if v := r.PostFormValue("settled"); v != "" {
+			p.Settled = v == "1"
+		}
 	})
 }
 

@@ -1,6 +1,6 @@
 name: Publish images
 
-# Reusable: builds app, runner and egress for amd64 and arm64, pushes them to GHCR, signs them keyless with
+# Reusable: builds app, runner, egress and backup for amd64 and arm64, pushes them to GHCR, signs them keyless with
 # cosign and attaches build provenance. Called by main.yml (main → staging) and release.yml (tags).
 on:
   workflow_call:
@@ -35,6 +35,8 @@ jobs:
             image: ghcr.io/1xxn/getafjob-runner
           - target: egress
             image: ghcr.io/1xxn/getafjob-egress
+          - target: backup
+            image: ghcr.io/1xxn/getafjob-backup
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:

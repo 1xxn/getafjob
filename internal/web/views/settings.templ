@@ -170,6 +170,7 @@ templ settingsNotify(d SettingsData) {
 			@ui.Checkbox(switched(d.Form.check(ctx, "mail_new_jobs")))
 			@ui.Checkbox(switched(d.Form.check(ctx, "mail_summary")))
 			@ui.Checkbox(switched(d.Form.check(ctx, "mail_weekly")))
+			@ui.Checkbox(switched(d.Form.check(ctx, "mail_news")))
 			if d.Push || Enabled(ctx).Ntfy {
 				<h3>{ T(ctx, "settings.by_push") }</h3>
 				if d.Push {

@@ -19,7 +19,7 @@ import (
 const mod = "github.com/1xxn/getafjob/"
 
 // modules are the business modules; each owns internal/<name>/...
-var modules = []string{"identity", "discovery", "profile", "matching", "application", "tracking", "notify", "assist", "portals", "answers", "wishes", "foresight", "documents", "billing"}
+var modules = []string{"identity", "discovery", "profile", "matching", "application", "tracking", "notify", "assist", "portals", "answers", "wishes", "foresight", "documents", "billing", "support", "operator"}
 
 type pkg struct {
 	ImportPath string

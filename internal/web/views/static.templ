@@ -12,7 +12,8 @@ templ StaticMaintenance(css string) {
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<meta name="color-scheme" content="light dark"/>
 			<meta name="robots" content="noindex"/>
-			<title>{ T(WithLocale(ctx, i18n.EN), "maintenance.title") } · getafjob</title>
+			<meta http-equiv="refresh" content="5"/>
+			<title>{ T(WithLocale(ctx, i18n.EN), "maintenance.back.title") } · getafjob</title>
 			@templ.Raw("<style>" + css + "</style>")
 		</head>
 		<body>
@@ -20,8 +21,8 @@ templ StaticMaintenance(css string) {
 				<p class="brand">getafjob</p>
 				for _, l := range []i18n.Locale{i18n.EN, i18n.DE} {
 					<section lang={ string(l) }>
-						<h1>{ T(WithLocale(ctx, l), "maintenance.title") }</h1>
-						<p>{ T(WithLocale(ctx, l), "maintenance.text") }</p>
+						<h1>{ T(WithLocale(ctx, l), "maintenance.back.title") }</h1>
+						<p>{ T(WithLocale(ctx, l), "maintenance.back.text") }</p>
 					</section>
 				}
 			</main>

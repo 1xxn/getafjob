@@ -231,7 +231,7 @@ var (
 
 // Read finds out what a mail wants. now is the time it came, loc the user's time zone.
 func Read(m Mail, now time.Time, loc *time.Location) Reading {
-	body := answerOnly(m.Text)
+	body := mail.OwnWords(m.Text)
 	subject := strings.TrimSpace(m.Subject)
 	r := Reading{Kind: CategoryOther, Language: language(subject + "\n" + body)}
 	r.Informal = informal(r.Language, body)
@@ -374,20 +374,9 @@ func count(list []rule, s string) (best, more int) {
 }
 
 var (
-	replyRx   = regexp.MustCompile(`(?i)^\s*(re|aw|antw|wg|fwd?|sv)\s*:`)
-	slotTalk  = pattern(`\b(termin|uhr|gespräch|interview|call|time|slot|am \d+\.)`)
-	quoteHead = regexp.MustCompile(`(?im)^[> \t]*(am .{5,120} schrieb\b.*:|on .{5,160} wrote:|-{2,} ?(original message|ursprüngliche nachricht|weitergeleitete nachricht|forwarded message).*|_{10,}|(von|from): .+@.+)\s*$`)
-	quoteLine = regexp.MustCompile(`(?m)^[ \t]*>.*$`)
+	replyRx  = regexp.MustCompile(`(?i)^\s*(re|aw|antw|wg|fwd?|sv)\s*:`)
+	slotTalk = pattern(`\b(termin|uhr|gespräch|interview|call|time|slot|am \d+\.)`)
 )
-
-// answerOnly cuts what a mail quotes from earlier ones: it was read when it came.
-func answerOnly(text string) string {
-	text = strings.ReplaceAll(text, "\r", "")
-	if at := quoteHead.FindStringIndex(text); at != nil && strings.TrimSpace(text[:at[0]]) != "" {
-		text = text[:at[0]]
-	}
-	return strings.TrimSpace(quoteLine.ReplaceAllString(text, ""))
-}
 
 // short are words that end with a full stop inside a sentence.
 var short = map[string]bool{"nr": true, "ca": true, "bzw": true, "inkl": true, "evtl": true, "ggf": true, "dr": true, "prof": true,

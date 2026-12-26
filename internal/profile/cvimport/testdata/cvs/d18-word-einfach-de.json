@@ -1,5 +1,5 @@
 {"language": "de", "kind": "simple Word file, labels, years with bis",
- "first_name": "Olaf", "last_name": "Petersen", "email": "olaf.petersen@example.org", "phone": "0171 39200 88", "street": "Deichweg 17", "postal_code": "25813", "city": "Husum",
+ "first_name": "Olaf", "last_name": "Petersen", "email": "olaf.petersen@example.org", "phone": "0171 39200 88", "street": "Deichweg 17", "postal_code": "25813", "city": "Husum", "country": "Deutschland",
  "current_title": "IT-Leiter",
  "stations": [{"title": "IT-Leiter", "company": "Nordsee Windpark Service GmbH", "location": "Husum", "start": "2017", "current": true, "bullets": ["Aufbau der IT-Abteilung, Steuerung externer Dienstleister, Einführung von Microsoft 365"]},
   {"title": "Systemadministrator", "company": "Autohaus Friesland", "location": "Leer", "start": "2010", "end": "2017", "bullets": ["Betreuung von Servern und Arbeitsplätzen an sechs Standorten"]}],

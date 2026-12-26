@@ -1,5 +1,5 @@
 {"held_out": true, "language": "de", "kind": "Word with tabs and line breaks, oldest first",
- "first_name": "Kemal", "last_name": "Aydın", "email": "kemal.aydin@example.org", "phone": "0203 / 04 06 911", "street": "Heerstraße 40", "postal_code": "47053", "city": "Duisburg", "birth_date": "1991-11-09", "current_title": "IT-Systemadministrator",
+ "first_name": "Kemal", "last_name": "Aydın", "email": "kemal.aydin@example.org", "phone": "0203 / 04 06 911", "street": "Heerstraße 40", "postal_code": "47053", "city": "Duisburg", "country": "Deutschland", "birth_date": "1991-11-09", "current_title": "IT-Systemadministrator",
  "stations": [
   {"title": "IT-Administrator", "company": "Hafenlogistik Ruhrort GmbH", "location": "Duisburg", "start": "2014-07", "end": "2018-09", "bullets": ["Windows-Server, Active Directory, Backup"]},
   {"title": "IT-Systemadministrator", "company": "Stadtwerke Homberg", "location": "Duisburg", "start": "2018-10", "current": true, "bullets": ["Betreuung der VMware-Umgebung", "Einführung von Microsoft Intune"]}],

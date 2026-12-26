@@ -122,8 +122,9 @@ templ AdminUsersPage(d AdminUsersData) {
 				@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{Name: "email", Label: T(ctx, "admin.invite.email"),
 					Error: d.Form.Errors["email"]}, Type: "email", Value: d.Form.Values["email"], MaxLength: 254, Autocomplete: "off"})
 				@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "role", Label: T(ctx, "admin.role")}, Options: []ui.Option{
-					{Value: "user", Label: T(ctx, "admin.role.user"), Selected: d.Form.Values["role"] != "admin"},
-					{Value: "admin", Label: T(ctx, "admin.role.admin"), Selected: d.Form.Values["role"] == "admin"}}})
+					{Value: "user", Label: T(ctx, "admin.role.user"), Selected: d.Form.Values["role"] == "user"},
+					{Value: "support", Label: T(ctx, "admin.role.support"), Selected: d.Form.Values["role"] == "support"},
+					{Value: "owner", Label: T(ctx, "admin.role.owner"), Selected: d.Form.Values["role"] == "owner"}}})
 				if d.Mail {
 					@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "locale", Label: T(ctx, "admin.invite.locale")}, Options: []ui.Option{
 						{Value: "en", Label: T(ctx, "profile.lang.en"), Selected: or(d.Form.Values["locale"], string(Locale(ctx))) == "en"},
@@ -168,8 +169,8 @@ templ AdminUsersPage(d AdminUsersData) {
 						<span class="adm-who">
 							<span class="adm-name">
 								{ u.Name }
-								if u.Role == "admin" {
-									@ui.Badge(T(ctx, "admin.role.admin"), ui.Accent)
+								if u.Role != "user" {
+									@ui.Badge(T(ctx, "admin.role." + u.Role), ui.Accent)
 								}
 								if u.Disabled {
 									@ui.Badge(T(ctx, "admin.users.disabled"), ui.Danger)
@@ -183,11 +184,11 @@ templ AdminUsersPage(d AdminUsersData) {
 						} else {
 							<div class="adm-actions">
 								<form method="post" action={ templ.SafeURL("/admin/users/" + u.ID + "/role") }>
-									if u.Role == "admin" {
+									if u.Role != "user" {
 										<input type="hidden" name="role" value="user"/>
 										@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.users.make_user"), Type: "submit", Size: "sm"})
 									} else {
-										<input type="hidden" name="role" value="admin"/>
+										<input type="hidden" name="role" value="owner"/>
 										@ui.Button(ui.ButtonProps{Label: T(ctx, "admin.users.make_admin"), Type: "submit", Size: "sm"})
 									}
 								</form>

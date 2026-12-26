@@ -104,10 +104,10 @@ func TestAutopilotReadsBeforeItChooses(t *testing.T) {
 	if st, err := svc.ReadForms(ctx); err != nil || st.Read != 2 {
 		t.Fatalf("%+v, %v", st, err)
 	}
-	w := &planWorker{svc: apps, desk: desk, forms: svc, logger: slog.New(slog.DiscardHandler)}
+	w := &planWorker{userPlanner: &userPlanner{svc: apps, desk: desk, forms: svc, logger: slog.New(slog.DiscardHandler)}}
 	plan := func() (jobs []int64) {
 		t.Helper()
-		if err := w.Work(ctx, &river.Job[PlanArgs]{Args: PlanArgs{}}); err != nil {
+		if err := w.Work(ctx, &river.Job[PlanArgs]{Args: PlanArgs{UserID: u}}); err != nil {
 			t.Fatal(err)
 		}
 		list, err := apps.QueueItems(ctx, u)

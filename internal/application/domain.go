@@ -57,6 +57,7 @@ const (
 	EvNotSent     Event = "not_sent" // reconciliation found no submission; a human decides what follows
 	EvUnplan      Event = "unplan"   // the autopilot takes a planned application back before it started (Store.PutBackPlanned)
 	EvSooner      Event = "sooner"   // the user does not want to wait for the planned time
+	EvPostpone    Event = "postpone" // the run cannot go on (no place in the plan, the server restarts): queued again
 	EvBounced     Event = "bounced"  // the form refused the submit (invalid fields, a code): nothing was sent, the run goes on
 )
 
@@ -66,7 +67,7 @@ var transitions = map[State]map[Event]State{
 	Matched:    {EvQueue: Queued, EvSkip: Skipped, EvPark: Parked, EvSubmitted: Submitted},
 	Queued:     {EvStart: Running, EvSkip: Skipped, EvPark: Parked, EvUnplan: Matched, EvSooner: Queued},
 	Running: {EvAsk: NeedsInput, EvBeginSubmit: Submitting, EvPark: Parked, EvFail: Failed, EvSkip: Skipped,
-		EvSubmitted: Submitted}, // EvSubmitted only for flows whose last step is not ours (e.g. a portal)
+		EvPostpone: Queued, EvSubmitted: Submitted}, // EvSubmitted only for flows whose last step is not ours (e.g. a portal)
 	NeedsInput: {EvAnswer: Running, EvRequeue: Queued, EvPark: Parked, EvSkip: Skipped, EvFail: Failed, EvSubmitted: Submitted},
 	Submitting: {EvSubmitted: Submitted, EvCrash: SubmitUnknown, EvPark: Parked, EvFail: SubmitUnknown,
 		EvBounced: Running},
