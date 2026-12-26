@@ -91,7 +91,11 @@ func (w *matchWorker) Work(ctx context.Context, job *river.Job[MatchArgs]) error
 	w.logger.InfoContext(ctx, "matching finished", "users", st.Users, "jobs", st.Jobs,
 		"match", st.Decisions[matching.Match], "maybe", st.Decisions[matching.Maybe], "skip", st.Decisions[matching.Skip])
 	if c, err := river.ClientFromContextSafely[pgx.Tx](ctx); err == nil {
-		_, _ = c.Insert(ctx, PlanArgs{UserID: job.Args.UserID}, nil) // one user's plan waits until this job has ended
+		if job.Args.UserID == uuid.Nil {
+			_, _ = c.Insert(ctx, PlanRoundArgs{}, nil)
+		} else {
+			_, _ = c.Insert(ctx, PlanArgs{UserID: job.Args.UserID}, nil) // one user's plan waits until this job has ended
+		}
 		_, _ = c.Insert(ctx, FormsArgs{}, nil)
 	}
 	return nil

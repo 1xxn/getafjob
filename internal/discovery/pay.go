@@ -57,12 +57,13 @@ func PayInText(text string) (lo, hi int, currency string) {
 func payNumber(s string) int {
 	s = strings.ToLower(s)
 	thousands := strings.HasSuffix(s, "k")
-	n, _ := strconv.Atoi(strings.Map(func(r rune) rune {
+	v, _ := strconv.ParseInt(strings.Map(func(r rune) rune {
 		if r < '0' || r > '9' {
 			return -1
 		}
 		return r
-	}, s))
+	}, s), 10, 32)
+	n := int(v)
 	if thousands {
 		n *= 1000
 	}

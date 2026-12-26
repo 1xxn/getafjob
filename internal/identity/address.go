@@ -75,8 +75,13 @@ func (s *Service) RequestAddress(ctx context.Context, userID uuid.UUID, session,
 	} else if err != nil && !errors.Is(err, ErrNotFound) {
 		return err
 	}
+	// The mail goes to the address as it was stored, never to the request's own text.
+	c, err := s.store.WaitingAddress(ctx, userID, now)
+	if err != nil {
+		return err
+	}
 	l := u.Locale
-	return s.mailer.Send(ctx, Mail{Kind: "address", To: email, Locale: l, Subject: i18n.T(l, "mail.address.subject", nil), Button: i18n.T(l, "address.submit", nil),
+	return s.mailer.Send(ctx, Mail{Kind: "address", To: c.NewEmail, Locale: l, Subject: i18n.T(l, "mail.address.subject", nil), Button: i18n.T(l, "address.submit", nil),
 		Text: i18n.T(l, "mail.address.body", map[string]any{"name": u.DisplayName, "link": s.link("/address/", token), "expires": s.stamp(l, now.Add(AddressTTL))})})
 }
 

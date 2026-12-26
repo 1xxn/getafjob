@@ -108,11 +108,11 @@ func whole(t string) int {
 	if t == "" {
 		return 0
 	}
-	n, err := strconv.Atoi(t)
+	n, err := strconv.ParseInt(t, 10, 32)
 	if err != nil {
 		return -1
 	}
-	return n
+	return int(n)
 }
 
 // dayOf reads a day of a form in the zone of the page; zero when it is empty.
