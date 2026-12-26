@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -154,6 +155,9 @@ func file(kind, text string) http.HandlerFunc {
 	}
 }
 
+// keepsSecure: browsers take the loopback address for a safe one and keep such a cookie there, all but Safari.
+const keepsSecure = runtime.GOOS != "darwin"
+
 // open trades the key of a link for the cookie. The key is used up then, so the link in the history opens nothing.
 func (g *Page) open(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
@@ -163,7 +167,7 @@ func (g *Page) open(w http.ResponseWriter, r *http.Request) {
 		if err := g.renew(); err != nil {
 			g.p.o.Logger.Error("link of the page", "err", err)
 		}
-		http.SetCookie(w, &http.Cookie{Name: g.cookieName(), Value: g.cookie, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode}) //nolint:gosec // plain http on the loopback address
+		http.SetCookie(w, &http.Cookie{Name: g.cookieName(), Value: g.cookie, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: keepsSecure})
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

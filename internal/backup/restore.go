@@ -45,6 +45,9 @@ type Restored struct {
 	Log   Snapshot
 }
 
+// endedEarly is what PostgreSQL says when the log ends before the moment it was told to stop at.
+const endedEarly = "recovery ended before configured recovery target was reached"
+
 // Cluster brings the cluster back into dir, which must not exist: the copy, then the log up to at (zero: all of it). look,
 // when set, sees the running server before it is stopped.
 func (s *Service) Cluster(ctx context.Context, dir string, at time.Time, look func(context.Context, *pgx.Conn) error) (Restored, error) {
@@ -75,19 +78,20 @@ func (s *Service) Cluster(ctx context.Context, dir string, at time.Time, look fu
 		return r, err
 	}
 	conf := "restore_command = 'cp \"" + wal + "/%f\" \"%p\"'\nrecovery_target_timeline = 'latest'\n"
+	target := ""
 	if !at.IsZero() {
-		conf += "recovery_target_time = '" + at.UTC().Format("2006-01-02 15:04:05.999999") + "+00'\nrecovery_target_action = 'promote'\n"
+		target = "recovery_target_time = '" + at.UTC().Format("2006-01-02 15:04:05.999999") + "+00'\nrecovery_target_action = 'promote'\n"
 	}
 	auto := filepath.Join(dir, "postgresql.auto.conf")
 	before, err := os.ReadFile(auto) //nolint:gosec // inside the directory just made
 	if err != nil {
 		return r, err
 	}
-	if err := errors.Join(os.WriteFile(auto, []byte(string(before)+conf), 0o600), //nolint:gosec // inside the directory just made
+	if err := errors.Join(os.WriteFile(auto, []byte(string(before)+conf+target), 0o600), //nolint:gosec // inside the directory just made
 		os.WriteFile(filepath.Join(dir, "recovery.signal"), nil, 0o600)); err != nil {
 		return r, err
 	}
-	err = s.serve(ctx, dir, "getafjob", func(ctx context.Context, conn *pgx.Conn) error {
+	read := func(ctx context.Context, conn *pgx.Conn) error {
 		var until *time.Time
 		if err := conn.QueryRow(ctx, "SELECT pg_last_xact_replay_timestamp()").Scan(&until); err != nil {
 			return err
@@ -101,7 +105,14 @@ func (s *Service) Cluster(ctx context.Context, dir string, at time.Time, look fu
 			return nil
 		}
 		return look(ctx, conn)
-	})
+	}
+	err = s.serve(ctx, dir, "getafjob", read)
+	if target != "" && err != nil && strings.Contains(err.Error(), endedEarly) {
+		// Nothing was written any more between the last change in the log and the moment: all of the log is what was asked for.
+		if err = os.WriteFile(auto, []byte(string(before)+conf), 0o600); err == nil { //nolint:gosec // inside the directory just made
+			err = s.serve(ctx, dir, "getafjob", read)
+		}
+	}
 	if err != nil {
 		return r, err
 	}
