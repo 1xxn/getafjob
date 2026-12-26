@@ -14,7 +14,7 @@ import (
 
 // Newest first orders by when a job came out: the time it was found, unless its posting date is an older day; jobs
 // rated after a list was shown count as new to it (ADR 0039).
-func TestNewestFirstAndNewSince(t *testing.T) {
+func TestNewestFirst(t *testing.T) {
 	pool := dbtest.AppPool(t)
 	ctx := t.Context()
 	now := time.Now().UTC().Truncate(time.Minute)
@@ -59,19 +59,15 @@ func TestNewestFirstAndNewSince(t *testing.T) {
 	if got := l.Items[2].Appeared(); !got.Equal(day(now).AddDate(0, 0, -5)) {
 		t.Errorf("posted 5 days ago appeared %v", got)
 	}
-	if l.Latest != old {
-		t.Fatalf("latest = %d, want %d", l.Latest, old)
-	}
 	fresh := insert("found-now", now, day(now))
-	if n, err := ls.NewSince(ctx, uID, f, l.Latest); err != nil || n != 0 {
-		t.Fatalf("before rating: %d, %v", n, err)
-	}
 	rate(fresh)
-	if n, err := ls.NewSince(ctx, uID, f, l.Latest); err != nil || n != 1 {
-		t.Fatalf("after rating: %d, %v", n, err)
+	f.AfterJob = old
+	if l, err := ls.List(ctx, uID, f); err != nil || l.Total != 1 || l.Items[0].JobID != fresh {
+		t.Fatalf("after the oldest: %+v, %v", l, err)
 	}
-	if n, err := ls.NewSince(ctx, uID, matching.Filter{Decisions: []matching.Decision{matching.Skip}}, l.Latest); err != nil || n != 0 {
-		t.Fatalf("other filter: %d, %v", n, err)
+	f.Decisions = []matching.Decision{matching.Skip}
+	if l, err := ls.List(ctx, uID, f); err != nil || l.Total != 0 || l.Counts[matching.Match]+l.Counts[matching.Maybe] != 1 {
+		t.Fatalf("other view: %+v, %v", l, err)
 	}
 }
 

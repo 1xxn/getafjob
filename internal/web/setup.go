@@ -287,7 +287,7 @@ func (s *Server) setupFound(ctx context.Context, u *identity.User, m mine, open 
 		return err
 	}
 	d.Fits = l.Total
-	d.Comparing = len(l.Counts) == 0 && l.BlockedCount == 0 && len(m.snap.Preferences.Titles) > 0
+	d.Comparing = len(l.Counts) == 0 && l.LeftOut == 0 && len(m.snap.Preferences.Titles) > 0
 	seen := map[string]bool{}
 	for _, it := range l.Items {
 		if !seen[it.Company] && len(d.Jobs) < 3 { // three companies say more than one three times
@@ -406,7 +406,7 @@ func (s *Server) salaries(ctx context.Context, u *identity.User) (from, to int, 
 	if s.Jobs == nil {
 		return 0, 0, nil
 	}
-	l, err := s.Jobs.List(ctx, u.ID, matching.Filter{Decisions: []matching.Decision{matching.Match, matching.Maybe}, MinSalary: 1, Sort: "match", Page: 1})
+	l, err := s.Jobs.List(ctx, u.ID, matching.Filter{Decisions: []matching.Decision{matching.Match, matching.Maybe}, MinSalary: 1, Sort: "match", Page: 1, ItemsOnly: true})
 	if err != nil {
 		return 0, 0, err
 	}

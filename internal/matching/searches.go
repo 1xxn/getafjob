@@ -133,7 +133,7 @@ func (s *SavedSearchService) CheckAlerts(ctx context.Context, filter func(query 
 			continue // no matching since the last check: nothing new can be counted yet
 		}
 		f := filter(ss.Query)
-		f.SeenAfter, f.SeenBefore, f.Page = ss.CheckedAt, until, 1
+		f.SeenAfter, f.SeenBefore, f.Page, f.ItemsOnly = ss.CheckedAt, until, 1, true
 		list, err := s.listings.List(ctx, ss.UserID, f)
 		if err != nil {
 			errs = append(errs, err)

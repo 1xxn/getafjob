@@ -85,14 +85,56 @@ templ EmptyState(p EmptyProps) {
 	</div>
 }
 
-// PagerProps describe the way through a long list; empty links are left out.
+// PagerProps describe the way through a long list. With Pages it is numbered, for lists that know how long they are;
+// otherwise it goes back and forth, for lists that only know what comes next. Empty links are left out.
 type PagerProps struct {
 	Label, Prev, Next, PrevHref, NextHref string
 	Attrs                                 templ.Attributes
+
+	Page, Pages int                                 // from 1
+	Href        func(page int) string               // the address of a page; it is asked for with ?page=
+	PageOf      func(page int) string               // "Page 3 of 8"
+	Go          string                              // the button beside the choice of a page, without a script
+	Link        func(href string) templ.Attributes // attributes of every link; nil: none
 }
 
 templ Pager(p PagerProps) {
-	if p.PrevHref != "" || p.NextHref != "" {
+	if p.Pages > 1 {
+		<nav class="ui-pager ui-pager-pages" aria-label={ p.Label } { p.Attrs... }>
+			@pagerArrow(p, p.Page-1, "chevron-left", "prev", p.Prev)
+			<ol>
+				for _, n := range pageNumbers(p.Page, p.Pages) {
+					<li>
+						if n == 0 {
+							<span class="ui-page-gap" aria-hidden="true">…</span>
+						} else if n == p.Page {
+							<a class="ui-page" href={ templ.URL(p.Href(n)) } aria-current="page" aria-label={ p.PageOf(n) }>{ itoa(n) }</a>
+						} else {
+							<a class="ui-page" href={ templ.URL(p.Href(n)) } aria-label={ p.PageOf(n) } { p.link(p.Href(n))... }>{ itoa(n) }</a>
+						}
+					</li>
+				}
+			</ol>
+			{{ action, fields := formOf(p.Href(1)) }}
+			<form class="ui-page-pick" method="get" action={ templ.URL(action) } data-autosubmit>
+				for _, f := range fields {
+					<input type="hidden" name={ f.Value } value={ f.Label }/>
+				}
+				<span class="ui-select">
+					<select class="ui-input" name="page" aria-label={ p.Label }>
+						for _, n := range pageChoices(p.Page, p.Pages) {
+							<option value={ itoa(n) } selected?={ n == p.Page }>{ p.PageOf(n) }</option>
+						}
+					</select>
+					@Icon("chevron-down")
+				</span>
+				<noscript>
+					@Button(ButtonProps{Label: p.Go, Type: "submit", Size: "sm"})
+				</noscript>
+			</form>
+			@pagerArrow(p, p.Page+1, "chevron-right", "next", p.Next)
+		</nav>
+	} else if p.PrevHref != "" || p.NextHref != "" {
 		<nav class="ui-pager" aria-label={ p.Label } { p.Attrs... }>
 			if p.PrevHref != "" {
 				@Button(ButtonProps{Label: p.Prev, Href: p.PrevHref, Size: "sm", Attrs: templ.Attributes{"rel": "prev"}})
@@ -101,6 +143,18 @@ templ Pager(p PagerProps) {
 				@Button(ButtonProps{Label: p.Next, Href: p.NextHref, Size: "sm", Attrs: templ.Attributes{"rel": "next"}})
 			}
 		</nav>
+	}
+}
+
+templ pagerArrow(p PagerProps, page int, icon, rel, label string) {
+	if page < 1 || page > p.Pages {
+		<span class="ui-page ui-page-off" aria-hidden="true">
+			@Icon(icon)
+		</span>
+	} else {
+		<a class="ui-page" href={ templ.URL(p.Href(page)) } rel={ rel } aria-label={ label } title={ label } { p.link(p.Href(page))... }>
+			@Icon(icon)
+		</a>
 	}
 }
 

@@ -2,6 +2,8 @@ package views
 
 import (
 	"context"
+	"net/url"
+	"strings"
 
 	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
@@ -13,11 +15,13 @@ type JobRow struct {
 	Salary                              string
 	Age                                 int // days since it came out; -1: unknown
 	Score                               int
-	Why                                 string // one reason, in words
+	Why                                 string // what speaks against it, in a few words
 	AppID, Status                       string // the user's application, or what happens with the job
 	Left                                bool   // the user does not want it
 	Saved                               bool
 	ByHand                              bool // the site only lets people in, or takes mails
+	No                                  bool // it does not fit
+	Fixed                               bool // cannot be picked: the user excludes its company or a word in it
 }
 
 // Place is where the work is, in a few words.
@@ -46,6 +50,8 @@ func (j JobRow) age(ctx context.Context) string {
 // Fit says how well a job fits, in words.
 func (j JobRow) Fit(ctx context.Context) string {
 	switch {
+	case j.No:
+		return T(ctx, "jobs.fit.no")
 	case j.Score >= 80:
 		return T(ctx, "jobs.fit.very_good")
 	case j.Score >= 60:
@@ -55,10 +61,10 @@ func (j JobRow) Fit(ctx context.Context) string {
 	}
 }
 
-// JobFilter is a filter that one click turns on or off.
+// JobFilter is a filter, a view or a size of the list that one click takes or takes off.
 type JobFilter struct {
-	Name, Value, Label, URL string
-	On                      bool
+	Label, Count, URL string
+	On                bool
 }
 
 // JobsData fills the list of jobs.
@@ -67,11 +73,22 @@ type JobsData struct {
 	Headline, Lead string
 	Self           string // the address of the list as it is filtered
 	Query, Sort    string
-	Filters        []JobFilter
-	Filtered       bool
+	Views          []JobFilter // what to look at
+	Quick          []JobFilter // the filters of one click
+	Active         []JobFilter // the other ones that are set; the address takes them off
+	Set            int         // filters that are set, without the search
+	Clear          string      // the list without filters
+	Keep           []ui.Option // fields of the address that go along with a search (Value: name, Label: value)
+	Panel          JobPanel
+	Show           string // the button of the panel
 	Groups         []JobGroup
-	Prev, Next     string
+	Empty          JobsEmpty
+	Range          string // "31 to 60 of 214"; "" when all of them are there to see
+	Pager          ui.PagerProps
+	Sizes          []JobFilter
+	TakeBack       bool // the list shows what was left out
 	CanImport      bool
+	CanSave        bool
 	Problem        string // of adding a job by link
 	URL            string // the link that failed
 	Done           *JobsDone
@@ -83,37 +100,72 @@ type JobGroup struct {
 	Rows  []JobRow
 }
 
+// JobsEmpty says why there is nothing in the list and what brings jobs.
+type JobsEmpty struct {
+	Title, Text string
+	Label, URL  string
+	Clear       string // "": nothing to clear
+}
+
+// JobPanel are all filters with their values.
+type JobPanel struct {
+	Self                         string // the address of the list the counts are for
+	Location, Company            string
+	Km                           []ui.Option
+	Workplaces, Levels, How      []ui.Option
+	Techs, Ages                  []ui.Option
+	Companies                    []string // to choose from while typing
+	MinSalary                    string
+	WithSalary                   bool
+	WithSalaryCount              string
+	Counted                      bool
+	Keep                         []ui.Option // what the panel does not show
+}
+
 // JobsDone is what came of the jobs the user picked; Undo are the ones that can be taken back.
 type JobsDone struct {
 	Text string
 	Undo []int64
 }
 
+// inList are the attributes of a link that changes only the list.
+func inList(ctx context.Context, href string) templ.Attributes {
+	return HX(ctx, "hx-get", href, "hx-target", "#jobs", "hx-swap", "outerHTML transition:false", "hx-push-url", "true")
+}
+
+// takeOff is inList, but the whole page when it ends the search: the field is not part of the list.
+func takeOff(ctx context.Context, d JobsData, href string) templ.Attributes {
+	if u, err := url.Parse(href); d.Query != "" && err == nil && !u.Query().Has("q") {
+		return HX(ctx, "hx-boost", "false")
+	}
+	return inList(ctx, href)
+}
+
+// toTop is inList for another page of the list, which starts at its top.
+func toTop(ctx context.Context) func(string) templ.Attributes {
+	return func(href string) templ.Attributes {
+		return HX(ctx, "hx-get", href, "hx-target", "#jobs", "hx-swap", "outerHTML transition:false show:top showTarget:#jobs", "hx-push-url", "true")
+	}
+}
+
+func (d JobsData) pager(ctx context.Context) ui.PagerProps {
+	p := d.Pager
+	p.Link = toTop(ctx)
+	return p
+}
+
 templ JobsPage(d JobsData) {
 	@Layout(Page{Title: T(ctx, "nav.jobs"), UserName: d.Name}) {
 		@jobsHead(d, false)
-		<form method="get" action="/jobs" role="search" class="job-search" { HX(ctx, "hx-get", "/jobs", "hx-trigger", "submit, change target:select, change target:[type=checkbox], input changed delay:300ms target:[type=search]", "hx-target", "#jobs", "hx-swap", "outerHTML transition:false", "hx-push-url", "true")... }>
+		<form id="jobs-form" method="get" action="/jobs" role="search" class="job-search" data-autosubmit { HX(ctx, "hx-get", "/jobs", "hx-trigger", "submit, input changed delay:300ms target:[type=search]", "hx-target", "#jobs", "hx-swap", "outerHTML transition:false", "hx-push-url", "true")... }>
 			<div class="search">
 				@ui.Icon("search")
 				<label class="ui-sr" for="jobs-q">{ T(ctx, "jobs.search") }</label>
 				<input id="jobs-q" type="search" name="q" value={ d.Query } maxlength="200" autocomplete="off" placeholder={ T(ctx, "jobs.search") }/>
 			</div>
-			<div class="job-filters">
-				{{ p := ui.PicksProps{ID: "filter", Legend: T(ctx, "jobs.filter"), HideLegend: true, Many: true} }}
-				for _, f := range d.Filters {
-					<div class="ui-pick ui-pick-sm">
-						<input type="checkbox" id={ p.ID + "-" + f.Name } name={ f.Name } value={ f.Value } checked?={ f.On }/>
-						<label for={ p.ID + "-" + f.Name }><span>{ f.Label }</span></label>
-					</div>
-				}
-				@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "sort", Label: T(ctx, "jobs.sort"), HideLabel: true}, Options: []ui.Option{
-					{Value: "match", Label: T(ctx, "jobs.sort.match"), Selected: d.Sort == "match"},
-					{Value: "newest", Label: T(ctx, "jobs.sort.newest"), Selected: d.Sort == "newest"},
-					{Value: "salary", Label: T(ctx, "jobs.sort.salary"), Selected: d.Sort == "salary"}}})
-				<noscript>
-					@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.show"), Type: "submit", Size: "sm"})
-				</noscript>
-			</div>
+			<noscript>
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.show"), Type: "submit", Size: "sm"})
+			</noscript>
 		</form>
 		@JobList(d)
 		if d.CanImport {
@@ -126,6 +178,149 @@ templ JobsPage(d JobsData) {
 			</details>
 		}
 	}
+}
+
+// jobTools are the switches, the filters and the order above the list.
+templ jobTools(d JobsData) {
+	for _, f := range d.Keep {
+		<input type="hidden" form="jobs-form" name={ f.Value } value={ f.Label }/>
+	}
+	<nav class="job-views" aria-label={ T(ctx, "jobs.views") }>
+		for _, v := range d.Views {
+			<a
+				href={ templ.URL(v.URL) }
+				if v.On {
+					aria-current="page"
+				}
+				{ inList(ctx, v.URL)... }
+			>
+				{ v.Label }
+				<span class="ui-count">{ v.Count }</span>
+			</a>
+		}
+	</nav>
+	<div class="job-filters">
+		for _, f := range d.Quick {
+			<a
+				class="ui-chip"
+				href={ templ.URL(f.URL) }
+				if f.On {
+					aria-current="true"
+				}
+				{ inList(ctx, f.URL)... }
+			>{ f.Label }</a>
+		}
+		<button
+			type="button"
+			id="jobs-filter-open"
+			class="ui-chip ui-chip-more"
+			commandfor="jobs-panel"
+			command="show-modal"
+			if d.Set > 0 {
+				data-on
+			}
+		>
+			@ui.Icon("filter")
+			{ T(ctx, "jobs.filter") }
+			if d.Set > 0 {
+				<span class="ui-count">{ itoa(d.Set) }</span>
+			}
+		</button>
+		@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{Name: "sort", Label: T(ctx, "jobs.sort"), HideLabel: true}, Attrs: templ.Attributes{"form": "jobs-form"}, Options: []ui.Option{
+			{Value: "match", Label: T(ctx, "jobs.sort.match"), Selected: d.Sort == "match"},
+			{Value: "newest", Label: T(ctx, "jobs.sort.newest"), Selected: d.Sort == "newest"},
+			{Value: "salary", Label: T(ctx, "jobs.sort.salary"), Selected: d.Sort == "salary"},
+			{Value: "company", Label: T(ctx, "jobs.sort.company"), Selected: d.Sort == "company"}}})
+	</div>
+	if len(d.Active) > 0 || d.Set > 0 {
+		<div class="job-active">
+			for _, f := range d.Active {
+				<a class="ui-chip ui-chip-off" href={ templ.URL(f.URL) } aria-label={ T(ctx, "jobs.take_off", "filter", f.Label) } { takeOff(ctx, d, f.URL)... }>
+					{ f.Label }
+					@ui.Icon("x")
+				</a>
+			}
+			<a class="ui-btn ui-btn-link" href={ templ.URL(d.Clear) } { HX(ctx, "hx-boost", "false")... }>{ T(ctx, "jobs.clear") }</a>
+			if d.CanSave && d.Done == nil {
+				<form method="post" action="/jobs/search">
+					<input type="hidden" name="back" value={ d.Self }/>
+					<button type="submit" class="ui-btn ui-btn-link">{ T(ctx, "jobs.save_search") }</button>
+				</form>
+			}
+		</div>
+	}
+}
+
+// jobPanel has all filters. It opens without a script, and works as a form without one.
+templ jobPanel(d JobsData) {
+	<dialog id="jobs-panel" class="ui-sheet" aria-labelledby="jobs-panel-title" closedby="any">
+		<form method="get" action="/jobs" { HX(ctx, "hx-get", "/jobs", "hx-target", "#jobs", "hx-swap", "outerHTML transition:false", "hx-push-url", "true")... }>
+			<header>
+				<h2 id="jobs-panel-title">{ T(ctx, "jobs.filter") }</h2>
+				<button type="button" class="ui-btn-icon" aria-label={ T(ctx, "shell.close") } title={ T(ctx, "shell.close") } { ui.CloseDialog("jobs-panel")... }>
+					@ui.Icon("x")
+				</button>
+			</header>
+			<div class="ui-sheet-body" { HX(ctx, "hx-get", "/jobs/filters"+queryOf(d.Panel.Self), "hx-trigger", "click from:#jobs-filter-open once", "hx-swap", "innerHTML transition:false")... }>
+				@JobPanelFields(d.Panel)
+			</div>
+			<footer>
+				if d.Set > 0 {
+					<a class="ui-btn ui-btn-link" href={ templ.URL(d.Clear) } { HX(ctx, "hx-boost", "false")... }>{ T(ctx, "jobs.clear") }</a>
+				}
+				<button type="submit" class="ui-btn ui-btn-primary">
+					<span role="status" { HX(ctx, "hx-get", "/jobs/count", "hx-trigger", "change from:#jobs-panel delay:50ms, input from:#jobs-panel delay:350ms", "hx-include", "#jobs-panel form", "hx-sync", "this:replace", "hx-target", "this", "hx-swap", "innerHTML transition:false")... }>{ d.Show }</span>
+				</button>
+			</footer>
+		</form>
+	</dialog>
+}
+
+// JobCount is what the button of the panel says.
+templ JobCount(text string) {
+	{ text }
+}
+
+// JobPanelFields are the filters with the counts of their values, once those are known.
+templ JobPanelFields(p JobPanel) {
+	for _, f := range p.Keep {
+		<input type="hidden" name={ f.Value } value={ f.Label }/>
+	}
+	<div class="job-near">
+		@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "p-location", Name: "location", Label: T(ctx, "jobs.panel.place")}, Value: p.Location, Placeholder: T(ctx, "jobs.panel.place_like"), MaxLength: 100})
+		@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{ID: "p-km", Name: "km", Label: T(ctx, "jobs.panel.km")}, Options: p.Km})
+	</div>
+	if len(p.Workplaces) > 0 {
+		@ui.Picks(ui.PicksProps{ID: "p-workplace", Name: "workplace", Legend: T(ctx, "jobs.panel.workplace"), Many: true, Options: p.Workplaces})
+	}
+	<div class="job-pay">
+		@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "p-salary", Name: "min_salary", Label: T(ctx, "jobs.panel.salary"), Hint: T(ctx, "jobs.panel.salary_hint")}, Value: p.MinSalary, Unit: "€", Attrs: templ.Attributes{"inputmode": "numeric"}, MaxLength: 12})
+		@ui.Picks(ui.PicksProps{ID: "p-paid", Name: "salary", Legend: T(ctx, "jobs.filter.with_salary"), HideLegend: true, Many: true, Options: []ui.Option{{Value: "1", Label: T(ctx, "jobs.filter.with_salary"), Count: p.WithSalaryCount, Selected: p.WithSalary}}})
+	</div>
+	@ui.Select(ui.SelectProps{FieldProps: ui.FieldProps{ID: "p-age", Name: "freshness", Label: T(ctx, "jobs.panel.age")}, Options: p.Ages})
+	if len(p.Levels) > 0 {
+		@ui.Picks(ui.PicksProps{ID: "p-level", Name: "level", Legend: T(ctx, "jobs.panel.level"), Many: true, Options: p.Levels})
+	}
+	if len(p.Techs) > 0 {
+		@ui.Picks(ui.PicksProps{ID: "p-tech", Name: "tech", Legend: T(ctx, "jobs.panel.tech"), Many: true, Options: p.Techs})
+	}
+	@ui.Input(ui.InputProps{FieldProps: ui.FieldProps{ID: "p-company", Name: "company", Label: T(ctx, "jobs.panel.company")}, Value: p.Company, MaxLength: 100, Attrs: templ.Attributes{"list": "p-companies"}})
+	<datalist id="p-companies">
+		for _, c := range p.Companies {
+			<option value={ c }></option>
+		}
+	</datalist>
+	if len(p.How) > 0 {
+		@ui.Picks(ui.PicksProps{ID: "p-how", Name: "how", Legend: T(ctx, "jobs.panel.how"), Many: true, Options: p.How})
+	}
+}
+
+// queryOf is the part of an address from its question mark.
+func queryOf(address string) string {
+	if i := strings.IndexByte(address, '?'); i >= 0 {
+		return address[i:]
+	}
+	return ""
 }
 
 // jobsHead says how many jobs there are; it changes with the search.
@@ -163,21 +358,31 @@ templ JobList(d JobsData) {
 				}
 			}
 		}
+		@jobTools(d)
 		if len(d.Groups) == 0 {
-			if d.Filtered {
-				@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "jobs.not_found"), Text: T(ctx, "jobs.not_found_text")}) {
-					@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.show_all"), Href: "/jobs"})
+			@ui.EmptyState(ui.EmptyProps{Title: d.Empty.Title, Text: d.Empty.Text}) {
+				if d.Empty.URL != "" {
+					@ui.Button(ui.ButtonProps{Label: d.Empty.Label, Href: d.Empty.URL})
 				}
-			} else {
-				@ui.EmptyState(ui.EmptyProps{Title: T(ctx, "jobs.none"), Text: T(ctx, "jobs.none_text")}) {
-					@ui.Button(ui.ButtonProps{Label: T(ctx, "agent.search_change"), Href: "/me"})
+				if d.Empty.Clear != "" {
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "jobs.clear"), Href: d.Empty.Clear, Variant: "link"})
 				}
 			}
 		} else {
 			<form method="post" action="/jobs/many" class="job-picks" { HX(ctx, "hx-post", "/jobs/many", "hx-target", "#jobs", "hx-swap", "outerHTML transition:false")... }>
 				<input type="hidden" name="back" value={ d.Self }/>
-				for _, g := range d.Groups {
-					if g.Title != "" {
+				for i, g := range d.Groups {
+					if i == 0 && (g.Title != "" || d.Range != "" || d.Sort == "salary") {
+						<div class="job-top">
+							if g.Title != "" {
+								<h2 class="job-group">{ g.Title }</h2>
+							}
+							if d.Sort == "salary" {
+								<p>{ T(ctx, "jobs.sort.salary_note") }</p>
+							}
+							<p class="job-range">{ d.Range }</p>
+						</div>
+					} else if g.Title != "" {
 						<h2 class="job-group">{ g.Title }</h2>
 					}
 					<ul class="job-list">
@@ -188,19 +393,44 @@ templ JobList(d JobsData) {
 				}
 				<div class="job-bar">
 					<p>{ T(ctx, "jobs.picked") }</p>
-					<button type="submit" name="do" value="apply" class="ui-btn ui-btn-primary ui-btn-sm">{ T(ctx, "jobs.do.start") }</button>
-					<button type="submit" name="do" value="leave" class="ui-btn ui-btn-secondary ui-btn-sm">{ T(ctx, "jobs.do.leave") }</button>
+					if d.TakeBack {
+						<button type="submit" name="do" value="undo" class="ui-btn ui-btn-primary ui-btn-sm">{ T(ctx, "jobs.do.take_back") }</button>
+					} else {
+						<button type="submit" name="do" value="apply" class="ui-btn ui-btn-primary ui-btn-sm">{ T(ctx, "jobs.do.start") }</button>
+						<button type="submit" name="do" value="leave" class="ui-btn ui-btn-secondary ui-btn-sm">{ T(ctx, "jobs.do.leave") }</button>
+					}
 				</div>
 			</form>
-			@ui.Pager(ui.PagerProps{Label: T(ctx, "jobs.pages"), Prev: T(ctx, "jobs.prev"), Next: T(ctx, "jobs.next"), PrevHref: d.Prev, NextHref: d.Next})
+			if d.Range != "" {
+				<div class="job-foot">
+					<p>{ d.Range }</p>
+					@ui.Pager(d.pager(ctx))
+					<p class="job-sizes">
+						<span>{ T(ctx, "jobs.per_page") }</span>
+						for _, n := range d.Sizes {
+							<a
+								href={ templ.URL(n.URL) }
+								aria-label={ T(ctx, "jobs.per_page_n", "n", n.Label) }
+								if n.On {
+									aria-current="true"
+								}
+								{ toTop(ctx)(n.URL)... }
+							>{ n.Label }</a>
+						}
+					</p>
+				</div>
+			}
 		}
+		@jobPanel(d)
 	</div>
 }
 
 // jobItem is a job in the list; the ones without an application can be picked.
 templ jobItem(j JobRow, fit bool) {
 	<li data-job={ i64(j.ID) } data-by-hand?={ j.ByHand && j.AppID == "" }>
-		if j.AppID == "" {
+		if j.Fixed {
+			<span class="job-pick" aria-hidden="true"></span>
+		} else if j.AppID == "" {
 			<label class="job-pick">
 				<input type="checkbox" name="job" value={ i64(j.ID) }/>
 				<span class="ui-sr">{ T(ctx, "jobs.pick", "title", j.Title, "company", j.Company) }</span>
@@ -216,12 +446,15 @@ templ jobItem(j JobRow, fit bool) {
 			if j.Status != "" {
 				<span class="job-status">{ j.Status }</span>
 			}
+			if j.Why != "" {
+				<span class="job-why">{ j.Why }</span>
+			}
 		</div>
 		<div class="job-facts">
 			if j.Salary != "" {
 				<b>{ j.Salary }</b>
 			}
-			if fit {
+			if fit && j.Why == "" {
 				<small>{ joinDot(j.Fit(ctx), j.age(ctx)) }</small>
 			} else {
 				<small>{ j.age(ctx) }</small>

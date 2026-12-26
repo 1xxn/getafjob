@@ -71,8 +71,8 @@ func TestRetiredWords(t *testing.T) {
 		msg  string
 		want []string
 	}{
-		{"jobs.lead", DE, "Neue Treffer für dich", []string{"treffer"}},
-		{"jobs.lead", DE, "Die Bewerbung läuft", nil},
+		{"jobs.market", DE, "Neue Treffer für dich", []string{"treffer"}},
+		{"jobs.market", DE, "Die Bewerbung läuft", nil},
 		{"apps.next", EN, "The run is parked", []string{"run", "parked"}},
 		{"apps.next", EN, "Running checks", nil},
 		{"admin.runners", EN, "Runner token", nil},

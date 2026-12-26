@@ -21,6 +21,7 @@ import (
 	"github.com/1xxn/getafjob/internal/platform/applymode"
 	"github.com/1xxn/getafjob/internal/platform/blob"
 	"github.com/1xxn/getafjob/internal/web/views"
+	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
 
 // Screenshots reads sealed run screenshots per user.
@@ -106,7 +107,7 @@ func (s *Server) renderApplications(w http.ResponseWriter, r *http.Request, u *i
 		if s.Foresight != nil && len(rows) > 0 {
 			rows = append(rows, s.handRows(r.Context(), u)...)
 		}
-		listApps(&d, q, rows)
+		listApps(r.Context(), &d, q, rows)
 		d.Headline, d.Lead = appsHeadline(r.Context(), rows, len(d.Mails))
 	}
 	if partial(r) {
@@ -210,7 +211,7 @@ func appsHeadline(ctx context.Context, rows []listedApp, mails int) (title, lead
 }
 
 // listApps filters by search and puts the rows into their parts; planned ones show only when they are searched for.
-func listApps(d *views.AppsData, q appsQuery, apps []listedApp) {
+func listApps(ctx context.Context, d *views.AppsData, q appsQuery, apps []listedApp) {
 	d.Any = len(apps) > 0
 	needle := strings.ToLower(q.Query)
 	parts := map[string][]listedApp{}
@@ -245,15 +246,13 @@ func listApps(d *views.AppsData, q appsQuery, apps []listedApp) {
 		part := views.AppGroup{Key: g, Count: len(rows)}
 		start, end := 0, min(len(rows), groupShown[g])
 		if q.Group == g {
-			page := max(q.Page, 1)
+			page := min(max(q.Page, 1), max((len(rows)+appsPageSize-1)/appsPageSize, 1))
 			start = min((page-1)*appsPageSize, len(rows))
 			end = min(start+appsPageSize, len(rows))
-			if page > 1 {
-				d.Prev = appsQuery{Query: q.Query, Group: g, Page: page - 1}.url()
-			}
-			if end < len(rows) {
-				d.Next = appsQuery{Query: q.Query, Group: g, Page: page + 1}.url()
-			}
+			pages := (len(rows) + appsPageSize - 1) / appsPageSize
+			d.Pager = ui.PagerProps{Label: T(ctx, "apps.pages"), Prev: T(ctx, "jobs.prev"), Next: T(ctx, "jobs.next"), Go: T(ctx, "jobs.show"), Page: page, Pages: pages,
+				Href:   func(n int) string { return appsQuery{Query: q.Query, Group: g, Page: n}.url() },
+				PageOf: func(n int) string { return T(ctx, "word.page_of", "page", n, "pages", pages) }}
 		} else if end < len(rows) {
 			part.All = appsQuery{Query: q.Query, Group: g}.url()
 		}

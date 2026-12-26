@@ -195,6 +195,7 @@ type Option struct {
 	Value    string
 	Label    string
 	Hint     string // picks only
+	Count    string // picks only: how many there are, beside the label
 	Selected bool
 }
 
@@ -329,7 +330,12 @@ templ Picks(p PicksProps) {
 						{ p.Attrs... }
 					/>
 					<label for={ p.field().id() + "-" + itoa(i) }>
-						<span>{ o.Label }</span>
+						<span>
+							{ o.Label }
+							if o.Count != "" {
+								<span class="ui-count">{ o.Count }</span>
+							}
+						</span>
 						if o.Hint != "" {
 							<small id={ p.field().id() + "-" + itoa(i) + "-hint" }>{ o.Hint }</small>
 						}

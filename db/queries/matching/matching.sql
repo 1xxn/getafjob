@@ -20,107 +20,9 @@ ON CONFLICT (user_id, job_id) DO UPDATE SET score = EXCLUDED.score, decision = E
 WHERE (matches.score, matches.decision, matches.reasons, matches.rules)
   IS DISTINCT FROM (EXCLUDED.score, EXCLUDED.decision, EXCLUDED.reasons, EXCLUDED.rules);
 
--- name: ListMatches :many
--- One page of the user's open jobs, ordered by criteria; total counts all hits of the filter.
-SELECT j.id, j.title, j.company, j.location, j.workplace, j.posted, j.first_seen,
-  coalesce(j.salary_min, 0)::integer AS salary_min,
-  coalesce(j.salary_max, 0)::integer AS salary_max,
-  j.salary_currency, j.source, j.url, j.apply_url, m.score, m.decision,
-  EXISTS (
-    SELECT 1 FROM user_blocklist b
-    WHERE b.user_id = m.user_id
-      AND (
-        (b.kind = 'company' AND j.company ILIKE '%' || like_literal(b.pattern) || '%')
-        OR (b.kind = 'keyword' AND (j.company ILIKE '%' || like_literal(b.pattern) || '%' OR j.title ILIKE '%' || like_literal(b.pattern) || '%' OR j.description ILIKE '%' || like_literal(b.pattern) || '%'))
-      )
-  ) AS blocked,
-  count(*) OVER () AS total
-FROM matches m JOIN jobs j ON j.id = m.job_id
-WHERE m.user_id = sqlc.arg(user_id) AND j.status = 'open'
-  AND (cardinality(sqlc.arg(decisions)::text[]) = 0 OR m.decision = ANY (sqlc.arg(decisions)::text[]))
-  AND (sqlc.arg(workplace)::text = '' OR j.workplace = sqlc.arg(workplace)::text)
-  AND (sqlc.arg(location)::text = '' OR j.location ILIKE '%' || sqlc.arg(location)::text || '%')
-  AND (sqlc.arg(source)::text = '' OR j.source = sqlc.arg(source)::text)
-  AND (NOT sqlc.arg(saved_only)::boolean OR EXISTS (SELECT 1 FROM applications a
-    WHERE a.user_id = m.user_id AND a.job_id = j.id AND a.state = 'matched'))
-  -- What the user hid or left out stays out of every list.
-  AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.user_id = m.user_id AND a.job_id = j.id AND a.state = 'skipped')
-  -- The minimum salary is in EUR: only jobs that state a salary in EUR pass it.
-  AND (sqlc.arg(min_salary)::integer = 0 OR (coalesce(j.salary_currency, 'EUR') = 'EUR'
-    AND coalesce(j.salary_max, j.salary_min, 0) >= sqlc.arg(min_salary)::integer))
-  -- A job appeared on its posting date when that is older than the day it was found, else when it was found
-  -- (matching.Item.Appeared).
-  AND (sqlc.arg(freshness_days)::integer = 0 OR CASE WHEN j.posted < (j.first_seen AT TIME ZONE 'UTC')::date THEN j.posted::timestamp AT TIME ZONE 'UTC' ELSE j.first_seen END >= (now() - (sqlc.arg(freshness_days)::text || ' days')::interval))
-  AND (sqlc.arg(after_job)::bigint = 0 OR j.id > sqlc.arg(after_job)::bigint)
-  AND m.score >= sqlc.arg(min_score)::integer
-  AND (sqlc.narg(seen_after)::timestamptz IS NULL OR j.first_seen > sqlc.narg(seen_after)::timestamptz)
-  AND (sqlc.narg(seen_before)::timestamptz IS NULL OR j.first_seen <= sqlc.narg(seen_before)::timestamptz)
-  AND (sqlc.arg(query)::text = '' OR j.search @@ (websearch_to_tsquery('simple', sqlc.arg(query)::text)
-    || websearch_to_tsquery('english', sqlc.arg(query)::text) || websearch_to_tsquery('german', sqlc.arg(query)::text)))
-  AND (
-    CASE WHEN sqlc.arg(show_blocked)::boolean THEN
-      EXISTS (
-        SELECT 1 FROM user_blocklist b
-        WHERE b.user_id = m.user_id
-          AND (
-            (b.kind = 'company' AND j.company ILIKE '%' || like_literal(b.pattern) || '%')
-            OR (b.kind = 'keyword' AND (j.company ILIKE '%' || like_literal(b.pattern) || '%' OR j.title ILIKE '%' || like_literal(b.pattern) || '%' OR j.description ILIKE '%' || like_literal(b.pattern) || '%'))
-          )
-      )
-    ELSE
-      NOT EXISTS (
-        SELECT 1 FROM user_blocklist b
-        WHERE b.user_id = m.user_id
-          AND (
-            (b.kind = 'company' AND j.company ILIKE '%' || like_literal(b.pattern) || '%')
-            OR (b.kind = 'keyword' AND (j.company ILIKE '%' || like_literal(b.pattern) || '%' OR j.title ILIKE '%' || like_literal(b.pattern) || '%' OR j.description ILIKE '%' || like_literal(b.pattern) || '%'))
-          )
-      )
-    END
-  )
-  -- portal_hosts set: only jobs with an application form (no mailto, apply page not on one of these job boards).
-  AND (cardinality(sqlc.arg(portal_hosts)::text[]) = 0 OR (
-    j.apply_url NOT ILIKE 'mailto:%' AND NOT EXISTS (
-      SELECT 1 FROM unnest(sqlc.arg(portal_hosts)::text[]) p,
-        LATERAL (SELECT rtrim(lower(substring(coalesce(nullif(trim(j.apply_url), ''), j.url)
-          FROM '^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/?#]*@)?([^/:?#]+)')), '.') AS host) x
-      WHERE x.host = p OR x.host LIKE '%.' || p)))
-ORDER BY
-  CASE WHEN sqlc.arg(sort)::text = 'newest' THEN CASE WHEN j.posted < (j.first_seen AT TIME ZONE 'UTC')::date THEN j.posted::timestamp AT TIME ZONE 'UTC' ELSE j.first_seen END END DESC NULLS LAST,
-  CASE WHEN sqlc.arg(sort)::text = 'salary' THEN coalesce(j.salary_max, j.salary_min, 0) END DESC NULLS LAST,
-  CASE WHEN sqlc.arg(sort)::text = 'company' THEN lower(j.company) END ASC,
-  CASE WHEN sqlc.arg(sort)::text = 'match' OR sqlc.arg(sort)::text = '' THEN m.score END DESC,
-  j.id DESC
-LIMIT sqlc.arg(page_size)::integer OFFSET sqlc.arg(page_offset)::integer;
-
 -- name: LatestMatchedJob :one
 -- The newest job the user has a result for; jobs after it are new to their lists.
 SELECT coalesce(max(job_id), 0)::bigint FROM matches WHERE user_id = $1;
-
--- name: MatchCounts :many
-SELECT m.decision, count(*)::bigint AS n FROM matches m JOIN jobs j ON j.id = m.job_id
-WHERE m.user_id = $1 AND j.status = 'open'
-  AND NOT EXISTS (
-    SELECT 1 FROM user_blocklist b
-    WHERE b.user_id = m.user_id
-      AND (
-        (b.kind = 'company' AND j.company ILIKE '%' || like_literal(b.pattern) || '%')
-        OR (b.kind = 'keyword' AND (j.company ILIKE '%' || like_literal(b.pattern) || '%' OR j.title ILIKE '%' || like_literal(b.pattern) || '%' OR j.description ILIKE '%' || like_literal(b.pattern) || '%'))
-      )
-  )
-GROUP BY m.decision;
-
--- name: BlockedCount :one
-SELECT count(*)::bigint AS n FROM matches m JOIN jobs j ON j.id = m.job_id
-WHERE m.user_id = $1 AND j.status = 'open'
-  AND EXISTS (
-    SELECT 1 FROM user_blocklist b
-    WHERE b.user_id = m.user_id
-      AND (
-        (b.kind = 'company' AND j.company ILIKE '%' || like_literal(b.pattern) || '%')
-        OR (b.kind = 'keyword' AND (j.company ILIKE '%' || like_literal(b.pattern) || '%' OR j.title ILIKE '%' || like_literal(b.pattern) || '%' OR j.description ILIKE '%' || like_literal(b.pattern) || '%'))
-      )
-  );
 
 -- name: GetMatch :one
 SELECT j.id, j.title, j.company, j.location, j.workplace, j.posted, j.first_seen, j.description, j.url,
@@ -133,7 +35,7 @@ SELECT j.id, j.title, j.company, j.location, j.workplace, j.posted, j.first_seen
     WHERE b.user_id = m.user_id
       AND (
         (b.kind = 'company' AND j.company ILIKE '%' || like_literal(b.pattern) || '%')
-        OR (b.kind = 'keyword' AND (j.company ILIKE '%' || like_literal(b.pattern) || '%' OR j.title ILIKE '%' || like_literal(b.pattern) || '%' OR j.description ILIKE '%' || like_literal(b.pattern) || '%'))
+        OR (b.kind = 'keyword' AND (j.company ILIKE '%' || like_literal(b.pattern) || '%' OR j.title ILIKE '%' || like_literal(b.pattern) || '%' OR word_starts(j.description, b.pattern)))
       )
   ) AS blocked
 FROM matches m JOIN jobs j ON j.id = m.job_id WHERE m.user_id = $1 AND j.id = $2;

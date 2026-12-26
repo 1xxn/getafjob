@@ -172,7 +172,7 @@ func (s *Server) scene(ctx context.Context, u *identity.User) (scene, error) {
 			if err != nil {
 				return sc, err
 			}
-			sc.ranked = len(l.Counts) > 0 || l.BlockedCount > 0
+			sc.ranked = len(l.Counts) > 0 || l.LeftOut > 0
 		}
 	}
 	if !sc.ranked && len(sc.apps) == 0 && s.Discovery != nil {

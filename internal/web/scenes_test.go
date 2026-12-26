@@ -535,6 +535,20 @@ func labJob(id int64, now time.Time) matching.Detail {
 	if id == 14 { // one the agent keeps away from by itself
 		d.Decision, d.Reasons = matching.Maybe, append(d.Reasons, matching.Reason{Code: "doubt.old", Params: map[string]string{"months": "16"}})
 	}
+	switch {
+	case id <= 214:
+	case id <= 694:
+		d.Decision, d.Score = matching.Maybe, 58-int(id%9)
+		d.Reasons = [][]matching.Reason{{{Code: "level.stretch", Params: map[string]string{"job": "lead"}}, {Code: "skills.fit", Params: map[string]string{"have": "Go", "missing": "Java, Kafka, Scala, Spark"}}},
+			{{Code: "title.none"}}, {{Code: "skills.main", Params: map[string]string{"tech": "Java"}}}}[id%3]
+	case id <= 706:
+		d.Skipped = id%4 != 0
+		d.Blocked = !d.Skipped
+	default:
+		d.Decision, d.Score = matching.Skip, int(id%30)
+		d.Reasons = [][]matching.Reason{{{Code: "location.none", Hard: true}}, {{Code: "language.missing", Hard: true, Params: map[string]string{"lang": "de"}}}, {{Code: "kind.temp_work", Hard: true}},
+			{{Code: "salary.below", Hard: true, Params: map[string]string{"top": "52000"}}}, {{Code: "skills.none"}, {Code: "title.none"}}}[id%5]
+	}
 	if id%3 != 0 {
 		d.SalaryMin, d.SalaryMax, d.SalaryCurrency = 72000+int(id%5)*2000, 90000+int(id%5)*2000, "EUR"
 	}
@@ -549,33 +563,63 @@ type labJobs struct {
 	apps  *labApps
 }
 
-func (l labJobs) ListMatches(_ context.Context, _ uuid.UUID, f matching.Filter, offset, limit int) ([]matching.Item, int, error) {
-	if l.empty {
-		return nil, 0, nil
+func (l labJobs) ListMatches(_ context.Context, _ uuid.UUID, f matching.Filter, offset, limit int) (out matching.List, err error) {
+	out.Counts = map[matching.Decision]int{}
+	if l.early {
+		return out, nil
 	}
-	total := 214
+	if l.empty {
+		out.Counts[matching.Skip] = 40
+		return out, nil
+	}
 	var all []matching.Item
-	for i := range total {
+	for i := range 20544 {
 		j := labJob(int64(i+1), l.now).Item
-		if f.Query != "" && !strings.Contains(strings.ToLower(j.Title+j.Company), strings.ToLower(f.Query)) || !f.SeenAfter.IsZero() && !j.FirstSeen.After(f.SeenAfter) || j.Score < f.MinScore {
+		text := strings.ToLower(j.Title + j.Company)
+		if f.Query != "" && !strings.Contains(text, strings.ToLower(f.Query)) || !f.SeenAfter.IsZero() && !j.FirstSeen.After(f.SeenAfter) || j.Score < f.MinScore ||
+			len(f.Workplaces) > 0 && !slices.Contains(f.Workplaces, j.Workplace) || j.SalaryMax < f.MinSalary || f.WithSalary && j.SalaryMax == 0 || f.Company == "nobody" {
 			continue
 		}
-		all = append(all, j)
+		view := f.LeftOut == (j.Skipped || j.Blocked)
+		switch {
+		case j.Skipped || j.Blocked:
+			out.LeftOut++
+		default:
+			out.Counts[j.Decision]++
+		}
+		if view && (f.LeftOut || len(f.Decisions) == 0 || slices.Contains(f.Decisions, j.Decision)) {
+			all = append(all, j)
+		}
 	}
-	if f.Sort == "match" {
+	switch f.Sort {
+	case "match":
 		slices.SortStableFunc(all, func(a, b matching.Item) int { return cmp.Compare(b.Score, a.Score) })
+	case "salary":
+		slices.SortStableFunc(all, func(a, b matching.Item) int { return cmp.Compare(b.SalaryMax, a.SalaryMax) })
 	}
-	return all[min(offset, len(all)):min(offset+limit, len(all))], len(all), nil
+	out.Total, out.Items = len(all), all[min(offset, len(all)):min(offset+limit, len(all))]
+	for i, it := range out.Items {
+		out.Items[i].Reasons = labJob(it.JobID, l.now).Reasons
+	}
+	return out, nil
 }
 
-func (l labJobs) MatchCounts(context.Context, uuid.UUID) (map[matching.Decision]int, int, error) {
+func (l labJobs) Facets(context.Context, uuid.UUID, matching.Filter) (matching.Facets, error) {
+	return matching.Facets{matching.FacetWorkplace: {{Value: "remote", N: 107}, {Value: "hybrid", N: 71}, {Value: "onsite", N: 36}}, matching.FacetSalary: {{Value: "1", N: 143}},
+		matching.FacetAge: {{Value: "1", N: 48}, {Value: "3", N: 142}, {Value: "7", N: 214}, {Value: "14", N: 214}, {Value: "30", N: 214}}, matching.FacetLevel: {{Value: "senior", N: 96}, {Value: "mid", N: 31}, {Value: "lead", N: 12}},
+		matching.FacetTech:    {{Value: "Go", N: 121}, {Value: "Kubernetes", N: 98}, {Value: "PostgreSQL", N: 74}, {Value: "Docker", N: 61}, {Value: "AWS", N: 55}, {Value: "Terraform", N: 38}, {Value: "Java", N: 29}, {Value: "Kafka", N: 22}},
+		matching.FacetCompany: {{Value: "Ankerplatz Payments", N: 36}, {Value: "Sternwarte Cloud", N: 36}}, matching.FacetHow: {{Value: "auto", N: 151}, {Value: "browser", N: 44}, {Value: "hand", N: 19}}}, nil
+}
+
+func (l labJobs) Market(context.Context) (matching.Market, error) {
 	if l.early {
-		return nil, 0, nil
+		return matching.Market{}, nil
 	}
-	if l.empty {
-		return map[matching.Decision]int{matching.Skip: 40}, 0, nil
-	}
-	return map[matching.Decision]int{matching.Match: 214, matching.Maybe: 120}, 0, nil
+	return matching.Market{Jobs: 20544, Companies: 5120, New: 163}, nil
+}
+
+func (l labJobs) OpenLocations(context.Context) ([]string, error) {
+	return []string{"Berlin", "Hamburg", "Leipzig"}, nil
 }
 func (l labJobs) LatestMatchedJob(context.Context, uuid.UUID) (int64, error) { return 214, nil }
 func (l labJobs) Match(_ context.Context, _ uuid.UUID, id int64) (matching.Detail, error) {

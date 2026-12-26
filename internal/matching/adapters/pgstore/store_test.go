@@ -122,10 +122,10 @@ func TestRunStoresResultsPerUser(t *testing.T) {
 	// Read side: search, filters, detail; another user sees nothing.
 	ls := matching.NewListings(st)
 	l, err := ls.List(ctx, max, matching.Filter{Query: "kubernetes"})
-	if err != nil || l.Total != 1 || l.Items[0].Title != "Senior Go Developer" || l.Counts[matching.Skip] != 1 {
+	if err != nil || l.Total != 1 || l.Items[0].Title != "Senior Go Developer" || l.Counts[matching.Skip] != 0 {
 		t.Fatalf("search = %+v, %v", l, err)
 	}
-	l, err = ls.List(ctx, max, matching.Filter{Decisions: []matching.Decision{matching.Skip}, Workplace: "bogus"})
+	l, err = ls.List(ctx, max, matching.Filter{Decisions: []matching.Decision{matching.Skip}, Workplaces: []string{"bogus"}})
 	if err != nil || len(l.Items) != 1 || l.Items[0].Title != "Sales Manager" {
 		t.Fatalf("skip filter = %+v, %v", l, err)
 	}
@@ -248,8 +248,8 @@ func TestAdvancedDiscoveryFiltersSortingAndBlocklist(t *testing.T) {
 			t.Fatalf("location Munich: got %d items, want j2", len(l.Items))
 		}
 
-		// Workplace: "remote" -> j1, j4
-		l, err = ls.List(ctx, uID, matching.Filter{Workplace: "remote", Decisions: []matching.Decision{matching.Match, matching.Maybe}})
+		// Workplaces: []string{"remote"} -> j1, j4
+		l, err = ls.List(ctx, uID, matching.Filter{Workplaces: []string{"remote"}, Decisions: []matching.Decision{matching.Match, matching.Maybe}})
 		if err != nil || len(l.Items) != 2 {
 			t.Fatalf("workplace remote: got %d items, want 2", len(l.Items))
 		}
@@ -293,8 +293,8 @@ func TestAdvancedDiscoveryFiltersSortingAndBlocklist(t *testing.T) {
 		if err != nil || len(l.Items) != 3 {
 			t.Fatalf("active list after blocklist: got %d items, want 3", len(l.Items))
 		}
-		if l.BlockedCount != 2 {
-			t.Fatalf("BlockedCount: got %d, want 2", l.BlockedCount)
+		if l.LeftOut != 2 {
+			t.Fatalf("LeftOut: got %d, want 2", l.LeftOut)
 		}
 
 		// Patterns are words, not LIKE patterns: "_" and "%" block nothing more.
@@ -304,8 +304,8 @@ func TestAdvancedDiscoveryFiltersSortingAndBlocklist(t *testing.T) {
 			}
 		}
 		if l, err := ls.List(ctx, uID, matching.Filter{Decisions: []matching.Decision{matching.Match, matching.Maybe}}); err != nil ||
-			len(l.Items) != 3 || l.BlockedCount != 2 {
-			t.Fatalf("wildcard patterns: %d items, %d blocked, %v", len(l.Items), l.BlockedCount, err)
+			len(l.Items) != 3 || l.LeftOut != 2 {
+			t.Fatalf("wildcard patterns: %d items, %d blocked, %v", len(l.Items), l.LeftOut, err)
 		}
 		for _, p := range []string{"_", "%"} {
 			if err := ls.RemoveBlocklistByPattern(ctx, uID, "keyword", p); err != nil {
@@ -319,8 +319,8 @@ func TestAdvancedDiscoveryFiltersSortingAndBlocklist(t *testing.T) {
 			t.Fatalf("Detail on blocked job: blocked=%v, want true; err=%v", d4.Blocked, err)
 		}
 
-		// View blocked jobs (Blocked: true)
-		lblk, err := ls.List(ctx, uID, matching.Filter{Blocked: true})
+		// View blocked jobs
+		lblk, err := ls.List(ctx, uID, matching.Filter{LeftOut: true})
 		if err != nil || len(lblk.Items) != 2 {
 			t.Fatalf("blocked list: got %d items, want 2; err=%v", len(lblk.Items), err)
 		}
@@ -333,8 +333,8 @@ func TestAdvancedDiscoveryFiltersSortingAndBlocklist(t *testing.T) {
 
 		// Now only 1 job (j5) is blocked
 		l, err = ls.List(ctx, uID, matching.Filter{Decisions: []matching.Decision{matching.Match, matching.Maybe}})
-		if err != nil || len(l.Items) != 4 || l.BlockedCount != 1 {
-			t.Fatalf("list after unblocking Recruitment Pro: items=%d (want 4), blocked=%d (want 1)", len(l.Items), l.BlockedCount)
+		if err != nil || len(l.Items) != 4 || l.LeftOut != 1 {
+			t.Fatalf("list after unblocking Recruitment Pro: items=%d (want 4), blocked=%d (want 1)", len(l.Items), l.LeftOut)
 		}
 
 		// Remove remaining blocklist item by ID
@@ -361,7 +361,7 @@ func TestAdvancedDiscoveryFiltersSortingAndBlocklist(t *testing.T) {
 			FreshnessDays: 7,
 			Sort:          "newest",
 			MinSalary:     70000,
-			Workplace:     "remote",
+			Workplaces:    []string{"remote"},
 		})
 		elapsed := time.Since(start)
 		if err != nil {
@@ -373,8 +373,8 @@ func TestAdvancedDiscoveryFiltersSortingAndBlocklist(t *testing.T) {
 	})
 }
 
-// The form-only filter runs in SQL, agrees with applymode.Of and counts all pages (#541).
-func TestFormOnlyFilterMatchesApplyMode(t *testing.T) {
+// How an application goes out is decided in SQL, agrees with applymode.Of and counts all pages (#541).
+func TestHowMatchesApplyMode(t *testing.T) {
 	pool := dbtest.AppPool(t)
 	ctx := t.Context()
 	now := time.Now()
@@ -408,26 +408,35 @@ func TestFormOnlyFilterMatchesApplyMode(t *testing.T) {
 	if err := st.SaveMatches(ctx, uID, results, now); err != nil {
 		t.Fatal(err)
 	}
-	items, total, err := st.ListMatches(ctx, uID, matching.Filter{FormOnly: true}, 0, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
 	forms := 0
 	for _, ok := range want {
 		if ok {
 			forms++
 		}
 	}
-	if total != forms || len(items) != min(2, forms) {
-		t.Fatalf("total = %d, items = %d; want %d forms", total, len(items), forms)
+	f := matching.Filter{How: []string{matching.HowAuto, matching.HowBrowser}, Browser: []matching.Origin{{Key: "greenhouse", Hosts: []string{"greenhouse.io"}}}}
+	l, err := st.ListMatches(ctx, uID, f, 0, 2)
+	if err != nil || l.Total != forms || len(l.Items) != min(2, forms) {
+		t.Fatalf("total = %d, items = %d, %v; want %d forms", l.Total, len(l.Items), err, forms)
 	}
-	all, _, err := st.ListMatches(ctx, uID, matching.Filter{FormOnly: true}, 0, 100)
-	if err != nil {
+	if l, err = st.ListMatches(ctx, uID, f, 0, 100); err != nil {
 		t.Fatal(err)
 	}
-	for _, it := range all {
+	for _, it := range l.Items {
 		if !want[it.JobID] {
 			t.Errorf("job %d is not a form job", it.JobID)
 		}
+	}
+	if f.How = []string{matching.HowBrowser}; true {
+		if l, err = st.ListMatches(ctx, uID, f, 0, 100); err != nil || l.Total != 1 || l.Items[0].URL != cases[0].url {
+			t.Errorf("from the browser: %+v, %v", l, err)
+		}
+	}
+	n, err := st.Facets(ctx, uID, f)
+	if err != nil || n.N(matching.FacetHow, matching.HowBrowser) != 1 || n.N(matching.FacetHow, matching.HowAuto) != forms-1 || n.N(matching.FacetHow, matching.HowHand) != len(cases)-forms {
+		t.Errorf("counts by how: %+v, %v", n, err)
+	}
+	if n.N(matching.FacetWorkplace, "remote") != 1 {
+		t.Errorf("the other facets keep the filter: %+v", n)
 	}
 }

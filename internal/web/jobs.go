@@ -29,132 +29,61 @@ import (
 // newDays is how long a job counts as new.
 const newDays = 3
 
-// listQuery is the job list's state in the URL: search, filters, sort and page.
-type listQuery struct {
-	Query               string
-	Strong, Remote, New bool
-	Sort                string
-	Page                int
-}
-
-func parseListQuery(v url.Values) listQuery {
-	q := listQuery{Query: v.Get("q"), Sort: v.Get("sort"), Strong: v.Get("fit") == "strong", New: v.Get("new") != "", Remote: v.Get("remote") != ""}
-	if !slices.Contains([]string{"match", "newest", "salary"}, q.Sort) {
-		q.Sort = "match"
-	}
-	if n, err := strconv.Atoi(v.Get("page")); err == nil && n > 1 && n <= 1000 {
-		q.Page = n
-	}
-	return q
-}
-
-// filter turns the URL state into the matching filter (cleaned there).
-func (q listQuery) filter() matching.Filter {
-	f := matching.Filter{Query: q.Query, Decisions: []matching.Decision{matching.Match}, Sort: q.Sort, Page: max(q.Page, 1)}
-	if q.Query != "" {
-		f.Decisions = append(f.Decisions, matching.Maybe) // who searches wants to see more
-	}
-	if q.Strong {
-		f.MinScore = strongFit
-	}
-	if q.Remote {
-		f.Workplace = "remote"
-	}
-	if q.New {
-		f.FreshnessDays = newDays
-	}
-	return f.Clean()
-}
-
-// url writes the state back; defaults are left out so URLs stay short and shareable.
-func (q listQuery) url() string {
-	v := url.Values{}
-	for name, on := range map[string]bool{"remote": q.Remote, "new": q.New} {
-		if on {
-			v.Set(name, "1")
-		}
-	}
-	if q.Query != "" {
-		v.Set("q", q.Query)
-	}
-	if q.Strong {
-		v.Set("fit", "strong")
-	}
-	if q.Sort != "match" {
-		v.Set("sort", q.Sort)
-	}
-	if q.Page > 1 {
-		v.Set("page", strconv.Itoa(q.Page))
-	}
-	if len(v) == 0 {
-		return "/jobs"
-	}
-	return "/jobs?" + v.Encode()
-}
-
-func (q listQuery) with(change func(*listQuery)) string {
-	change(&q)
-	return q.url()
-}
-
-// SearchFilter turns the URL query of a saved search into the list filter: its alerts count new jobs with it. Saved
-// searches come from earlier versions with more filters than the list has now.
-func SearchFilter(query string) matching.Filter {
-	v, err := url.ParseQuery(query)
-	if err != nil {
-		v = url.Values{}
-	}
-	f := matching.Filter{Query: v.Get("q"), Workplace: v.Get("workplace"), Location: v.Get("location"), Source: v.Get("source"),
-		FreshnessDays: map[string]int{"24h": 1, "3d": 3, "7d": 7, "14d": 14, "30d": 30}[v.Get("freshness")], Sort: v.Get("sort"), Page: 1, FormOnly: v.Get("mode") == "form"}
-	if n, err := strconv.Atoi(v.Get("min_salary")); err == nil && n > 0 && n <= 10_000_000 {
-		f.MinSalary = n
-	}
-	switch d := v.Get("decision"); d {
-	case "match", "maybe", "skip":
-		f.Decisions = []matching.Decision{matching.Decision(d)}
-	case "saved":
-		f.SavedOnly = true
-	case "blocked":
-		f.Blocked = true
-	case "all":
-	default:
-		f.Decisions = []matching.Decision{matching.Match, matching.Maybe}
-	}
-	return f.Clean()
-}
-
-// jobsPage is the list of all jobs that fit.
+// jobsPage is the list of the jobs: the ones that fit, or all of them.
 func (s *Server) jobsPage(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	s.renderJobs(w, r, u, http.StatusOK, parseListQuery(r.URL.Query()), nil)
+	q := parseListQuery(r.URL.Query())
+	pageSize(w, r, &q)
+	s.renderJobs(w, r, u, http.StatusOK, q, nil)
 }
 
 // renderJobs shows the list; change puts in what an action has to say.
-func (s *Server) renderJobs(w http.ResponseWriter, r *http.Request, u *identity.User, status int, lq listQuery, change func(*views.JobsData)) {
+func (s *Server) renderJobs(w http.ResponseWriter, r *http.Request, u *identity.User, status int, q listQuery, change func(*views.JobsData)) {
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
 	ctx := r.Context()
-	l, err := s.Jobs.List(ctx, u.ID, lq.filter())
+	q.F.Browser = s.browserSystems(ctx)
+	l, err := s.Jobs.List(ctx, u.ID, q.F)
+	if last := (l.Total + q.F.Size - 1) / q.F.Size; err == nil && len(l.Items) == 0 && l.Total > 0 {
+		q.F.Page = last // the list got shorter since the address was written
+		l, err = s.Jobs.List(ctx, u.ID, q.F)
+	}
 	if err != nil {
 		s.failed(w, r, u, err)
 		return
 	}
-	d := views.JobsData{Name: u.DisplayName, Self: lq.url(), Query: lq.Query, Sort: lq.Sort, Filters: filters(ctx, lq), CanImport: s.Discovery != nil,
-		Filtered: lq.Query != "" || lq.Strong || lq.Remote || lq.New}
-	all := l.Counts[matching.Match]
-	d.Lead = T(ctx, "jobs.lead")
+	d := views.JobsData{Name: u.DisplayName, Self: q.url(), Query: q.F.Query, Sort: q.F.Sort, CanImport: s.Discovery != nil, CanSave: s.Searches != nil, Views: jobViews(ctx, q, l),
+		TakeBack: q.Show == showLeft, Show: showJobs(ctx, l.Total)}
+	s.jobFilters(ctx, q, &d)
+	d.Panel = jobPanel(ctx, q, nil, len(q.F.Browser) > 0)
+	jobPages(ctx, q, l.Total, &d)
+	count := []any{"n", views.Amount(ctx, strconv.Itoa(l.Total)), "count", l.Total}
 	switch {
-	case d.Filtered:
-		d.Headline = T(ctx, "jobs.head_found", "n", views.Amount(ctx, strconv.Itoa(l.Total)), "count", l.Total)
-		if l.Total == 0 {
+	case q.filtered():
+		d.Headline = T(ctx, "jobs.head_found", count...)
+	case q.Show == showMaybe:
+		d.Headline = T(ctx, "jobs.head_maybe", count...)
+	case q.Show == showAll:
+		d.Headline = T(ctx, "jobs.head_all", count...)
+	case q.Show == showLeft:
+		d.Headline = T(ctx, "jobs.head_left", count...)
+	default:
+		d.Headline = T(ctx, "jobs.head", count...)
+	}
+	if l.Total == 0 {
+		d.Headline = T(ctx, "jobs.head_none")
+		if q.filtered() || q.Show != showFits {
 			d.Headline = T(ctx, "jobs.not_found")
 		}
-		d.Lead = T(ctx, "jobs.lead_found", "n", views.Amount(ctx, strconv.Itoa(all)), "count", all)
-	case all == 0:
-		d.Headline, d.Lead = T(ctx, "jobs.head_none"), ""
-	default:
-		d.Headline = T(ctx, "jobs.head", "n", views.Amount(ctx, strconv.Itoa(all)), "count", all)
+		if d.Empty, err = s.noJobs(ctx, u, q); err != nil {
+			s.failed(w, r, u, err)
+			return
+		}
+	}
+	if d.Lead, err = s.market(ctx); err != nil {
+		s.failed(w, r, u, err)
+		return
 	}
 	plan, err := s.jobPlan(ctx, u)
 	if err != nil {
@@ -165,8 +94,12 @@ func (s *Server) renderJobs(w http.ResponseWriter, r *http.Request, u *identity.
 	for _, it := range l.Items {
 		row := jobRow(ctx, it, now)
 		plan.fill(ctx, &row)
+		if row.AppID == "" && (it.Decision != matching.Match || it.Skipped || it.Blocked) {
+			row.Why = whyNot(ctx, it)
+			row.Status = ""
+		}
 		title := ""
-		if lq.Sort == "match" {
+		if q.F.Sort == "match" && q.Show == showFits {
 			title = row.Fit(ctx) // said once for all of them
 		}
 		if n := len(d.Groups); n == 0 || d.Groups[n-1].Title != title {
@@ -175,26 +108,31 @@ func (s *Server) renderJobs(w http.ResponseWriter, r *http.Request, u *identity.
 		g := &d.Groups[len(d.Groups)-1]
 		g.Rows = append(g.Rows, row)
 	}
-	if page := max(lq.Page, 1); page > 1 {
-		d.Prev = lq.with(func(c *listQuery) { c.Page = page - 1 })
-	}
-	if page := max(lq.Page, 1); page*matching.PageSize < l.Total {
-		d.Next = lq.with(func(c *listQuery) { c.Page = page + 1 })
-	}
 	if change != nil {
 		change(&d)
 	}
 	if partial(r) {
+		if r.Method == http.MethodGet {
+			w.Header().Set("HX-Push-Url", q.url()) // without the fields of the panel nobody filled in
+		}
 		s.render(w, r, status, views.JobResults(d))
 		return
 	}
 	s.render(w, r, status, views.JobsPage(d))
 }
 
-// filters are the one-click filters.
-func filters(ctx context.Context, q listQuery) []views.JobFilter {
-	return []views.JobFilter{{Name: "fit", Value: "strong", Label: T(ctx, "jobs.filter.strong"), On: q.Strong},
-		{Name: "remote", Value: "1", Label: T(ctx, "jobs.filter.remote"), On: q.Remote}, {Name: "new", Value: "1", Label: T(ctx, "jobs.filter.new"), On: q.New}}
+// market says what the jobs were chosen from; "" while there is nothing.
+func (s *Server) market(ctx context.Context) (string, error) {
+	m, err := s.Jobs.Market(ctx)
+	if err != nil || m.Jobs == 0 {
+		return "", err
+	}
+	amount := func(n int) string { return views.Amount(ctx, strconv.Itoa(n)) }
+	text := T(ctx, "jobs.market", "n", amount(m.Jobs), "count", m.Jobs, "companies", amount(m.Companies), "of", m.Companies)
+	if m.New > 0 && m.New < m.Jobs {
+		text = T(ctx, "jobs.market_new", "n", amount(m.Jobs), "count", m.Jobs, "companies", amount(m.Companies), "of", m.Companies, "new", amount(m.New))
+	}
+	return text, nil
 }
 
 // jobPlan says what happens with each job: its application, or whether the agent takes it.
@@ -369,7 +307,8 @@ func (s *Server) jobApply(ctx context.Context, u *identity.User, j matching.Deta
 	if byMail(j) {
 		return "flash.jobs.not_started.mail", nil
 	}
-	if err := s.Apps.CheckGuard(ctx, u.ID, j.JobID); err != nil {
+	// What the wishes rule out is theirs to choose all the same.
+	if err := s.Apps.CheckGuard(ctx, u.ID, j.JobID); err != nil && !errors.Is(err, application.ErrExcluded) {
 		return guardFlash(err), nil
 	}
 	id, _, err := s.Apps.Choose(ctx, u.ID, j.JobID)
@@ -433,7 +372,7 @@ func (s *Server) jobsMany(w http.ResponseWriter, r *http.Request, u *identity.Us
 	ctx, do := r.Context(), r.PostFormValue("do")
 	count, last := map[string]int{}, ""
 	var changed []int64
-	for _, v := range r.PostForm["job"][:min(len(r.PostForm["job"]), matching.PageSize)] {
+	for _, v := range r.PostForm["job"][:min(len(r.PostForm["job"]), matching.PageSizes[len(matching.PageSizes)-1])] {
 		id, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
 			continue
@@ -553,8 +492,6 @@ func guardFlash(err error) string {
 		return "flash.jobs.not_started.duplicate"
 	case errors.Is(err, application.ErrCompanyWindow):
 		return "flash.jobs.not_started.company"
-	case errors.Is(err, application.ErrExcluded):
-		return "flash.jobs.not_started.excluded"
 	case errors.Is(err, application.ErrClosed):
 		return "flash.jobs.not_started.closed"
 	case errors.Is(err, application.ErrPlan):
@@ -686,6 +623,8 @@ func jobRow(ctx context.Context, it matching.Item, now time.Time) views.JobRow {
 		ByHand:    applymode.Of(it.URL, it.ApplyURL) != applymode.Form,
 		Age:       age,
 		Score:     it.Score,
+		No:        it.Decision == matching.Skip,
+		Fixed:     it.Blocked && !it.Skipped,
 	}
 }
 
@@ -770,7 +709,7 @@ func (s *Server) importJob(w http.ResponseWriter, r *http.Request, u *identity.U
 	imp, err := s.Discovery.ImportJob(r.Context(), u.ID, rawURL)
 	if err != nil {
 		s.Logger.WarnContext(r.Context(), "job import failed", "url", rawURL, "err", err)
-		s.renderJobs(w, r, u, http.StatusUnprocessableEntity, listQuery{Sort: "match"}, func(d *views.JobsData) {
+		s.renderJobs(w, r, u, http.StatusUnprocessableEntity, parseListQuery(nil), func(d *views.JobsData) {
 			d.URL, d.Problem = rawURL, T(r.Context(), importErrorKey(err))
 		})
 		return

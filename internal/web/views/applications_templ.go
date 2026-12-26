@@ -45,8 +45,8 @@ type AppsData struct {
 	Any          bool   // the user has applications at all
 	Groups       []AppGroup
 	Self         string
-	Prev, Next   string
-	Planned      int // on their way, on the agent page
+	Pager        ui.PagerProps // of a group shown on its own
+	Planned      int           // on their way, on the agent page
 	CanAdd       bool
 	AddError     string
 	Mails        []MailAsk // that wait for a word of the user
@@ -526,7 +526,7 @@ func AppsList(d AppsData) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = ui.Pager(ui.PagerProps{Label: T(ctx, "apps.pages"), Prev: T(ctx, "word.newer"), Next: T(ctx, "word.older"), PrevHref: d.Prev, NextHref: d.Next}).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = ui.Pager(d.Pager).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

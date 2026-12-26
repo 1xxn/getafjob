@@ -64,7 +64,7 @@ func TestJobListLatency(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	paths := []string{"/", "/jobs", "/jobs?q=kubernetes", "/jobs?page=10", "/jobs?remote=1&sort=match",
+	paths := []string{"/", "/jobs", "/jobs?q=kubernetes", "/jobs?page=10", "/jobs?remote=1&sort=match", "/jobs?show=all&sort=salary&page=20", "/jobs?location=Berlin&tech=Go&n=100", "/jobs/filters?show=all",
 		"/jobs/" + strconv.FormatInt(jobID, 10), "/applications", "/applications?group=waiting",
 		"/shell/state", "/settings", "/me", "/report", "/results", "/history", "/setup/found", "/setup/apply"}
 	for _, path := range paths {

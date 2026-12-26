@@ -161,7 +161,7 @@ func (s *Server) advise(ctx context.Context, u *identity.User, d *views.PlansDat
 	if s.Jobs == nil {
 		return
 	}
-	l, err := s.Jobs.List(ctx, u.ID, matching.Filter{Decisions: []matching.Decision{matching.Match}, FreshnessDays: adviceDays, Page: 1})
+	l, err := s.Jobs.List(ctx, u.ID, matching.Filter{Decisions: []matching.Decision{matching.Match}, FreshnessDays: adviceDays, Page: 1, ItemsOnly: true})
 	if err != nil {
 		s.Logger.WarnContext(ctx, "jobs for the advice not counted", "err", err)
 		return

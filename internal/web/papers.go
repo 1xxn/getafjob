@@ -236,7 +236,7 @@ func (s *Server) setupPapers(ctx context.Context, u *identity.User, d *views.Set
 	if s.Jobs == nil {
 		return nil
 	}
-	l, err := s.Jobs.List(ctx, u.ID, matching.Filter{Decisions: []matching.Decision{matching.Match}, Sort: "match", Page: 1})
+	l, err := s.Jobs.List(ctx, u.ID, matching.Filter{Decisions: []matching.Decision{matching.Match}, Sort: "match", Page: 1, ItemsOnly: true})
 	if err != nil || len(l.Items) == 0 {
 		return err
 	}
