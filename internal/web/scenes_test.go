@@ -525,6 +525,9 @@ func labJob(id int64, now time.Time) matching.Detail {
 	if id == 13 { // a site that only lets people in
 		d.URL, d.ApplyURL = "https://www.arbeitsagentur.de/jobs/13", ""
 	}
+	if id == 14 { // one the agent keeps away from by itself
+		d.Decision, d.Reasons = matching.Maybe, append(d.Reasons, matching.Reason{Code: "doubt.old", Params: map[string]string{"months": "16"}})
+	}
 	if id%3 != 0 {
 		d.SalaryMin, d.SalaryMax, d.SalaryCurrency = 72000+int(id%5)*2000, 90000+int(id%5)*2000, "EUR"
 	}

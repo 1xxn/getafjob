@@ -47,17 +47,19 @@ Whoever runs it for others gets a console that starts with what needs them: cust
 sources, money, operation and a log of every action. Plans, codes, refunds and invoices work with Stripe and stay away
 without a key.
 
-What to expect, measured on public forms and postings nobody had looked at before (2026-12-25):
+What to expect, measured on public forms and postings nobody had looked at before (2026-12-25 and 26):
 
 | | |
 |---|---|
 | Form reached, without pages behind a bot check or an account | 43 of 47 postings (91 %), 15 application systems |
-| Forms of fitting jobs in Germany, Austria, Switzerland or remote without an open question | about half; the agent takes those first |
-| Forms with something wrong in them | 3 of 75 (4 %) |
+| Forms of fitting jobs in Germany, Austria, Switzerland or remote without an open question | 195 of 312 (63 %); the agent takes those first |
+| Forms with something wrong in them | 16 of 351 (5 %) |
+| Jobs the agent would pick that fit, for 20 invented people on 2,068 postings | 124 of 145 (86 %), by rules written before and after one round of tuning; 73 of 112 (65 %) without it |
 | Dry run on 30 real forms, invented data, nothing sent | 30 opened and filled, 20 complete but for the file left out on purpose |
 
-Because of the 4 %, the first three applications wait for your look unless you choose otherwise. `go test -run TestForms
-./internal/app` repeats the measurement on the 550 forms in the repository. Not measured yet: how many employers answer.
+Because of the 5 %, the first three applications wait for your look unless you choose otherwise. `go test -run TestForms
+./internal/app` repeats the measurement on the 550 forms in the repository. Not measured yet: how many employers answer. Postings that only say "Remote" are
+settled from their text and the company's other jobs, or left to you.
 
 What it never does: make up a fact about you, apply twice, solve a CAPTCHA, hide that it is a browser, or accept
 marketing. Talent pools, recordings and background checks each need a tick of your own. The reasons are in
@@ -189,4 +191,6 @@ go tool task lint           # run pinned golangci-lint in Docker (--build-tags b
 [MIT](LICENSE)
 
 The place index (`internal/platform/places`) holds data from [GeoNames](https://www.geonames.org), licensed under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Usual pay (`internal/platform/pay`) comes from the
+[Statistisches Bundesamt (Destatis), Genesis-Online](https://genesis.destatis.de/datenbank/online/statistic/62361/table/62361-0034),
+2025, own selection, licensed under [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0).

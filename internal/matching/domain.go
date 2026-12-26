@@ -15,7 +15,7 @@ import (
 )
 
 // RulesVersion changes whenever the rules do, so stored results can be recomputed.
-const RulesVersion = 8
+const RulesVersion = 9
 
 // Criteria is what a user wants and brings. Empty fields do not filter.
 type Criteria struct {
@@ -55,6 +55,7 @@ type Job struct {
 	SalaryCurrency string
 	Posted         time.Time // zero: unknown
 	FirstSeen      time.Time
+	Elsewhere      []string // where the company's other open jobs are; only read when this one just says "Remote"
 }
 
 // Decision is what getafjob suggests for a job.
@@ -330,10 +331,26 @@ func (m *Matcher) evaluate(p *Prepared, now time.Time) (Result, scored) {
 		sc.level.Points += d
 		score += d
 	}
-	if c := sc.location.Code; c == "location.remote_unknown" || c == "location.remote_home" { // not sure is not a fit
+	// What the user searches for, where and at their level, with skills they have, is a fit even when text and age of the
+	// posting take points. A title nobody asked for is none, unless the texts are very close.
+	if score < matchFrom && score >= notGood-floorReach && sc.plain() {
+		sc.title.Points += matchFrom - score
+		score = matchFrom
+	}
+	if sc.title.Code == "title.leads" || sc.title.Code == "title.none" && score < unasked { // managing people is another job
+		d := min(score, notGood) - score
+		sc.title.Points += d
+		score += d
+	}
+	if c := sc.location.Code; c == "location.remote_unknown" || c == "location.remote_home" || c == "location.unknown" { // not sure is not a fit
 		d := min(score, notGood) - score
 		sc.location.Points += d
 		score += d
+	}
+	if rs, ok := p.doubtful(now); ok {
+		rs.Points = min(score, notGood) - score
+		score += rs.Points
+		parts = append(parts, &rs)
 	}
 	if tech := m.lacksMain(p); tech != "" {
 		rs := &Reason{Code: "skills.main", Points: min(score, notGood) - score, Params: map[string]string{"tech": tech}}
@@ -373,6 +390,20 @@ const (
 	simNone = 0.20
 	simFull = 0.60
 )
+
+// unasked is what a posting needs whose title nobody asked for: texts that are really close.
+const unasked = 66
+
+// floorReach is how far below a fit the points may be for a posting that fits in all parts.
+const floorReach = 10
+
+// plain reports a posting whose title, skills, level and place all say yes.
+func (sc *scored) plain() bool {
+	in := func(code string, ok ...string) bool { return slices.Contains(ok, code) }
+	return in(sc.title.Code, "title.exact", "title.synonym") && in(sc.skills.Code, "skills.fit", "skills.all") &&
+		in(sc.level.Code, "level.fit", "level.open") && in(sc.location.Code, "location.city", "location.near", "location.remote") &&
+		!sc.language.Hard && !sc.salary.Hard
+}
 
 // similarity compares the profile's vector with the job's (simNone to simFull). The reason names it in words; a
 // percentage of a scaled cosine reads like a share and misleads.

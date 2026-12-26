@@ -36,6 +36,7 @@ type Prepared struct {
 	places    [][]places.Place // the places the location names (places.In)
 	countries []string         // the countries it names
 	remote    []area           // where it may be done from at home
+	doubt     func() string    // the sign of fraud the text shows, worked out once
 }
 
 // Prepare works out the parts of j that do not depend on the user. emb may be nil.
@@ -48,7 +49,13 @@ func Prepare(j Job, emb Embedder) *Prepared {
 	p.kinds = sync.OnceValue(func() []jobkind.Kind {
 		return jobkind.Of(jobkind.Posting{Company: j.Company, Title: j.Title, Text: j.Description})
 	})
+	p.doubt = sync.OnceValue(func() string { return doubt(j.Description) })
 	p.written = detect(p.text)
+	if len(p.remote) == 1 && len(p.remote[0].codes) == 0 {
+		if a, ok := settled(j, p.written); ok {
+			p.remote[0], p.countries = a, a.codes
+		}
+	}
 	p.lang = p.written
 	if englishWelcome(p.text) {
 		p.lang = "en"

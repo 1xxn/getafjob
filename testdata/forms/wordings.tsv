@@ -1206,3 +1206,78 @@ Do you have a valid EU driver's license?	Yes|No	Berlin	Yes	radio
 Do You Have A Valid Driver's License?	Yes|No	Berlin	Yes	radio
 What type of engagement do you want?	As a contractor from anywhere|As an employee in our London office|As an employee from home in Canada	London	-	radio
 What type of engagement do you want?	As a contractor|As an employee	Berlin	As an employee	radio
+# Added with the package quality: kinds of questions that were left open in the read samples, in other words.
+Which work arrangement suits you best?	Fully remote|Hybrid|On-site only	Munich	Fully remote	combobox/en
+Welches Arbeitsmodell passt am besten zu dir?	Vor Ort|Hybrid|Remote	München	Remote	select/de
+What citizenship(s) do you currently hold? (most recent first)		Hamburg	German	text/en
+Highest Education Level:	High School|Associate Degree|Bachelor´s Degree|Master's Degree|MBA|PhD|Other	Hamburg	Master's Degree	radio/en
+Are you legally authorized to work in Europe?	Yes|No	Remote	Yes	combobox/en
+Where are you located?	Bucharest, Romania|Other	Bucharest	Other	combobox/en
+When are you available to start?	Immediately|In One Week|In Two Weeks|In One Month|In Three Months|Other	Berlin	In Three Months	combobox/en
+Does the salary range 90,000 - 110,000 EUR meet your expectations?	Yes|No	Berlin	Yes	combobox/en
+Does the salary range 45,000 - 55,000 EUR meet your expectations?	Yes|No	Berlin	No	combobox/en
+The budget for this role is 60,000 - 80,000 EUR. Does that match your expectations?	Yes|No	Berlin	Yes	radio/en
+Tell us who you are! Please select one.	I am an employee at Widget Works.|I am not an employee at Widget Works.	Berlin	I am not an employee at Widget Works.	select/en
+Are you a current Widget Works or Widget Group employee?	Yes - Widget Works|Yes - Widget Group|No	Berlin	No	combobox/en
+Sind Sie bereits Mitarbeiter (m/w/d) der Widget Works oder einer Tochtergesellschaft?	Ja|Nein	Berlin	Nein	radio/de
+Please list your most recent employer		Berlin	Beispiel Software GmbH	text/en
+Can you follow work instructions in English?	Yes|No	Oslo	Yes	radio/en
+Can you follow work instructions in Polish?	Yes|No	Warsaw	-	radio/en
+How many years of full-time work experience do you have?	0-1|1-3|3-5|5-10|10+	Berlin	5-10	radio/en
+This role requires 3 days a week on site in Hamburg, is this feasible for you?	Yes, I live within commuting distance.|Yes, I am willing to relocate|Yes, but I would require a relocation package|No	Hamburg	Yes, I am willing to relocate	radio/en
+Would you be willing to work on-site in Cologne?	Yes|No	Köln; Hybrid	Yes	select/en
+Would you be willing to work on-site in Cologne?	Yes|No	Köln	-	select/en
+Are you living within a European time zone (+/- 3h of CET)?	Yes|No|No, but I'm willing to relocate	Barcelona; Belgrade	Yes	radio/en
+If you were to receive an offer, what is the earliest you could join us full-time?		Milan	1 April 2027	text/en
+Taalvaardigheid Engels	Moedertaal|Vloeiend|Goed|Matig|Basis	Soest, Nederland	Vloeiend	radio/nl
+Hoe vaardig ben je in het Nederlands?	Moedertaal of tweetalig|Beroepsmatig|Conversatie|Niet	Utrecht	-	radio/nl
+Quel est ton niveau en anglais ?	Notions|Intermédiaire|Avancé|Langue maternelle	Lille, FR	Avancé	radio/fr
+Hur bedömer du din svenska språknivå?	Modersmål|Flytande|God|Grundläggande|Ingen eller mycket begränsad nivå	Västerås	-	radio/sv
+How would you rate your English language proficiency?		Berlin	C1	text/en
+Please indicate whether you are a "U.S. person", that is a U.S. citizen or national, lawful permanent resident, refugee or asylee.	Yes|No	New York	No	combobox/en
+Êtes-vous recommandé par l'un de nos employés ?	Oui|Non	Montpellier	Non	radio/fr
+Avez-vous déjà été employé par Widget Works ou l'une de ses filiales ?	Oui|Non	Montréal	Non	radio/fr
+What is your current job level?	Entry Level IC|Mid Level IC|Senior Level IC|Staff Level IC|Principal Level IC|Senior Manager|Director	Berlin	Senior Level IC	combobox/en
+# Words that turn a plain question: the fact itself would be wrong.
+Do you currently live outside of Germany?	Yes|No	München; Remote	No	select/en
+Wohnst du außerhalb von Deutschland?	Ja|Nein	München	Nein	select/de
+Do you live outside the EU?	Yes|No	Berlin	No	select/en
+Are you based outside the United States?	Yes|No	Remote	Yes	select/en
+2nd Nationality	None|Austria|France|Germany	Berlin	-	select/en
+Zweite Staatsangehörigkeit		Berlin	-	text/de
+Annual net salary expectation		Berlin	-	text/en
+Arbeitserlaubnis / work permit	EU|Blaue Karte|Andere Arbeitserlaubnis|Noch keine Arbeitserlaubnis	Berlin	-	select/de
+Do you have a reliable way to get to the office every day?	Yes|No	Hamburg	-	radio/en
+Do you have your own car to reach our sites?	Yes|No	Hamburg	-	radio/en
+Emergency contact phone number		Berlin	-	text/en
+______________________	I acknowledge.	Berlin	-	checkbox/en
+Have you built payment services that move money between banks?	Yes|No	Berlin	-	radio/en
+Are you a Kupferkessel Holding employee?	Yes|No	Athens	No	radio/en
+Are you currently an employee of a Windrose Media agency?	Yes|No	London	No	combobox/en
+Are you a Beispiel Software employee?	Yes|No	London	-	combobox/en
+Work permit, if not EU citizen		Berlin	N/A	text/en
+Sie kennen uns durch	LinkedIn|Xing|Messe	Hamburg	LinkedIn	select/de
+Deutschkentnisse	A1 - A2|B1|B2|C1 - C2	Bamberg	C1 - C2	select/de
+Sous quel délai seriez-vous disponible ?		Lyon	*	text/fr
+Do you have any work experience, including internships?	Yes|No	Berlin	Yes	radio/en
+Tell us about your experience and how it fits this position		Berlin	-	text/en
+¿Tienes experiencia en liderazgo de equipos?	Sí|No	Valencia	-	radio/es
+Are you willing to take part in the Muster Family of Companies pre-employment screening?	Yes|No	Austin, TX	-	radio/en
+Which university did you attend for your undergraduate studies?		London	-	text/en
+What is the latest time of the day you are available?		Remote	-	text/en
+Do you have a driver's license and reliable transportation?	Yes|No	Berlin	-	radio/en
+Briefly describe your last role. How many years were you in it?		Berlin	-	textarea/en
+Hast du bereits Berufserfahrung?	Ja|Nein	Berlin	Ja	radio/de
+Is your current place of residence in Germany?	yes|no	Munich	yes	select/en
+Source of application	Homepage|XING|LinkedIn|Friends	Munich	LinkedIn	select/en
+¿En cuánto tiempo podrías incorporarte?	Inmediatamente|En 1 mes|En 3 meses	Madrid	*	select/es
+Wohnort und Hauptwohnsitz	Deutschland|Österreich|Schweiz|Außerhalb der EU	Remote	Deutschland	select/de
+Are you a current or former Windrose employee?	Yes|No	Zurich	No	select/en
+Are you within a commutable distance to Leipzig and willing to come in 2 days per week?	Yes|No	Munich	-	radio/en
+Are you comfortable commuting to the office 3 times a week from your current home address?	Yes|No	Utrecht	-	radio/en
+What other compensation or benefits do you expect?		Berlin	-	text/en
+Describe an achievement that depended on your own initiative.		Berlin	-	textarea/en
+How many years of experience do you have in solution engineering or similar?	<5|>5	Berlin	-	select/en
+Have you worked in teams on three continents?	Yes|No	Remote	-	radio/en
+Do you have experience working in consulting firms?	Yes|No	Berlin	-	radio/en
+Are you able to work in a hybrid setup based in Gothenburg?	Yes|No	Göteborg	Yes	radio/en

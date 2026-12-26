@@ -61,7 +61,7 @@ func currentJob(p *person, r *reading) (*Answer, bool) {
 }
 
 var (
-	workedRx   = regexp.MustCompile(`\b(worked|work|working|employed|employee|employment|intern(ed)?|contract(ed|or)|consult(ed|ant)|provided services|beschaeftigt|gearbeitet|angestellt|taetig|associate|on (our|the) payroll|jobber|arbeider|arbejder|jobbar|arbetar|werk je|lavori|travaillez)\b`)
+	workedRx   = regexp.MustCompile(`\b(worked|work|working|employed|employee|employment|intern(ed)?|contract(ed|or)|consult(ed|ant)|provided services|beschaeftigt|gearbeitet|angestellt|taetig|arbeite(n|st)|associate|on (our|the) payroll|jobber|arbeider|arbejder|jobbar|arbetar|werk je|lavori|travaillez)\b`)
 	pastWorkRx = regexp.MustCompile(`\b(ever|before|previous(ly)?|past|former(ly)?|currently|current|in the last|over the last|within the|bereits|schon|frueher|jemals|allerede|redan|al bij|gia|deja|are you (an|a))\b`)
 	// aroundRx: about others, about using the company's product, or about a kind of company.
 	aroundRx  = regexp.MustCompile(`\b(colleagues?|anybody|of yours|experience|used|using|product|customers?|partners?|suppliers?|vendors?|competitors?|friends?|anyone|someone|know|start ?ups?|scale ?ups?|authori[sz]\w*|authori[sz]ation|sponsor\w*|legally|remotely|office|days|willing|when|why|what|where|how many|how long|permits?|hold|refer\w*|living|government|union|references?|reason for leaving)\b`)
@@ -228,7 +228,7 @@ func (p *person) jobChannel() (names [2]string, order []string) {
 }
 
 var (
-	heardRx = regexp.MustCompile(`\b(bewerbungskanal|got aware of|how (did|have) you (first |initially )?(hear|heard|learn|learned|find|found|come across|discover|become aware|get to know)|how you (first )?(heard|found|learned)|where (did|have) you (first )?(hear|heard|find|found|see|seen|learn|learned|come across)|(wie|wodurch|woher|wo) (bist|sind) (du|sie) (auf|zu) uns gekommen|(wie|wodurch|woher|wo) .{0,60}(aufmerksam|erfahren|gefunden|gehoert|gestossen|entdeckt|kennst du|kennen sie)|aufmerksam geworden|(source|origin|quelle) of (your )?(the )?application|source of application|vacancy advertised|hear about us|referral source|bewerbungsquelle|how did you first hear|what brought you|(the|specific|exact) source (where|through which|from which|you) |learned about (this|the|our) (position|job|role|opening)|(which|what|through which|via which|ueber welche\w*) (\w+ )?(platforms?|websites?|channels?|sources?|job ?boards?|portals?|kanal|plattform|portal) .{0,60}\b(find|found|see|saw|hear|heard|come|came|learn\w*|gefunden|aufmerksam|gesehen)\b.{0,30}\b(us|ad|advert\w*|job|role|position|vacancy|opening|posting|opportunity|company|uns|stelle\w*|anzeige)|come across (us|this|our|the)|` +
+	heardRx = regexp.MustCompile(`\b((du kennst|sie kennen|ich kenne) (uns|euch|sie) (durch|von|ueber)|bewerbungskanal|got aware of|how (did|have) you (first |initially )?(hear|heard|learn|learned|find|found|come across|discover|become aware|get to know)|how you (first )?(heard|found|learned)|where (did|have) you (first )?(hear|heard|find|found|see|seen|learn|learned|come across)|(wie|wodurch|woher|wo) (bist|sind) (du|sie) (auf|zu) uns gekommen|(wie|wodurch|woher|wo) .{0,60}(aufmerksam|erfahren|gefunden|gehoert|gestossen|entdeckt|kennst du|kennen sie)|aufmerksam geworden|(source|origin|quelle) of (your )?(the )?application|source of application|vacancy advertised|hear about us|referral source|bewerbungsquelle|how did you first hear|what brought you|(the|specific|exact) source (where|through which|from which|you) |learned about (this|the|our) (position|job|role|opening)|(which|what|through which|via which|ueber welche\w*) (\w+ )?(platforms?|websites?|channels?|sources?|job ?boards?|portals?|kanal|plattform|portal) .{0,60}\b(find|found|see|saw|hear|heard|come|came|learn\w*|gefunden|aufmerksam|gesehen)\b.{0,30}\b(us|ad|advert\w*|job|role|position|vacancy|opening|posting|opportunity|company|uns|stelle\w*|anzeige)|come across (us|this|our|the)|` +
 		`(waar|hoe) heb je .{0,40}(gevonden|gezien|gehoord|ontdekt)|(dove|come) (ci )?hai (sentito|conosciuto|trovato|saputo)|comment (avez vous|as tu) (entendu|connu|trouve|decouvert)|(como|donde|onde) (nos conociste|te enteraste|supiste|viste|encontraste|soube|conheceu|ficou sabendo|viu|encontrou))\b`)
 	referRx = regexp.MustCompile(`\b(refer(red)?|referral|empfohlen|angeworben|geworben|empfehlung|recommended you)\b`)
 )
@@ -416,7 +416,7 @@ func (s Station) degree() string {
 }
 
 var (
-	highestRx  = regexp.MustCompile(`\b(most advanced degree|(highest|hoechste\w*|hoogst\w*) .{0,30}(education|degree|qualification|abschluss|bildungsabschluss|opleiding|bildungsgrad)|(current )?level of education|^(what|which) (academic |university |college )?(degree|qualification)s? (do you (have|hold)|have you|did you)|education level|(degree|academic) level|bildungsabschluss|hoechster abschluss|^degree$|^abschluss$|akademischer grad)\b`)
+	highestRx  = regexp.MustCompile(`\b(most advanced degree|(highest|most recently completed|hoechste\w*|hoogst\w*) .{0,30}(education|degree|qualification|abschluss|bildungsabschluss|opleiding|bildungsgrad)|(current )?level of education|^(what|which) (academic |university |college )?(degree|qualification)s? (do you (have|hold)|have you|did you)|education level|(degree|academic) level|bildungsabschluss|hoechster abschluss|^degree$|^abschluss$|akademischer grad)\b`)
 	fieldRx    = regexp.MustCompile(`^(what (is|was) your )?((major )?field of study|(academic |college |university )?major|studiengang|studienfach|fachrichtung|corso di laurea|course of study|degree subject|subject of study|area of study|(academic )?discipline|filiere|domaine d etudes)$|^(what|which subject) did you study( at university)?$|^(in )?(what|which) (subject|field|discipline|area|major)\b.{0,30}\b(degree|stud\w+|graduat\w*)\b|^was hast du studiert$`)
 	schoolRx   = regexp.MustCompile(`^((what|which) (is|was) (the name of )?your )?(university|universitaet|hochschule|school|universita|alma mater|(name of )?(your |the )?(university|school|college|institution)( name)?( (you )?(attended|graduated from|went to))?|institution)$|^where did you (study|graduate|get your degree)\b|^wo hast du studiert$|^(an )?welche[rn]? (hochschule|universitaet|uni) (hast du|haben sie) (studiert|besucht)$|\b(which|what) (university|school|college|one)\b.*\b(attend\w*|graduat\w*|earn\w*|degree|study|studied|went)\b`)
 	studentRx  = regexp.MustCompile(`\b(enrolled|student|studierst|studieren|immatrikuliert|eingeschrieben|currently studying)\b`)
@@ -465,14 +465,14 @@ func education(p *person, r *reading) (*Answer, bool) {
 			}
 			return derived(v, r.free(), basis)
 		}
-		diploma := has(words(best.degree()), `\bdipl`)
+		diploma, mba := has(words(best.degree()), `\bdipl`), has(words(best.degree()+" "+best.Field), `\b(mba|business administration)\b`)
 		if diploma {
 			if v, ok := r.only(func(_ int, o string) bool { return has(o, `^dipl`) }); ok {
 				return derived(v, true, basis)
 			}
 		}
 		v, ok := r.only(func(_ int, o string) bool {
-			return degreeRank(o) == rank && !has(o, `\b(student|ongoing|current\w*|pursuing|studying|laufend\w*|some)\b`) && (diploma || !has(o, `^dipl`))
+			return degreeRank(o) == rank && (mba || !has(o, `^(an? )?mba\b`)) && !has(o, `\b(student|ongoing|current\w*|pursuing|studying|laufend\w*|some)\b`) && (diploma || !has(o, `^dipl`))
 		})
 		return derived(v, ok, basis)
 	case match(`^(an? )?(bachelor|master)( s)? degree$`).MatchString(r.ask) && r.simplePolar():

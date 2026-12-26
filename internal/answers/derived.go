@@ -23,7 +23,7 @@ type rule func(p *person, r *reading) (a *Answer, claimed bool)
 var rules []rule
 
 func init() { // conditional asks the rules again
-	rules = []rule{demographics, exportControl, conditional, toolUse, expertise, ties, aboutOthers, demanded, standing, citizenship, identity, referral, untouched, employedHere, heardFrom, history, situation, workRights, salary, startAndNotice, spokenLanguage,
+	rules = []rule{demographics, exportControl, conditional, plain, toolUse, expertise, ties, aboutOthers, demanded, standing, citizenship, identity, referral, untouched, employedHere, heardFrom, history, situation, workRights, salary, startAndNotice, spokenLanguage,
 		education, region, relocationAndOffice, travel, livingPlace, offeredLocation, currentJob, birthAndNationality, licenseAndRemote, ownWords, experience}
 }
 
@@ -110,12 +110,13 @@ func (p *person) derive(q Question) *Answer {
 		return nil
 	}
 	en, lang, foreign := translated(q, p.k.Job.Company)
+	written := read(q, p.k.Job.Language)
 	if foreign {
 		q = en
 	}
 	r := read(q, p.k.Job.Language)
 	a := p.asWritten(q)
-	if a != nil && !p.stands(r, a) {
+	if a != nil && (!p.stands(r, a) || foreign && written.asksMore(a.Value)) {
 		a = nil
 	}
 	if c, ok := reworded(q); ok && a == nil && !foreign {

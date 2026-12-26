@@ -200,6 +200,9 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 	if !r.q.Choice() && has(r.label, `\b(looking for|prefer\w*|specify which|which)\b`) && has(r.ask, `\bor\b`) && !moves {
 		return nil, true // "a hybrid or an office role?" is no yes or no
 	}
+	if has(r.ask, `\b(reliable|own|personal) (way|means|transport\w*|car|vehicle)\b|\btransportation\b`) {
+		return nil, true // whether they would move says nothing about a car
+	}
 	if noOfficeRx.MatchString(r.label) {
 		return nil, false // "We have no office"
 	}
@@ -290,6 +293,11 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 			want = optNeither
 			basis = append(basis, "fact:work.willing_to_relocate")
 		}
+		if want == optHere && lives && !office && !slices.ContainsFunc(r.opts, func(o string) bool { return placeOptionOf(o) == optHere }) {
+			if v, ok := r.yesNo(true, false); ok { // "Yes", "No" and "No, but I would move"
+				return derived(v, true, basis...)
+			}
+		}
 		if want == optUnclear && p.atHome(spots, areas, true) == no {
 			// They live far away, and one option says just that.
 			v, ok := r.only(func(_ int, o string) bool {
@@ -326,6 +334,11 @@ func relocationAndOffice(p *person, r *reading) (*Answer, bool) {
 			want = optCommute // who lives there or moves there can commute
 		}
 		v, ok := r.only(func(_ int, o string) bool { return placeOptionOf(o) == want })
+		if !ok && want == optMove { // "Yes, I would move" beside "Yes, with a relocation package"
+			v, ok = r.only(func(_ int, o string) bool {
+				return placeOptionOf(o) == want && !has(o, `\b(package|support|assistance|sponsor\w*|help|unterstuetzung)\b`)
+			})
+		}
 		if ok && want == optNeither && has(words(v), `\b(remote\w*|only)\b`) {
 			return nil, true // "I only want to work remotely" says more than no
 		}
@@ -486,7 +499,7 @@ func (p *person) officeFits(r *reading) tri {
 		return no
 	case most == 0:
 		return no
-	case most >= 5, most >= 2 && strings.Contains(r.label, "hybrid"):
+	case most >= 5, most >= 2 && (strings.Contains(r.label, "hybrid") || strings.Contains(p.jobWords, "hybrid")):
 		return yes
 	}
 	return unknown // "on site" can mean every day

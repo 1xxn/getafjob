@@ -59,8 +59,8 @@ var lexicon = []struct {
 	{ask: "What is your notice period?", words: []subjectIn{{"fr", `\bpreavis\b`}, {"es", `\bpreaviso\b`}, {"it", `\bpreavviso\b`}, {"pt", `\baviso previo\b|\bpre aviso\b`}, {"nl", `\bopzegtermijn\b`},
 		{"sv", `\buppsagningstid\w*\b`}, {"da", `\bopsigelses\w*\b`}, {"no", `\boppsigelses\w*\b`}, {"pl", `\b(okres\w* )?wypowiedzenia\b`}, {"ro", `\bpreaviz\b`}}},
 	{ask: "When can you start?", words: []subjectIn{
-		{"fr", `\bquand\b.*\b(commenc\w+|demarr\w+|disponible|debut\w+|rejoindre)\b|\bdate (de |d )?(disponibilite|debut|entree|prise de poste|embauche)\b|\bdate\b.*\b(commenc\w+|debut\w+)\b|\b(disponible|disponibilite) (a partir|des)\b|^((quelle est )?(votre|ta) )?disponibilite$|\ba partir de quand\b`},
-		{"es", `\bcuando\b.*\b(empezar|comenzar|incorporar\w*|disponible|empezarias)\b|\bfecha (de |estimada de )?(incorporacion|inicio|disponibilidad)\b|\bfecha\b.*\b(empezar|comenzar|incorporar\w*)\b|\b(disponibilidad|disponible) (de |para |desde)( la)?( incorporacion| inicio| empezar)?\b`},
+		{"fr", `\b(sous )?quel delai\b.*\bdisponible\b|\bquand\b.*\b(commenc\w+|demarr\w+|disponible|debut\w+|rejoindre)\b|\bdate (de |d )?(disponibilite|debut|entree|prise de poste|embauche)\b|\bdate\b.*\b(commenc\w+|debut\w+)\b|\b(disponible|disponibilite) (a partir|des)\b|^((quelle est )?(votre|ta) )?disponibilite$|\ba partir de quand\b`},
+		{"es", `\ben cuanto tiempo\b.*\bincorporar\w*\b|\bcuando\b.*\b(empezar|comenzar|incorporar\w*|disponible|empezarias)\b|\bfecha (de |estimada de )?(incorporacion|inicio|disponibilidad)\b|\bfecha\b.*\b(empezar|comenzar|incorporar\w*)\b|\b(disponibilidad|disponible) (de |para |desde)( la)?( incorporacion| inicio| empezar)?\b`},
 		{"it", `\bquando\b.*\b(iniziare|cominciare|disponibile|inizieresti)\b|\bdata (di |d )?(inizio|disponibilita)\b|\bdata\b.*\b(iniziare|cominciare)\b|\bdisponibil\w+ (a partire )?da\w*\b`},
 		{"pt", `\bquando\b.*\b(comecar|iniciar|disponivel|comecarias?)\b|\bdata (de |d )?(inicio|disponibilidade)\b|\bdisponibilidade (de |para )(inicio|comecar)\b`},
 		{"nl", `\b(wanneer|per wanneer|vanaf wanneer)\b.*\b(beginnen|starten|beschikbaar|start|begin)\b|\bbeschikbaar (vanaf|per)\b|\b(gewenste )?(start|ingangs|aanvangs)datum\b|^beschikbaarheid$`},
@@ -100,6 +100,8 @@ var lexicon = []struct {
 
 	{ask: workedHere, words: []subjectIn{{"fr", `\bdeja (travaille|ete (employee?|salariee?))\b`}, {"es", `\b(has|ha) trabajado\b|\btrabajaste\b`}, {"it", `\blavorato\b`}, {"pt", `\btrabalh(ou|aste|ado)\b`}, {"nl", `\bgewerkt\b`}, {"sv", `\b(arbetat|jobbat)\b`},
 		{"da", `\barbejdet\b`}, {"no", `\b(jobbet|arbeidet)\b`}, {"pl", `\bpracowal\w*\b`}, {"ro", `\blucrat\b`}}},
+	{ask: "Were you referred by one of our employees?", words: []subjectIn{{"fr", `\b(coopt\w*|recommand\w*|parrain\w*)\b.*\b(employe\w*|collaborat\w*|salarie\w*)\b`}, {"es", `\b(referid\w+|recomendad\w+)\b.*\b(emplead\w+|colaborador\w*)\b`},
+		{"it", `\b(segnalat\w+|raccomandat\w+)\b.*\bdipendent\w+\b`}, {"nl", `\b(aanbevolen|doorverwezen|aangedragen)\b.*\b(medewerker\w*|collega\w*)\b`}}},
 	{ask: "Which languages do you speak?", words: []subjectIn{{"fr", `\bquelles langues\b|\blangues parlees\b`}, {"es", `\bque idiomas\b|^idiomas$`}, {"it", `\bquali lingue\b|\blingue (parlate|conosciute)\b`}, {"pt", `\b(que|quais) (linguas|idiomas)\b`}, {"nl", `\bwelke talen\b`},
 		{"sv", `\bvilka sprak\b`}, {"da", `\bhvilke sprog\b`}, {"no", `\bhvilke sprak\b`}, {"pl", `\b(jakie|jakimi) jezyk\w+\b`}, {"ro", `\bce limbi\b`}}},
 	{ask: "Which country do you live in?", words: []subjectIn{{"fr", `^pays$|\bpays (actuel )?de residence\b|\bquel pays\b.*\b(habit\w+|resid\w+|viv\w+|etes vous)\b`}, {"es", `^pais$|\bpais (actual )?de residencia\b|\bque pais\b.*\b(viv\w+|resid\w+|encuentras)\b`},
@@ -141,7 +143,7 @@ func salaryIn(month string) []subjectIn {
 // foreignLevel are the words with which a form in one of the languages asks how well one speaks a language, foreignAble
 // the ones that ask whether.
 var (
-	foreignLevel = regexp.MustCompile(`\b(niveau|nivel\w*|livello|poziom\w*|niva|hur bra|hvor god\w*|connaissances?|conocimientos?|conoscenza|kennis|kunskaper|kundskaber|kunnskaper|znajomosc\w*|cunostinte\w*|conhecimentos?|maitris\w+|dominio)\b`)
+	foreignLevel = regexp.MustCompile(`\b(niveau|nivel\w*|livello|poziom\w*|niva|sprakniva|sprogniveau|sprakniva\w*|taalvaardigheid|taalniveau|hoe vaardig|hur bra|hvor god\w*|connaissances?|conocimientos?|conoscenza|kennis|kunskaper|kundskaber|kunnskaper|znajomosc\w*|cunostinte\w*|conhecimentos?|maitris\w+|dominio)\b`)
 	foreignAble  = regexp.MustCompile(`\b(parlez|parles|capable|maitris\w+|hablas|habla|dominas|parli|conosci|falas?|dominas?|spreek\w*|beheers\w*|talar|taler|skriver|snakker|mowisz|znasz|vorbesti|vorbiti|couramment|fluidez|fluido|fluente\w*|vloeiend|flytande|flydende|flytende|plynnie|fluent)\b`)
 	fluentAsked  = regexp.MustCompile(`\b(couramment|courant|fluidez|fluido|fluente\w*|vloeiend|flytande|flydende|flytende|plynnie|bilingue)\b`)
 	// moreAskedRx marks a question with more in it than its subject.

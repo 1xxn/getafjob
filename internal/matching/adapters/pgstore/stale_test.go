@@ -1,6 +1,7 @@
 package pgstore_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -48,4 +49,13 @@ func TestStale(t *testing.T) {
 	want(true, "rated by older rules")
 	exec(`UPDATE jobs SET status = 'closed'`)
 	want(false, "the job is gone")
+
+	// A posting that says only "Remote" comes with the places of the company's other open jobs.
+	exec(`INSERT INTO jobs (source, external_id, url, title, company, status, fingerprint, match_key, location, description, content_hash, first_seen, last_seen)
+		SELECT 'demo', n, 'https://example.org/' || n, 'Go Developer', c, 'open', n, n, l, '', 'h', now(), now()
+		FROM (VALUES ('2', 'muster gmbh', 'Remote'), ('3', 'Muster GmbH', 'Hamburg'), ('4', 'Beispiel AG', 'Ulm')) AS v (n, c, l)`)
+	jobs, err := s.OpenJobs(t.Context(), 0, 10)
+	if err != nil || len(jobs) != 3 || !slices.Equal(jobs[0].Elsewhere, []string{"Hamburg"}) || len(jobs[1].Elsewhere) != 0 {
+		t.Errorf("elsewhere: %+v, %v", jobs, err)
+	}
 }

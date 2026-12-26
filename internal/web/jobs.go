@@ -20,6 +20,8 @@ import (
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/matching"
 	"github.com/1xxn/getafjob/internal/platform/applymode"
+	"github.com/1xxn/getafjob/internal/platform/pay"
+	"github.com/1xxn/getafjob/internal/platform/places"
 	"github.com/1xxn/getafjob/internal/profile"
 	"github.com/1xxn/getafjob/internal/web/views"
 )
@@ -249,12 +251,19 @@ func (s *Server) jobDetail(ctx context.Context, u *identity.User, id int64, plan
 	})
 	for _, rs := range reasons {
 		text := reasonText(ctx, rs)
+		if strings.HasPrefix(rs.Code, "doubt.") {
+			d.Warning = text
+			continue
+		}
 		if rs.Hard && j.Decision == matching.Skip && excluded == "" {
 			excluded = text // the same rule as the guard of the queue
 		}
 		if part, _, _ := strings.Cut(rs.Code, "."); part != "skills" && part != "weights" { // shown on their own, or no help
 			d.Reasons = append(d.Reasons, views.Reason{Text: text, Good: rs.Points > 0 && !rs.Hard})
 		}
+	}
+	if inGermany(j.Location) {
+		d.Usual = usualPay(j.Title)
 	}
 	if s.Profile != nil {
 		snap, err := s.Profile.Get(ctx, u.ID)
@@ -679,6 +688,21 @@ func jobRow(ctx context.Context, it matching.Item, now time.Time) views.JobRow {
 		Age:       age,
 		Score:     it.Score,
 	}
+}
+
+// usualPay is what full-time jobs of a title's occupation pay in Germany.
+func usualPay(title string) views.UsualPay {
+	u, ok := pay.Of(title)
+	if !ok {
+		return views.UsualPay{}
+	}
+	return views.UsualPay{Field: u.Field, Amount: u.Median, Year: pay.Year, URL: pay.URL}
+}
+
+// inGermany reports a job whose places are all in Germany, or that names none but Germany as its region.
+func inGermany(location string) bool {
+	areas := places.JobAreas(location)
+	return len(areas) > 0 && !slices.ContainsFunc(areas, func(a places.Area) bool { return len(a.Countries) != 1 || a.Countries[0] != "DE" })
 }
 
 // formatSalary is a yearly salary in words, "" when the posting names none.

@@ -226,6 +226,8 @@ func (s *Store) Quality(ctx context.Context, since, now time.Time) (b operator.Q
 			{`SELECT count(*), coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM x.first - u.created_at) / 60), 0)::int
 				FROM (SELECT user_id, min(started_at) AS first FROM submit_attempts WHERE outcome = 'submitted' GROUP BY 1) x JOIN users u ON u.id = x.user_id
 				WHERE x.first >= $1`, []any{since}, []any{&b.First, &b.ToFirst}},
+			{`SELECT count(*), count(*) FILTER (WHERE NOT thrown) FROM (SELECT bool_or(e.event = 'skip') AS thrown FROM application_events e JOIN applications a ON a.id = e.application_id
+				WHERE e.actor = 'user' AND e.at >= $1 AND a.wanted_at IS NULL AND (e.event = 'skip' OR e.detail ->> 'via' = 'approval') GROUP BY a.id) x`, []any{since}, []any{&b.Judged, &b.Kept}},
 			{`SELECT count(*), count(*) FILTER (WHERE coalesce(mailed_at, $2) > received_at + interval '2 days') FROM billing_declarations
 				WHERE kind = 'withdraw' AND received_at >= $1`, []any{since, now}, []any{&b.Withdrawn, &b.Slow}},
 		} {

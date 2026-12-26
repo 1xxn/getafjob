@@ -38,9 +38,14 @@ import (
 // before anybody read them: 75 forms, 8 with something wrong; 78, 6; 124, 6; and last 75 forms, nearly all at home, with 3
 // (4.0 %) wrong and 50.0 % of the fitting ones at home waiting. Expect a form nobody has seen to do as well as the last
 // one, not as well as the totals here. Measure new forms with FORMS_CORPUS before reading them.
+//
+// On 26 December two more samples were counted before anybody read them, all jobs at home: 174 forms, 61.7 % of the fitting
+// ones ready and 9 wrong (5.2 %), and 177 forms of other companies, 63.3 % ready and 7 wrong (4.0 %). The code of the day
+// before did nearly as well on both (61.7 and 62.0 % ready, 11 and 7 wrong): what was learned from read forms hardly carries
+// over. After that a no became rarer, which cost three forms here.
 const (
-	formsReady   = 363 // fitting forms the autopilot fills in alone
-	formsWaiting = 132 // fitting forms with a question for the user
+	formsReady   = 360 // fitting forms the autopilot fills in alone
+	formsWaiting = 135 // fitting forms with a question for the user
 	formsWrong   = 0   // forms with a wrong answer, or left out for no good reason
 )
 

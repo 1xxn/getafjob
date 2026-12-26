@@ -53,3 +53,17 @@ func TestPlaces(t *testing.T) {
 		t.Error("SameCity")
 	}
 }
+
+// States of the USA after "Remote" are not other countries or unknown.
+func TestStates(t *testing.T) {
+	for _, loc := range []string{"Remote - AZ; Remote - FL", "Remote, Alabama", "Remote - Washington", "Bozeman, MT", "Austin, TX"} {
+		for _, a := range JobAreas(loc) {
+			if len(a.Countries) != 1 || a.Countries[0] != "US" {
+				t.Errorf("%s: %v", loc, a)
+			}
+		}
+		if len(JobAreas(loc)) == 0 {
+			t.Errorf("%s: nothing", loc)
+		}
+	}
+}

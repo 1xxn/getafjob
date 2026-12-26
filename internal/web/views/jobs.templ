@@ -254,6 +254,25 @@ type JobDetail struct {
 	Skills      JobSkills
 	CV          CVChoice
 	Next        string // what happens with it, in a sentence
+	Warning     string // why the agent keeps away from it by itself
+	Usual       UsualPay
+}
+
+// UsualPay is what an occupation pays in Germany by the official statistics; no amount means nothing to say.
+type UsualPay struct {
+	Field  string // key of the occupation, see pay.Usual
+	Amount int
+	Year   int
+	URL    string
+}
+
+templ usualPay(u UsualPay) {
+	if u.Amount > 0 {
+		<p class="card-note" data-usual-pay>
+			{ T(ctx, "pay.usual", "field", T(ctx, "pay.field."+u.Field), "amount", Amount(ctx, itoa(u.Amount)), "year", itoa(u.Year)) }
+			<a href={ templ.URL(u.URL) } rel="noopener noreferrer external" target="_blank">{ T(ctx, "pay.source") }</a>
+		</p>
+	}
 }
 
 func (d JobDetail) self() string { return "/jobs/" + i64(d.ID) }
@@ -265,6 +284,9 @@ templ JobPage(name string, d JobDetail) {
 			<div>
 				<section class="card" aria-labelledby="job-now" data-job-now>
 					<h2 id="job-now">{ jobNow(ctx, d) }</h2>
+					if d.Warning != "" {
+						@ui.Alert(ui.AlertProps{Tone: ui.Warning, Text: d.Warning})
+					}
 					<p>{ d.Next }</p>
 					<div class="actions">
 						@jobActions(d)
@@ -300,6 +322,12 @@ templ JobPage(name string, d JobDetail) {
 								<li class={ templ.KV("reason-good", r.Good) }>{ r.Text }</li>
 							}
 						</ul>
+					</section>
+				}
+				if d.Usual.Amount > 0 {
+					<section class="card" aria-labelledby="usual-pay">
+						<h2 id="usual-pay">{ T(ctx, "pay.title") }</h2>
+						@usualPay(d.Usual)
 					</section>
 				}
 				if len(d.Skills.Have)+len(d.Skills.Missing) > 0 {

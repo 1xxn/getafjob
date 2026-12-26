@@ -1,9 +1,14 @@
 -- name: OpenJobsPage :many
-SELECT id, company, title, location, workplace, description,
-  coalesce(salary_min, 0)::integer AS salary_min,
-  coalesce(salary_max, 0)::integer AS salary_max,
-  salary_currency, posted, first_seen FROM jobs
-WHERE status = 'open' AND id > $1 ORDER BY id LIMIT $2;
+-- elsewhere is only filled for postings that say "Remote" and no more: where the company's other open jobs are.
+SELECT j.id, j.company, j.title, j.location, j.workplace, j.description,
+  coalesce(j.salary_min, 0)::integer AS salary_min,
+  coalesce(j.salary_max, 0)::integer AS salary_max,
+  j.salary_currency, j.posted, j.first_seen,
+  (CASE WHEN j.location ~* '^\W*((fully|100 ?%?) )?(remote|home ?office)?\W*$' THEN ARRAY(
+    SELECT o.location FROM jobs o WHERE o.status = 'open' AND lower(o.company) = lower(j.company) AND o.id <> j.id
+    ORDER BY o.id DESC LIMIT 40) ELSE '{}' END)::text[] AS elsewhere
+FROM jobs j
+WHERE j.status = 'open' AND j.id > $1 ORDER BY j.id LIMIT $2;
 
 -- name: SaveMatches :exec
 -- Rows that did not change keep their computed_at, so unchanged results cost no write.

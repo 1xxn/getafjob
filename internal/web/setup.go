@@ -433,6 +433,9 @@ func (s *Server) salaries(ctx context.Context, u *identity.User) (from, to int, 
 
 func (s *Server) setupPay(ctx context.Context, u *identity.User, m mine, d *views.SetupData) error {
 	d.Form = m.form(ctx, "pay")
+	if ts := m.snap.Preferences.Titles; len(ts) > 0 && (m.snap.Profile.Personal.Home() == "DE" || slices.ContainsFunc(m.snap.Preferences.Locations, inGermany)) {
+		d.Usual = usualPay(ts[0])
+	}
 	from, to, err := s.salaries(ctx, u)
 	if err != nil {
 		return err

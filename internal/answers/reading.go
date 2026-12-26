@@ -55,7 +55,7 @@ var listedRx = regexp.MustCompile(`^\s*(?:\d|[A-Za-z])[.)]\s+(\S+\s+\S.*)$`)
 var typos = map[string]string{"locted": "located", "sposorship": "sponsorship", "sponsership": "sponsorship", "sponsorhip": "sponsorship", "sponsorhsip": "sponsorship",
 	"autorisation": "authorisation", "autorization": "authorization", "authorizations": "authorization", "authorisations": "authorisation", "elegible": "eligible", "eligable": "eligible",
 	"expierence": "experience", "experiance": "experience", "expirience": "experience", "experince": "experience", "availible": "available", "availabe": "available",
-	"clearence": "clearance", "relocte": "relocate", "satus": "status", "sallary": "salary", "recieve": "receive", "compagny": "company", "posession": "possession"}
+	"clearence": "clearance", "relocte": "relocate", "satus": "status", "sallary": "salary", "recieve": "receive", "compagny": "company", "posession": "possession", "deutschkentnisse": "deutschkenntnisse", "englischkentnisse": "englischkenntnisse", "deutschkenntnise": "deutschkenntnisse"}
 
 func spelled(s string) string {
 	ws := strings.Fields(s)
