@@ -472,7 +472,7 @@ func TestClientErrors(t *testing.T) {
 	if _, err := board(t, cl, "greenhouse", "flaky", "Flaky", "").Fetch(ctx); err != nil {
 		t.Fatalf("retries did not recover: %v", err)
 	}
-	for slug, want := range map[string]string{"down": "http_500", "junk": "decode", "gone": "http_404"} {
+	for slug, want := range map[string]string{"down": "http_500", "junk": "bot_check", "gone": "http_404"} {
 		_, err := board(t, cl, "greenhouse", slug, "X", "").Fetch(ctx)
 		var se *discovery.SourceError
 		if !errors.As(err, &se) || se.Code != want || se.Source != "greenhouse:"+slug {
