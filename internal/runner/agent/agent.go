@@ -38,16 +38,18 @@ type Agent struct {
 	Secret      string
 	Browser     browser.Options
 	Logger      *slog.Logger
-	Kind        runnerv1.RunnerKind // server or home runner
-	Poll        time.Duration       // between leases when there is nothing to do; 0: 5 s
-	Wait        time.Duration       // per click; 0: the engine's default
-	HandoffHold time.Duration       // how long a handoff keeps the browser open; 0: 15 min
+	Poll        time.Duration // between leases when there is nothing to do; 0: 5 s
+	Wait        time.Duration // per click; 0: the engine's default
+	HandoffHold time.Duration // how long a handoff keeps the browser open; 0: 15 min
 	// QuestionHold is the hold when every question can be answered in the form (no captcha, code or sign-in); the
 	// browser is then closed to free the runner and the answer starts a new run (#201). 0: 2 min.
 	QuestionHold time.Duration
 	Stall        time.Duration // how long a page may do nothing before the run is stopped and tried again later; 0: 2 min
 	Parallel     int           // runs that work at the same time; runs waiting for the user do not count; 0: 1
 	Yield        time.Duration // when every browser is taken and there is work, a run whose user did nothing for so long is parked; 0: 1 min
+
+	// Hold keeps the agent from asking for work while it reports true; what runs goes on. Nil: never.
+	Hold func() bool
 
 	drain drain
 }
@@ -71,14 +73,10 @@ func (a *Agent) Run(ctx context.Context) error {
 	if poll == 0 {
 		poll = 5 * time.Second
 	}
-	kind := a.Kind
-	if kind == runnerv1.RunnerKind_RUNNER_KIND_UNSPECIFIED {
-		kind = runnerv1.RunnerKind_RUNNER_KIND_SERVER
-	}
 	var id string
 	for id == "" { // the gateway may start after the runner
 		reg, err := a.Client.Register(auth(ctx, a.Secret), &runnerv1.RegisterRequest{Version: buildinfo.Version,
-			Kind: kind, MaxParallel: int32(max(min(a.Parallel, 64), 1))})
+			MaxParallel: int32(max(min(a.Parallel, 64), 1))})
 		if err == nil {
 			id = reg.GetRunnerId()
 			break
@@ -113,6 +111,16 @@ func (a *Agent) Run(ctx context.Context) error {
 				return nil
 			case <-sl.changed:
 			case <-time.After(poll): // a run may have waited long enough by now
+			}
+			continue
+		}
+		if a.Hold != nil && a.Hold() {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-draining:
+				return nil
+			case <-time.After(time.Second):
 			}
 			continue
 		}

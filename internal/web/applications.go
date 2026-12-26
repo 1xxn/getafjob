@@ -143,7 +143,9 @@ type listedApp struct {
 }
 
 // waits reports a planned application whose turn has not come.
-func (a listedApp) waits() bool { return a.State == application.Queued && a.Key != "sending" }
+func (a listedApp) waits() bool {
+	return a.State == application.Queued && a.Key != "sending" && a.Key != "waits_device"
+}
 
 // appRows are the user's applications as list rows; jobs they only saved are left out.
 func (s *Server) appRows(ctx context.Context, u *identity.User) ([]listedApp, error) {
@@ -155,6 +157,7 @@ func (s *Server) appRows(ctx context.Context, u *identity.User) ([]listedApp, er
 	if err != nil {
 		return nil, err
 	}
+	waits := s.deviceWaits(ctx, u, queue)
 	order, held := map[uuid.UUID]int{}, map[uuid.UUID]bool{}
 	for i, x := range queue {
 		order[x.ID], held[x.ID] = i, x.Paused
@@ -162,6 +165,7 @@ func (s *Server) appRows(ctx context.Context, u *identity.User) ([]listedApp, er
 	var rows []listedApp
 	for _, a := range apps {
 		st := standOf(a, reasons[a.ID], held[a.ID])
+		st.Device = waits.Apps[a.ID]
 		group, key := st.status()
 		if group == "" {
 			continue
@@ -314,6 +318,15 @@ func (s *Server) appDetail(ctx context.Context, u *identity.User, id uuid.UUID) 
 		Watchable: liveStates[app.State] && app.State != application.Queued, Moves: movesFrom(app.State)}
 	st := stand{State: app.State, Reason: reason, RetryAt: app.RetryAt, Review: app.AwaitingApproval(), Approved: app.Approved != nil,
 		NoPlace: app.State == application.Queued && app.PlaceAt == nil}
+	var queue []application.QueueItem
+	if app.State == application.Queued {
+		if queue, err = s.Apps.QueueItems(ctx, u.ID); err != nil {
+			return d, err
+		}
+		waits := s.deviceWaits(ctx, u, queue)
+		st.Device, d.DeviceUntil = waits.Apps[id], waits.Until
+	}
+	d.NoDevice = st.stop() == application.StopDevice && app.State == application.Parked
 	if n, err := s.Apps.GetNotes(ctx, u.ID, id); err == nil {
 		d.Notes = views.AppNotes{Text: n.Notes, Salary: n.SalaryDiscussed}
 		if st.Interview = n.InterviewAt; n.InterviewAt != nil {
@@ -354,7 +367,7 @@ func (s *Server) appDetail(ctx context.Context, u *identity.User, id uuid.UUID) 
 		return d, err
 	}
 	if app.State == application.Queued {
-		s.appPlanned(ctx, u, app, &d)
+		s.appPlanned(ctx, u, app, queue, &d)
 	}
 	if changeable(app) {
 		s.reviewEdits(ctx, u, &d)
@@ -394,7 +407,7 @@ func (s *Server) appJob(ctx context.Context, u *identity.User, app application.A
 }
 
 // appPlanned shows what the company will get and when the agent starts.
-func (s *Server) appPlanned(ctx context.Context, u *identity.User, app application.App, d *views.AppDetail) {
+func (s *Server) appPlanned(ctx context.Context, u *identity.User, app application.App, queue []application.QueueItem, d *views.AppDetail) {
 	if s.Foresight != nil && len(d.Fields) == 0 {
 		fields, err := s.Foresight.Preview(ctx, u.ID, app.JobID)
 		if err != nil {
@@ -403,11 +416,6 @@ func (s *Server) appPlanned(ctx context.Context, u *identity.User, app applicati
 		for _, f := range fields {
 			d.Fields = append(d.Fields, sentField(f.Label, f.Value, f.Source, "", "", f.Basis, nil))
 		}
-	}
-	queue, err := s.Apps.QueueItems(ctx, u.ID)
-	if err != nil {
-		s.Logger.WarnContext(ctx, "start of an application", "err", err)
-		return
 	}
 	for _, q := range queue {
 		if q.ID == app.ID && q.StartAt != nil && q.StartAt.After(time.Now()) {
@@ -440,6 +448,11 @@ func (s *Server) appWords(ctx context.Context, st stand, app application.App, d 
 		d.Next = T(ctx, "app.text.planned")
 		if d.CanStart {
 			d.Next = T(ctx, "app.text.planned_at", "when", startWords(ctx, d.StartsAt))
+		}
+	case "waits_device":
+		d.Next = T(ctx, "app.text.waits_device")
+		if !d.DeviceUntil.IsZero() {
+			d.Next += " " + T(ctx, "app.text.waits_device_until", "when", startWords(ctx, d.DeviceUntil))
 		}
 	case "retry":
 		d.Next = strings.TrimSpace(why + " " + T(ctx, "app.text.retry", "when", views.Clock(ctx, *app.RetryAt)))

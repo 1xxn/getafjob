@@ -1,0 +1,196 @@
+package views
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/1xxn/getafjob/internal/web/views/ui"
+)
+
+// ComputerData is the page of the user's own computers and from where their applications go out.
+type ComputerData struct {
+	On        bool // the operator offers the program
+	Computers []ComputerRow
+	Most      bool     // no more can be connected
+	Systems   []string // names of the application systems that get applications from the own computer
+	Yours     Download // for the system the user is on; without a URL it is not known
+	Others    []Download
+	Code      string // a fresh one, shown once
+	Until     time.Time
+	Address   string // of this service, as the program asks for it
+}
+
+// ComputerRow is a connected computer.
+type ComputerRow struct {
+	ID, Name, System string // system: windows, macos or linux
+	Version          string
+	Seen             time.Time
+	Online, Paused   bool
+}
+
+// Download is the program for one system.
+type Download struct{ System, Kind, URL string }
+
+func (d Download) label(ctx context.Context) string { return T(ctx, "computer.for."+d.System+d.Kind) }
+
+func (c ComputerRow) state(ctx context.Context) string {
+	switch {
+	case c.Online && c.Paused:
+		return T(ctx, "computer.paused")
+	case c.Online:
+		return T(ctx, "computer.online")
+	default:
+		return T(ctx, "computer.seen", "when", Since(ctx, c.Seen))
+	}
+}
+
+// state is how the overview of the settings puts it.
+func (d ComputerData) state(ctx context.Context) string {
+	if !d.On || len(d.Computers) == 0 {
+		return T(ctx, "computer.is.none")
+	}
+	c := d.Computers[0]
+	for _, x := range d.Computers {
+		if x.Online && !x.Paused {
+			c = x
+			break
+		}
+	}
+	return c.Name + ", " + c.state(ctx)
+}
+
+func (d ComputerData) systems(ctx context.Context) string {
+	if len(d.Systems) == 0 {
+		return T(ctx, "computer.no_system")
+	}
+	if n := len(d.Systems); n > 1 {
+		return strings.Join(d.Systems[:n-1], ", ") + " " + T(ctx, "word.and") + " " + d.Systems[n-1]
+	}
+	return d.Systems[0]
+}
+
+templ settingsComputer(d SettingsData) {
+	{{ c := d.Computer }}
+	if c.On {
+		<section class="card" id="computer" aria-labelledby="computer-title">
+			<h2 id="computer-title">{ T(ctx, "computer.title") }</h2>
+			<p>{ T(ctx, "computer.why", "systems", c.systems(ctx)) }</p>
+			<div { poll(ctx, c)... }>
+				@Computers(c.Computers)
+			</div>
+			if len(c.Computers) == 0 {
+				@computerSteps(c)
+			} else if !c.Most {
+				<details class="fold" open?={ c.Code != "" }>
+					<summary>{ T(ctx, "computer.another") }</summary>
+					@computerSteps(c)
+				</details>
+			}
+		</section>
+	}
+	if n := Enabled(ctx).Runners(); len(n) > 1 && (len(c.Computers) > 0 || Enabled(ctx).Extension || d.Form.Values["runner_choice"] != "server") || d.RunnerOff {
+		@setting("sent_from") {
+			if d.RunnerOff {
+				@ui.Alert(ui.AlertProps{Tone: ui.Warning, Text: T(ctx, "settings.runner_off")})
+			}
+			<form method="post" action="/settings/computer" class="form" novalidate>
+				@ui.Picks(d.sentFrom(ctx))
+				@settingsSave()
+			</form>
+		}
+	}
+}
+
+func (d SettingsData) sentFrom(ctx context.Context) ui.PicksProps {
+	p := d.Form.picks(ctx, "runner_choice", "settings.runner.", Enabled(ctx).Runners()...)
+	p.Stack = true
+	for i := range p.Options {
+		p.Options[i].Hint = T(ctx, "settings.runner."+p.Options[i].Value+"_hint", "systems", d.Computer.systems(ctx))
+	}
+	return p
+}
+
+// poll asks for the list while a code is open, so that the page shows the computer as soon as it is connected.
+func poll(ctx context.Context, d ComputerData) templ.Attributes {
+	if d.Code == "" {
+		return nil
+	}
+	return HX(ctx, "hx-get", "/settings/computer/list?n="+itoa(len(d.Computers)), "hx-trigger", "every 4s", "hx-swap", "innerHTML transition:false")
+}
+
+// Computers lists the connected computers.
+templ Computers(list []ComputerRow) {
+	if len(list) > 0 {
+		<ul class="docs">
+			for _, c := range list {
+				<li>
+					<div class="doc">
+						<p><b>{ c.Name }</b><small>{ joinDot(c.state(ctx), T(ctx, "computer.system."+c.System)) }</small></p>
+						<form method="post" action={ templ.URL("/settings/computer/" + c.ID + "/remove") }>
+							<button type="submit" class="ui-btn ui-btn-link">{ T(ctx, "computer.remove") }<span class="ui-sr">: { c.Name }</span></button>
+						</form>
+					</div>
+				</li>
+			}
+		</ul>
+	}
+}
+
+templ computerCode(c ComputerData) {
+	<div role="status">
+		<p>{ T(ctx, "computer.code") }</p>
+		<p class="pair-code"><code>{ c.Code }</code></p>
+		<p class="card-note">{ T(ctx, "computer.code_until", "when", Clock(ctx, c.Until)) } { T(ctx, "computer.code_address") } <code>{ c.Address }</code></p>
+	</div>
+}
+
+templ computerSteps(c ComputerData) {
+	<ol class="pair">
+		<li>
+			<b>{ T(ctx, "computer.step.get") }</b>
+			if c.Yours.URL != "" {
+				@ui.Button(ui.ButtonProps{Label: c.Yours.label(ctx), Href: c.Yours.URL, Attrs: templ.Attributes{"rel": "noopener"}})
+				<p class="card-note">{ T(ctx, "computer.warns."+c.Yours.System) }</p>
+			} else {
+				<p class="card-note">{ T(ctx, "computer.on_it") }</p>
+			}
+			<details class="fold">
+				<summary>{ T(ctx, "computer.others") }</summary>
+				<ul class="pair-files">
+					for _, x := range c.Others {
+						<li><a href={ templ.URL(x.URL) } rel="noopener">{ x.label(ctx) }</a></li>
+					}
+				</ul>
+			</details>
+		</li>
+		<li>
+			<b>{ T(ctx, "computer.step.open") }</b>
+			<p class="card-note">{ T(ctx, "computer.step.open_text") }</p>
+		</li>
+		<li>
+			<b>{ T(ctx, "computer.step.code") }</b>
+			if c.Code != "" {
+				@computerCode(c)
+			} else {
+				<form method="post" action="/settings/computer/code">
+					@ui.Button(ui.ButtonProps{Label: T(ctx, "computer.show_code"), Type: "submit", Variant: "primary"})
+				</form>
+			}
+		</li>
+	</ol>
+}
+
+// ComputerOffer tells once that the program exists, and why it helps with this system.
+templ ComputerOffer(system string) {
+	<section class="card" id="computer-offer" aria-labelledby="computer-offer-title">
+		<h2 id="computer-offer-title">{ T(ctx, "computer.offer.title") }</h2>
+		<p>{ T(ctx, "computer.offer.text", "system", system) }</p>
+		<div class="actions">
+			@ui.Button(ui.ButtonProps{Label: T(ctx, "computer.offer.look"), Href: "/settings/computer", Size: "sm"})
+			<form method="post" action="/settings/computer/later">
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "computer.offer.no"), Type: "submit", Variant: "link", Size: "sm"})
+			</form>
+		</div>
+	</section>
+}

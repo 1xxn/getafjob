@@ -30,6 +30,7 @@ type LeaseLimits struct {
 	Now, Expires   time.Time
 	GapStart       time.Time // no automatic run of the same user on the host since then
 	PortalGapStart time.Time // no run of the same user on the portal since then
+	Away           time.Time // a user's computer that was there since then is waited for
 	HostParallel   int
 	ExpressLimit   int
 	Systems        []System
@@ -78,14 +79,13 @@ type RunStore interface {
 	UnfinishedRuns(ctx context.Context) ([]UnfinishedRun, error)
 	// SubmittingRuns counts the runs that have been submitting since a time or later.
 	SubmittingRuns(ctx context.Context, since time.Time) (int, error)
-	// LeaseNext leases the queued application whose turn it is and that passes the limits.
-	LeaseNext(ctx context.Context, runnerID string, tokenHash []byte, runnerChoice string, userID *uuid.UUID, l LeaseLimits) (Lease, bool, error)
+	// LeaseNext leases the queued application whose turn it is and that passes the limits, with a device one of its user.
+	LeaseNext(ctx context.Context, runnerID string, tokenHash []byte, dev *Device, l LeaseLimits) (Lease, bool, error)
 	RunByToken(ctx context.Context, tokenHash []byte) (RunRef, time.Time, *time.Time, error)
 	FinishRun(ctx context.Context, r RunRef, outcome string, at time.Time) error
 	AddCheckpoint(ctx context.Context, r RunRef, c Checkpoint) error
 	// SetAdapter records the ATS adapter of a run.
 	SetAdapter(ctx context.Context, r RunRef, adapter string) error
-	UserByHomeRunnerToken(ctx context.Context, tokenHash []byte) (uuid.UUID, error)
 }
 
 func tokenHash(token string) []byte {
@@ -103,12 +103,9 @@ type Runs struct {
 func NewRuns(apps *Service, store RunStore) *Runs { return &Runs{apps: apps, store: store} }
 
 // Lease hands out the next run: the application is started (guards run first; a failing guard parks it and the
-// next one is tried). ok is false when there is nothing to do.
-func (r *Runs) Lease(ctx context.Context, runnerID string, choice RunnerChoice, userID *uuid.UUID) (Lease, bool, error) {
-	runnerChoice := string(choice)
-	if runnerChoice == "" {
-		runnerChoice = string(RunnerServer)
-	}
+// next one is tried). A device gets only what its user has and is meant for it; nil: a runner of the server. ok is false
+// when there is nothing to do.
+func (r *Runs) Lease(ctx context.Context, runnerID string, dev *Device) (Lease, bool, error) {
 	for range 5 {
 		b := make([]byte, 32)
 		_, _ = rand.Read(b)
@@ -118,9 +115,9 @@ func (r *Runs) Lease(ctx context.Context, runnerID string, choice RunnerChoice, 
 		if r.apps.noGap {
 			gap = 0
 		}
-		l, ok, err := r.store.LeaseNext(ctx, runnerID, tokenHash(token), runnerChoice, userID, LeaseLimits{Now: now,
+		l, ok, err := r.store.LeaseNext(ctx, runnerID, tokenHash(token), dev, LeaseLimits{Now: now,
 			Expires: now.Add(RunTTL), GapStart: now.Add(-gap), PortalGapStart: now.Add(-PortalGap), HostParallel: HostParallel,
-			ExpressLimit: ExpressLimit, Systems: Systems, Rules: r.apps.rules})
+			ExpressLimit: ExpressLimit, Systems: r.apps.systems(ctx), Away: now.Add(-DeviceAway), Rules: r.apps.rules})
 		if err != nil || !ok {
 			return Lease{}, false, err
 		}
@@ -137,11 +134,6 @@ func (r *Runs) Lease(ctx context.Context, runnerID string, choice RunnerChoice, 
 		return l, true, nil
 	}
 	return Lease{}, false, nil
-}
-
-// UserByHomeRunnerToken finds the user of a home runner token hash.
-func (r *Runs) UserByHomeRunnerToken(ctx context.Context, tokenHash []byte) (uuid.UUID, error) {
-	return r.store.UserByHomeRunnerToken(ctx, tokenHash)
 }
 
 // Authorize returns the active run of a token.

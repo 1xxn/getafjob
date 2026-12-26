@@ -43,6 +43,9 @@ func (s scenery) paths() []string {
 	out := []string{"/", "/applications", "/applications?group=waiting", "/applications?q=nord", "/jobs", "/jobs?q=nothing+like+this", "/jobs?fit=strong&new=1", "/jobs/3", "/me", "/me?q=visa",
 		"/me?q=zzz", "/me?edit=place", "/me?edit=skills", "/report", "/round", "/settings",
 		"/plan", "/plans?code=WINTER50", "/plans?code=FRIENDS", "/cancel", "/withdraw", "/account/address", "/account/delete", "/terms/new", "/terms/mine", "/results", "/history", "/settings/apply", "/settings/notify", "/settings/mail", "/settings/sign-in", "/settings/look", "/settings/data"}
+	if s.srv.Devices != nil {
+		out = append(out, "/settings/computer")
+	}
 	for _, step := range views.SetupSteps {
 		out = append(out, "/setup/"+step)
 	}

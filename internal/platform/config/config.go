@@ -38,8 +38,6 @@ type Config struct {
 	GatewayAddr string
 	// RunnerSecret authenticates the server's runners at the gateway; empty: the gateway stays off.
 	RunnerSecret Secret
-	// RunnerKind is "server" (default) or "home" for a home runner.
-	RunnerKind string
 	// RunnerParallel is how many runs one runner works on at the same time (1..16, default 3); runs waiting for the
 	// user do not count.
 	RunnerParallel int
@@ -215,7 +213,6 @@ var specs = []spec{
 	{"HEALTH_ADDR", ":8081", func(c *Config, v string) error { return setAddr(&c.HealthAddr, v) }},
 	{"GATEWAY_ADDR", ":8090", func(c *Config, v string) error { return setAddr(&c.GatewayAddr, v) }},
 	{"RUNNER_SECRET", "", setRunnerSecret},
-	{"RUNNER_KIND", "server", setRunnerKind},
 	{"QUESTION_HOLD", "2m", func(c *Config, v string) error {
 		d, err := time.ParseDuration(strings.TrimSpace(v))
 		if err != nil || d < 30*time.Second || d > 15*time.Minute {
@@ -540,19 +537,6 @@ func setAnswerEffort(c *Config, v string) error {
 	return errors.New("must be low, medium, high, xhigh or max")
 }
 
-func setRunnerKind(c *Config, v string) error {
-	v = strings.ToLower(strings.TrimSpace(v))
-	if v != "" && v != "server" && v != "home" && v != "home_runner" {
-		return fmt.Errorf("GETAFJOB_RUNNER_KIND: unknown runner kind %q (must be server or home)", v)
-	}
-	if v == "home" || v == "home_runner" {
-		c.RunnerKind = "home"
-	} else {
-		c.RunnerKind = "server"
-	}
-	return nil
-}
-
 func setAddr(dst *string, v string) error {
 	if _, _, err := net.SplitHostPort(v); err != nil {
 		return errors.New("must be host:port, e.g. :8080")
@@ -722,7 +706,6 @@ func (c Config) LogValue() slog.Value {
 		slog.String("public_url", urlString(c.PublicURL)),
 		slog.Bool("database_configured", c.DatabaseURL != ""),
 		slog.Bool("runner_secret_set", c.RunnerSecret != ""),
-		slog.String("runner_kind", c.RunnerKind),
 		slog.String("log_level", c.LogLevel.String()),
 		slog.String("log_format", c.LogFormat),
 		slog.Bool("egress_proxy_set", c.EgressProxy != nil),

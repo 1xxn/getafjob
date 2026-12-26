@@ -44,7 +44,7 @@ func TestFiftyPicksHoldNobodyUp(t *testing.T) {
 		}
 		of := 0
 		for i := range slots {
-			l, ok, err := runs.Lease(t.Context(), "r1", application.RunnerServer, nil)
+			l, ok, err := runs.Lease(t.Context(), "r1", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,24 +93,25 @@ func TestSystemLimits(t *testing.T) {
 		RunnerChoice: application.RunnerHomeRunner}); err != nil {
 		t.Fatal(err)
 	}
-	lease := func(choice application.RunnerChoice) bool {
+	device := pair(t, svc, st, last)
+	lease := func(dev *application.Device) bool {
 		t.Helper()
-		_, ok, err := runs.Lease(t.Context(), "r1", choice, nil)
+		_, ok, err := runs.Lease(t.Context(), "r1", dev)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return ok
 	}
-	if !lease(application.RunnerServer) || lease(application.RunnerServer) {
+	if !lease(nil) || lease(nil) {
 		t.Fatal("two starts at once on one system")
 	}
-	if !lease(application.RunnerHomeRunner) {
+	if !lease(&device) {
 		t.Fatal("a run from the user's own address waited for the server's")
 	}
 	started := 1
 	for range 10 {
 		*now = now.Add(sys.Gap)
-		if lease(application.RunnerServer) {
+		if lease(nil) {
 			started++
 		}
 	}
@@ -141,7 +142,7 @@ func TestOldRatingsStartNothing(t *testing.T) {
 	}
 	lease := func() int64 {
 		t.Helper()
-		l, _, err := runs.Lease(t.Context(), "r1", application.RunnerServer, nil)
+		l, _, err := runs.Lease(t.Context(), "r1", nil)
 		if err != nil {
 			t.Fatal(err)
 		}

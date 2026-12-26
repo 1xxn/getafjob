@@ -143,9 +143,6 @@ templ operationRunners(d OperationData) {
 						<div>
 							<b>{ r.ID }</b>
 							<small>
-								if r.Kind == "home" {
-									{ T(ctx, "admin.runners.home") } ·
-								}
 								{ T(ctx, "admin.runners.day", "sent", Number(ctx, r.Sent24h), "stopped", Number(ctx, r.Stopped24h)) }
 								if r.Version != "" {
 									· { r.Version }

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/1xxn/getafjob/internal/application"
 	"github.com/1xxn/getafjob/internal/operator"
 	"github.com/1xxn/getafjob/internal/web/views/ui"
 )
@@ -66,6 +67,23 @@ func (d SettingsConsoleData) changed(prefixes ...string) (out []operator.Setting
 	return out
 }
 
+// settingName names a setting; the rule of an application system has the name of the system.
+func settingName(ctx context.Context, key string) string {
+	if system, ok := strings.CutPrefix(key, "device."); ok {
+		return application.SystemName(system)
+	}
+	return T(ctx, "admin.setting."+key)
+}
+
+func (d SettingsConsoleData) deviceRule(ctx context.Context, system string) ui.SelectProps {
+	key := "device." + system
+	p := ui.SelectProps{FieldProps: ui.FieldProps{ID: "s-device-" + system, Name: key, Label: settingName(ctx, key), Error: d.Errors[key]}}
+	for _, r := range operator.DeviceRules {
+		p.Options = append(p.Options, ui.Option{Value: r, Label: T(ctx, "admin.device."+r), Selected: d.Values.Devices[system] == r})
+	}
+	return p
+}
+
 // settingValue is the value of a setting in words.
 func settingValue(ctx context.Context, key string, v any) string {
 	switch x := v.(type) {
@@ -81,6 +99,9 @@ func settingValue(ctx context.Context, key string, v any) string {
 	case string:
 		if key == "sign_up" {
 			return T(ctx, "admin.sign_up."+x)
+		}
+		if strings.HasPrefix(key, "device.") {
+			return T(ctx, "admin.device."+x)
 		}
 		return or(x, T(ctx, "admin.settings.empty"))
 	}

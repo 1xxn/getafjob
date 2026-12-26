@@ -2,7 +2,7 @@
 //
 // Source: runner/v1/runner.proto
 
-// Runner gateway: runners (server runners and home runners) connect outbound to `serve` and lease work.
+// Runner gateway: runners (the server's and those on users' own computers) connect outbound to `serve` and lease work.
 // Runners never get database access; every run carries only the data it needs plus a short-lived token.
 package runnerv1connect
 

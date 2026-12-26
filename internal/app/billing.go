@@ -55,7 +55,7 @@ func allowance(ops *operator.Service) func(context.Context) (application.Limits,
 func legalFacts(cfg config.Config) legal.Facts {
 	o := cfg.Operator
 	return legal.Facts{Billing: billingOn(cfg), Model: cfg.AnthropicKey != "", Google: cfg.GoogleClientID != "", Tax: cfg.StripeTaxRate != "" || cfg.StripeAutoTax,
-		Inbox: cfg.MailDomain != "", Mailbox: cfg.MailboxEnabled,
+		Inbox: cfg.MailDomain != "", Mailbox: cfg.MailboxEnabled, Computer: cfg.HomeRunnerEnabled,
 		Operator: legal.Operator{Name: o.Name, Email: o.Email, Phone: o.Phone, Address: lines(o.Address), Details: lines(o.Details),
 			Processors: lines(o.Processors)}}
 }

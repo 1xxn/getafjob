@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"golang.org/x/time/rate"
 
 	"github.com/1xxn/getafjob/internal/identity"
+	"github.com/1xxn/getafjob/internal/platform/httpx"
 	"github.com/1xxn/getafjob/internal/support"
 	"github.com/1xxn/getafjob/internal/web/views"
 )
@@ -21,7 +21,7 @@ import (
 // The conversations with support, seen by the customer: a user, or a visitor with the link from their mail.
 
 // askEvery is how often one network may send the form for visitors; the support module has the limits for a day.
-var askEvery = rate.Every(2 * time.Minute)
+const askEvery = 2 * time.Minute
 
 // chatProblem names what is wrong with a message; "" for an unexpected error.
 func chatProblem(err error) string {
@@ -311,7 +311,7 @@ func (s *Server) helpAsk(w http.ResponseWriter, r *http.Request, u *identity.Use
 	switch {
 	case r.PostFormValue("website") != "":
 		err = nil
-	case s.asks.allow(clientIP(r), time.Now()):
+	case s.asks.Allow(httpx.ClientIP(r), time.Now()):
 		_, err = s.Support.Open(ctx, support.NewRequest{Visitor: support.Visitor{Email: email}, Locale: views.Locale(ctx), Topic: support.TopicOther, Text: text, Client: network(r)})
 	}
 	if key := chatProblem(err); key != "" {
@@ -434,9 +434,9 @@ func (s *Server) visitorEvents(w http.ResponseWriter, r *http.Request, u *identi
 
 // network is what counts as one sender: an IPv4 network of 256 addresses or an IPv6 one of a household.
 func network(r *http.Request) string {
-	ip, err := netip.ParseAddr(clientIP(r))
+	ip, err := netip.ParseAddr(httpx.ClientIP(r))
 	if err != nil {
-		return clientIP(r)
+		return httpx.ClientIP(r)
 	}
 	bits := 24
 	if ip = ip.Unmap(); ip.Is6() {

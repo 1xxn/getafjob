@@ -92,12 +92,16 @@ func settingsTopics(ctx context.Context, d views.SettingsData) []views.Topic {
 	}
 	out = append(out, views.Topic{Key: "look", State: T(ctx, "locale."+string(views.Locale(ctx))) + " · " + T(ctx, "settings.theme."+cmp.Or(d.Theme, "system"))},
 		views.Topic{Key: "data", State: T(ctx, "settings.is.data")})
+	if d.ComputerOn(ctx) {
+		state := d.ComputerState(ctx)
+		if d.RunnerOff {
+			state = T(ctx, "settings.runner_off")
+		}
+		out = append(out, views.Topic{Key: "computer", State: state})
+	}
 	if d.AdvancedOn(ctx) {
 		state := T(ctx, "settings.is.advanced")
-		switch {
-		case d.RunnerOff:
-			state = T(ctx, "settings.runner_off")
-		case d.MailboxState == "failed":
+		if d.MailboxState == "failed" {
 			state = T(ctx, "settings.mailbox") + ": " + T(ctx, "settings.mailbox.failed", "when", d.Checked)
 		}
 		out = append(out, views.Topic{Key: "advanced", State: state})
@@ -117,6 +121,9 @@ func (s *Server) settingsData(r *http.Request, u *identity.User) (views.Settings
 	}
 	var err error
 	if d.Form, err = s.applyForm(ctx, u); err != nil {
+		return d, err
+	}
+	if d.Computer, err = s.computerData(r, u); err != nil {
 		return d, err
 	}
 	np, err := s.notifyPreferences(ctx, u)
@@ -486,12 +493,6 @@ func (s *Server) connectionsSave(w http.ResponseWriter, r *http.Request, u *iden
 		return
 	}
 	errs := map[string]string{}
-	if c := application.RunnerChoice(v("runner_choice")); c != "" {
-		st.RunnerChoice = c
-		if !slices.Contains(s.features(r.Context()).Runners(), string(c)) {
-			errs["runner_choice"] = T(ctx, "profile.error.invalid")
-		}
-	}
 	if s.features(r.Context()).EasyApply {
 		st.EasyApplyEnabled = v("easy_apply_enabled") == "on"
 		if v("easy_apply_terms_accepted") == "on" && st.EasyApplyTermsAcceptedAt == nil {
@@ -593,19 +594,6 @@ func (s *Server) assistPair(w http.ResponseWriter, r *http.Request, u *identity.
 		return
 	}
 	s.settingsNotice(w, r, u, "advanced", T(r.Context(), "settings.extension_code", "code", code))
-}
-
-func (s *Server) runnerToken(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil || s.Apps == nil || !s.features(r.Context()).HomeRunner {
-		s.notFound(w, r, u)
-		return
-	}
-	tok, err := s.Apps.GenerateHomeRunnerToken(r.Context(), u.ID)
-	if err != nil {
-		s.failed(w, r, u, err)
-		return
-	}
-	s.settingsNotice(w, r, u, "advanced", T(r.Context(), "settings.computer_key", "key", tok, "env", "GETAFJOB_GATEWAY_TOKEN"))
 }
 
 // mailboxState says what the last inbox check found: "" (no mailbox), "waiting" (not checked yet), "ok" or

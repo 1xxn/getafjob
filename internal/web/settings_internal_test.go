@@ -219,33 +219,29 @@ func TestOldAddresses(t *testing.T) {
 	}
 }
 
-func TestConnectionsRunner(t *testing.T) {
+func TestSentFrom(t *testing.T) {
 	u := &identity.User{ID: uuid.New()}
 	st := &fakeAppStore{userID: u.ID, settings: &application.Settings{Level: application.LevelApprove, MinScore: 80, DailyLimit: 5}}
 	on := views.Features{HomeRunner: true}
 	srv := settingsServer(st, on)
 	form := url.Values{"runner_choice": {"home_runner"}}
-	if rec := postForm(with(on, srv.connectionsSave), u, form, nil); rec.Code != http.StatusSeeOther || st.settings.RunnerChoice != application.RunnerHomeRunner ||
+	if rec := postForm(with(on, srv.computerSave), u, form, nil); rec.Code != http.StatusSeeOther || st.settings.RunnerChoice != application.RunnerHomeRunner ||
 		st.settings.Level != application.LevelApprove || st.settings.MinScore != 80 {
 		t.Fatalf("%d %+v", rec.Code, st.settings)
 	}
-	// The key is shown in the answer itself, never in a URL.
-	if rec := postForm(with(on, srv.runnerToken), u, nil, nil); rec.Code != http.StatusOK || rec.Header().Get("Location") != "" || len(st.tokenHash) != 32 {
-		t.Fatalf("runnerToken = %d, location %q", rec.Code, rec.Header().Get("Location"))
-	}
-	// Switched off (ADR 0034) there is no key and no choice of it, and the page says why applications wait.
+	// Switched off (ADR 0034) there is no code and no choice of it, and the page says why applications wait.
 	off := views.Features{Mailbox: true}
 	srv.Features = off
-	if rec := postForm(with(off, srv.runnerToken), u, nil, nil); rec.Code != http.StatusNotFound {
-		t.Errorf("runnerToken switched off = %d, want 404", rec.Code)
+	if rec := postForm(with(off, srv.computerCode), u, nil, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("a code while switched off = %d, want 404", rec.Code)
 	}
-	if rec := postForm(with(off, srv.connectionsSave), u, form, nil); rec.Code != http.StatusUnprocessableEntity {
-		t.Errorf("saving a runner that is switched off = %d, want 422", rec.Code)
+	if rec := postForm(with(off, srv.computerSave), u, form, nil); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("saving a way that is switched off = %d, want 422", rec.Code)
 	}
-	if body := getPage(with(off, topic(srv, "advanced")), u, "/", nil).Body.String(); !strings.Contains(body, "The way you chose is no longer offered.") {
-		t.Error("a runner that is switched off is not explained")
+	if body := getPage(with(off, topic(srv, "computer")), u, "/", nil).Body.String(); !strings.Contains(body, "The way you chose is no longer offered.") {
+		t.Error("a way that is switched off is not explained")
 	}
-	if rec := postForm(with(off, srv.connectionsSave), u, url.Values{"runner_choice": {"server"}}, nil); rec.Code != http.StatusSeeOther || st.settings.RunnerChoice != application.RunnerServer {
+	if rec := postForm(with(off, srv.computerSave), u, url.Values{"runner_choice": {"server"}}, nil); rec.Code != http.StatusSeeOther || st.settings.RunnerChoice != application.RunnerServer {
 		t.Errorf("back to the server: %d %s", rec.Code, st.settings.RunnerChoice)
 	}
 }

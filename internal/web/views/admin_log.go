@@ -104,7 +104,7 @@ func logDetails(ctx context.Context, e operator.Entry) (out []string) {
 	switch e.Code {
 	case operator.CodeSettings:
 		for k, v := range e.Details {
-			name := T(ctx, "admin.setting."+k)
+			name := settingName(ctx, k)
 			if name == "admin.setting."+k {
 				continue
 			}

@@ -246,9 +246,23 @@ applications of different people from one address as possible fraud, so on an in
 applications of each can be held back or rejected. getafjob does not hide this with rotating proxies or other
 disguise ([ADR 0015](adr/0015-humans-handle-checks-no-disguise.md)); each person applies from their own connection instead:
 
-- Switch on home runners (`GETAFJOB_HOME_RUNNER_ENABLED=true`) and, where wanted, the browser extension
+- Switch on the program for the own computer (`GETAFJOB_HOME_RUNNER_ENABLED=true`) and, where wanted, the browser extension
   (`GETAFJOB_EXTENSION_ENABLED=true`).
-- Each person connects a home runner under Settings and picks it there for sending.
+- Each person gets the program under Settings, "Your computer", and connects it with a code. While that computer was there
+  within the last day, applications to Greenhouse and Ashby go out from it and wait for it; without one the server sends them.
+
+Which systems need the own computer is in the console under Settings, "Own computer": from the server, own computer first, or
+only the own computer. The last one leaves an application to its user when no computer is there.
+
+The program talks to the public address over HTTPS (`/runner.v1.*`); a proxy in front of it has to pass that path on. It
+reaches nothing with the secret of the server's runners, and those reach nothing there.
+
+**What people see when they start it.** The files are signed for the updates and have checksums and provenance, but they carry
+no certificate Windows or Apple knows. So Windows shows "Windows protected your PC" with an unknown publisher (More info, Run
+anyway), and a browser may call the download unusual. macOS refuses the first start until it is allowed under System Settings,
+Privacy & Security, "Open Anyway", and then opens the program in a Terminal window. On computers of a company the rules there
+may forbid it altogether. Only certificates change that: an Authenticode certificate for Windows, whose reputation still has to
+grow, and a paid Apple Developer account with notarization.
 
 The switches are in the console under Settings. A single person on their own instance needs nothing of this.
 

@@ -30,6 +30,7 @@ Sign a contract (Art. 28) with each before users come, and name them in `GETAFJO
 | Stripe (when plans are sold) | Payment | Mail, plan, amounts | |
 | Google (with its sign-in) | Sign-in | Address, that somebody signs in | |
 | Anthropic (with an API key) | Answers to form questions of users who allow it | Questions, posting, parts of the profile | |
+| GitHub (program for the own computer) | Download and updates | None of the account; GitHub sees the address of who downloads and of each program that looks for an update | |
 | GitHub (status page) | Page about the state of the service | None of users; GitHub sees who opens the page | |
 
 An impact assessment (Art. 35) is likely needed: an automatic service sends applications for people and may meet special categories of data. Start with the question whether decisions fall under Art. 22: rules decide what is sent, and the user can look at everything before.

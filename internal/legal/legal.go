@@ -32,6 +32,7 @@ type Facts struct {
 	Google   bool // sign-in with Google
 	Inbox    bool // every user gets an address for replies
 	Mailbox  bool // users may connect a mailbox of their own
+	Computer bool // applications can go out from the user\'s own computer
 	Years    int  // how long the record of contracts stays after an account is gone
 }
 
@@ -69,9 +70,9 @@ func Terms(l i18n.Locale, f Facts) []Section {
 
 // Privacy is the privacy policy.
 func Privacy(l i18n.Locale, f Facts) []Section {
-	return f.sections(l, "privacy", without([]string{"visit", "preview", "data", "purpose", "employers", "recipients", "inbox", "mailbox", "accounts",
+	return f.sections(l, "privacy", without([]string{"visit", "preview", "data", "purpose", "employers", "recipients", "inbox", "mailbox", "computer", "accounts",
 		"model", "payment", "google", "support", "sources", "decisions", "retention", "security", "rights"},
-		map[string]bool{"model": !f.Model, "payment": !f.Billing, "google": !f.Google, "inbox": !f.Inbox, "mailbox": !f.Mailbox})...)
+		map[string]bool{"model": !f.Model, "payment": !f.Billing, "google": !f.Google, "inbox": !f.Inbox, "mailbox": !f.Mailbox, "computer": !f.Computer})...)
 }
 
 // Withdrawal is the notice about the right to withdraw from a contract, with the model form.

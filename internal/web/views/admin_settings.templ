@@ -11,7 +11,7 @@ templ SettingsConsole(d SettingsConsoleData) {
 	@consolePage(d.Name, ui.HeadProps{Title: d.headline(ctx), Lead: T(ctx, "admin.settings.text")}, T(ctx, "admin.nav.settings")) {
 		for key, text := range d.Errors {
 			<div class="con-gap">
-				@ui.Alert(ui.AlertProps{Tone: ui.Danger, Title: T(ctx, "admin.settings.not_saved"), Text: T(ctx, "admin.setting."+key) + ": " + text})
+				@ui.Alert(ui.AlertProps{Tone: ui.Danger, Title: T(ctx, "admin.settings.not_saved"), Text: settingName(ctx, key) + ": " + text})
 			</div>
 		}
 		<div class="con-settings">
@@ -31,6 +31,15 @@ templ SettingsConsole(d SettingsConsoleData) {
 			@settingsPart(d, "features", "feature.") {
 				for _, c := range d.switches(ctx, "feature.", operator.Features, v.Features) {
 					@ui.Checkbox(c)
+				}
+			}
+			if v.Features[operator.FeatureHomeRunner] {
+				@settingsPart(d, "devices", "device.") {
+					<div class="grid2">
+						for _, n := range operator.Systems {
+							@ui.Select(d.deviceRule(ctx, n))
+						}
+					</div>
 				}
 			}
 			@settingsPart(d, "portals", "source.") {
@@ -96,10 +105,10 @@ templ settingsPart(d SettingsConsoleData, part string, keys ...string) {
 				for _, x := range list {
 					<li>
 						<span>
-							<b>{ T(ctx, "admin.setting."+x.Key) }</b>
+							<b>{ settingName(ctx, x.Key) }</b>
 							{ T(ctx, "admin.settings.changed", "name", or(x.Changed.Name, T(ctx, "admin.log.command")), "date", Date(ctx, x.Changed.At), "default", settingValue(ctx, x.Key, x.Default)) }
 						</span>
-						<button type="submit" form="reset" name="key" value={ x.Key } class="ui-btn ui-btn-link ui-btn-sm">{ T(ctx, "admin.settings.reset") }<span class="ui-sr">: { T(ctx, "admin.setting."+x.Key) }</span></button>
+						<button type="submit" form="reset" name="key" value={ x.Key } class="ui-btn ui-btn-link ui-btn-sm">{ T(ctx, "admin.settings.reset") }<span class="ui-sr">: { settingName(ctx, x.Key) }</span></button>
 					</li>
 				}
 			</ul>

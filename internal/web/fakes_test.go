@@ -31,7 +31,6 @@ type fakeAppStore struct {
 	queue     []application.QueueItem
 	changes   []application.Change
 	approved  uuid.UUID
-	tokenHash []byte
 	sent      int
 	perMonth  int   // the user's plan; 0: none
 	err       error // of reading the settings
@@ -152,15 +151,6 @@ func (f *fakeAppStore) LookedAt(_ context.Context, _ uuid.UUID) error {
 func (f *fakeAppStore) SaveSettings(_ context.Context, _ uuid.UUID, st application.Settings, _ time.Time) error {
 	f.settings = &st
 	return nil
-}
-
-func (f *fakeAppStore) SaveHomeRunnerToken(_ context.Context, _ uuid.UUID, hash []byte, _ time.Time) error {
-	f.tokenHash = hash
-	return nil
-}
-
-func (f *fakeAppStore) UserByHomeRunnerToken(context.Context, []byte) (uuid.UUID, error) {
-	return uuid.Nil, nil
 }
 
 func (f *fakeAppStore) RuleInput(context.Context, uuid.UUID, application.App, uuid.UUID, time.Time) (application.RuleInput, error) {

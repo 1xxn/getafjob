@@ -10,6 +10,7 @@ import (
 
 	"github.com/1xxn/getafjob/internal/application"
 	"github.com/1xxn/getafjob/internal/identity"
+	"github.com/1xxn/getafjob/internal/platform/httpx"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
 	"github.com/1xxn/getafjob/internal/support"
 	"github.com/1xxn/getafjob/internal/support/articles"
@@ -43,7 +44,7 @@ func (s *Server) helpRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /help/messages/{id}/look", s.page(s.helpLook))
 	mux.Handle("GET /help/files/{file}", s.page(s.helpFile))
 	if s.Support.ForVisitors() {
-		s.asks = newLimiter(askEvery, 4)
+		s.asks = httpx.NewLimiter(askEvery, 4)
 		mux.Handle("POST /help/ask", s.page(s.helpAsk))
 	}
 	mux.Handle("GET /help/m/{link}", s.page(s.visitorChat))

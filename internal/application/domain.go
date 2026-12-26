@@ -51,6 +51,7 @@ const (
 	EvSkip        Event = "skip"
 	EvPark        Event = "park" // stopped for a human look (no effect, unknown field, guard)
 	EvFail        Event = "fail"
+	EvUnskip      Event = "unskip"  // the user takes back that they did not want a job: it is in the list again
 	EvRequeue     Event = "requeue" // a parked or failed application is tried again by the user's decision
 	EvCrash       Event = "crash"   // the run died while submitting
 	EvReconciled  Event = "reconciled"
@@ -79,7 +80,7 @@ var transitions = map[State]map[Event]State{
 	Withdrawn:     {EvSubmitted: Submitted, EvInterview: Interview},
 	Parked:        {EvRequeue: Queued, EvSkip: Skipped, EvSubmitted: Submitted},
 	Failed:        {EvRequeue: Queued, EvSkip: Skipped, EvSubmitted: Submitted},
-	Skipped:       {EvRequeue: Queued}, // the user wants the job after all
+	Skipped:       {EvRequeue: Queued, EvUnskip: Matched}, // the user wants the job after all
 	SubmitUnknown: {EvReconciled: Submitted, EvNotSent: Parked, EvConfirm: Confirmed},
 }
 

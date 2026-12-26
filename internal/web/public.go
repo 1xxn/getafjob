@@ -9,11 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/time/rate"
-
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/legal"
 	"github.com/1xxn/getafjob/internal/operator"
+	"github.com/1xxn/getafjob/internal/platform/httpx"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
 	"github.com/1xxn/getafjob/internal/preview"
 	"github.com/1xxn/getafjob/internal/support/articles"
@@ -40,8 +39,8 @@ type ExternalSignIn interface {
 
 // publicRoutes adds the pages for visitors.
 func (s *Server) publicRoutes(mux *http.ServeMux) {
-	s.uploads = newLimiter(rate.Every(3*time.Minute), 6)
-	s.declared = newLimiter(rate.Every(10*time.Minute), 5)
+	s.uploads = httpx.NewLimiter(3*time.Minute, 6)
+	s.declared = httpx.NewLimiter(10*time.Minute, 5)
 	mux.Handle("GET /{$}", s.page(s.front))
 	mux.Handle("GET /signup", s.page(s.signUpForm))
 	mux.Handle("POST /signup", s.limited(s.page(s.signUpSubmit)))
@@ -184,7 +183,7 @@ func (s *Server) signUpSubmit(w http.ResponseWriter, r *http.Request, u *identit
 		return
 	}
 	ctx, email := r.Context(), strings.TrimSpace(r.PostFormValue("email"))
-	req := identity.SignUpRequest{Email: email, Locale: views.Locale(ctx), Client: clientIP(r)}
+	req := identity.SignUpRequest{Email: email, Locale: views.Locale(ctx), Client: httpx.ClientIP(r)}
 	var err error
 	if s.signUp(r.Context()) == "open" {
 		// The link carries the key to the CV only to the address in that CV: a mistyped one must not get it.

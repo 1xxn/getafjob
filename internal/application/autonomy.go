@@ -1,9 +1,6 @@
 package application
 
 import (
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"regexp"
@@ -33,8 +30,8 @@ type RunnerChoice string
 
 // Runner choices.
 const (
-	RunnerServer     RunnerChoice = "server"
-	RunnerHomeRunner RunnerChoice = "home_runner"
+	RunnerServer     RunnerChoice = "server"      // from the server, and from the user's computer where the system wants that (DeviceRule)
+	RunnerHomeRunner RunnerChoice = "home_runner" // everything from the user's computer
 	RunnerExtension  RunnerChoice = "extension"
 )
 
@@ -95,23 +92,6 @@ func (s Settings) Validate() error {
 		return fmt.Errorf("%w: easy apply requires accepting terms and ban risk", ErrInvalidSettings)
 	}
 	return nil
-}
-
-// NewHomeRunnerToken generates a random home runner token and its SHA-256 hash.
-func NewHomeRunnerToken() (plain string, hash []byte, err error) {
-	b := make([]byte, 24)
-	if _, err := rand.Read(b); err != nil {
-		return "", nil, err
-	}
-	plain = "gaj_hr_" + hex.EncodeToString(b)
-	h := sha256.Sum256([]byte(plain))
-	return plain, h[:], nil
-}
-
-// HashHomeRunnerToken hashes a plain home runner token for database lookup.
-func HashHomeRunnerToken(plain string) []byte {
-	h := sha256.Sum256([]byte(plain))
-	return h[:]
 }
 
 // On reports whether the autopilot is set to apply on its own, paused or not.

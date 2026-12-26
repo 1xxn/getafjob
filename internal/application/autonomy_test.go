@@ -45,14 +45,6 @@ func TestAutonomySettings(t *testing.T) {
 			t.Errorf("validate(%+v) = %v, want nil", s, err)
 		}
 	}
-
-	plain, hash, err := NewHomeRunnerToken()
-	if err != nil || plain == "" || len(hash) != 32 {
-		t.Fatalf("NewHomeRunnerToken() = (%q, %v, %v)", plain, hash, err)
-	}
-	if !slices.Equal(HashHomeRunnerToken(plain), hash) {
-		t.Fatalf("HashHomeRunnerToken mismatch")
-	}
 }
 
 func TestGreenRule(t *testing.T) {

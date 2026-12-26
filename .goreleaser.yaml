@@ -22,9 +22,40 @@ builds:
     mod_timestamp: "{{ .CommitTimestamp }}"
     goos: [linux, windows, darwin]
     goarch: [amd64, arm64]
+  # The program for a user's own computer (internal/device). It is not signed for Windows or macOS (docs/deployment.md).
+  - id: device
+    main: ./cmd/getafjob-device
+    binary: getafjob-device
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w {{ if eq .Os "windows" }}-H windowsgui{{ end }}
+      - -X github.com/1xxn/getafjob/internal/platform/buildinfo.Version={{ .Version }}
+      - -X github.com/1xxn/getafjob/internal/platform/buildinfo.Commit={{ .FullCommit }}
+      - -X main.address={{ envOrDefault "DEVICE_ADDRESS" "" }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    targets: [windows_amd64, darwin_amd64, darwin_arm64, linux_amd64, linux_arm64]
 
 archives:
-  - formats: [tar.gz]
+  # People get one file for Windows and an archive elsewhere, which keeps the right to start it. The updates take the bare
+  # programs. The names are in internal/web/computer.go and internal/device/update.go.
+  - id: device
+    ids: [device]
+    formats: [tar.gz, binary]
+    format_overrides:
+      - goos: windows
+        formats: [binary]
+      - goos: darwin
+        formats: [zip, binary]
+    name_template: 'getafjob-device_{{ if eq .Os "darwin" }}macos{{ else }}{{ .Os }}{{ end }}_{{ .Arch }}'
+    files:
+      - LICENSE
+      - THIRD_PARTY_NOTICES
+  - id: getafjob
+    ids: [getafjob]
+    formats: [tar.gz]
     format_overrides:
       - goos: windows
         formats: [zip]

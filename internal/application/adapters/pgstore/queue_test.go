@@ -65,7 +65,7 @@ func TestQueueOrderAndPause(t *testing.T) {
 	if !items[0].Paused {
 		t.Error("pause not shown")
 	}
-	l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	l, ok, err := runs.Lease(ctx, "r1", nil)
 	if err != nil || !ok || l.AppID != a1 {
 		t.Fatalf("lease takes the first run that is not paused: %+v %v %v", l, ok, err)
 	}

@@ -66,6 +66,13 @@ func (d *drain) begin() int {
 	return len(d.runs)
 }
 
+// Working counts the runs that are going on.
+func (a *Agent) Working() int {
+	a.drain.mu.Lock()
+	defer a.drain.mu.Unlock()
+	return len(a.drain.runs)
+}
+
 // Drain prepares the end of the runner: it leases nothing more, runs that fill in a form or wait end and go on later, and
 // one that is submitting finishes. It returns once no run is left; when ctx ends before, its error says that a submit has
 // no result yet. Run returns by itself then. There is no way back.

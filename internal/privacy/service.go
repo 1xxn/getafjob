@@ -347,6 +347,15 @@ func (s *Service) collectExtras(ctx context.Context, userID uuid.UUID, data *Exp
 			data.SiteAccounts = append(data.SiteAccounts, SiteAccountSummary{Site: x.Host, Login: x.Login, Password: x.Password, CreatedAt: x.CreatedAt})
 		}
 	}
+	if e.Computers != nil {
+		list, err := e.Computers.List(ctx, userID)
+		if err != nil {
+			return fmt.Errorf("export computers: %w", err)
+		}
+		for _, x := range list {
+			data.Computers = append(data.Computers, ComputerSummary{Name: x.Name, System: x.System, Connected: x.Created, LastSeen: x.SeenAt})
+		}
+	}
 	return nil
 }
 

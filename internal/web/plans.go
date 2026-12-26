@@ -13,11 +13,11 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/google/uuid"
-	"golang.org/x/time/rate"
 
 	"github.com/1xxn/getafjob/internal/billing"
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/matching"
+	"github.com/1xxn/getafjob/internal/platform/httpx"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
 	"github.com/1xxn/getafjob/internal/web/views"
 )
@@ -25,7 +25,7 @@ import (
 // billingRoutes adds the plans; without a payment provider none of these pages exist.
 func (s *Server) billingRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /plans", s.page(s.plansPage))
-	s.codes = newLimiter(rate.Every(20*time.Second), 10)
+	s.codes = httpx.NewLimiter(20*time.Second, 10)
 	mux.Handle("POST /plans/code", s.limited(s.page(s.codeRedeem)))
 	mux.Handle("GET /plans/{plan}", s.page(s.orderPage))
 	mux.Handle("POST /plans/{plan}", s.limited(s.page(s.orderSubmit)))
@@ -62,7 +62,7 @@ func setCode(w http.ResponseWriter, code string) {
 // coupon looks a code up, slowly enough that nobody tries them out. problem says why it does not count.
 func (s *Server) coupon(r *http.Request, u *identity.User, code string) (c billing.Coupon, problem string) {
 	ctx := r.Context()
-	if !s.codes.allow(clientIP(r), time.Now()) {
+	if !s.codes.Allow(httpx.ClientIP(r), time.Now()) {
 		return c, views.T(ctx, "error.rate_limited")
 	}
 	id := uuid.Nil
@@ -577,7 +577,7 @@ func (s *Server) declareSubmit(kind string) func(http.ResponseWriter, *http.Requ
 				s.render(w, r, http.StatusUnprocessableEntity, declarePage(d))
 				return
 			}
-			if !s.declared.allow(clientIP(r), time.Now()) {
+			if !s.declared.Allow(httpx.ClientIP(r), time.Now()) {
 				d.Problem = views.T(ctx, "error.rate_limited")
 				s.render(w, r, http.StatusTooManyRequests, declarePage(d))
 				return

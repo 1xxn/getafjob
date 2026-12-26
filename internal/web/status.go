@@ -29,6 +29,7 @@ type stand struct {
 	Approved  bool   // the user said yes: it goes out as soon as a browser is free
 	RetryAt   *time.Time
 	Paused    bool // planned, but held back by the user (earlier versions)
+	Device    bool // queued, but goes out from the user's computer, which is off
 	NoPlace   bool // queued, but the plan has no place left
 	Interview *time.Time
 }
@@ -52,6 +53,9 @@ func (s stand) status() (group, key string) {
 		}
 		if s.NoPlace {
 			return groupWork, "waits_plan"
+		}
+		if s.Device {
+			return groupWork, "waits_device"
 		}
 		if s.Approved {
 			return groupWork, "sending"
@@ -105,7 +109,7 @@ func (s stand) stopped() (group, key string) {
 		return groupOver, "stopped"
 	case stop == application.StopGuard:
 		return groupOver, "left_out"
-	case stop == application.StopExternal:
+	case stop == application.StopExternal, stop == application.StopDevice:
 		return groupHand, "by_hand"
 	default:
 		return groupHand, "unfinished"
@@ -147,6 +151,8 @@ func (s stand) why(ctx context.Context) string {
 		if strings.Contains(r, "by email") {
 			key = "mail"
 		}
+	case application.StopDevice:
+		key = "device"
 	case application.StopGuard:
 		switch r {
 		case strings.ToLower(application.ErrDuplicate.Error()):

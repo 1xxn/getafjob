@@ -60,7 +60,7 @@ func TestLeaseHonorsHostLimits(t *testing.T) {
 	runs := application.NewRuns(svc, st)
 	max := user(t, pool, "max@example.org")
 	autopilot(t, svc, max)
-	if _, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil); ok || err != nil {
+	if _, ok, err := runs.Lease(ctx, "r1", nil); ok || err != nil {
 		t.Fatalf("empty queue: %v, %v", ok, err)
 	}
 	a1 := queued(t, svc, max, jobAt(t, pool, "https://boards.greenhouse.io/acme/jobs/1", "Acme", "acme|1"))
@@ -69,15 +69,15 @@ func TestLeaseHonorsHostLimits(t *testing.T) {
 	*now = now.Add(time.Second)
 	a3 := queued(t, svc, max, jobAt(t, pool, "https://jobs.lever.co/muster/3", "Muster", "muster|3"))
 
-	l1, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	l1, ok, err := runs.Lease(ctx, "r1", nil)
 	if err != nil || !ok || l1.AppID != a1 || l1.Host != "boards.greenhouse.io" || len(l1.Token) < 40 {
 		t.Fatalf("first lease: %+v, %v, %v", l1, ok, err)
 	}
-	l2, ok, _ := runs.Lease(ctx, "r2", application.RunnerServer, nil)
+	l2, ok, _ := runs.Lease(ctx, "r2", nil)
 	if !ok || l2.AppID != a3 {
 		t.Fatalf("second lease skips the busy host: %+v", l2)
 	}
-	if _, ok, _ := runs.Lease(ctx, "r3", application.RunnerServer, nil); ok {
+	if _, ok, _ := runs.Lease(ctx, "r3", nil); ok {
 		t.Fatal("third lease on a busy host")
 	}
 	ref, err := runs.Authorize(ctx, l1.Token)
@@ -90,11 +90,11 @@ func TestLeaseHonorsHostLimits(t *testing.T) {
 	if _, err := runs.Authorize(ctx, l1.Token); !errors.Is(err, application.ErrNoRun) {
 		t.Fatalf("finished run still authorized: %v", err)
 	}
-	if _, ok, _ := runs.Lease(ctx, "r3", application.RunnerServer, nil); ok {
+	if _, ok, _ := runs.Lease(ctx, "r3", nil); ok {
 		t.Fatal("lease within the host gap")
 	}
 	*now = now.Add(application.HostGap + time.Second)
-	if l, ok, _ := runs.Lease(ctx, "r3", application.RunnerServer, nil); !ok || l.AppID != a2 {
+	if l, ok, _ := runs.Lease(ctx, "r3", nil); !ok || l.AppID != a2 {
 		t.Fatalf("after the gap: %+v, %v", l, ok)
 	}
 	*now = now.Add(application.RunTTL)
@@ -118,7 +118,7 @@ func TestWaitingRunHoldsNobodyUp(t *testing.T) {
 	first := queued(t, svc, max, jobAt(t, pool, "https://jobs.lever.co/acme/1", "Acme", "acme|1"))
 	*now = now.Add(time.Second)
 	second := queued(t, svc, max, jobAt(t, pool, "https://jobs.lever.co/muster/2", "Muster", "muster|2"))
-	l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	l, ok, err := runs.Lease(ctx, "r1", nil)
 	if err != nil || !ok || l.AppID != first {
 		t.Fatalf("first lease: %+v, %v, %v", l, ok, err)
 	}
@@ -127,13 +127,13 @@ func TestWaitingRunHoldsNobodyUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	*now = now.Add(application.HostGap + time.Second)
-	if l, ok, _ := runs.Lease(ctx, "r2", application.RunnerServer, nil); ok {
+	if l, ok, _ := runs.Lease(ctx, "r2", nil); ok {
 		t.Fatalf("two working runs of one user on a host: %+v", l)
 	}
 	if err := runs.Ask(ctx, ref, []application.Question{{Kind: "security_code", Label: "Code"}}); err != nil {
 		t.Fatal(err)
 	}
-	if l, ok, err := runs.Lease(ctx, "r2", application.RunnerServer, nil); err != nil || !ok || l.AppID != second {
+	if l, ok, err := runs.Lease(ctx, "r2", nil); err != nil || !ok || l.AppID != second {
 		t.Fatalf("held up by a run that waits for the user: %+v, %v, %v", l, ok, err)
 	}
 }
@@ -158,7 +158,7 @@ func TestLeaseIsFairAndUrgentGoesFirst(t *testing.T) {
 	queued(t, svc, users[1], at("x.example.org"))
 	lease := func() (application.Lease, bool) {
 		t.Helper()
-		l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+		l, ok, err := runs.Lease(ctx, "r1", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -209,7 +209,7 @@ func TestLeaseHonorsThePause(t *testing.T) {
 	runs := application.NewRuns(svc, st)
 	max := user(t, pool, "max@example.org")
 	auto := queued(t, svc, max, jobAt(t, pool, "https://a.example.org/1", "Muster", "muster|1"))
-	if _, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil); ok || err != nil {
+	if _, ok, err := runs.Lease(ctx, "r1", nil); ok || err != nil {
 		t.Fatalf("autopilot off: leased %v, %v", ok, err)
 	}
 	autopilot(t, svc, max)
@@ -218,21 +218,21 @@ func TestLeaseHonorsThePause(t *testing.T) {
 	if err := svc.SaveSettings(ctx, max, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil); ok || err != nil {
+	if _, ok, err := runs.Lease(ctx, "r1", nil); ok || err != nil {
 		t.Fatalf("paused: leased %v, %v", ok, err)
 	}
 	chosen, _, err := svc.Choose(ctx, max, jobAt(t, pool, "https://b.example.org/2", "Beispiel", "beispiel|2"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l, ok, _ := runs.Lease(ctx, "r1", application.RunnerServer, nil); !ok || l.AppID != chosen {
+	if l, ok, _ := runs.Lease(ctx, "r1", nil); !ok || l.AppID != chosen {
 		t.Fatalf("chosen while paused: %+v, %v", l, ok)
 	}
 	cfg.Paused = nil
 	if err := svc.SaveSettings(ctx, max, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if l, ok, _ := runs.Lease(ctx, "r1", application.RunnerServer, nil); !ok || l.AppID != auto {
+	if l, ok, _ := runs.Lease(ctx, "r1", nil); !ok || l.AppID != auto {
 		t.Fatalf("after the pause: %+v, %v", l, ok)
 	}
 }
@@ -248,7 +248,7 @@ func TestRefusedSubmitMayFollowAnother(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	l, ok, err := runs.Lease(ctx, "r1", nil)
 	if err != nil || !ok {
 		t.Fatalf("lease: %v, %v", ok, err)
 	}
@@ -291,7 +291,7 @@ func TestSentByTheUserInTheLiveView(t *testing.T) {
 	runs := application.NewRuns(svc, st)
 	max := user(t, pool, "max@example.org")
 	id, _, _ := svc.Choose(ctx, max, jobAt(t, pool, "https://a.example.org/1", "Muster", "muster|1"))
-	l, _, _ := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	l, _, _ := runs.Lease(ctx, "r1", nil)
 	ref, err := runs.Authorize(ctx, l.Token)
 	if err != nil {
 		t.Fatal(err)
@@ -332,7 +332,7 @@ func TestConcurrentLeasesRespectTheHost(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, ok, err := runs.Lease(ctx, "r", application.RunnerServer, nil); ok && err == nil {
+			if _, ok, err := runs.Lease(ctx, "r", nil); ok && err == nil {
 				mu.Lock()
 				n++
 				mu.Unlock()
@@ -360,7 +360,7 @@ func TestRunFlowAndGuardAtLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	good := queued(t, svc, max, jobAt(t, pool, "https://b.example.org/2", "Muster", "muster|go"))
-	l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	l, ok, err := runs.Lease(ctx, "r1", nil)
 	if err != nil || !ok || l.AppID != good {
 		t.Fatalf("lease after a failing guard: %+v, %v, %v", l, ok, err)
 	}
@@ -402,8 +402,8 @@ func TestReapLostParksSilentRuns(t *testing.T) {
 	autopilot(t, svc, max)
 	silent := queued(t, svc, max, jobAt(t, pool, "https://jobs.lever.co/acme/1", "Acme", "acme|1"))
 	alive := queued(t, svc, max, jobAt(t, pool, "https://b.example.org/2", "Muster", "muster|2"))
-	l1, ok1, err1 := runs.Lease(ctx, "r1", application.RunnerServer, nil)
-	l2, ok2, err2 := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	l1, ok1, err1 := runs.Lease(ctx, "r1", nil)
+	l2, ok2, err2 := runs.Lease(ctx, "r1", nil)
 	if !ok1 || !ok2 || err1 != nil || err2 != nil {
 		t.Fatalf("leases: %v %v %v %v", ok1, ok2, err1, err2)
 	}
@@ -440,7 +440,7 @@ func TestSetAside(t *testing.T) {
 	waiting := queued(t, svc, max, jobAt(t, pool, "https://c.example.org/3", "Beispiel", "beispiel|3"))
 	leases := map[uuid.UUID]application.Lease{}
 	for range 3 {
-		l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+		l, ok, err := runs.Lease(ctx, "r1", nil)
 		if !ok || err != nil {
 			t.Fatalf("lease: %v %v", ok, err)
 		}
@@ -497,7 +497,7 @@ func TestUserParkEndsTheRun(t *testing.T) {
 	max := user(t, pool, "max@example.org")
 	autopilot(t, svc, max)
 	id := queued(t, svc, max, jobAt(t, pool, "https://a.example.org/1", "Muster", "muster|go"))
-	l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	l, ok, err := runs.Lease(ctx, "r1", nil)
 	if err != nil || !ok || l.AppID != id {
 		t.Fatalf("lease: %+v, %v, %v", l, ok, err)
 	}
@@ -531,7 +531,7 @@ func TestPortalRunsOneAtATime(t *testing.T) {
 
 	lease := func() application.Lease {
 		t.Helper()
-		l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+		l, ok, err := runs.Lease(ctx, "r1", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -577,7 +577,7 @@ func TestSubmitOnAForeignOriginNeedsApproval(t *testing.T) {
 	max := user(t, pool, "max@example.org")
 	autopilot(t, svc, max)
 	queued(t, svc, max, jobAt(t, pool, "https://b.example.org/2", "Muster", "muster|go"))
-	l, ok, err := runs.Lease(ctx, "r1", application.RunnerServer, nil)
+	l, ok, err := runs.Lease(ctx, "r1", nil)
 	if err != nil || !ok {
 		t.Fatalf("lease: %v, %v", ok, err)
 	}

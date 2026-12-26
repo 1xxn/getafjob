@@ -49,6 +49,20 @@ jobs:
           args: release --clean --release-notes RELEASE_NOTES.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEVICE_ADDRESS: ${{ vars.DEVICE_ADDRESS }}
+      # The program for the own computer takes only updates signed with this key (docs/operations.md, "Keys").
+      - name: sign the checksums for the device program
+        env:
+          DEVICE_SIGN_KEY: ${{ secrets.DEVICE_SIGN_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ -z "$DEVICE_SIGN_KEY" ]; then
+            echo "::warning::DEVICE_SIGN_KEY is not set: the device program does not update itself to this release"
+            exit 0
+          fi
+          go run ./internal/device/sign file "$TAG" dist/checksums.txt
+          gh release upload "$TAG" dist/checksums.txt.minisig
       - id: attest1
         continue-on-error: true
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -56,6 +70,7 @@ jobs:
           subject-path: |
             dist/*.tar.gz
             dist/*.zip
+            dist/device_*/getafjob-device*
             dist/checksums.txt
       - name: wait before provenance retry
         if: steps.attest1.outcome == 'failure'
@@ -66,6 +81,7 @@ jobs:
           subject-path: |
             dist/*.tar.gz
             dist/*.zip
+            dist/device_*/getafjob-device*
             dist/checksums.txt
 
   images:

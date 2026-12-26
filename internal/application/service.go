@@ -50,6 +50,8 @@ type Service struct {
 	rules  int   // the version of the rules a rating needs before the autopilot acts on it; 0: any
 	noGap  bool  // see WithoutGap
 	pace   *Pace // nil: automatic applications start at once
+	// deviceRules says which systems want the user's own computer (nil: none).
+	deviceRules func(ctx context.Context) map[string]DeviceRule
 }
 
 // NewService returns an application service.
@@ -421,19 +423,6 @@ func (s *Service) SaveSettings(ctx context.Context, userID uuid.UUID, st Setting
 	return nil
 }
 
-// GenerateHomeRunnerToken creates and records a new home runner token for the user, returning the plaintext token.
-func (s *Service) GenerateHomeRunnerToken(ctx context.Context, userID uuid.UUID) (string, error) {
-	plain, hash, err := NewHomeRunnerToken()
-	if err != nil {
-		return "", err
-	}
-	now := s.now()
-	if err := s.store.SaveHomeRunnerToken(ctx, userID, hash, now); err != nil {
-		return "", err
-	}
-	return plain, nil
-}
-
 // Queue queues the user's application for a job for the autopilot, creating it if needed: a new application is
 // queued, a parked or failed one is queued again. Anything else (already queued, in a run, sent or skipped) stays
 // as it is. The events name the worker as actor, so the queue is not read as the user's own choice.
@@ -783,6 +772,8 @@ type QueueItem struct {
 	Paused  bool
 	StartAt *time.Time // of a planned one
 	NoPlace bool       // waits for a place in the plan
+	FormURL string     // where the form lies
+	Source  string     // of the job
 }
 
 // QueueItems lists the user's queued applications in the order their runs start.
@@ -853,9 +844,9 @@ func (s *Service) SkipJob(ctx context.Context, userID uuid.UUID, jobID int64) er
 	return err
 }
 
-// Unskip takes back that the user did not want a job: it is planned again and waits for its turn. A job that is not
-// skipped stays as it is.
-func (s *Service) Unskip(ctx context.Context, userID uuid.UUID, jobID int64) error {
+// Unskip takes back that the user did not want a job: it is in the list again, or, with plan, planned and waits for its
+// turn. A job that is not skipped stays as it is.
+func (s *Service) Unskip(ctx context.Context, userID uuid.UUID, jobID int64, plan bool) error {
 	app, err := s.store.ByJob(ctx, userID, jobID)
 	if err != nil {
 		return err
@@ -863,7 +854,11 @@ func (s *Service) Unskip(ctx context.Context, userID uuid.UUID, jobID int64) err
 	if app.State != Skipped {
 		return nil
 	}
-	_, err = s.applyChange(ctx, userID, app.ID, Change{Event: EvRequeue, Actor: ActorUser, Detail: map[string]any{"reason": "wanted after all"}})
+	ev := EvUnskip
+	if plan {
+		ev = EvRequeue
+	}
+	_, err = s.applyChange(ctx, userID, app.ID, Change{Event: ev, Actor: ActorUser, Detail: map[string]any{"reason": "wanted after all"}})
 	return err
 }
 

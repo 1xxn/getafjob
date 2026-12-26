@@ -179,7 +179,7 @@ func TestSettingsHoldAtOnce(t *testing.T) {
 	}
 	page := func(path, cookie string) string { return a.do(http.MethodGet, path, nil, cookie, nil).Body.String() }
 	user := signedIn(t, a)
-	if !strings.Contains(page("/signup", ""), `action="/signup"`) || !strings.Contains(page("/settings/advanced", user), "home_runner") {
+	if !strings.Contains(page("/signup", ""), `action="/signup"`) || !strings.Contains(page("/settings/computer", user), "home_runner") {
 		t.Fatal("not open to begin with")
 	}
 	change(func(x *operator.Settings) {
@@ -188,7 +188,7 @@ func TestSettingsHoldAtOnce(t *testing.T) {
 	if rec := a.do(http.MethodGet, "/signup", nil, "", nil); rec.Header().Get("Location") != "/login" {
 		t.Errorf("closed sign-up answers %d", rec.Code)
 	}
-	if strings.Contains(page("/settings/advanced", user), "home_runner") {
+	if strings.Contains(page("/settings/computer", user), "home_runner") {
 		t.Error("the settings still offer a home runner")
 	}
 	change(func(x *operator.Settings) { x.SignUp, x.MaxAccounts = operator.SignUpOpen, 1 })
