@@ -6,7 +6,7 @@
 #   backup: the tools of Postgres and restic, driven by the program (role backup), and restores
 #   partners: stand-ins for Stripe and Google in the development stack (deploy/compose.partners.yaml)
 
-FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
@@ -26,7 +26,7 @@ RUN mkdir -p /out/blobs
 
 # Static embedding model for matching (ADR 0029): a pinned revision checked against its SHA-256, cut to 256
 # columns as float16 (about 54 MB). Nothing is downloaded at run time.
-FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS embed
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS embed
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath
 ARG EMBED_MODEL=https://huggingface.co/sentence-transformers/static-similarity-mrl-multilingual-v1/resolve/b68f4122911bcffcd6e1f695f2d99cd6788972d8/0_StaticEmbedding
 ADD --checksum=sha256:8245ab78ee71dded845a82d2270fcb9e785b29dad0e1619f69d5390c47d9ba00 ${EMBED_MODEL}/model.safetensors /upstream/model.safetensors
@@ -41,7 +41,7 @@ COPY deploy/embed/LICENSE deploy/embed/NOTICE /out/embed/
 
 # smokescreen comes from the build module in deploy/egress: a pinned release with dependencies raised to
 # versions without known vulnerabilities (go.sum verified, Renovate-managed).
-FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS smokescreen
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS smokescreen
 ARG TARGETOS
 ARG TARGETARCH
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath
@@ -52,7 +52,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w" -o /out/smokescreen github.com/stripe/smokescreen
 
 # restic comes from the build module in deploy/restic for the same reason.
-FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS restic
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS restic
 ARG TARGETOS
 ARG TARGETARCH
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath
@@ -64,7 +64,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 # The same image as the database (deploy/compose.yaml): copies of a cluster only fit its own major. It runs as the user
 # of the app, who owns the files; restoring the cluster runs as postgres (70).
-FROM postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f AS backup
+FROM postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8 AS backup
 RUN apk upgrade --no-cache && apk add --no-cache openssh-client-default && rm -f /usr/local/bin/gosu && \
     echo 'getafjob:x:65532:65532::/tmp:/sbin/nologin' >> /etc/passwd && echo 'getafjob:x:65532:' >> /etc/group && \
     install -d -o 65532 -g 65532 -m 0700 /var/lib/getafjob /var/lib/getafjob/backup /var/lib/getafjob/blobs /backups && \
