@@ -14,6 +14,9 @@ func limit() error {
 		{syscall.RLIMIT_CPU, 15},
 		{syscall.RLIMIT_FSIZE, 0},
 	} {
+		if l.res == syscall.RLIMIT_AS && !capMemory {
+			continue
+		}
 		if err := syscall.Setrlimit(l.res, &syscall.Rlimit{Cur: l.max, Max: l.max}); err != nil {
 			return err
 		}
