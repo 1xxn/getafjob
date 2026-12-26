@@ -17,7 +17,6 @@ import (
 
 	"github.com/1xxn/getafjob/internal/matching"
 	"github.com/1xxn/getafjob/internal/matching/adapters/pgstore/q"
-	"github.com/1xxn/getafjob/internal/platform/applymode"
 	"github.com/1xxn/getafjob/internal/platform/db"
 )
 
@@ -120,65 +119,6 @@ func date(d pgtype.Date) time.Time {
 	return time.Time{}
 }
 
-// ListMatches returns one page of the user's open jobs and the number of hits.
-func (s *Store) ListMatches(ctx context.Context, userID uuid.UUID, f matching.Filter, offset, limit int) (
-	items []matching.Item, total int, err error,
-) {
-	ds := make([]string, len(f.Decisions))
-	for i, d := range f.Decisions {
-		ds[i] = string(d)
-	}
-	err = db.InUserTx(ctx, s.pool, userID, func(tx pgx.Tx) error {
-		rows, err := q.New(tx).ListMatches(ctx, q.ListMatchesParams{
-			UserID:        userID,
-			Decisions:     ds,
-			Workplace:     f.Workplace,
-			Location:      f.Location,
-			Source:        f.Source,
-			MinSalary:     int32(min(max(f.MinSalary, 0), 10_000_000)),
-			FreshnessDays: int32(min(max(f.FreshnessDays, 0), 365)),
-			Query:         f.Query,
-			ShowBlocked:   f.Blocked,
-			PortalHosts:   portalHosts(f.FormOnly),
-			SavedOnly:     f.SavedOnly,
-			SeenAfter:     optTime(f.SeenAfter),
-			SeenBefore:    optTime(f.SeenBefore),
-			AfterJob:      max(f.AfterJob, 0),
-			MinScore:      int32(min(max(f.MinScore, 0), 100)),
-			Sort:          f.Sort,
-			PageOffset:    int32(min(max(offset, 0), 1_000_000)),
-			PageSize:      int32(min(max(limit, 0), 1000)),
-		})
-		if err != nil {
-			return err
-		}
-		items = make([]matching.Item, len(rows))
-		for i, r := range rows {
-			items[i] = matching.Item{
-				JobID:          r.ID,
-				Title:          r.Title,
-				Company:        r.Company,
-				Location:       r.Location,
-				Workplace:      r.Workplace,
-				Posted:         date(r.Posted),
-				FirstSeen:      r.FirstSeen,
-				Score:          int(r.Score),
-				Decision:       matching.Decision(r.Decision),
-				SalaryMin:      int(r.SalaryMin),
-				SalaryMax:      int(r.SalaryMax),
-				SalaryCurrency: r.SalaryCurrency,
-				Source:         r.Source,
-				URL:            r.Url,
-				ApplyURL:       r.ApplyUrl,
-				Blocked:        r.Blocked,
-			}
-			total = int(r.Total)
-		}
-		return nil
-	})
-	return items, total, err
-}
-
 // LatestMatchedJob returns the newest job the user has a result for (0: none).
 func (s *Store) LatestMatchedJob(ctx context.Context, userID uuid.UUID) (id int64, err error) {
 	err = db.InUserTx(ctx, s.pool, userID, func(tx pgx.Tx) error {
@@ -186,25 +126,6 @@ func (s *Store) LatestMatchedJob(ctx context.Context, userID uuid.UUID) (id int6
 		return err
 	})
 	return id, err
-}
-
-// MatchCounts counts the user's open jobs per decision and the number of blocked jobs.
-func (s *Store) MatchCounts(ctx context.Context, userID uuid.UUID) (map[matching.Decision]int, int, error) {
-	out := map[matching.Decision]int{}
-	var blockedCount int64
-	err := db.InUserTx(ctx, s.pool, userID, func(tx pgx.Tx) error {
-		queries := q.New(tx)
-		rows, err := queries.MatchCounts(ctx, userID)
-		if err != nil {
-			return err
-		}
-		for _, r := range rows {
-			out[matching.Decision(r.Decision)] = int(r.N)
-		}
-		blockedCount, err = queries.BlockedCount(ctx, userID)
-		return err
-	})
-	return out, int(blockedCount), err
 }
 
 // Match returns one job with the user's result.
@@ -330,13 +251,6 @@ func (s *Store) RemoveBlocklistByPattern(ctx context.Context, userID uuid.UUID, 
 	})
 }
 
-func optTime(t time.Time) *time.Time {
-	if t.IsZero() {
-		return nil
-	}
-	return &t
-}
-
 // SavedSearches lists the user's saved searches by name.
 func (s *Store) SavedSearches(ctx context.Context, userID uuid.UUID) (out []matching.SavedSearch, err error) {
 	err = db.InUserTx(ctx, s.pool, userID, func(tx pgx.Tx) error {
@@ -422,12 +336,4 @@ func (s *Store) MatchedUntil(ctx context.Context, userID uuid.UUID) (at time.Tim
 		at = time.Time{}
 	}
 	return at, err
-}
-
-// portalHosts are the job board hosts the form-only filter excludes; nil turns the filter off.
-func portalHosts(formOnly bool) []string {
-	if !formOnly {
-		return nil
-	}
-	return applymode.Portals()
 }

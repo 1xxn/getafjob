@@ -599,8 +599,8 @@ func (q *Queries) HandoffsDue(ctx context.Context, handoffUntil *time.Time) ([]H
 }
 
 const hardSkipped = `-- name: HardSkipped :one
-SELECT EXISTS (SELECT 1 FROM matches WHERE user_id = $1 AND job_id = $2 AND decision = 'skip'
-  AND reasons @> '[{"hard": true}]')::boolean
+SELECT (EXISTS (SELECT 1 FROM matches m WHERE m.user_id = $1 AND m.job_id = $2 AND m.decision = 'skip' AND m.reasons @> '[{"hard": true}]')
+  AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.user_id = $1 AND a.job_id = $2 AND a.wanted_at IS NOT NULL))::boolean
 `
 
 type HardSkippedParams struct {
@@ -608,7 +608,8 @@ type HardSkippedParams struct {
 	JobID  int64
 }
 
-// Whether matching filtered the job out for the user (a hard reason such as an excluded title).
+// Whether matching filtered the job out for the user (a hard reason such as an excluded title). A job they chose
+// themselves all the same is theirs to choose.
 func (q *Queries) HardSkipped(ctx context.Context, arg HardSkippedParams) (bool, error) {
 	row := q.db.QueryRow(ctx, hardSkipped, arg.UserID, arg.JobID)
 	var column_1 bool

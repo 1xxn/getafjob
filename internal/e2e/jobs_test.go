@@ -17,8 +17,8 @@ func TestJobs(t *testing.T) {
 	tab.Mark()
 	tab.Type(`#jobs-q`, "engineer")
 	tab.WaitFor("location.search.includes('q=engineer') && !document.querySelector('.htmx-request')")
-	tab.Click(`.ui-pick:has(#filter-remote)`)
-	tab.WaitFor("location.search.includes('remote=') && location.search.includes('q=engineer') && !document.querySelector('.htmx-request')")
+	tab.Click(`.job-filters .ui-chip[href*="workplace=remote"]`)
+	tab.WaitFor("location.search.includes('workplace=remote') && location.search.includes('q=engineer') && !document.querySelector('.htmx-request')")
 	tab.Axe("/jobs filtered")
 	tab.Shot("filtered")
 
@@ -66,12 +66,51 @@ func TestApplyNowAndWatch(t *testing.T) {
 	}
 }
 
+// All jobs, page by page and filtered in the panel, without a reload; back finds the page again.
+func TestJobListPagesAndFilters(t *testing.T) {
+	tab := OpenIn(t, Demo(t), 1280, 900, "light")
+	quiet := "!document.querySelector('.htmx-request')"
+	tab.Go("/jobs?show=all")
+	tab.Mark()
+	tab.Click(`.ui-pager a[rel="next"]`)
+	tab.WaitFor("location.search.includes('page=2') && document.querySelector('.ui-page[aria-current]').textContent === '2' && " + quiet)
+	tab.WaitFor("Math.abs(document.querySelector('#jobs').getBoundingClientRect().top) < 200") // at the top of the list
+	tab.Click(`.ui-pager a[rel="next"]`)                                                       // below the list, so the page is scrolled down
+	tab.WaitFor("location.search.includes('page=3') && scrollY < 400 && " + quiet)
+	must(t, tab.Page.NavigateBack())
+	tab.WaitFor("location.search.includes('page=2') && document.querySelector('.ui-page[aria-current]').textContent === '2' && scrollY > 400 && " + quiet)
+
+	tab.Go("/jobs?show=all")
+	tab.Mark()
+	tab.Click(`#jobs-filter-open`)
+	tab.WaitFor("document.querySelector('#jobs-panel').open && document.querySelector('#jobs-panel .ui-pick .ui-count')")
+	tab.Axe("panel")
+	tab.Shot("panel")
+	before := tab.Text("return document.querySelector('#jobs-panel footer [type=submit]').innerText")
+	tab.Click(`#jobs-panel .ui-pick:has([name="workplace"][value="remote"])`)
+	tab.WaitFor("document.querySelector('#jobs-panel footer [type=submit]').innerText !== '" + before + "' && " + quiet)
+	said := tab.Text("return document.querySelector('#jobs-panel footer [type=submit]').innerText.replace(/\\D/g, '')")
+	tab.Click(`#jobs-panel footer [type="submit"]`)
+	tab.WaitFor("location.search === '?show=all&workplace=remote' && !document.querySelector('#jobs-panel').open && " + quiet)
+	if got := tab.Text("return document.querySelector('.job-views [aria-current] .ui-count').innerText.replace(/\\D/g, '')"); got != said {
+		t.Errorf("the button promised %s jobs, the list has %s", said, got)
+	}
+	tab.Eval(`const s = document.querySelector('select[name=sort]'); s.value = 'company'; s.dispatchEvent(new Event('change', {bubbles: true})); return ''`)
+	tab.WaitFor("location.search.includes('sort=company') && location.search.includes('workplace=remote') && location.search.includes('show=all') && " + quiet)
+	tab.Same("filtering and sorting")
+}
+
 // The list and a job on a phone.
 func TestJobsOnAPhone(t *testing.T) {
 	tab := OpenIn(t, Demo(t), 375, 812, "dark")
 	tab.Go("/jobs")
 	tab.NoOverflow("/jobs")
 	tab.Axe("/jobs on a phone")
+	tab.Click("#jobs-filter-open")
+	tab.WaitFor("document.querySelector('#jobs-panel').open && document.querySelector('#jobs-panel .ui-pick .ui-count')")
+	tab.NoOverflow("panel")
+	tab.Shot("panel")
+	tab.Click("#jobs-panel header button")
 	tab.Shot("list")
 	tab.Click(".job-list li a")
 	tab.WaitFor(`/^\/jobs\/\d+$/.test(location.pathname) && document.querySelector('[data-job-now]')`)

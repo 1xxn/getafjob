@@ -109,11 +109,26 @@ document.addEventListener('htmx:after:settle', () => {
   to?.focus({ preventScroll: !form });
 });
 
+// --- back to where one was ---
+// Back and forward fetch the page anew, so the browser cannot put it back to where the reader was: this does.
+const read = new Map<string, number>();
+let backTo: number | undefined;
+document.addEventListener('scroll', () => read.set(location.href, scrollY), { passive: true });
+window.addEventListener('popstate', () => {
+  backTo = read.get(location.href);
+});
+document.addEventListener('htmx:after:settle', () => {
+  if (backTo === undefined) return;
+  scrollTo({ top: backTo, behavior: 'instant' });
+  backTo = undefined;
+});
+
 // --- file pickers ---
 // File pickers (ui.FileInput) show the chosen file's name next to their button; the empty text comes back on reset.
-// A form with nothing to decide after the choice (data-autosubmit) goes on by itself.
+// A form with nothing to decide after the choice (data-autosubmit) goes on by itself, also after one from a list.
 document.addEventListener('change', (e) => {
   const input = e.target as HTMLInputElement;
+  if (e.target instanceof HTMLSelectElement && e.target.form?.hasAttribute('data-autosubmit')) e.target.form.requestSubmit();
   if (input.type !== 'file') return;
   const out = input.parentElement?.querySelector<HTMLElement>('[data-file-name]');
   if (out) {

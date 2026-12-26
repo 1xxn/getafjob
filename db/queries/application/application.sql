@@ -72,9 +72,10 @@ SELECT s.started_at FROM submit_attempts s JOIN applications a ON a.id = s.appli
 WHERE a.user_id = sqlc.arg(user_id) AND s.outcome IS DISTINCT FROM 'void' AND lower(j.company) = lower((SELECT x.company FROM jobs x WHERE x.id = sqlc.arg(job_id)));
 
 -- name: HardSkipped :one
--- Whether matching filtered the job out for the user (a hard reason such as an excluded title).
-SELECT EXISTS (SELECT 1 FROM matches WHERE user_id = $1 AND job_id = $2 AND decision = 'skip'
-  AND reasons @> '[{"hard": true}]')::boolean;
+-- Whether matching filtered the job out for the user (a hard reason such as an excluded title). A job they chose
+-- themselves all the same is theirs to choose.
+SELECT (EXISTS (SELECT 1 FROM matches m WHERE m.user_id = $1 AND m.job_id = $2 AND m.decision = 'skip' AND m.reasons @> '[{"hard": true}]')
+  AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.user_id = $1 AND a.job_id = $2 AND a.wanted_at IS NOT NULL))::boolean;
 
 -- name: JobClosed :one
 -- Whether the posting is gone, so a run would find no form.

@@ -208,9 +208,21 @@ document.addEventListener("htmx:after:settle", () => {
   const to = form?.querySelector('input:not([type="hidden"]):not([hidden]), select, textarea:not([hidden])') ?? part.querySelector("a, button");
   to?.focus({ preventScroll: !form });
 });
+var read = /* @__PURE__ */ new Map();
+var backTo;
+document.addEventListener("scroll", () => read.set(location.href, scrollY), { passive: true });
+window.addEventListener("popstate", () => {
+  backTo = read.get(location.href);
+});
+document.addEventListener("htmx:after:settle", () => {
+  if (backTo === void 0) return;
+  scrollTo({ top: backTo, behavior: "instant" });
+  backTo = void 0;
+});
 document.addEventListener("change", (e) => {
   var _a;
   const input = e.target;
+  if (e.target instanceof HTMLSelectElement && e.target.form?.hasAttribute("data-autosubmit")) e.target.form.requestSubmit();
   if (input.type !== "file") return;
   const out = input.parentElement?.querySelector("[data-file-name]");
   if (out) {

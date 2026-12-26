@@ -36,7 +36,7 @@ type AppsData struct {
 	Any          bool   // the user has applications at all
 	Groups       []AppGroup
 	Self         string
-	Prev, Next   string
+	Pager        ui.PagerProps // of a group shown on its own
 	Planned      int // on their way, on the agent page
 	CanAdd       bool
 	AddError     string
@@ -107,7 +107,7 @@ templ AppsList(d AppsData) {
 				}
 			</section>
 		}
-		@ui.Pager(ui.PagerProps{Label: T(ctx, "apps.pages"), Prev: T(ctx, "word.newer"), Next: T(ctx, "word.older"), PrevHref: d.Prev, NextHref: d.Next})
+		@ui.Pager(d.Pager)
 		if d.CanAdd && d.Any && d.Group == "" {
 			@addOwn(d.AddError)
 		}

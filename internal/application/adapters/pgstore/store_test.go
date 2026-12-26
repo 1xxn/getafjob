@@ -217,6 +217,16 @@ func TestGuardsBeforeStart(t *testing.T) {
 	if _, err := start(excluded); !errors.Is(err, application.ErrExcluded) {
 		t.Fatalf("excluded: %v", err)
 	}
+	// A job the user picks themselves is theirs to choose.
+	if err := db.InUserTx(ctx, pool, max, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE applications SET wanted_at = now() WHERE user_id = $1 AND job_id = $2`, max, excluded)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := st.Candidate(ctx, max, excluded); err != nil || c.Excluded {
+		t.Fatalf("picked all the same: %+v, %v", c, err)
+	}
 }
 
 type notices struct{ refs []application.Ref }

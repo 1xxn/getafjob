@@ -149,9 +149,6 @@ func Guard(c Candidate, now time.Time) error {
 	if c.Closed {
 		return ErrClosed
 	}
-	if c.Excluded {
-		return ErrExcluded
-	}
 	for _, s := range c.SameJob {
 		if s.Sent() || s.Open() {
 			return ErrDuplicate
@@ -165,6 +162,9 @@ func Guard(c Candidate, now time.Time) error {
 	}
 	if n >= CompanyLimit {
 		return ErrCompanyWindow
+	}
+	if c.Excluded { // last: a job the user picks all the same passes when nothing else speaks against it
+		return ErrExcluded
 	}
 	return nil
 }
