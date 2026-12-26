@@ -327,7 +327,11 @@ func (c *Client) GetPage(ctx context.Context, src, u string) (page []byte, final
 
 func decode(src string, b []byte, out any) error {
 	if err := json.Unmarshal(b, out); err != nil {
-		return &discovery.SourceError{Source: src, Code: "decode"}
+		code := "decode"
+		if bytes.HasPrefix(bytes.TrimSpace(b), []byte("<")) { // a page for people where data should be: a check, or the site is down
+			code = BotCheck
+		}
+		return &discovery.SourceError{Source: src, Code: code}
 	}
 	return nil
 }

@@ -15,6 +15,7 @@ type slots struct {
 	parallel int
 	yield    time.Duration // how long a waiting run's user did nothing before it may have to give its browser to other work
 	open     int           // browsers, working or waiting
+	moments  int           // how often a run began to wait or its user did something
 	waits    map[*wait]struct{}
 	changed  chan struct{}
 }
@@ -23,6 +24,7 @@ type slots struct {
 type wait struct {
 	slots   *slots
 	touched time.Time // when it began to wait, or the user last did something
+	order   int       // of these moments: a clock can give two the same time
 	yield   func()    // parks it; nil once called
 }
 
@@ -41,7 +43,7 @@ func (s *slots) free() bool {
 func (s *slots) idle() *wait {
 	var first *wait
 	for w := range s.waits {
-		if w.yield != nil && time.Since(w.touched) >= s.yield && (first == nil || w.touched.Before(first.touched)) {
+		if w.yield != nil && time.Since(w.touched) >= s.yield && (first == nil || w.order < first.order) {
 			first = w
 		}
 	}
@@ -109,6 +111,8 @@ func startWaiting(ctx context.Context, yield func()) *wait {
 	}
 	w := &wait{slots: s, touched: time.Now(), yield: yield}
 	s.mu.Lock()
+	s.moments++
+	w.order = s.moments
 	s.waits[w] = struct{}{}
 	s.mu.Unlock()
 	s.signal()
@@ -121,7 +125,8 @@ func (w *wait) touch() {
 		return
 	}
 	w.slots.mu.Lock()
-	w.touched = time.Now()
+	w.slots.moments++
+	w.touched, w.order = time.Now(), w.slots.moments
 	w.slots.mu.Unlock()
 }
 
