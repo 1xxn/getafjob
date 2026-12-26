@@ -56,6 +56,7 @@ sql "INSERT INTO applications (user_id, job_id, state, created_at, updated_at, s
 users="$(sql "SELECT count(*) FROM users")"
 backup now keys
 sleep 25
+backup now base # the worst moment: a new copy whose log is not saved yet
 docker ps -q --filter "label=com.docker.compose.project=$project" | xargs docker kill >/dev/null
 "${stack[@]}" down -v >/dev/null 2>&1 || true
 ok "every volume is gone"

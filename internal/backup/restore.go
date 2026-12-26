@@ -16,23 +16,29 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// pick chooses the copy and the log for a restore of the state at a time (zero: the newest there is): the last copy that
-// was finished by then, and the first log saved after it.
+// pick chooses the copy and the log for a restore of the state at a time (zero: the newest there is): the first log saved
+// after it, else the last one, and the last copy that was finished by then and by the time of that log. A server that is
+// lost right after a copy leaves that copy without its log; the one before has it, up to the same last change.
 func pick(bases, logs []Snapshot, at time.Time) (base, log Snapshot, err error) {
-	for _, b := range bases {
-		if at.IsZero() || !b.Sum.End.After(at) {
-			base = b
-		}
-	}
-	if base.ID == "" {
-		return base, log, errors.New("there is no copy of the cluster from that time")
-	}
 	for _, l := range logs {
 		if log = l; !at.IsZero() && l.Time.After(at) {
 			break
 		}
 	}
-	if log.ID == "" || log.Time.Before(base.Sum.End) {
+	early := true
+	for _, b := range bases {
+		if !at.IsZero() && b.Sum.End.After(at) {
+			continue
+		}
+		early = false
+		if log.ID != "" && !b.Sum.End.After(log.Time) {
+			base = b
+		}
+	}
+	switch {
+	case early:
+		return base, log, errors.New("there is no copy of the cluster from that time")
+	case base.ID == "":
 		return base, log, errors.New("the log of changes for this copy is missing")
 	}
 	return base, log, nil

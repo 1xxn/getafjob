@@ -62,8 +62,16 @@ func TestPick(t *testing.T) {
 			t.Errorf("%s: %s %s %v, want %s %s", name, b.ID, l.ID, err, c.base, c.log)
 		}
 	}
-	if _, _, err := pick(bases, logs[:2], time.Time{}); err == nil {
-		t.Error("a copy without its log was taken")
+	// The server was lost between the last copy and its log: the copy before has the log up to the same change.
+	for name, when := range map[string]time.Time{"newest": {}, "after the last copy": at(3, 5)} {
+		if b, l, err := pick(bases, logs[:2], when); err != nil || b.ID != "b2" || l.ID != "l2" {
+			t.Errorf("last copy without its log, %s: %s %s %v, want b2 l2", name, b.ID, l.ID, err)
+		}
+	}
+	for name, logs := range map[string][]Snapshot{"no log": nil, "a log older than every copy": {snap("l0", at(1, 1))}} {
+		if _, _, err := pick(bases, logs, time.Time{}); err == nil {
+			t.Errorf("%s: a copy without its log was taken", name)
+		}
 	}
 }
 
