@@ -46,6 +46,13 @@ func (s *State) Type(id, text string) error {
 	if text == "" {
 		return s.set(f, id, "")
 	}
+	if f.far != nil {
+		v, err := f.run(typeJS, map[string]string{"id": id, "value": text})
+		if err == nil && !v.Bool() {
+			err = fmt.Errorf("%w: %q", ErrUnknownID, id)
+		}
+		return err
+	}
 	v, err := f.run(focusJS, id)
 	if err != nil {
 		return err
@@ -78,7 +85,7 @@ func (s *State) set(f *Frame, id, value string) error {
 }
 
 // Refresh extracts the page again; element IDs of unchanged elements stay the same.
-func (s *State) Refresh() (*State, error) { return Extract(s.Frames[0].page) }
+func (s *State) Refresh() (*State, error) { return Extract(s.page) }
 
 // Field returns the field with an ID.
 func (s *State) Field(id string) (Field, bool) {
@@ -129,7 +136,7 @@ var leaveJS = `(id) => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "");
     el.dispatchEvent(new Event("input", { bubbles: true }));
   }
-  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  (` + blurJS + `)();
   return el.getAttribute("aria-expanded") === "true" && el.tagName !== "INPUT";
 }`
 

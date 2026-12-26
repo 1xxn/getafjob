@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/proto"
 
 	runnerv1 "github.com/1xxn/getafjob/internal/gen/proto/runner/v1"
@@ -47,6 +46,9 @@ type Agent struct {
 	Stall        time.Duration // how long a page may do nothing before the run is stopped and tried again later; 0: 2 min
 	Parallel     int           // runs that work at the same time; runs waiting for the user do not count; 0: 1
 	Yield        time.Duration // when every browser is taken and there is work, a run whose user did nothing for so long is parked; 0: 1 min
+
+	// Prints: a runner of the server also prints documents for runs in the users' browsers.
+	Prints bool
 
 	// Hold keeps the agent from asking for work while it reports true; what runs goes on. Nil: never.
 	Hold func() bool
@@ -124,12 +126,19 @@ func (a *Agent) Run(ctx context.Context) error {
 			}
 			continue
 		}
-		l, err := a.Client.Lease(auth(ctx, a.Secret), &runnerv1.LeaseRequest{RunnerId: id})
+		l, err := a.Client.Lease(auth(ctx, a.Secret), &runnerv1.LeaseRequest{RunnerId: id, Prints: a.Prints})
 		switch {
 		case ctx.Err() != nil:
 			return nil
 		case err != nil:
 			a.Logger.WarnContext(ctx, "lease failed", "err", err)
+		case l.GetPrint() != nil:
+			sl.start()
+			wg.Go(func() {
+				defer sl.end()
+				a.print(runCtx, l.GetPrint())
+			})
+			continue
 		case l.GetRun() != nil:
 			run := l.GetRun()
 			sl.start()
@@ -155,14 +164,16 @@ func (a *Agent) Run(ctx context.Context) error {
 
 // RunOne runs a leased application in a fresh browser; the documents live in a temporary directory that is
 // removed afterwards.
-func (a *Agent) RunOne(ctx context.Context, run *runnerv1.Run) error {
+func (a *Agent) RunOne(ctx context.Context, run *runnerv1.Run) error { return a.runOne(ctx, run, nil) }
+
+func (a *Agent) runOne(ctx context.Context, run *runnerv1.Run, home *Home) error {
 	ctx, cancel := context.WithDeadline(ctx, run.GetExpiresAt().AsTime())
 	defer cancel()
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	c := &coordinator{client: a.Client, token: run.GetToken(), personal: personal(run.GetProfile()), stop: stop}
 	defer a.drain.join(c)()
-	err := a.work(ctx, run, c)
+	err := a.work(ctx, run, c, home)
 	if errors.Is(context.Cause(ctx), errDraining) && !c.busy() {
 		pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
@@ -175,7 +186,7 @@ func (a *Agent) RunOne(ctx context.Context, run *runnerv1.Run) error {
 	return err
 }
 
-func (a *Agent) work(ctx context.Context, run *runnerv1.Run, c *coordinator) error {
+func (a *Agent) work(ctx context.Context, run *runnerv1.Run, c *coordinator, home *Home) error {
 	tok := run.GetToken()
 
 	// Register handoff session with gateway immediately so screencast can be viewed at any time (#157).
@@ -197,13 +208,27 @@ func (a *Agent) work(ctx context.Context, run *runnerv1.Run, c *coordinator) err
 	if err != nil {
 		return err
 	}
-	b, err := browser.Launch(ctx, a.Browser)
-	if err != nil {
-		return c.Park(ctx, "browser: "+err.Error(), nil)
+	var (
+		p     *browser.Page
+		pdfOf func(ctx context.Context, page string) ([]byte, error)
+	)
+	if home != nil {
+		p, pdfOf = browser.FarPage(ctx, home.Page), home.Print
+	} else {
+		b, err := browser.Launch(ctx, a.Browser)
+		if err != nil {
+			return c.Park(ctx, "browser: "+err.Error(), nil)
+		}
+		defer func() { _ = b.Close(context.WithoutCancel(ctx)) }()
+		pdfOf = func(_ context.Context, page string) ([]byte, error) { return b.PagePDF(page) }
+		tab, err := b.Page(proto.TargetCreateTarget{})
+		if err != nil {
+			return err
+		}
+		p = browser.Of(tab)
 	}
-	defer func() { _ = b.Close(context.WithoutCancel(ctx)) }()
 	for name, page := range pages {
-		pdf, err := b.PagePDF(string(page))
+		pdf, err := pdfOf(ctx, string(page))
 		if err == nil {
 			err = os.WriteFile(filepath.Join(dir, name), pdf, 0o600)
 		}
@@ -212,21 +237,17 @@ func (a *Agent) work(ctx context.Context, run *runnerv1.Run, c *coordinator) err
 		}
 	}
 	if t, ok := k.LetterText(); ok {
-		if name, err := writeLetter(b, dir, k, t); err != nil {
+		if name, err := writeLetter(ctx, pdfOf, dir, k, t); err != nil {
 			a.log().WarnContext(ctx, "cover letter file not made", "run_id", run.GetRunId(), "err", err)
 		} else {
 			k.Documents = append(k.Documents, planner.Document{ID: t.ID, File: name, Kind: "cover_letter", Language: k.Language,
 				Source: planner.LetterSource(t)})
 		}
 	}
-	p, err := b.Page(proto.TargetCreateTarget{})
-	if err != nil {
-		return err
-	}
 	stopStream := a.startLiveScreencast(ctx, p, tok)
 	defer func() { stopStream() }()
 
-	if len(run.GetSessionCookiesJson()) > 0 {
+	if len(run.GetSessionCookiesJson()) > 0 && home == nil {
 		var cookies []*proto.NetworkCookieParam
 		if err := json.Unmarshal(run.GetSessionCookiesJson(), &cookies); err == nil && len(cookies) > 0 {
 			_ = (proto.NetworkSetCookies{Cookies: cookies}).Call(p)
@@ -234,7 +255,7 @@ func (a *Agent) work(ctx context.Context, run *runnerv1.Run, c *coordinator) err
 	}
 	ad := ats.For("", append([]string{run.GetStartUrl()}, run.GetOrigins()...)...)
 	runLog := a.log().With("run_id", run.GetRunId(), "ats", ad.Name)
-	w := &worker{agent: a, run: run, coord: c, k: k, page: p, show: func(next *rod.Page) {
+	w := &worker{agent: a, run: run, coord: c, k: k, page: p, home: home, show: func(next *browser.Page) {
 		stopStream()
 		stopStream = a.startLiveScreencast(ctx, next, tok)
 	}}
@@ -265,8 +286,9 @@ type worker struct {
 	coord  *coordinator
 	engine *engine.Engine
 	k      planner.Knowledge
-	page   *rod.Page
-	show   func(*rod.Page) // moves the live view to another page
+	page   *browser.Page
+	home   *Home               // set when the page is in the user's own browser
+	show   func(*browser.Page) // moves the live view to another page
 	pulse  *pulse
 }
 
@@ -276,7 +298,9 @@ func (w *worker) do(ctx context.Context) (endState string, err error) {
 	if !webAddress(start) { // never file:, data: or browser pages, whatever a source delivered
 		return "parked", c.Park(ctx, "open the posting: not a web address", nil)
 	}
-	if err := w.open(ctx, start); err != nil {
+	if err := w.open(ctx, start); errors.Is(err, browser.ErrFarGone) {
+		return w.parked(ctx, browserClosed, nil)
+	} else if err != nil {
 		return w.parked(ctx, "open the posting: "+err.Error(), nil)
 	}
 	if ended, state, err := w.portalSignIn(ctx); ended {
@@ -311,6 +335,8 @@ func (w *worker) do(ctx context.Context) (endState string, err error) {
 			// The submit was registered and the click may have gone out: no report; the server turns the run into
 			// submit_unknown, which is reconciled and never retried.
 			return "submit_unknown", err
+		case errors.Is(err, browser.ErrFarGone): // the user closed the browser or the page: it goes on later
+			return w.parked(ctx, browserClosed, nil)
 		case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil: // a step took too long: the page hangs
 			return w.parked(ctx, "run: "+errStalled.Error(), nil)
 		case !prepared:
@@ -336,18 +362,12 @@ func (w *worker) parked(ctx context.Context, reason string, shot []byte) (string
 
 // open loads a page; one that does not finish loading is read as it is.
 func (w *worker) open(ctx context.Context, url string) error {
-	p := w.page.Context(ctx).Timeout(45 * time.Second)
-	defer p.CancelTimeout()
-	if err := p.Navigate(url); err != nil {
-		return err
-	}
-	_ = p.Timeout(15 * time.Second).WaitLoad()
-	return nil
+	return w.page.Context(ctx).Load(url, 45*time.Second)
 }
 
 // follow keeps the live view on the page the engine works on.
 func (w *worker) follow() {
-	if p := w.engine.Page(); p != nil && p.TargetID != w.page.TargetID {
+	if p := w.engine.Page(); p != nil && !p.Far() && p.TargetID != w.page.TargetID {
 		w.page = p
 		w.show(p)
 	}
@@ -396,6 +416,9 @@ func (w *worker) learn(ans []*runnerv1.Answer) {
 // portalSignIn hands an expired portal session to the user before the posting is read.
 func (w *worker) portalSignIn(ctx context.Context) (ended bool, state string, err error) {
 	portal := w.run.GetPortal()
+	if w.home != nil {
+		return false, "", nil
+	}
 	info, err := w.page.Info()
 	if err != nil || portal == "" && !ats.IsPortal(ats.Detect("", w.run.GetStartUrl())) {
 		return false, "", nil //nolint:nilerr // the page is read again in a moment
@@ -434,9 +457,12 @@ func (w *worker) portalSignIn(ctx context.Context) (ended bool, state string, er
 
 // startLiveScreencast streams the page to the gateway for the live view during the whole run. Frames are acked at
 // once and sent from a goroutine that always takes the newest frame, so a slow gateway never stalls Chromium.
-func (a *Agent) startLiveScreencast(ctx context.Context, p *rod.Page, tok string) func() {
+func (a *Agent) startLiveScreencast(ctx context.Context, p *browser.Page, tok string) func() {
 	if p == nil {
 		return func() {}
+	}
+	if p.Far() {
+		return a.stayAlive(ctx, tok)
 	}
 	quality, maxW, maxH := 60, 1280, 1024
 	if err := (proto.PageStartScreencast{
@@ -509,6 +535,14 @@ func (w *worker) handoff(ctx context.Context) (ans []*runnerv1.Answer, ok bool, 
 		}
 	}
 	before := typed(w.page)
+	atHome := w.home != nil && !formAnswerable(c.asked)
+	if atHome { // the user is where the page is, whether or not they have the app open
+		c.away = false
+		if err := w.page.Tell(browser.FarStep{Do: browser.FarHold, Arg: c.asked[0].Kind}); err != nil {
+			return nil, false, err
+		}
+		defer func() { _ = w.page.Tell(browser.FarStep{Do: browser.FarGo}) }()
+	}
 	giveUp := func() ([]*runnerv1.Answer, bool, error) {
 		w.keep(ctx, before)
 		return nil, false, c.Park(ctx, reason, browser.Shot(w.page))
@@ -525,19 +559,30 @@ func (w *worker) handoff(ctx context.Context) (ans []*runnerv1.Answer, ok bool, 
 
 	tok := w.run.GetToken()
 	var alone time.Time // since when nobody is there
+	var look homeLook
 	for {
+		if atHome {
+			done, err := look.done(w)
+			if err == nil && done {
+				err = w.home.Resume(ctx)
+			}
+			if err != nil {
+				return giveUp()
+			}
+		}
 		res, err := a.Client.Handoff(auth(hctx, tok), &runnerv1.HandoffRequest{Wait: true})
 		if err != nil {
 			if connect.CodeOf(err) == connect.CodeUnimplemented {
 				return nil, false, nil
 			}
-			if hctx.Err() != nil && ctx.Err() == nil {
+			// Within one process the server may notice the end of the time first.
+			if (hctx.Err() != nil || connect.CodeOf(err) == connect.CodeDeadlineExceeded) && ctx.Err() == nil {
 				return giveUp()
 			}
 			return nil, false, err
 		}
 		switch {
-		case !res.GetAway():
+		case !res.GetAway() || atHome:
 			alone = time.Time{}
 		case alone.IsZero():
 			alone = time.Now()
@@ -583,7 +628,7 @@ func (w *worker) handoff(ctx context.Context) (ans []*runnerv1.Answer, ok bool, 
 }
 
 // checkReason is the park reason of a run that waited for something only a person or their mail can give.
-func checkReason(asked []engine.Question, p *rod.Page) string {
+func checkReason(asked []engine.Question, p *browser.Page) string {
 	host := "the site"
 	if info, err := p.Info(); err == nil {
 		host = cmp.Or(applymode.Host(info.URL), host)
@@ -629,12 +674,12 @@ func (a *Agent) knowledge(ctx context.Context, run *runnerv1.Run, dir string) (p
 }
 
 // writeLetter prints the user's cover letter text into the run's documents and returns the file name.
-func writeLetter(b *browser.Browser, dir string, k planner.Knowledge, t planner.Text) (string, error) {
+func writeLetter(ctx context.Context, pdfOf func(context.Context, string) ([]byte, error), dir string, k planner.Knowledge, t planner.Text) (string, error) {
 	title := map[bool]string{true: "Anschreiben", false: "Cover letter"}[k.Language == "de"]
 	if name := strings.TrimSpace(k.Profile["personal.full_name"]); name != "" {
 		title += " " + name
 	}
-	pdf, err := b.LetterPDF(title, k.Language, t.Body)
+	pdf, err := pdfOf(ctx, browser.LetterPage(title, k.Language, t.Body))
 	if err != nil {
 		return "", err
 	}

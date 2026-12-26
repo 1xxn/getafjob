@@ -4,7 +4,7 @@
     "description": "Name of the extension"
   },
   "appDescription": {
-    "message": "Save a job from any page to your getafjob list, and fill in applications with your own answers.",
+    "message": "Sends your applications from your own browser, saves jobs from any page and fills in forms with your answers.",
     "description": "Short description in the store, at most 132 characters"
   },
   "addJob": {
@@ -16,8 +16,8 @@
     "description": "While the job is sent"
   },
   "connectText": {
-    "message": "Connect the extension with your getafjob account.",
-    "description": "First view of the popup"
+    "message": "Open \"Your browser\" in the settings of your getafjob page and click this icon again there.",
+    "description": "First view of the popup, on any other page"
   },
   "address": {
     "message": "Address of your site",
@@ -28,7 +28,7 @@
     "description": "Label"
   },
   "codeHint": {
-    "message": "In the settings under \"Advanced\", button \"Connect the browser extension\".",
+    "message": "In the settings under \"Your browser\", button \"Get a code\".",
     "description": "Where the code is"
   },
   "connect": {
@@ -36,14 +36,11 @@
     "description": "Button"
   },
   "connectedAs": {
-    "message": "Connected as $NAME$ with $SITE$.",
-    "description": "Who is connected",
+    "message": "Connected with $SITE$.",
+    "description": "With what",
     "placeholders": {
-      "name": {
-        "content": "$1"
-      },
       "site": {
-        "content": "$2"
+        "content": "$1"
       }
     }
   },
@@ -64,7 +61,7 @@
     "description": "Error"
   },
   "notAllowed": {
-    "message": "Without your permission the extension cannot talk to your site.",
+    "message": "Without your permission the extension cannot do this.",
     "description": "Error"
   },
   "badCode": {
@@ -130,5 +127,111 @@
   "jobFailed": {
     "message": "The job could not be added. Try again later.",
     "description": "Any other failure"
+  },
+  "connectHere": {
+    "message": "The browser asks next whether the extension may work with getafjob, Greenhouse and Ashby.",
+    "description": "First view of the popup, on the page that connects"
+  },
+  "withCode": {
+    "message": "Connect with a code",
+    "description": "Opens the form for address and code"
+  },
+  "tooManyTries": {
+    "message": "Too many tries. Wait a minute and try again.",
+    "description": "Error"
+  },
+  "working": {
+    "message": "Working on your application to $COMPANY$.",
+    "description": "State",
+    "placeholders": {
+      "company": {
+        "content": "$1"
+      }
+    }
+  },
+  "waitsForYou": {
+    "message": "$COMPANY$ needs you for a moment",
+    "description": "State and title of the notice",
+    "placeholders": {
+      "company": {
+        "content": "$1"
+      }
+    }
+  },
+  "wantsPerson": {
+    "message": "The page wants to know that a person is there. After that it goes on by itself.",
+    "description": "Text of the notice"
+  },
+  "wantsCode": {
+    "message": "The page asks for the code from your mail. After that it goes on by itself.",
+    "description": "Text of the notice"
+  },
+  "showPage": {
+    "message": "Show the page",
+    "description": "Button of the notice and the popup"
+  },
+  "isPaused": {
+    "message": "Paused. Applications wait.",
+    "description": "State"
+  },
+  "nothingToDo": {
+    "message": "Nothing to do right now.",
+    "description": "State"
+  },
+  "pause": {
+    "message": "Pause",
+    "description": "Button"
+  },
+  "resume": {
+    "message": "Go on",
+    "description": "Button"
+  },
+  "lastSent": {
+    "message": "Last: $TITLE$ at $COMPANY$, sent.",
+    "description": "What it did last",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "company": {
+        "content": "$2"
+      }
+    }
+  },
+  "lastUnknown": {
+    "message": "Last: $TITLE$ at $COMPANY$. Whether it arrived is not certain, see getafjob.",
+    "description": "What it did last",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "company": {
+        "content": "$2"
+      }
+    }
+  },
+  "lastWaits": {
+    "message": "Last: $TITLE$ at $COMPANY$. It needs an answer from you in getafjob.",
+    "description": "What it did last",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "company": {
+        "content": "$2"
+      }
+    }
+  },
+  "lastStopped": {
+    "message": "Last: $TITLE$ at $COMPANY$. What comes next is in getafjob.",
+    "description": "What it did last",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "company": {
+        "content": "$2"
+      }
+    }
   }
 }

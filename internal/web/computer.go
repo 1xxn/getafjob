@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -15,7 +16,7 @@ import (
 	"github.com/1xxn/getafjob/internal/web/views"
 )
 
-// The user's own computers: the program that sends from there, and what waits for one.
+// The user's own browser: the extension that sends from there, or the program, and what waits for one.
 
 // downloads are the programs of the newest release (.goreleaser.yaml).
 const downloadBase = "https://github.com/1xxn/getafjob/releases/latest/download/getafjob-device_"
@@ -42,12 +43,20 @@ func (s *Server) hasDevices(ctx context.Context) bool {
 	return s.Devices != nil && s.features(ctx).HomeRunner
 }
 
+// connects reports whether there is something to connect: the extension also saves jobs and fills in forms.
+func (s *Server) connects(ctx context.Context) bool {
+	return s.hasDevices(ctx) || s.Devices != nil && s.features(ctx).Extension
+}
+
 func (s *Server) computerData(r *http.Request, u *identity.User) (views.ComputerData, error) {
 	ctx := r.Context()
-	if !s.hasDevices(ctx) {
+	if !s.connects(ctx) {
 		return views.ComputerData{}, nil
 	}
-	d := views.ComputerData{On: true, Others: downloads}
+	d := views.ComputerData{On: true, Sends: s.hasDevices(ctx), Others: downloads, Phone: systemOf(r.UserAgent()) == ""}
+	if s.ExtensionURL != nil {
+		d.Store = s.ExtensionURL.String()
+	}
 	system := systemOf(r.UserAgent())
 	for _, x := range downloads {
 		if x.System == system {
@@ -69,7 +78,7 @@ func (s *Server) computerData(r *http.Request, u *identity.User) (views.Computer
 func computerRows(list []application.Device) []views.ComputerRow {
 	out := make([]views.ComputerRow, 0, len(list))
 	for _, x := range list {
-		out = append(out, views.ComputerRow{ID: x.ID.String(), Name: x.Name, System: x.System, Version: x.Version, Seen: x.SeenAt,
+		out = append(out, views.ComputerRow{ID: x.ID.String(), Name: x.Name, Kind: string(x.Kind), System: x.System, Version: x.Version, Seen: x.SeenAt,
 			Online: x.Online(time.Now()), Paused: x.Paused})
 	}
 	return out
@@ -77,7 +86,7 @@ func computerRows(list []application.Device) []views.ComputerRow {
 
 // computerCode shows a new code in the answer itself, never in a URL.
 func (s *Server) computerCode(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil || !s.hasDevices(r.Context()) {
+	if u == nil || !s.connects(r.Context()) {
 		s.notFound(w, r, u)
 		return
 	}
@@ -94,12 +103,18 @@ func (s *Server) computerCode(w http.ResponseWriter, r *http.Request, u *identit
 		s.failed(w, r, u, err)
 		return
 	}
+	if r.Header.Get("Accept") == "application/json" { // the extension, after a click on it (extension/connect.js)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]string{"code": code})
+		return
+	}
 	s.renderSettings(w, r, u, http.StatusOK, "computer", func(d *views.SettingsData) { d.Computer.Code, d.Computer.Until = code, until })
 }
 
 // computerList is the list alone, while a code is open; once a computer is connected the page starts over without the code.
 func (s *Server) computerList(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil || !s.hasDevices(r.Context()) {
+	if u == nil || !s.connects(r.Context()) {
 		s.notFound(w, r, u)
 		return
 	}

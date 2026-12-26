@@ -9,7 +9,7 @@ import (
 
 func TestLetterPDF(t *testing.T) {
 	b := launch(t, Options{})
-	pdf, err := b.LetterPDF("Anschreiben Max Mustermann", "de", "Sehr geehrte Damen und Herren,\n\nich möchte <b>gerne</b> bei Ihnen arbeiten.\nViele Grüße\n\nMax Mustermann")
+	pdf, err := b.PagePDF(LetterPage("Anschreiben Max Mustermann", "de", "Sehr geehrte Damen und Herren,\n\nich möchte <b>gerne</b> bei Ihnen arbeiten.\nViele Grüße\n\nMax Mustermann"))
 	if err != nil {
 		t.Fatal(err)
 	}

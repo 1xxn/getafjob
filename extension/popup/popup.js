@@ -1,3 +1,5 @@
+import { SITE, siteOrigin, wanted } from '../sites.js';
+
 const t = (key, ...args) => chrome.i18n.getMessage(key, args);
 const el = (id) => document.getElementById(id);
 const ask = (msg) => chrome.runtime.sendMessage(msg);
@@ -5,49 +7,95 @@ const ask = (msg) => chrome.runtime.sendMessage(msg);
 document.documentElement.lang = chrome.i18n.getUILanguage();
 for (const e of document.querySelectorAll('[data-t]')) e.textContent = t(e.dataset.t);
 
-function show(auth) {
-  const on = Boolean(auth && auth.token);
+const OUTCOMES = { submitted: 'lastSent', confirmed: 'lastSent', submit_unknown: 'lastUnknown', needs_input: 'lastWaits' };
+
+// What happens with the user's applications.
+function showNow(auth, now) {
+  let key = 'nothingToDo';
+  if (now.hold) key = 'waitsForYou';
+  else if (now.run) key = 'working';
+  else if (auth.paused) key = 'isPaused';
+  el('now-state').textContent = t(key, now.about?.company || '');
+  el('now').className = now.hold ? 'needs' : '';
+  el('show-btn').hidden = !now.hold;
+  el('add-job-btn').className = now.hold ? '' : 'primary';
+  const { last } = auth;
+  el('now-last').hidden = !last || Boolean(now.run);
+  if (last) el('now-last').textContent = t(OUTCOMES[last.state] || 'lastStopped', last.title, last.company);
+  el('pause-btn').textContent = t(auth.paused ? 'resume' : 'pause');
+}
+
+async function refresh() {
+  const { auth, now } = await ask({ type: 'GET_STATUS' });
+  const on = Boolean(auth.token);
   el('unpaired-view').hidden = on;
   el('paired-view').hidden = !on;
-  if (on) el('connected-as').textContent = t('connectedAs', auth.userName || '', new URL(auth.serverUrl).host);
+  if (on) {
+    el('connected-as').textContent = t('connectedAs', new URL(auth.serverUrl).host);
+    showNow(auth, now);
+  } else {
+    await offer();
+  }
 }
 
-ask({ type: 'GET_STATUS' }).then((res) => show(res.auth));
+chrome.storage.onChanged.addListener(refresh);
 
-// Only a server on this computer may do without encryption.
-function origin(text) {
-  const u = new URL(text.includes('://') ? text : `https://${text}`);
-  if (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname)) throw new Error('https');
-  return u.origin;
+function connectFailed(key) {
+  el('connect-error').textContent = t(key);
+  el('connect-error').hidden = false;
+  el('pair-btn').disabled = el('connect-btn').disabled = false;
 }
 
-el('pair-form').addEventListener('submit', async (e) => {
+// Asks the browser for the sites, in one question, and connects. The question may close this popup: then the worker goes on.
+async function connectWith(how) {
+  el('connect-error').hidden = true;
+  el('pair-btn').disabled = el('connect-btn').disabled = true;
+  chrome.storage.session.set({ connecting: how });
+  if (!(await chrome.permissions.request({ origins: wanted(how.serverUrl) }))) {
+    chrome.storage.session.remove('connecting');
+    connectFailed('notAllowed');
+    return;
+  }
+  const res = await ask({ type: 'CONNECT', ...how });
+  if (!res.success) connectFailed(res.error);
+}
+
+// On the page of getafjob that offers the extension one click is enough; the click on the icon lets it look for that.
+async function offer() {
+  let site = '';
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  try {
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id },
+      func: () => (document.querySelector('form[data-getafjob-connect]') ? location.origin : '') });
+    site = res?.result ? siteOrigin(res.result) : '';
+  } catch { /* a page of the browser itself, or not a safe one */ }
+  el('connect-btn').hidden = !site;
+  el('connect-text').textContent = t(site ? 'connectHere' : 'connectText');
+  el('with-code').hidden = Boolean(site);
+  if (!site) return;
+  el('connect-btn').textContent = t('connectWith', new URL(site).host);
+  el('connect-btn').onclick = () => connectWith({ serverUrl: site, tab: tab.id });
+}
+
+el('server-url').value = SITE;
+refresh();
+
+el('pair-form').addEventListener('submit', (e) => {
   e.preventDefault();
-  const fail = (key) => {
-    el('pair-error').textContent = t(key);
-    el('pair-error').hidden = false;
-    el('pair-btn').disabled = false;
-  };
-  el('pair-error').hidden = true;
-  el('pair-btn').disabled = true;
   let serverUrl;
   try {
-    serverUrl = origin(el('server-url').value.trim());
+    serverUrl = siteOrigin(el('server-url').value.trim());
   } catch {
-    fail('badAddress');
+    connectFailed('badAddress');
     return;
   }
-  // The browser asks the user whether the extension may talk to this one address.
-  if (!(await chrome.permissions.request({ origins: [`${serverUrl}/*`] }))) {
-    fail('notAllowed');
-    return;
-  }
-  const res = await ask({ type: 'PAIR', serverUrl, code: el('pair-code').value.trim() });
-  if (!res.success) {
-    fail('badCode');
-    return;
-  }
-  show((await ask({ type: 'GET_STATUS' })).auth);
+  connectWith({ serverUrl, code: el('pair-code').value.trim() });
+});
+
+el('show-btn').addEventListener('click', () => ask({ type: 'SHOW' }));
+el('pause-btn').addEventListener('click', async () => {
+  const { auth } = await ask({ type: 'GET_STATUS' });
+  await ask({ type: 'PAUSE', on: !auth.paused });
 });
 
 // The page the user is on; the click gives access to it (activeTab), and only to it.
@@ -104,7 +152,4 @@ el('dashboard-btn').addEventListener('click', async () => {
   chrome.tabs.create({ url: auth.serverUrl });
 });
 
-el('unpair-btn').addEventListener('click', async () => {
-  await ask({ type: 'UNPAIR' });
-  show(null);
-});
+el('unpair-btn').addEventListener('click', () => ask({ type: 'DISCONNECT' }));

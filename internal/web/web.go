@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -19,7 +20,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/1xxn/getafjob/internal/application"
-	"github.com/1xxn/getafjob/internal/assist"
 	"github.com/1xxn/getafjob/internal/billing"
 	"github.com/1xxn/getafjob/internal/discovery"
 	"github.com/1xxn/getafjob/internal/discovery/urlimport"
@@ -64,13 +64,6 @@ type NotificationService interface {
 	Activity(ctx context.Context, userID uuid.UUID, before time.Time, limit int) (notify.Activity, error)
 }
 
-// AssistService manages extension pairing and tokens.
-type AssistService interface {
-	GeneratePairingCode(ctx context.Context, userID uuid.UUID) (string, error)
-	ListExtensionTokens(ctx context.Context, userID uuid.UUID) ([]assist.Token, error)
-	RevokeExtensionToken(ctx context.Context, id, userID uuid.UUID) error
-}
-
 // PortalsService manages portal sessions and accounts for Easy Apply.
 type PortalsService interface {
 	ListAccounts(ctx context.Context, userID uuid.UUID) ([]portals.AccountView, error)
@@ -108,7 +101,7 @@ type Server struct {
 	Apps           *application.Service
 	Tracking       TrackingService
 	Notify         NotificationService
-	Assist         AssistService
+	ExtensionURL   *url.URL // where the browser extension is offered (nil: it is loaded by hand)
 	Portals        PortalsService
 	Privacy        PrivacyService
 	Shots          Screenshots
@@ -254,7 +247,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /settings/accounts/forget", s.page(s.accountForget))
 	mux.Handle("POST /settings/accounts/password", s.limited(s.page(s.sitePassword)))
 	mux.Handle("POST /settings/connections", s.page(s.connectionsSave))
-	mux.Handle("POST /settings/connections/extension", s.page(s.assistPair))
 	mux.Handle("POST /settings/computer", s.page(s.computerSave))
 	mux.Handle("GET /settings/computer/list", s.page(s.computerList))
 	mux.Handle("POST /settings/computer/code", s.page(s.computerCode))

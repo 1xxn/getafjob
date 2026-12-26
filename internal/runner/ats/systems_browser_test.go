@@ -196,11 +196,11 @@ func (x *bench) finish(t *testing.T, e *engine.Engine, p *rod.Page) error {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	p, err := e.Prepare(ctx, p)
+	tab, err := e.Prepare(ctx, browser.Of(p))
 	if err != nil {
 		return err
 	}
-	return e.Run(ctx, p)
+	return e.Run(ctx, tab)
 }
 
 func (x *bench) sent(t *testing.T) map[string]any {
@@ -324,7 +324,7 @@ func TestAccountWithALinkFromTheMail(t *testing.T) {
 	if !errors.Is(err, engine.ErrAsked) || len(s.asked) != 1 || s.asked[0].Kind != engine.QuestionLink {
 		t.Fatalf("run: %v, asked %+v, parked %q", err, s.asked, s.parked)
 	}
-	if err := e.OpenConfirmation(t.Context(), p, x.url+"/successfactors_careers.html?mail=1&confirm=8f3a"); err != nil {
+	if err := e.OpenConfirmation(t.Context(), browser.Of(p), x.url+"/successfactors_careers.html?mail=1&confirm=8f3a"); err != nil {
 		t.Fatal(err)
 	}
 	if err := x.finish(t, e, p); err != nil || !s.confirmed || !s.works {

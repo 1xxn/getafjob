@@ -281,7 +281,7 @@ func TestPhase5DryRunsAcrossAllATSAdapters(t *testing.T) {
 			e := ad.NewEngine(&executor.Executor{Docs: docs}, &planner.Planner{K: k}, coord, 3*time.Second)
 
 			// Step 1: Prepare
-			formPage, err := e.Prepare(t.Context(), p)
+			formPage, err := e.Prepare(t.Context(), browser.Of(p))
 			if err != nil {
 				t.Fatalf("prepare: %v", err)
 			}
@@ -492,7 +492,7 @@ func TestRepeatingStationsFillingAcrossKeyATSPlatforms(t *testing.T) {
 
 			e := ad.NewEngine(&executor.Executor{Docs: docs}, &planner.Planner{K: k}, coord, 2*time.Second)
 
-			runErr := e.Run(t.Context(), p)
+			runErr := e.Run(t.Context(), browser.Of(p))
 			if !errors.Is(runErr, errDryRunHalt) {
 				t.Fatalf("%s multi-station run failed: expected errDryRunHalt, got: %v (parkReason: %q, questions: %+v)", tc.adapter, runErr, coord.parkReason, coord.asked)
 			}

@@ -121,6 +121,9 @@ func (s *State) Upload(docs *Documents, fieldID string, names []string, wait tim
 	if err != nil {
 		return err
 	}
+	if f.far != nil {
+		return s.farUpload(f, fieldID, paths, names)
+	}
 	zoneID := fieldID + "-zone"
 	v, err := f.run(uploadJS, map[string]string{"id": fieldID, "zone": zoneID})
 	if err != nil {

@@ -31,8 +31,9 @@ var DeviceRules = []DeviceRule{DeviceAny, DevicePreferred, DeviceOnly}
 
 // Limits of the devices.
 const (
-	DeviceAway    = 24 * time.Hour  // applications wait for a computer that was there within this time
-	DeviceOnline  = 3 * time.Minute // it reports every half minute
+	DeviceAway    = 24 * time.Hour   // applications wait for a computer that was there within this time
+	DeviceOnline  = 3 * time.Minute  // the program reports every half minute
+	BrowserOnline = 12 * time.Minute // the extension every minute, every fifth when nothing is queued
 	DeviceCodeFor = 10 * time.Minute
 	MaxDevices    = 5
 	offerWindow   = 30 * 24 * time.Hour
@@ -48,18 +49,33 @@ var (
 // NoDevice is the reason of an application to a system that only takes it from the user's own computer.
 const NoDevice = "device: the system takes applications only from the user's own computer"
 
-// Device is a program on a user's computer that sends for them.
+// DeviceKind says what a device is.
+type DeviceKind string
+
+// Device kinds.
+const (
+	DeviceProgram   DeviceKind = "program"
+	DeviceExtension DeviceKind = "extension" // of the browser; it sends only to systems with Extension
+)
+
+// Device is a program on a user's computer, or the extension in their browser, that sends for them.
 type Device struct {
+	Kind            DeviceKind
 	ID, UserID      uuid.UUID
 	Name            string // of the computer
-	System          string // windows, macos or linux
+	System          string // windows, macos, linux or chromeos
 	Version         string
 	Created, SeenAt time.Time
 	Paused          bool
 }
 
 // Online reports whether the device asked for work a moment ago.
-func (d Device) Online(now time.Time) bool { return now.Sub(d.SeenAt) < DeviceOnline }
+func (d Device) Online(now time.Time) bool {
+	if d.Kind == DeviceExtension {
+		return now.Sub(d.SeenAt) < BrowserOnline
+	}
+	return now.Sub(d.SeenAt) < DeviceOnline
+}
 
 // DeviceWork is the application a device worked on last.
 type DeviceWork struct {
@@ -172,8 +188,11 @@ func (d *Devices) Pair(ctx context.Context, code string, x Device) (Device, stri
 		_, n := utf8.DecodeLastRuneInString(x.Name)
 		x.Name = x.Name[:len(x.Name)-n]
 	}
-	if !slices.Contains([]string{"windows", "macos", "linux"}, x.System) || len(x.Version) > 40 {
+	if !slices.Contains([]string{"windows", "macos", "linux", "chromeos"}, x.System) || len(x.Version) > 40 {
 		return Device{}, "", fmt.Errorf("%w: system or version", ErrInvalidSettings)
+	}
+	if x.Kind == "" {
+		x.Kind = DeviceProgram
 	}
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)
@@ -251,28 +270,45 @@ func (d *Devices) Waits(ctx context.Context, userID uuid.UUID, choice RunnerChoi
 		return out, err
 	}
 	now := d.apps.now()
-	for _, x := range have {
-		if x.Online(now) && !x.Paused {
-			return out, nil
-		}
-		if until := x.SeenAt.Add(DeviceAway); !x.Paused && until.After(out.Until) {
-			out.Until = until
-		}
+	type presence struct {
+		online bool
+		until  time.Time // the server waits so long for it
 	}
-	there := out.Until.After(now)
-	if choice == RunnerHomeRunner {
-		out.Until = time.Time{}
+	var program, browser presence
+	for _, x := range have {
+		p := &program
+		if x.Kind == DeviceExtension {
+			p = &browser
+		}
+		if x.Paused {
+			continue
+		}
+		p.online = p.online || x.Online(now)
+		if until := x.SeenAt.Add(DeviceAway); until.After(p.until) {
+			p.until = until
+		}
 	}
 	index := SystemIndex(d.apps.systems(ctx))
 	for _, q := range queue {
 		if q.StartAt != nil && q.StartAt.After(now) || q.NoPlace || q.Paused {
 			continue
 		}
-		if choice == RunnerHomeRunner || there && systemOf(index, q.FormURL, q.Source).Device != "" {
-			if out.Apps == nil {
-				out.Apps = map[uuid.UUID]bool{}
+		rule, there := systemOf(index, q.FormURL, q.Source).Device, program
+		if rule != "" && byExtension(index, q.FormURL, q.Source) {
+			there.online = there.online || browser.online
+			if browser.until.After(there.until) {
+				there.until = browser.until
 			}
-			out.Apps[q.ID] = true
+		}
+		if there.online || choice != RunnerHomeRunner && (rule == "" || !there.until.After(now)) {
+			continue
+		}
+		if out.Apps == nil {
+			out.Apps = map[uuid.UUID]bool{}
+		}
+		out.Apps[q.ID] = true
+		if choice != RunnerHomeRunner && there.until.After(out.Until) {
+			out.Until = there.until
 		}
 	}
 	return out, nil

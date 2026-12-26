@@ -2,6 +2,7 @@ package application
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -15,14 +16,16 @@ type System struct {
 	Parallel int           `json:"parallel"`
 	Gap      time.Duration `json:"gap"`              // between two starts
 	Device   DeviceRule    `json:"device,omitempty"` // empty: DeviceAny
+	// Extension: the browser extension can fill in its forms (optional_host_permissions of extension/manifest.json).
+	Extension bool `json:"extension,omitempty"`
 }
 
 // Systems are the systems with limits of their own: the large ones take an application every 30 seconds, others less. Any
 // other site takes at most HostParallel at a time.
 var Systems = []System{
-	{Key: "greenhouse", Name: "Greenhouse", Hosts: []string{"greenhouse.io"}, Parallel: 4, Gap: 30 * time.Second},
+	{Key: "greenhouse", Name: "Greenhouse", Hosts: []string{"greenhouse.io"}, Parallel: 4, Gap: 30 * time.Second, Extension: true},
 	{Key: "lever", Name: "Lever", Hosts: []string{"lever.co"}, Parallel: 4, Gap: 30 * time.Second},
-	{Key: "ashby", Name: "Ashby", Hosts: []string{"ashbyhq.com"}, Parallel: 4, Gap: 30 * time.Second},
+	{Key: "ashby", Name: "Ashby", Hosts: []string{"ashbyhq.com"}, Parallel: 4, Gap: 30 * time.Second, Extension: true},
 	{Key: "workday", Name: "Workday", Hosts: []string{"myworkdayjobs.com", "myworkdaysite.com"}, Parallel: 4, Gap: 30 * time.Second},
 	{Key: "smartrecruiters", Name: "SmartRecruiters", Hosts: []string{"smartrecruiters.com"}, Parallel: 4, Gap: 30 * time.Second},
 	{Key: "successfactors", Name: "SAP SuccessFactors", Hosts: []string{"successfactors.com", "successfactors.eu", "sapsf.com", "sapsf.eu"}, Parallel: 4, Gap: 30 * time.Second},
@@ -66,6 +69,13 @@ func systemOf(index map[string]System, form, source string) System {
 	}
 	key, _, _ := strings.Cut(source, ":")
 	return index[strings.ToLower(key)]
+}
+
+var embeddedRx = regexp.MustCompile(`[?&]gh_jid=[0-9]+`)
+
+// byExtension reports whether the extension can fill in a form (as the query LeaseCandidate does).
+func byExtension(index map[string]System, form, source string) bool {
+	return systemOf(index, form, "").Extension || strings.HasPrefix(strings.ToLower(source), "greenhouse:") && embeddedRx.MatchString(form)
 }
 
 // SystemName is how a system is written, its key when it is not one of Systems.

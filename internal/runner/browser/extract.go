@@ -105,6 +105,8 @@ type Frame struct {
 	page   *rod.Page // in-process frame of a rod page
 	sess   *session  // frame reached over a CDP session (out-of-process iframes and the frames inside them)
 	parent *Frame    // nil for the top frame
+	far    *Page     // set for a page in the user's browser, with farID its name there
+	farID  int
 	iframe iframeRef // the iframe element in the parent frame
 }
 
@@ -148,6 +150,7 @@ func (r sessionIframe) offset(pt point) (float64, float64, error) {
 
 // State is the extraction result of a page and all its frames (index 0 = top).
 type State struct {
+	page   *Page // read again by Refresh
 	Frames []*Frame
 }
 
@@ -185,9 +188,12 @@ func (s *session) eval(expr string, byValue bool) (*proto.RuntimeRemoteObject, e
 }
 
 // Extract reads every frame of p, including nested and out-of-process iframes and open shadow roots.
-func Extract(p *rod.Page) (*State, error) {
-	s := &State{}
-	if err := s.extract(p, nil, nil, nil, 0); err != nil {
+func Extract(p *Page) (*State, error) {
+	if p.far != nil {
+		return extractFar(p)
+	}
+	s := &State{page: p}
+	if err := s.extract(p.Page, nil, nil, nil, 0); err != nil {
 		return nil, err
 	}
 	return s, nil

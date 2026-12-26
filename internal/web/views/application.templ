@@ -120,6 +120,7 @@ type AppDetail struct {
 	CVFile                   string // name of the file that was sent
 	Letter                   string // the cover letter
 	BeforeShot, AfterShot    string
+	ConfirmationText         string // what the page said after sending
 	History                  []HistoryRow
 	Notes                    AppNotes
 	InterviewAt              time.Time
@@ -327,7 +328,11 @@ templ appNeeds(d AppDetail) {
 			if c.Kind == "code" {
 				@codeForm(d.ID, d.self())
 			}
-			@LiveScreen(d.ID)
+			if c.AtHome {
+				@AtHome()
+			} else {
+				@LiveScreen(d.ID)
+			}
 		} else {
 			@appPost(d.ID, "resume", d.self(), ui.ButtonProps{Label: T(ctx, "round.open_again"), Variant: "primary", Attrs: templ.Attributes{"data-action": "resume"}})
 		}
@@ -438,12 +443,14 @@ templ whatTheyHave(d AppDetail) {
 					@SentFields(d)
 				</details>
 			}
-			if d.BeforeShot != "" || d.AfterShot != "" || d.ConfirmationURL != "" {
+			if d.BeforeShot != "" || d.AfterShot != "" || d.ConfirmationURL != "" || d.ConfirmationText != "" {
 				<details class="doc" id="proof">
 					<summary>
 						<b>{ T(ctx, "app.has.proof") }</b>
 						<small>
-							if d.Confirmed {
+							if d.BeforeShot == "" && d.AfterShot == "" {
+								{ T(ctx, "app.has.proof_words") }
+							} else if d.Confirmed {
 								{ T(ctx, "app.has.proof_confirmed") }
 							} else {
 								{ T(ctx, "app.has.proof_text") }
@@ -456,6 +463,12 @@ templ whatTheyHave(d AppDetail) {
 						}
 						if d.BeforeShot != "" {
 							@shotFigure(d.BeforeShot, T(ctx, "app.has.before"))
+						}
+						if d.ConfirmationText != "" && d.AfterShot == "" {
+							<figure>
+								<figcaption>{ T(ctx, "app.has.page_says") }</figcaption>
+								<blockquote>{ d.ConfirmationText }</blockquote>
+							</figure>
 						}
 						if d.ConfirmationURL != "" {
 							<p><a href={ templ.URL(d.ConfirmationURL) } rel="noopener noreferrer external" target="_blank">{ T(ctx, "app.has.page") }</a></p>

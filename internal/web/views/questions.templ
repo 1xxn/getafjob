@@ -13,6 +13,7 @@ type AppRef struct {
 	ID, Title, Company string
 	Since              time.Time
 	Live               bool // its browser waits right now
+	AtHome             bool // and it is the user's own
 	LeftMin            int  // minutes until that browser gives up; -1: no time limit
 }
 
@@ -149,6 +150,11 @@ templ unclearButtons(id, back string) {
 		@appPost(id, "reconcile", back, ui.ButtonProps{Label: T(ctx, "apps.do.was_sent"), Variant: "primary", Size: "sm", Attrs: templ.Attributes{"name": "sent", "value": "yes"}})
 		@appPost(id, "reconcile", back, ui.ButtonProps{Label: T(ctx, "apps.do.not_sent"), Size: "sm", Attrs: templ.Attributes{"name": "sent", "value": "no"}})
 	</div>
+}
+
+// AtHome tells where the page is that waits in the user's own browser.
+templ AtHome() {
+	<p class="card-note">{ T(ctx, "live.at_home") }</p>
 }
 
 // LiveScreen shows the browser of an application while it works; while it waits for the user, they control it.

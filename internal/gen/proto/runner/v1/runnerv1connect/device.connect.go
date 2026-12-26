@@ -16,6 +16,8 @@ import (
 const (
 	// DeviceServiceName is the fully-qualified name of the DeviceService service.
 	DeviceServiceName = "runner.v1.DeviceService"
+	// ExtensionServiceName is the fully-qualified name of the ExtensionService service.
+	ExtensionServiceName = "runner.v1.ExtensionService"
 )
 
 // These constants are the procedure names of the RPCs defined in this package. They're exposed at
@@ -32,6 +34,10 @@ const (
 	DeviceServiceReportProcedure = "/runner.v1.DeviceService/Report"
 	// DeviceServiceLeaveProcedure is the procedure name of the DeviceService's Leave RPC.
 	DeviceServiceLeaveProcedure = "/runner.v1.DeviceService/Leave"
+	// ExtensionServiceNextProcedure is the procedure name of the ExtensionService's Next RPC.
+	ExtensionServiceNextProcedure = "/runner.v1.ExtensionService/Next"
+	// ExtensionServiceFileProcedure is the procedure name of the ExtensionService's File RPC.
+	ExtensionServiceFileProcedure = "/runner.v1.ExtensionService/File"
 )
 
 var (
@@ -170,6 +176,114 @@ func (h deviceServiceHandler) leave(ctx context.Context, _ connect.Spec, stream 
 		return err
 	}
 	res, err := h.svc.Leave(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+var (
+	extensionServiceNextSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_runner_v1_device_proto.Services().ByName("ExtensionService").Methods().ByName("Next"),
+			Procedure:  ExtensionServiceNextProcedure,
+		}
+	})
+	extensionServiceFileSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_runner_v1_device_proto.Services().ByName("ExtensionService").Methods().ByName("File"),
+			Procedure:  ExtensionServiceFileProcedure,
+		}
+	})
+)
+
+// ExtensionServiceClient is a client for the runner.v1.ExtensionService service.
+type ExtensionServiceClient interface {
+	// Next takes the result of the last step and returns the next one. It waits a while for one; without a run it asks for
+	// an application.
+	Next(context.Context, *v1.NextRequest) (*v1.NextResponse, error)
+	// File returns a file of the run that the present step puts into the form.
+	File(context.Context, *v1.FileRequest) (*v1.FileResponse, error)
+}
+
+// NewExtensionServiceClient constructs a client for the runner.v1.ExtensionService service.
+// Multiple service clients may share a single connect.Client.
+func NewExtensionServiceClient(client *connect.Client) ExtensionServiceClient {
+	return &extensionServiceClient{client: client}
+}
+
+// ExtensionServiceHandler is an implementation of the runner.v1.ExtensionService service.
+type ExtensionServiceHandler interface {
+	// Next takes the result of the last step and returns the next one. It waits a while for one; without a run it asks for
+	// an application.
+	Next(context.Context, *v1.NextRequest) (*v1.NextResponse, error)
+	// File returns a file of the run that the present step puts into the form.
+	File(context.Context, *v1.FileRequest) (*v1.FileResponse, error)
+}
+
+// RegisterExtensionServiceHandler registers svc as the runner.v1.ExtensionService implementation on
+// server.
+func RegisterExtensionServiceHandler(server *connect.Server, svc ExtensionServiceHandler) {
+	adapter := extensionServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: extensionServiceNextSpec(), Handler: adapter.next},
+		connect.Method{Spec: extensionServiceFileSpec(), Handler: adapter.file},
+	)
+}
+
+// UnimplementedExtensionServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedExtensionServiceHandler struct{}
+
+func (UnimplementedExtensionServiceHandler) Next(context.Context, *v1.NextRequest) (*v1.NextResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "runner.v1.ExtensionService.Next is not implemented")
+}
+
+func (UnimplementedExtensionServiceHandler) File(context.Context, *v1.FileRequest) (*v1.FileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "runner.v1.ExtensionService.File is not implemented")
+}
+
+type extensionServiceClient struct {
+	client *connect.Client
+}
+
+func (c *extensionServiceClient) Next(ctx context.Context, req *v1.NextRequest) (*v1.NextResponse, error) {
+	var res v1.NextResponse
+	if err := c.client.CallUnary(ctx, extensionServiceNextSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *extensionServiceClient) File(ctx context.Context, req *v1.FileRequest) (*v1.FileResponse, error) {
+	var res v1.FileResponse
+	if err := c.client.CallUnary(ctx, extensionServiceFileSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type extensionServiceHandler struct{ svc ExtensionServiceHandler }
+
+func (h extensionServiceHandler) next(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.NextRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Next(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h extensionServiceHandler) file(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.FileRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.File(ctx, &req)
 	if err != nil {
 		return err
 	}

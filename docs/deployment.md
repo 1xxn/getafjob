@@ -246,18 +246,30 @@ applications of different people from one address as possible fraud, so on an in
 applications of each can be held back or rejected. getafjob does not hide this with rotating proxies or other
 disguise ([ADR 0015](adr/0015-humans-handle-checks-no-disguise.md)); each person applies from their own connection instead:
 
-- Switch on the program for the own computer (`GETAFJOB_HOME_RUNNER_ENABLED=true`) and, where wanted, the browser extension
-  (`GETAFJOB_EXTENSION_ENABLED=true`).
-- Each person gets the program under Settings, "Your computer", and connects it with a code. While that computer was there
-  within the last day, applications to Greenhouse and Ashby go out from it and wait for it; without one the server sends them.
+- Switch it on with `GETAFJOB_HOME_RUNNER_ENABLED=true` and `GETAFJOB_EXTENSION_ENABLED=true`.
+- Each person adds the browser extension under Settings, "Your browser", and connects it with a click
+  ([ADR 0045](adr/0045-browser-extension-sends-from-the-users-connection.md)). While that browser was there within the last
+  day, applications to Greenhouse and Ashby go out from it and wait for it; without one the server sends them.
+- Under "For advanced users" there is a program that does the same without an open browser. It is connected with a code.
 
-Which systems need the own computer is in the console under Settings, "Own computer": from the server, own computer first, or
-only the own computer. The last one leaves an application to its user when no computer is there.
+Which systems need the own connection is in the console under Settings, "Own connection": from the server, own connection
+first, or only the own connection. The last one leaves an application to its user when nothing is connected.
 
-The program talks to the public address over HTTPS (`/runner.v1.*`); a proxy in front of it has to pass that path on. It
-reaches nothing with the secret of the server's runners, and those reach nothing there.
+**The extension.** Build it for your address and give the zip to the Chrome Web Store (texts in `extension/store/`):
 
-**What people see when they start it.** The files are signed for the updates and have checksums and provenance, but they carry
+```sh
+go run ./internal/device/extension -site https://jobs.example.org -zip getafjob-extension.zip
+```
+
+It can talk to this address, Greenhouse and Ashby, and to nothing else. Set `GETAFJOB_EXTENSION_URL` to its page in the store;
+until then the settings explain how to load the folder by hand. Letters and tailored CVs of these applications are printed by a
+runner of the server, so at least one has to run. The run itself lives in the `serve` process: with several of them behind one
+address, requests of one client have to reach the same one.
+
+Extension and program talk to the public address over HTTPS (`/runner.v1.*`); a proxy in front of it has to pass that path on and must not
+cut off requests that take 25 seconds. They reach nothing with the secret of the server's runners, and those reach nothing there.
+
+**What people see when they start the program.** The files are signed for the updates and have checksums and provenance, but they carry
 no certificate Windows or Apple knows. So Windows shows "Windows protected your PC" with an unknown publisher (More info, Run
 anyway), and a browser may call the download unusual. macOS refuses the first start until it is allowed under System Settings,
 Privacy & Security, "Open Anyway", and then opens the program in a Terminal window. On computers of a company the rules there

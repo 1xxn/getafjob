@@ -98,7 +98,7 @@ func TestAshbyAdapterSubmitsYesNoFormWithoutFormElement(t *testing.T) {
 		_ = p.WaitLoad()
 		c := &runCoord{}
 		e := ad.NewEngine(&executor.Executor{Docs: docs}, &planner.Planner{K: k}, c, 5*time.Second)
-		return c, e.Run(t.Context(), p)
+		return c, e.Run(t.Context(), browser.Of(p))
 	}
 
 	c, err := run()

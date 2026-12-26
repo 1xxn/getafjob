@@ -21,6 +21,26 @@ Ja. In den [Einstellungen](/settings/apply) wählst du, ob jede Bewerbung auf de
 
 Eine wartende Bewerbung zeigt dir jede Antwort, das Anschreiben und den Lebenslauf. Vor dem Abschicken kannst du alles ändern.
 
+== own-browser
+topic: agent
+words: erweiterung browser greenhouse ashby betrug ip adresse anschluss chrome edge store
+? Was macht die Browser-Erweiterung?
+Manche Bewerbungssysteme, vor allem Greenhouse und Ashby, schauen, woher eine Bewerbung kommt. Bewerben sich mehrere Leute vom selben Internetanschluss, halten sie das vielleicht für Betrug. Mit der Erweiterung gehen deine Bewerbungen an diese Systeme aus deinem eigenen Browser raus.
+
+Füge sie unter [Dein Browser](/settings/computer) hinzu und verbinde sie mit einem Klick. Ab dann öffnet sie ein Formular in einem Tab im Hintergrund, füllt es aus, schickt es ab und schließt den Tab. Die Seite, die du gerade offen hast, bleibt vorn.
+
+Sie arbeitet nur mit Greenhouse, Ashby und dieser Seite. Deine anderen Tabs, deinen Verlauf und deine Anmeldungen liest sie nicht.
+
+== browser-closed
+topic: agent
+words: erweiterung wartet geschlossen browser zu pausiert hinweis
+? Was passiert, wenn mein Browser zu ist oder eine Seite etwas von mir will?
+Ist dein Browser zu, warten diese Bewerbungen, höchstens einen Tag. Danach gehen sie von hier raus, außer das System der Firma nimmt sie nur von deinem eigenen Anschluss.
+
+Manchmal möchte eine Seite wissen, dass ein Mensch da ist, oder sie fragt nach einem Code. Dann sagt dir die Erweiterung Bescheid, und „Seite zeigen“ bringt dich hin. Mach, was die Seite möchte, der Rest geht von allein weiter.
+
+Mit „Pausieren“ in der Erweiterung geht nichts mehr aus deinem Browser raus, bis du weitermachst. Mit „Trennen“ vergisst sie dein Konto.
+
 == which-jobs
 words: suche kriterien titel remote ort falsch unpassend gehalt
 ? Wie bekomme ich Stellen, die besser zu mir passen?

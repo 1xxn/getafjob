@@ -31,9 +31,11 @@ type PairRequest struct {
 	Code  string                 `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
 	// Name of the computer, shown to the user.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// windows, macos or linux.
-	System        string `protobuf:"bytes,3,opt,name=system,proto3" json:"system,omitempty"`
-	Version       string `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
+	// windows, macos, linux or, for the extension, chromeos.
+	System  string `protobuf:"bytes,3,opt,name=system,proto3" json:"system,omitempty"`
+	Version string `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
+	// The extension of a browser, which works through ExtensionService only.
+	Extension     bool `protobuf:"varint,5,opt,name=extension,proto3" json:"extension,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -94,6 +96,13 @@ func (x *PairRequest) GetVersion() string {
 		return x.Version
 	}
 	return ""
+}
+
+func (x *PairRequest) GetExtension() bool {
+	if x != nil {
+		return x.Extension
+	}
+	return false
 }
 
 type PairResponse struct {
@@ -395,16 +404,283 @@ func (*LeaveResponse) Descriptor() ([]byte, []int) {
 	return file_runner_v1_device_proto_rawDescGZIP(), []int{6}
 }
 
+type NextRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The run whose page is open; empty: none is. A run of before ends then.
+	Run string `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	// Number of the step that was carried out; 0: none yet.
+	Step int32 `protobuf:"varint,2,opt,name=step,proto3" json:"step,omitempty"`
+	// What it returned, as JSON.
+	ResultJson string `protobuf:"bytes,3,opt,name=result_json,json=resultJson,proto3" json:"result_json,omitempty"`
+	// Why it was not carried out: closed (the user closed the page), address (not a page the extension may open), or a
+	// message.
+	Error         string `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	Paused        bool   `protobuf:"varint,5,opt,name=paused,proto3" json:"paused,omitempty"`
+	Version       string `protobuf:"bytes,6,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NextRequest) Reset() {
+	*x = NextRequest{}
+	mi := &file_runner_v1_device_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NextRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NextRequest) ProtoMessage() {}
+
+func (x *NextRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_runner_v1_device_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NextRequest.ProtoReflect.Descriptor instead.
+func (*NextRequest) Descriptor() ([]byte, []int) {
+	return file_runner_v1_device_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *NextRequest) GetRun() string {
+	if x != nil {
+		return x.Run
+	}
+	return ""
+}
+
+func (x *NextRequest) GetStep() int32 {
+	if x != nil {
+		return x.Step
+	}
+	return 0
+}
+
+func (x *NextRequest) GetResultJson() string {
+	if x != nil {
+		return x.ResultJson
+	}
+	return ""
+}
+
+func (x *NextRequest) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *NextRequest) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
+}
+
+func (x *NextRequest) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+type NextResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty: there is no run (any more), and its page can be closed.
+	Run string `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	// 0: nothing to do yet, ask again.
+	Step int32 `protobuf:"varint,2,opt,name=step,proto3" json:"step,omitempty"`
+	// The step as JSON (browser.FarStep).
+	StepJson string `protobuf:"bytes,3,opt,name=step_json,json=stepJson,proto3" json:"step_json,omitempty"`
+	// Without a run: when to ask again.
+	AgainIn *durationpb.Duration `protobuf:"bytes,4,opt,name=again_in,json=againIn,proto3" json:"again_in,omitempty"`
+	// Unset: it has not worked on any yet.
+	Last          *DeviceWork `protobuf:"bytes,5,opt,name=last,proto3" json:"last,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NextResponse) Reset() {
+	*x = NextResponse{}
+	mi := &file_runner_v1_device_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NextResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NextResponse) ProtoMessage() {}
+
+func (x *NextResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_runner_v1_device_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NextResponse.ProtoReflect.Descriptor instead.
+func (*NextResponse) Descriptor() ([]byte, []int) {
+	return file_runner_v1_device_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *NextResponse) GetRun() string {
+	if x != nil {
+		return x.Run
+	}
+	return ""
+}
+
+func (x *NextResponse) GetStep() int32 {
+	if x != nil {
+		return x.Step
+	}
+	return 0
+}
+
+func (x *NextResponse) GetStepJson() string {
+	if x != nil {
+		return x.StepJson
+	}
+	return ""
+}
+
+func (x *NextResponse) GetAgainIn() *durationpb.Duration {
+	if x != nil {
+		return x.AgainIn
+	}
+	return nil
+}
+
+func (x *NextResponse) GetLast() *DeviceWork {
+	if x != nil {
+		return x.Last
+	}
+	return nil
+}
+
+type FileRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Run           string                 `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileRequest) Reset() {
+	*x = FileRequest{}
+	mi := &file_runner_v1_device_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileRequest) ProtoMessage() {}
+
+func (x *FileRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_runner_v1_device_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileRequest.ProtoReflect.Descriptor instead.
+func (*FileRequest) Descriptor() ([]byte, []int) {
+	return file_runner_v1_device_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *FileRequest) GetRun() string {
+	if x != nil {
+		return x.Run
+	}
+	return ""
+}
+
+func (x *FileRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type FileResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Content       []byte                 `protobuf:"bytes,1,opt,name=content,proto3" json:"content,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileResponse) Reset() {
+	*x = FileResponse{}
+	mi := &file_runner_v1_device_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileResponse) ProtoMessage() {}
+
+func (x *FileResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_runner_v1_device_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileResponse.ProtoReflect.Descriptor instead.
+func (*FileResponse) Descriptor() ([]byte, []int) {
+	return file_runner_v1_device_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *FileResponse) GetContent() []byte {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
 var File_runner_v1_device_proto protoreflect.FileDescriptor
 
 const file_runner_v1_device_proto_rawDesc = "" +
 	"\n" +
-	"\x16runner/v1/device.proto\x12\trunner.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"g\n" +
+	"\x16runner/v1/device.proto\x12\trunner.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x85\x01\n" +
 	"\vPairRequest\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
 	"\x06system\x18\x03 \x01(\tR\x06system\x12\x18\n" +
-	"\aversion\x18\x04 \x01(\tR\aversion\"$\n" +
+	"\aversion\x18\x04 \x01(\tR\aversion\x12\x1c\n" +
+	"\textension\x18\x05 \x01(\bR\textension\"$\n" +
 	"\fPairResponse\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\"A\n" +
 	"\rReportRequest\x12\x18\n" +
@@ -421,11 +697,33 @@ const file_runner_v1_device_proto_rawDesc = "" +
 	"\x02at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12\x18\n" +
 	"\arunning\x18\x05 \x01(\bR\arunning\"\x0e\n" +
 	"\fLeaveRequest\"\x0f\n" +
-	"\rLeaveResponse2\xc9\x01\n" +
+	"\rLeaveResponse\"\x9c\x01\n" +
+	"\vNextRequest\x12\x10\n" +
+	"\x03run\x18\x01 \x01(\tR\x03run\x12\x12\n" +
+	"\x04step\x18\x02 \x01(\x05R\x04step\x12\x1f\n" +
+	"\vresult_json\x18\x03 \x01(\tR\n" +
+	"resultJson\x12\x14\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\x12\x16\n" +
+	"\x06paused\x18\x05 \x01(\bR\x06paused\x12\x18\n" +
+	"\aversion\x18\x06 \x01(\tR\aversion\"\xb2\x01\n" +
+	"\fNextResponse\x12\x10\n" +
+	"\x03run\x18\x01 \x01(\tR\x03run\x12\x12\n" +
+	"\x04step\x18\x02 \x01(\x05R\x04step\x12\x1b\n" +
+	"\tstep_json\x18\x03 \x01(\tR\bstepJson\x124\n" +
+	"\bagain_in\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\aagainIn\x12)\n" +
+	"\x04last\x18\x05 \x01(\v2\x15.runner.v1.DeviceWorkR\x04last\"3\n" +
+	"\vFileRequest\x12\x10\n" +
+	"\x03run\x18\x01 \x01(\tR\x03run\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"(\n" +
+	"\fFileResponse\x12\x18\n" +
+	"\acontent\x18\x01 \x01(\fR\acontent2\xc9\x01\n" +
 	"\rDeviceService\x129\n" +
 	"\x04Pair\x12\x16.runner.v1.PairRequest\x1a\x17.runner.v1.PairResponse\"\x00\x12?\n" +
 	"\x06Report\x12\x18.runner.v1.ReportRequest\x1a\x19.runner.v1.ReportResponse\"\x00\x12<\n" +
-	"\x05Leave\x12\x17.runner.v1.LeaveRequest\x1a\x18.runner.v1.LeaveResponse\"\x00B@Z>github.com/1xxn/getafjob/internal/gen/proto/runner/v1;runnerv1b\x06proto3"
+	"\x05Leave\x12\x17.runner.v1.LeaveRequest\x1a\x18.runner.v1.LeaveResponse\"\x002\x88\x01\n" +
+	"\x10ExtensionService\x129\n" +
+	"\x04Next\x12\x16.runner.v1.NextRequest\x1a\x17.runner.v1.NextResponse\"\x00\x129\n" +
+	"\x04File\x12\x16.runner.v1.FileRequest\x1a\x17.runner.v1.FileResponse\"\x00B@Z>github.com/1xxn/getafjob/internal/gen/proto/runner/v1;runnerv1b\x06proto3"
 
 var (
 	file_runner_v1_device_proto_rawDescOnce sync.Once
@@ -439,7 +737,7 @@ func file_runner_v1_device_proto_rawDescGZIP() []byte {
 	return file_runner_v1_device_proto_rawDescData
 }
 
-var file_runner_v1_device_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_runner_v1_device_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_runner_v1_device_proto_goTypes = []any{
 	(*PairRequest)(nil),           // 0: runner.v1.PairRequest
 	(*PairResponse)(nil),          // 1: runner.v1.PairResponse
@@ -448,24 +746,34 @@ var file_runner_v1_device_proto_goTypes = []any{
 	(*DeviceWork)(nil),            // 4: runner.v1.DeviceWork
 	(*LeaveRequest)(nil),          // 5: runner.v1.LeaveRequest
 	(*LeaveResponse)(nil),         // 6: runner.v1.LeaveResponse
-	(*durationpb.Duration)(nil),   // 7: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
+	(*NextRequest)(nil),           // 7: runner.v1.NextRequest
+	(*NextResponse)(nil),          // 8: runner.v1.NextResponse
+	(*FileRequest)(nil),           // 9: runner.v1.FileRequest
+	(*FileResponse)(nil),          // 10: runner.v1.FileResponse
+	(*durationpb.Duration)(nil),   // 11: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
 }
 var file_runner_v1_device_proto_depIdxs = []int32{
-	7, // 0: runner.v1.ReportResponse.again_in:type_name -> google.protobuf.Duration
-	4, // 1: runner.v1.ReportResponse.last:type_name -> runner.v1.DeviceWork
-	8, // 2: runner.v1.DeviceWork.at:type_name -> google.protobuf.Timestamp
-	0, // 3: runner.v1.DeviceService.Pair:input_type -> runner.v1.PairRequest
-	2, // 4: runner.v1.DeviceService.Report:input_type -> runner.v1.ReportRequest
-	5, // 5: runner.v1.DeviceService.Leave:input_type -> runner.v1.LeaveRequest
-	1, // 6: runner.v1.DeviceService.Pair:output_type -> runner.v1.PairResponse
-	3, // 7: runner.v1.DeviceService.Report:output_type -> runner.v1.ReportResponse
-	6, // 8: runner.v1.DeviceService.Leave:output_type -> runner.v1.LeaveResponse
-	6, // [6:9] is the sub-list for method output_type
-	3, // [3:6] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	11, // 0: runner.v1.ReportResponse.again_in:type_name -> google.protobuf.Duration
+	4,  // 1: runner.v1.ReportResponse.last:type_name -> runner.v1.DeviceWork
+	12, // 2: runner.v1.DeviceWork.at:type_name -> google.protobuf.Timestamp
+	11, // 3: runner.v1.NextResponse.again_in:type_name -> google.protobuf.Duration
+	4,  // 4: runner.v1.NextResponse.last:type_name -> runner.v1.DeviceWork
+	0,  // 5: runner.v1.DeviceService.Pair:input_type -> runner.v1.PairRequest
+	2,  // 6: runner.v1.DeviceService.Report:input_type -> runner.v1.ReportRequest
+	5,  // 7: runner.v1.DeviceService.Leave:input_type -> runner.v1.LeaveRequest
+	7,  // 8: runner.v1.ExtensionService.Next:input_type -> runner.v1.NextRequest
+	9,  // 9: runner.v1.ExtensionService.File:input_type -> runner.v1.FileRequest
+	1,  // 10: runner.v1.DeviceService.Pair:output_type -> runner.v1.PairResponse
+	3,  // 11: runner.v1.DeviceService.Report:output_type -> runner.v1.ReportResponse
+	6,  // 12: runner.v1.DeviceService.Leave:output_type -> runner.v1.LeaveResponse
+	8,  // 13: runner.v1.ExtensionService.Next:output_type -> runner.v1.NextResponse
+	10, // 14: runner.v1.ExtensionService.File:output_type -> runner.v1.FileResponse
+	10, // [10:15] is the sub-list for method output_type
+	5,  // [5:10] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_runner_v1_device_proto_init() }
@@ -479,9 +787,9 @@ func file_runner_v1_device_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_runner_v1_device_proto_rawDesc), len(file_runner_v1_device_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   11,
 			NumExtensions: 0,
-			NumServices:   1,
+			NumServices:   2,
 		},
 		GoTypes:           file_runner_v1_device_proto_goTypes,
 		DependencyIndexes: file_runner_v1_device_proto_depIdxs,

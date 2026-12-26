@@ -2,8 +2,6 @@ package app
 
 import (
 	"cmp"
-	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,7 +12,11 @@ import (
 
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/launcher"
+	"github.com/go-rod/rod/lib/launcher/flags"
 	"github.com/go-rod/rod/lib/proto"
+
+	"github.com/1xxn/getafjob/internal/application"
+	applicationstore "github.com/1xxn/getafjob/internal/application/adapters/pgstore"
 )
 
 const jobPage = `<!doctype html><html lang="en"><head><title>Senior Go Developer at Birkenweg Labs</title>
@@ -42,66 +44,7 @@ func TestExtensionLive(t *testing.T) {
 	defer site.Close()
 	srv := startLive(t, site.URL, 1)
 
-	// A copy that may read every page: a test cannot answer the browser's question for the permission.
-	dir := filepath.Join(t.TempDir(), "extension")
-	if err := os.CopyFS(dir, os.DirFS("../../extension")); err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var manifest map[string]any
-	if err := json.Unmarshal(b, &manifest); err != nil {
-		t.Fatal(err)
-	}
-	manifest["host_permissions"] = []string{"http://*/*"}
-	if b, err = json.Marshal(manifest); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// The menu of a page cannot be opened from here: a port does what a click in it does.
-	worker, err := os.OpenFile(filepath.Join(dir, "background.js"), os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = worker.WriteString(`
-chrome.runtime.onConnect.addListener((p) => p.onMessage.addListener(async (id) => p.postMessage(await saveFromPage(await chrome.tabs.get(id)))));`)
-	if err = errors.Join(err, worker.Close()); err != nil {
-		t.Fatal(err)
-	}
-	profile, err := os.MkdirTemp("", "extension-live-*")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = os.RemoveAll(profile) }()
-	l := launcher.New().Bin(bin).Leakless(false).UserDataDir(profile).Headless(false).Set("headless", "new").Delete("disable-extensions").
-		Set("load-extension", dir).Set("disable-extensions-except", dir).Set("host-resolver-rules", "MAP jobs.example.org "+strings.TrimPrefix(site.URL, "http://")).Set("lang", cmp.Or(os.Getenv("GETAFJOB_PREVIEW_LANG"), "en")).Set("disable-features", "HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,msAutomaticHttps")
-	defer l.Kill()
-	u, err := l.Launch()
-	if err != nil {
-		t.Fatal(err)
-	}
-	br := rod.New().ControlURL(u)
-	if err := br.Connect(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = br.Close() }()
-	var id string
-	soon(t, "the extension starts", 20*time.Second, func() bool {
-		all, err := proto.TargetGetTargets{}.Call(br)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, x := range all.TargetInfos {
-			if rest, ok := strings.CutPrefix(x.URL, "chrome-extension://"); ok && strings.HasSuffix(rest, "/background.js") {
-				id, _, _ = strings.Cut(rest, "/")
-			}
-		}
-		return id != ""
-	})
+	br, id := startExtension(t, bin, t.TempDir(), "--host-resolver-rules=MAP jobs.example.org "+strings.TrimPrefix(site.URL, "http://"))
 	out := os.Getenv("GETAFJOB_PREVIEW")
 	shot := func(p *rod.Page, name string, w, h int) {
 		if out == "" {
@@ -116,15 +59,17 @@ chrome.runtime.onConnect.addListener((p) => p.onMessage.addListener(async (id) =
 	popup := br.MustPage("chrome-extension://" + id + "/popup/popup.html")
 	popup.MustElement("#unpaired-view").MustWaitVisible()
 	shot(popup, "extension-connect", 320, 400)
-	code, err := newAssistService(srv.pool, nil, nil, nil, srv.apps, nil).GeneratePairingCode(ctx, srv.user)
+	devices := application.NewDevices(srv.apps, applicationstore.New(srv.pool))
+	code, _, err := devices.Code(ctx, srv.user)
 	if err != nil {
 		t.Fatal(err)
 	}
+	popup.MustElement("#with-code summary").MustClick()
 	popup.MustElement("#server-url").MustInput(srv.base)
 	popup.MustElement("#pair-code").MustInput(code)
 	popup.MustElement("#pair-btn").MustClick()
 	soon(t, "connected: "+srv.base, 10*time.Second, func() bool {
-		if e := popup.MustElement("#pair-error"); e.MustVisible() {
+		if e := popup.MustElement("#connect-error"); e.MustVisible() {
 			t.Fatalf("not connected: %s", e.MustText())
 		}
 		return popup.MustElement("#paired-view").MustVisible()
@@ -138,7 +83,7 @@ chrome.runtime.onConnect.addListener((p) => p.onMessage.addListener(async (id) =
 		return popup.MustEval(`async () => {
 			const [tab] = await chrome.tabs.query({ url: 'http://jobs.example.org/*' });
 			const key = await new Promise((done) => { const p = chrome.runtime.connect(); p.onMessage.addListener(done); p.postMessage(tab.id); });
-			document.getElementById('add-job-result').textContent = t(key);
+			document.getElementById('add-job-result').textContent = chrome.i18n.getMessage(key);
 			document.getElementById('add-job-result').hidden = false;
 			return key;
 		}`).Str()
@@ -157,4 +102,70 @@ chrome.runtime.onConnect.addListener((p) => p.onMessage.addListener(async (id) =
 	}
 	popup.MustElement("#unpair-btn").MustEval("() => this.click()")
 	popup.Timeout(10 * time.Second).MustElement("#unpaired-view:not([hidden])")
+	if list, err := devices.List(ctx, srv.user); err != nil || len(list) != 0 {
+		t.Errorf("disconnected, still there: %v, %v", list, err)
+	}
+}
+
+// startExtension starts a browser with the extension from the repository in a profile below dir, which a second start finds
+// again. The copy may read every site: a test cannot answer the browser's question for the permission.
+func startExtension(t *testing.T, bin, dir string, flagList ...string) (*rod.Browser, string) {
+	t.Helper()
+	ext, profile := filepath.Join(dir, "extension"), filepath.Join(dir, "profile")
+	if _, err := os.Stat(ext); err != nil {
+		if err := os.CopyFS(ext, os.DirFS("../../extension")); err != nil {
+			t.Fatal(err)
+		}
+		change := func(name string, do func(string) string) {
+			b, err := os.ReadFile(filepath.Join(ext, name))
+			if err == nil {
+				err = os.WriteFile(filepath.Join(ext, name), []byte(do(string(b))), 0o600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		change("manifest.json", func(s string) string {
+			return strings.Replace(s, `"permissions"`, `"host_permissions": ["http://*/*", "https://*/*"], "permissions"`, 1)
+		})
+		change("sites.js", func(s string) string {
+			return strings.Replace(s, "export const FORMS = [", "export const FORMS = ['http://127.0.0.1/*', ", 1)
+		})
+		// The menu of a page cannot be opened from here: a port does what a click in it does.
+		change("background.js", func(s string) string {
+			s = strings.Replace(s, "if (sender.tab) { // the popup only", "if (false) { // the popup only", 1) // here it is a tab
+			return s + `
+chrome.runtime.onConnect.addListener((p) => p.onMessage.addListener(async (id) => p.postMessage(await saveFromPage(await chrome.tabs.get(id)))));`
+		})
+	}
+	l := launcher.New().Bin(bin).Leakless(false).UserDataDir(profile).Headless(false).Set("headless", "new").Delete("disable-extensions").
+		Set("load-extension", ext).Set("disable-extensions-except", ext).Set("lang", cmp.Or(os.Getenv("GETAFJOB_PREVIEW_LANG"), "en")).
+		Set("disable-features", "HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,msAutomaticHttps,DisableLoadExtensionCommandLineSwitch")
+	for _, f := range flagList {
+		k, v, _ := strings.Cut(strings.TrimPrefix(f, "--"), "=")
+		l = l.Set(flags.Flag(k), v)
+	}
+	u, err := l.Launch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	br := rod.New().ControlURL(u)
+	if err := br.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = br.Close(); l.Kill(); time.Sleep(500 * time.Millisecond) }) // the profile is removed after it
+	var id string
+	soon(t, "the extension starts", 20*time.Second, func() bool {
+		all, err := proto.TargetGetTargets{}.Call(br)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range all.TargetInfos {
+			if rest, ok := strings.CutPrefix(x.URL, "chrome-extension://"); ok && strings.HasSuffix(rest, "/background.js") {
+				id, _, _ = strings.Cut(rest, "/")
+			}
+		}
+		return id != ""
+	})
+	return br, id
 }

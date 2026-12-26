@@ -205,6 +205,7 @@ type Evidence struct {
 	BeforeSubmitCheckpointID int64
 	ConfirmationCheckpointID int64
 	ConfirmationURL          string
+	ConfirmationText         string // what the page said after sending
 	Confirmed                bool
 	Timeline                 []TimelineEntry
 }

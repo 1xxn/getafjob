@@ -159,7 +159,7 @@ type liveServer struct {
 }
 
 // startLive starts it for the time of a test; site is where the invented jobs have their forms.
-func startLive(t *testing.T, site string, fresh int) liveServer {
+func startLive(t *testing.T, site string, fresh int, more ...string) liveServer {
 	t.Helper()
 	ctx, stop := context.WithCancel(context.WithoutCancel(t.Context()))
 	t.Cleanup(stop)
@@ -171,11 +171,16 @@ func startLive(t *testing.T, site string, fresh int) liveServer {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(blobs) })
-	env, out, errb := testEnv(map[string]string{"GETAFJOB_DATABASE_URL": dbURL.Reveal(), "GETAFJOB_DATABASE_PASSWORD": pw.Reveal(),
+	values := map[string]string{"GETAFJOB_DATABASE_URL": dbURL.Reveal(), "GETAFJOB_DATABASE_PASSWORD": pw.Reveal(),
 		"GETAFJOB_MASTER_KEY": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM", "GETAFJOB_PUBLIC_URL": srv.base, "GETAFJOB_HTTP_ADDR": addr,
 		"GETAFJOB_GATEWAY_ADDR": freeAddr(t), "GETAFJOB_HEALTH_ADDR": freeAddr(t), "GETAFJOB_HOME_RUNNER_ENABLED": "true", "GETAFJOB_EXTENSION_ENABLED": "true",
 		"GETAFJOB_RUNNER_SECRET": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)), "GETAFJOB_BLOB_URL": "file:///" + strings.TrimPrefix(filepath.ToSlash(blobs), "/"),
-		"GETAFJOB_DEV_FIXTURE_HOST": strings.TrimPrefix(site, "http://")})
+		"GETAFJOB_DEV_FIXTURE_HOST": strings.TrimPrefix(site, "http://")}
+	for _, kv := range more {
+		k, v, _ := strings.Cut(kv, "=")
+		values[k] = v
+	}
+	env, out, errb := testEnv(values)
 	if code := Main(ctx, []string{"admin", "demo", "-jobs", "5", "-fixtures", site, "-fresh", strconv.Itoa(fresh), "-autonomy", "suggest"}, env); code != ExitOK {
 		t.Fatalf("demo: %d\n%s%s", code, out, errb)
 	}

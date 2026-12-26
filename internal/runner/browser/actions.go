@@ -131,6 +131,9 @@ type point struct {
 // run evaluates a JS function with one argument in the frame and returns the value.
 func (f *Frame) run(fn string, arg any) (_ gson.JSON, err error) {
 	defer caught(&err)
+	if f.far != nil {
+		return f.farRun(fn, arg)
+	}
 	if f.sess != nil {
 		res, err := f.sess.eval(call(fn, arg), true)
 		if err != nil {
@@ -199,6 +202,9 @@ func (s *State) measure(id string) (point, error) {
 	if pt.W < 1 || pt.H < 1 {
 		return point{}, fmt.Errorf("%w: %q", ErrNotVisible, id)
 	}
+	if f.far != nil {
+		return pt, nil // its press happens in the frame itself
+	}
 	for _, fr := range chain {
 		x, y, err := fr.iframe.offset(pt)
 		if err != nil {
@@ -243,7 +249,7 @@ func (s *State) Press(id string) error {
 	if err != nil {
 		return err
 	}
-	v, err := f.run(`(id) => { const el = (`+findJS+`)(id); if (el) el.click(); return !!el; }`, id)
+	v, err := f.run(activateJS, id)
 	if err != nil {
 		return err
 	}
@@ -301,7 +307,10 @@ func (s *State) Click(id string, wait time.Duration) (Effect, error) {
 	if f != top {
 		watched = append(watched, f)
 	}
-	newTargets, stop := watchTargets(top.page)
+	newTargets, stop := func() []string { return nil }, func() {}
+	if f.far == nil {
+		newTargets, stop = watchTargets(top.page)
+	}
 	defer stop()
 	for attempt := 0; ; attempt++ {
 		e, arrived, err := s.clickOnce(id, watched, newTargets, wait, attempt == 0)
@@ -326,11 +335,7 @@ func (s *State) clickOnce(id string, watched []*Frame, newTargets func() []strin
 			return Effect{}, false, fmt.Errorf("probe frame %d: %w", w.Index, err)
 		}
 	}
-	page := s.Frames[0].page
-	if err := page.Mouse.MoveTo(proto.Point{X: pt.X, Y: pt.Y}); err != nil {
-		return Effect{}, false, err
-	}
-	if err := page.Mouse.Click(proto.InputMouseButtonLeft, 1); err != nil {
+	if err := s.press(id, pt); err != nil {
 		return Effect{}, false, err
 	}
 	start := time.Now()
@@ -369,11 +374,28 @@ func (s *State) clickOnce(id string, watched []*Frame, newTargets func() []strin
 	}
 }
 
+// press clicks once at a point of an element.
+func (s *State) press(id string, pt point) error {
+	f, err := s.FrameOf(id)
+	if err != nil {
+		return err
+	}
+	if f.far != nil {
+		_, err := f.run(pressJS, id)
+		return err
+	}
+	page := s.Frames[0].page
+	if err := page.Mouse.MoveTo(proto.Point{X: pt.X, Y: pt.Y}); err != nil {
+		return err
+	}
+	return page.Mouse.Click(proto.InputMouseButtonLeft, 1)
+}
+
 // Submit clicks a submit button. Without any effect it tries once more; if that changes nothing either it
 // returns a NoEffectError with a screenshot, and the caller parks the application.
 func (s *State) Submit(id string, wait time.Duration) (Effect, error) {
 	if f, err := s.FrameOf(id); err == nil {
-		_, _ = f.run(`() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }`, nil)
+		_, _ = f.run(blurJS, nil)
 	}
 	for range 2 {
 		e, err := s.Click(id, wait)
@@ -381,11 +403,7 @@ func (s *State) Submit(id string, wait time.Duration) (Effect, error) {
 			return e, err
 		}
 	}
-	shot, err := s.Frames[0].page.Screenshot(false, nil)
-	if err != nil {
-		return Effect{}, fmt.Errorf("screenshot after a submit without effect: %w", err)
-	}
-	return Effect{}, &NoEffectError{Screenshot: shot}
+	return Effect{}, &NoEffectError{Screenshot: Shot(s.page)}
 }
 
 // watchTargets collects the target IDs of pages (tabs, popups) opened from now on until stop is called; their

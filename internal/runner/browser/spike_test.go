@@ -126,7 +126,7 @@ func (s *spike) open(url string) {
 
 func (s *spike) extract() *State {
 	s.t.Helper()
-	st, err := Extract(s.page)
+	st, err := Extract(Of(s.page))
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -328,7 +328,7 @@ func TestSpikeLazyIframeBelowTheFold(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, 10*time.Second, func() error {
-		st, err := Extract(s.page)
+		st, err := Extract(Of(s.page))
 		if err != nil {
 			return err
 		}
@@ -367,7 +367,7 @@ func TestSpikeSelfClosingPopup(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, 5*time.Second, func() error {
-		st, err := Extract(s.page)
+		st, err := Extract(Of(s.page))
 		if err != nil {
 			return err
 		}
@@ -447,7 +447,7 @@ func TestSpikeOutOfProcessIframe(t *testing.T) {
 	var st *State
 	eventually(t, 10*time.Second, func() error {
 		var err error
-		st, err = Extract(s.page)
+		st, err = Extract(Of(s.page))
 		if err != nil {
 			return err
 		}

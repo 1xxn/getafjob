@@ -615,6 +615,7 @@ func (s *Store) Evidence(ctx context.Context, userID, id uuid.UUID) (ev applicat
 				Source string `json:"source"`
 				Kind   string `json:"kind"`
 			} `json:"filled"`
+			Said string `json:"said"`
 		}
 		_ = json.Unmarshal(c.Data, &d)
 		for _, f := range d.Filled {
@@ -648,6 +649,7 @@ func (s *Store) Evidence(ctx context.Context, userID, id uuid.UUID) (ev applicat
 			if c.Url != "" {
 				ev.ConfirmationURL = c.Url
 			}
+			ev.ConfirmationText = d.Said
 		}
 		var shotID int64
 		if c.Screenshot != "" {
@@ -779,7 +781,7 @@ func (s *Store) LeaseNext(ctx context.Context, runnerID string, tokenHash []byte
 			return err
 		}
 		c, err := qs.LeaseCandidate(ctx, q.LeaseCandidateParams{Now: lim.Now, GapStart: lim.GapStart,
-			PortalGapStart: lim.PortalGapStart, HostParallel: int64(lim.HostParallel), Home: dev != nil, Away: lim.Away, UserID: userID,
+			PortalGapStart: lim.PortalGapStart, HostParallel: int64(lim.HostParallel), Home: dev != nil, ByExtension: dev != nil && dev.Kind == application.DeviceExtension, Away: lim.Away, UserID: userID,
 			Systems: systems, ExpressLimit: int64(lim.ExpressLimit), Rules: int32(lim.Rules)}) //nolint:gosec // a small version number
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -793,7 +795,7 @@ func (s *Store) LeaseNext(ctx context.Context, runnerID string, tokenHash []byte
 		if err != nil {
 			return err
 		}
-		l = application.Lease{RunID: id, AppID: c.ID, UserID: c.UserID, JobID: c.JobID, Host: c.Host, ExpiresAt: lim.Expires}
+		l = application.Lease{RunID: id, AppID: c.ID, UserID: c.UserID, JobID: c.JobID, Host: c.Host, ExpiresAt: lim.Expires, Source: c.Source, FormURL: c.FormUrl}
 		ok = true
 		return nil
 	})

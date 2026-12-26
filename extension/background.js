@@ -1,9 +1,9 @@
-// Service worker of the getafjob extension: talks to the server, and saves a job from the menu of a page.
+// Service worker of the getafjob extension: talks to the server, and saves a job from the menu of a page. Applications from
+// this browser are in work.js.
+import { connect, disconnect } from './connect.js';
+import { pause, show } from './work.js';
 
-async function getAuth() {
-  const data = await chrome.storage.local.get(['serverUrl', 'token', 'userId', 'userName']);
-  return data;
-}
+const getAuth = () => chrome.storage.local.get(['serverUrl', 'token', 'paused', 'last']);
 
 async function apiRequest(endpoint, method = 'GET', body = null) {
   const { serverUrl, token } = await getAuth();
@@ -42,13 +42,6 @@ async function apiRequest(endpoint, method = 'GET', body = null) {
   }
 
   return res.json();
-}
-
-// The name of this browser in the settings, e.g. "Microsoft Edge, Windows". The user agent is longer than the server takes.
-function browserName() {
-  const data = navigator.userAgentData;
-  const brand = data && data.brands.map((b) => b.brand).find((b) => b !== 'Chromium' && !/not/i.test(b));
-  return [brand || 'Chromium', data && data.platform].filter(Boolean).join(', ').slice(0, 100);
 }
 
 const saveJob = (url, page) => apiRequest('/assist/jobs', 'POST', { url, page });
@@ -95,51 +88,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       switch (msg.type) {
         case 'GET_STATUS': {
           const auth = await getAuth();
-          sendResponse({ success: true, paired: Boolean(auth.token), auth });
+          sendResponse({ success: true, paired: Boolean(auth.token), auth, now: await chrome.storage.session.get(['run', 'hold', 'about']) });
           break;
         }
 
-        case 'PAIR': {
-          const base = msg.serverUrl.replace(/\/+$/, '');
-          const pairUrl = `${base}/api/v1/assist/pair`;
-          const res = await fetch(pairUrl, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
-            body: JSON.stringify({
-              code: msg.code,
-              client_name: browserName(),
-            }),
-          });
-
-          if (!res.ok) {
-            let err = `Pairing failed (${res.status})`;
-            try {
-              const prob = await res.json();
-              if (prob.code) err = prob.code;
-            } catch (_) {}
-            sendResponse({ success: false, error: err });
-            return;
+        case 'CONNECT':
+        case 'DISCONNECT':
+        case 'PAUSE':
+        case 'SHOW': {
+          if (sender.tab) { // the popup only, never a page
+            sendResponse({ success: false, error: 'not_allowed' });
+            break;
           }
-
-          const data = await res.json();
-          await chrome.storage.local.set({
-            serverUrl: base,
-            token: data.token,
-            userId: data.user_id,
-            userName: data.user_name,
-          });
-          sendResponse({ success: true, data });
-          break;
-        }
-
-        case 'UNPAIR': {
-          const { serverUrl } = await getAuth();
-          await chrome.storage.local.remove(['serverUrl', 'token', 'userId', 'userName']);
-          if (serverUrl) await chrome.permissions.remove({ origins: [`${new URL(serverUrl).origin}/*`] }).catch(() => {});
-          sendResponse({ success: true });
+          let error = '';
+          if (msg.type === 'CONNECT') error = await connect({ serverUrl: msg.serverUrl, code: msg.code, tab: msg.tab });
+          else if (msg.type === 'DISCONNECT') await disconnect();
+          else if (msg.type === 'PAUSE') await pause(msg.on);
+          else await show();
+          sendResponse({ success: !error, error });
           break;
         }
 

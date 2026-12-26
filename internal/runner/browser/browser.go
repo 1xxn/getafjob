@@ -120,8 +120,11 @@ func Launch(ctx context.Context, opts Options) (*Browser, error) {
 }
 
 // Shot is a screenshot of the visible part of a page; nil when the page does not answer in time.
-func Shot(p *rod.Page) []byte {
-	p = p.Timeout(10 * time.Second)
+func Shot(of *Page) []byte {
+	if of.far != nil {
+		return nil // a picture would need the tab in front
+	}
+	p := of.Timeout(10 * time.Second)
 	defer p.CancelTimeout()
 	b, err := p.Screenshot(false, nil)
 	if err != nil {

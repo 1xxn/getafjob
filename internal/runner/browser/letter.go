@@ -18,14 +18,14 @@ const letterHTML = `<!doctype html><html lang="%s"><head><meta charset="utf-8"><
 	`</head><body>%s</body></html>`
 
 // LetterPDF prints a text as a letter, for forms that take the cover letter only as a file.
-func (b *Browser) LetterPDF(title, language, text string) ([]byte, error) {
+func LetterPage(title, language, text string) string {
 	var body strings.Builder
 	for para := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n\n") {
 		if para = strings.TrimSpace(para); para != "" {
 			body.WriteString("<p>" + html.EscapeString(para) + "</p>")
 		}
 	}
-	return b.PagePDF(fmt.Sprintf(letterHTML, html.EscapeString(language), html.EscapeString(title), body.String()))
+	return fmt.Sprintf(letterHTML, html.EscapeString(language), html.EscapeString(title), body.String())
 }
 
 // IsPage reports a document that the server hands over as a page to print; files of the user are never HTML.

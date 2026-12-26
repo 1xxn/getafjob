@@ -40,7 +40,7 @@ func Adopt(b *rod.Browser, targetID string, grace time.Duration) (*rod.Page, *Di
 		}
 		return nil, nil, err
 	}
-	d := GuardDialogs(p)
+	d := GuardDialogs(Of(p))
 	if err := p.Timeout(grace + 10*time.Second).WaitLoad(); err != nil {
 		d.Stop()
 		if alive, _ := targetAlive(b, id); !alive {
@@ -82,9 +82,14 @@ type Dialogs struct {
 }
 
 // GuardDialogs starts answering the dialogs of p until Stop.
-func GuardDialogs(p *rod.Page) *Dialogs {
+func GuardDialogs(of *Page) *Dialogs {
 	d := &Dialogs{done: make(chan struct{})}
-	p, cancel := p.WithCancel()
+	if of.far != nil { // the user answers what their browser asks
+		d.stop = func() {}
+		close(d.done)
+		return d
+	}
+	p, cancel := of.WithCancel()
 	d.stop = cancel
 	wait := p.EachEvent(func(e *proto.PageJavascriptDialogOpening) {
 		accept := e.Type == proto.PageDialogTypeAlert || e.Type == proto.PageDialogTypeBeforeunload

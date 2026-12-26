@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-rod/rod"
-
 	"github.com/1xxn/getafjob/internal/runner/browser"
 	"github.com/1xxn/getafjob/internal/runner/executor"
 )
@@ -135,7 +133,7 @@ func signIn(st *browser.State) bool {
 // enter takes one step through an account wall: it creates the account or signs in, types the code from the mail, or
 // waits for the link. The user must have allowed accounts; without that, or when the site does not take what there is,
 // it ends with ErrSignIn. What else the page asks (name, country, consents) is answered like in any form.
-func (e *Engine) enter(ctx context.Context, p *rod.Page, st *browser.State) error {
+func (e *Engine) enter(ctx context.Context, p *browser.Page, st *browser.State) error {
 	acc, ok := e.Coord.(Accounts)
 	if !ok && hasPassword(st) || e.walls >= maxWalls {
 		return ErrSignIn
@@ -252,7 +250,7 @@ func (e *Engine) refusedLogin(before, after *browser.State, btn browser.Button, 
 }
 
 // through clicks from one door of a wall to the other.
-func (e *Engine) through(p *rod.Page, st *browser.State, b browser.Button) error {
+func (e *Engine) through(p *browser.Page, st *browser.State, b browser.Button) error {
 	if _, err := st.Click(b.ID, min(e.wait(), 5*time.Second)); err != nil && st.Press(b.ID) != nil {
 		return ErrSignIn
 	}
@@ -266,7 +264,7 @@ func (e *Engine) through(p *rod.Page, st *browser.State, b browser.Button) error
 }
 
 // afterWall waits until a wall is gone or says why it is not. nil: the page cannot be read.
-func (e *Engine) afterWall(p *rod.Page, before *browser.State, btn browser.Button) *browser.State {
+func (e *Engine) afterWall(p *browser.Page, before *browser.State, btn browser.Button) *browser.State {
 	var last *browser.State
 	for deadline := e.clock().Add(2 * e.wait()); e.clock().Before(deadline); {
 		time.Sleep(lookEvery)
@@ -373,13 +371,13 @@ func (e *Engine) passwordInForm(ctx context.Context, st *browser.State, plan exe
 // OpenConfirmation opens the link the site mailed, presses its confirm button if there is one, and lets the next step go
 // on: with the form when the link leads to it, else from the posting again. The caller has checked that the link belongs
 // to the site.
-func (e *Engine) OpenConfirmation(ctx context.Context, p *rod.Page, link string) error {
+func (e *Engine) OpenConfirmation(ctx context.Context, p *browser.Page, link string) error {
 	p = p.Context(ctx)
 	e.alive()
 	if err := p.Navigate(link); err != nil {
 		return err
 	}
-	_ = p.Timeout(e.wait()).WaitLoad()
+	p.Settle(e.wait())
 	st, err := e.look(p)
 	if err != nil {
 		return err
@@ -404,7 +402,7 @@ func (e *Engine) OpenConfirmation(ctx context.Context, p *rod.Page, link string)
 }
 
 // parkAccount stops a run at a wall it cannot pass.
-func (e *Engine) parkAccount(ctx context.Context, p *rod.Page, st *browser.State) error {
+func (e *Engine) parkAccount(ctx context.Context, p *browser.Page, st *browser.State) error {
 	e.seen(ctx, FormAccount, nil)
 	return e.park(ctx, p, ParkAccount+cmp.Or(hostOf(st), "the site"))
 }

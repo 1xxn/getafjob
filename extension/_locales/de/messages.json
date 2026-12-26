@@ -4,7 +4,7 @@
     "description": "Name of the extension"
   },
   "appDescription": {
-    "message": "Speichere Jobs von jeder Seite in deiner getafjob-Liste und fülle Bewerbungen mit deinen eigenen Antworten aus.",
+    "message": "Schickt deine Bewerbungen aus deinem eigenen Browser ab, speichert Jobs von jeder Seite und füllt Formulare aus.",
     "description": "Short description in the store, at most 132 characters"
   },
   "addJob": {
@@ -16,8 +16,8 @@
     "description": "While the job is sent"
   },
   "connectText": {
-    "message": "Verbinde die Erweiterung mit deinem getafjob-Konto.",
-    "description": "First view of the popup"
+    "message": "Öffne auf deiner getafjob-Seite in den Einstellungen „Dein Browser“ und klicke dort noch einmal auf dieses Symbol.",
+    "description": "First view of the popup, on any other page"
   },
   "address": {
     "message": "Adresse deiner Seite",
@@ -28,7 +28,7 @@
     "description": "Label"
   },
   "codeHint": {
-    "message": "In den Einstellungen unter „Für Fortgeschrittene“, Knopf „Browser-Erweiterung verbinden“.",
+    "message": "In den Einstellungen unter „Dein Browser“, Knopf „Code holen“.",
     "description": "Where the code is"
   },
   "connect": {
@@ -36,14 +36,11 @@
     "description": "Button"
   },
   "connectedAs": {
-    "message": "Verbunden als $NAME$ mit $SITE$.",
-    "description": "Who is connected",
+    "message": "Verbunden mit $SITE$.",
+    "description": "With what",
     "placeholders": {
-      "name": {
-        "content": "$1"
-      },
       "site": {
-        "content": "$2"
+        "content": "$1"
       }
     }
   },
@@ -64,7 +61,7 @@
     "description": "Error"
   },
   "notAllowed": {
-    "message": "Ohne deine Erlaubnis kann die Erweiterung nicht mit deiner Seite sprechen.",
+    "message": "Ohne deine Erlaubnis kann die Erweiterung das nicht tun.",
     "description": "Error"
   },
   "badCode": {
@@ -123,5 +120,111 @@
   },
   "jobFailed": {
     "message": "Der Job konnte nicht übernommen werden. Versuch es später noch einmal."
+  },
+  "connectHere": {
+    "message": "Gleich fragt der Browser, ob die Erweiterung mit getafjob, Greenhouse und Ashby arbeiten darf.",
+    "description": "First view of the popup, on the page that connects"
+  },
+  "withCode": {
+    "message": "Mit einem Code verbinden",
+    "description": "Opens the form for address and code"
+  },
+  "tooManyTries": {
+    "message": "Zu viele Versuche. Warte eine Minute und versuche es dann noch einmal.",
+    "description": "Error"
+  },
+  "working": {
+    "message": "Arbeitet an deiner Bewerbung bei $COMPANY$.",
+    "description": "State",
+    "placeholders": {
+      "company": {
+        "content": "$1"
+      }
+    }
+  },
+  "waitsForYou": {
+    "message": "$COMPANY$ braucht dich kurz",
+    "description": "State and title of the notice",
+    "placeholders": {
+      "company": {
+        "content": "$1"
+      }
+    }
+  },
+  "wantsPerson": {
+    "message": "Die Seite möchte wissen, dass ein Mensch da ist. Danach geht es von allein weiter.",
+    "description": "Text of the notice"
+  },
+  "wantsCode": {
+    "message": "Die Seite fragt nach dem Code aus deiner Mail. Danach geht es von allein weiter.",
+    "description": "Text of the notice"
+  },
+  "showPage": {
+    "message": "Seite zeigen",
+    "description": "Button of the notice and the popup"
+  },
+  "isPaused": {
+    "message": "Pausiert. Bewerbungen warten.",
+    "description": "State"
+  },
+  "nothingToDo": {
+    "message": "Gerade nichts zu tun.",
+    "description": "State"
+  },
+  "pause": {
+    "message": "Pausieren",
+    "description": "Button"
+  },
+  "resume": {
+    "message": "Weitermachen",
+    "description": "Button"
+  },
+  "lastSent": {
+    "message": "Zuletzt: $TITLE$ bei $COMPANY$, abgeschickt.",
+    "description": "What it did last",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "company": {
+        "content": "$2"
+      }
+    }
+  },
+  "lastUnknown": {
+    "message": "Zuletzt: $TITLE$ bei $COMPANY$. Ob sie ankam, ist nicht sicher, siehe getafjob.",
+    "description": "What it did last",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "company": {
+        "content": "$2"
+      }
+    }
+  },
+  "lastWaits": {
+    "message": "Zuletzt: $TITLE$ bei $COMPANY$. Sie braucht eine Antwort von dir in getafjob.",
+    "description": "What it did last",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "company": {
+        "content": "$2"
+      }
+    }
+  },
+  "lastStopped": {
+    "message": "Zuletzt: $TITLE$ bei $COMPANY$. Wie es weitergeht, steht in getafjob.",
+    "description": "What it did last",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "company": {
+        "content": "$2"
+      }
+    }
   }
 }

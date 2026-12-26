@@ -32,6 +32,8 @@ const (
 	RunnerServiceHeartbeatProcedure = "/runner.v1.RunnerService/Heartbeat"
 	// RunnerServiceLeaseProcedure is the procedure name of the RunnerService's Lease RPC.
 	RunnerServiceLeaseProcedure = "/runner.v1.RunnerService/Lease"
+	// RunnerServicePrintedProcedure is the procedure name of the RunnerService's Printed RPC.
+	RunnerServicePrintedProcedure = "/runner.v1.RunnerService/Printed"
 	// RunnerServiceFetchDocumentProcedure is the procedure name of the RunnerService's FetchDocument
 	// RPC.
 	RunnerServiceFetchDocumentProcedure = "/runner.v1.RunnerService/FetchDocument"
@@ -77,6 +79,13 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_runner_v1_runner_proto.Services().ByName("RunnerService").Methods().ByName("Lease"),
 			Procedure:  RunnerServiceLeaseProcedure,
+		}
+	})
+	runnerServicePrintedSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_runner_v1_runner_proto.Services().ByName("RunnerService").Methods().ByName("Printed"),
+			Procedure:  RunnerServicePrintedProcedure,
 		}
 	})
 	runnerServiceFetchDocumentSpec = sync.OnceValue(func() connect.Spec {
@@ -166,6 +175,8 @@ type RunnerServiceClient interface {
 	Heartbeat(context.Context, *v1.HeartbeatRequest) (*v1.HeartbeatResponse, error)
 	// Lease hands out the next run, if any, with only the data it needs and a token for its other calls.
 	Lease(context.Context, *v1.LeaseRequest) (*v1.LeaseResponse, error)
+	// Printed returns a page of LeaseResponse.print as a PDF.
+	Printed(context.Context, *v1.PrintedRequest) (*v1.PrintedResponse, error)
 	// FetchDocument returns a document of the run.
 	FetchDocument(context.Context, *v1.FetchDocumentRequest) (*v1.FetchDocumentResponse, error)
 	// Checkpoint records a step of the run with a screenshot.
@@ -205,6 +216,8 @@ type RunnerServiceHandler interface {
 	Heartbeat(context.Context, *v1.HeartbeatRequest) (*v1.HeartbeatResponse, error)
 	// Lease hands out the next run, if any, with only the data it needs and a token for its other calls.
 	Lease(context.Context, *v1.LeaseRequest) (*v1.LeaseResponse, error)
+	// Printed returns a page of LeaseResponse.print as a PDF.
+	Printed(context.Context, *v1.PrintedRequest) (*v1.PrintedResponse, error)
 	// FetchDocument returns a document of the run.
 	FetchDocument(context.Context, *v1.FetchDocumentRequest) (*v1.FetchDocumentResponse, error)
 	// Checkpoint records a step of the run with a screenshot.
@@ -238,6 +251,7 @@ func RegisterRunnerServiceHandler(server *connect.Server, svc RunnerServiceHandl
 		connect.Method{Spec: runnerServiceRegisterSpec(), Handler: adapter.register},
 		connect.Method{Spec: runnerServiceHeartbeatSpec(), Handler: adapter.heartbeat},
 		connect.Method{Spec: runnerServiceLeaseSpec(), Handler: adapter.lease},
+		connect.Method{Spec: runnerServicePrintedSpec(), Handler: adapter.printed},
 		connect.Method{Spec: runnerServiceFetchDocumentSpec(), Handler: adapter.fetchDocument},
 		connect.Method{Spec: runnerServiceCheckpointSpec(), Handler: adapter.checkpoint},
 		connect.Method{Spec: runnerServiceResolveSpec(), Handler: adapter.resolve},
@@ -265,6 +279,10 @@ func (UnimplementedRunnerServiceHandler) Heartbeat(context.Context, *v1.Heartbea
 
 func (UnimplementedRunnerServiceHandler) Lease(context.Context, *v1.LeaseRequest) (*v1.LeaseResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "runner.v1.RunnerService.Lease is not implemented")
+}
+
+func (UnimplementedRunnerServiceHandler) Printed(context.Context, *v1.PrintedRequest) (*v1.PrintedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "runner.v1.RunnerService.Printed is not implemented")
 }
 
 func (UnimplementedRunnerServiceHandler) FetchDocument(context.Context, *v1.FetchDocumentRequest) (*v1.FetchDocumentResponse, error) {
@@ -334,6 +352,14 @@ func (c *runnerServiceClient) Heartbeat(ctx context.Context, req *v1.HeartbeatRe
 func (c *runnerServiceClient) Lease(ctx context.Context, req *v1.LeaseRequest) (*v1.LeaseResponse, error) {
 	var res v1.LeaseResponse
 	if err := c.client.CallUnary(ctx, runnerServiceLeaseSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *runnerServiceClient) Printed(ctx context.Context, req *v1.PrintedRequest) (*v1.PrintedResponse, error) {
+	var res v1.PrintedResponse
+	if err := c.client.CallUnary(ctx, runnerServicePrintedSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -459,6 +485,18 @@ func (h runnerServiceHandler) lease(ctx context.Context, _ connect.Spec, stream 
 		return err
 	}
 	res, err := h.svc.Lease(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h runnerServiceHandler) printed(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PrintedRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Printed(ctx, &req)
 	if err != nil {
 		return err
 	}

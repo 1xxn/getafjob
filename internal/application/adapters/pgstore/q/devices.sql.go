@@ -13,10 +13,10 @@ import (
 )
 
 const addDevice = `-- name: AddDevice :one
-INSERT INTO devices (user_id, name, system, version, token_hash, created_at, seen_at)
-SELECT $1::uuid, $2::text, $3::text, $4::text, $5::bytea,
-  $6::timestamptz, $6::timestamptz
-WHERE (SELECT count(*) FROM devices d WHERE d.user_id = $1::uuid) < $7::bigint
+INSERT INTO devices (user_id, name, system, version, kind, token_hash, created_at, seen_at)
+SELECT $1::uuid, $2::text, $3::text, $4::text, $5::text, $6::bytea,
+  $7::timestamptz, $7::timestamptz
+WHERE (SELECT count(*) FROM devices d WHERE d.user_id = $1::uuid) < $8::bigint
 RETURNING id
 `
 
@@ -25,6 +25,7 @@ type AddDeviceParams struct {
 	Name      string
 	System    string
 	Version   string
+	Kind      string
 	TokenHash []byte
 	Now       time.Time
 	Most      int64
@@ -37,6 +38,7 @@ func (q *Queries) AddDevice(ctx context.Context, arg AddDeviceParams) (uuid.UUID
 		arg.Name,
 		arg.System,
 		arg.Version,
+		arg.Kind,
 		arg.TokenHash,
 		arg.Now,
 		arg.Most,
@@ -47,7 +49,7 @@ func (q *Queries) AddDevice(ctx context.Context, arg AddDeviceParams) (uuid.UUID
 }
 
 const deviceByToken = `-- name: DeviceByToken :one
-SELECT id, user_id, name, system, version, created_at, seen_at, paused FROM devices WHERE token_hash = $1 AND may_send(user_id)
+SELECT id, user_id, name, system, version, created_at, seen_at, paused, kind FROM devices WHERE token_hash = $1 AND may_send(user_id)
 `
 
 type DeviceByTokenRow struct {
@@ -59,6 +61,7 @@ type DeviceByTokenRow struct {
 	CreatedAt time.Time
 	SeenAt    time.Time
 	Paused    bool
+	Kind      string
 }
 
 // System role. The key of an account that may not send opens nothing.
@@ -74,6 +77,7 @@ func (q *Queries) DeviceByToken(ctx context.Context, tokenHash []byte) (DeviceBy
 		&i.CreatedAt,
 		&i.SeenAt,
 		&i.Paused,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -90,7 +94,7 @@ func (q *Queries) DeviceOffered(ctx context.Context, userID uuid.UUID) (bool, er
 }
 
 const devices = `-- name: Devices :many
-SELECT id, user_id, name, system, version, created_at, seen_at, paused FROM devices WHERE user_id = $1 ORDER BY created_at
+SELECT id, user_id, name, system, version, created_at, seen_at, paused, kind FROM devices WHERE user_id = $1 ORDER BY created_at
 `
 
 type DevicesRow struct {
@@ -102,6 +106,7 @@ type DevicesRow struct {
 	CreatedAt time.Time
 	SeenAt    time.Time
 	Paused    bool
+	Kind      string
 }
 
 func (q *Queries) Devices(ctx context.Context, userID uuid.UUID) ([]DevicesRow, error) {
@@ -122,6 +127,7 @@ func (q *Queries) Devices(ctx context.Context, userID uuid.UUID) ([]DevicesRow, 
 			&i.CreatedAt,
 			&i.SeenAt,
 			&i.Paused,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -279,7 +285,9 @@ SELECT a.id, a.user_id FROM applications a JOIN jobs j ON j.id = a.job_id
 CROSS JOIN LATERAL (SELECT lower(coalesce(substring(coalesce(nullif(j.apply_url, ''), j.url) from '^[a-zA-Z]+://([^/:?#]+)'), '')) AS host OFFSET 0) h
 WHERE a.state = 'queued' AND NOT a.queue_paused AND (a.urgent OR a.start_at IS NULL OR a.start_at <= $1::timestamptz)
   AND coalesce($2::jsonb->substring(h.host from '[^.]+\.[^.]+$'), $2::jsonb->lower(split_part(j.source, ':', 1))) IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.user_id = a.user_id AND d.seen_at > $3::timestamptz)
+  AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.user_id = a.user_id AND d.seen_at > $3::timestamptz
+    AND (d.kind = 'program' OR coalesce((($2::jsonb->substring(h.host from '[^.]+\.[^.]+$'))->>'extension' = 'true'
+    OR lower(j.source) LIKE 'greenhouse:%' AND coalesce(nullif(j.apply_url, ''), j.url) ~ '[?&]gh_jid=[0-9]+'), false)))
 ORDER BY a.id LIMIT 500
 `
 
@@ -295,7 +303,7 @@ type WithoutDeviceRow struct {
 }
 
 // System role: queued applications to systems that take one only from the user's own computer (strict: system or domain ->
-// anything), of users whose computer was not there since away.
+// anything), of users whose computer was not there since away. The extension counts where it can send (LeaseCandidate).
 func (q *Queries) WithoutDevice(ctx context.Context, arg WithoutDeviceParams) ([]WithoutDeviceRow, error) {
 	rows, err := q.db.Query(ctx, withoutDevice, arg.Now, arg.Strict, arg.Away)
 	if err != nil {

@@ -182,7 +182,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		forms := newForesight(pool, env, desk, nil)
 		appNotifier.mayAsk, formsAhead = forms.MayPush, forms
 		gw = &gateway.Server{Runs: application.NewRuns(apps, astore), Apps: apps, Shots: sealedFiles,
-			Secret: cfg.RunnerSecret.Reveal(), Devices: devices, DevicesOn: ops.On(operator.FeatureHomeRunner), Logger: logger, Notify: appNotifier.YourTurn, NotifyApproval: appNotifier.ApprovalAsked, ATSMetrics: atsMetrics,
+			Secret: cfg.RunnerSecret.Reveal(), Devices: devices, DevicesOn: ops.On(operator.FeatureHomeRunner), ExtensionOn: ops.On(operator.FeatureExtension), Logger: logger, Notify: appNotifier.YourTurn, NotifyApproval: appNotifier.ApprovalAsked, ATSMetrics: atsMetrics,
 			Portals: portalsSvc, Paused: maint.Held, Ended: next.Ended,
 			Accounts: sites, Presence: here, NotifyCheck: appNotifier.CheckWaits, ReadsMail: trackingSvc.ReadsCodes,
 			Forms: formSink{forms}, Data: data, Seen: runnerSeen(ops, logger), Answers: desk}
@@ -234,10 +234,10 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			mux.Handle("POST "+p, public)
 		}
 	}
-	apiv1.Mount(mux, extension, discoverySvc, ops.On(operator.FeatureExtension))
+	apiv1.Mount(mux, extensionAccess{extension, devices}, discoverySvc, ops.On(operator.FeatureExtension))
 	(&web.Server{Identity: ids, Logger: logger, Profile: profiles, Documents: docs, Items: items, Stations: stations,
 		Importer: importer, Jobs: listings, Searches: matching.NewSavedSearches(mstore, listings), Discovery: discoverySvc,
-		PushStore: webpush.NewStore(pool), VAPIDPublicKey: vapidPub, Apps: apps, Tracking: trackingSvc, Mail: trackingSvc, SiteAccounts: sites, Papers: data.made, Looks: looks, Wishes: told, Notify: notifySvc, Assist: extension, Portals: portalsSvc, Privacy: privacySvc, Shots: sealedFiles, Handoffs: gw, Found: answers.NewService(answersstore.New(pool), env), Events: liveEvents, Foresight: formsAhead, Presence: here, TimeZone: cfg.TimeZone,
+		PushStore: webpush.NewStore(pool), VAPIDPublicKey: vapidPub, Apps: apps, Tracking: trackingSvc, Mail: trackingSvc, SiteAccounts: sites, Papers: data.made, Looks: looks, Wishes: told, Notify: notifySvc, ExtensionURL: cfg.ExtensionURL, Portals: portalsSvc, Privacy: privacySvc, Shots: sealedFiles, Handoffs: gw, Found: answers.NewService(answersstore.New(pool), env), Events: liveEvents, Foresight: formsAhead, Presence: here, TimeZone: cfg.TimeZone,
 		System: systemFacts{pool: pool, cfg: cfg}, Ops: adminOps{pool: pool, queue: inserter}, Operator: ops, Devices: devices,
 		Features:    views.Features{Billing: plans.Enabled()},
 		Maintenance: newMaintenanceControl(pool, maint),
@@ -449,7 +449,7 @@ func runner(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		connecthttp.WithReadMaxBytes(gateway.MaxMessage), connecthttp.WithSendMaxBytes(gateway.MaxMessage))
 	client := runnerv1connect.NewRunnerServiceClient(connect.NewClient(transport))
 	a := &agent.Agent{Client: client, Secret: cfg.RunnerSecret.Reveal(), Logger: logger,
-		Parallel: cfg.RunnerParallel, QuestionHold: cfg.QuestionHold, Browser: browser.Options{Bin: cfg.BrowserBin, Proxy: cfg.EgressProxy}}
+		Prints: true, Parallel: cfg.RunnerParallel, QuestionHold: cfg.QuestionHold, Browser: browser.Options{Bin: cfg.BrowserBin, Proxy: cfg.EgressProxy}}
 	ctx, stop := afterDrain(ctx, a, cfg.DrainTimeout, logger)
 	defer stop()
 	done := make(chan error, 1)

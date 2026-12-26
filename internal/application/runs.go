@@ -45,6 +45,7 @@ type Lease struct {
 	RunID, AppID, UserID uuid.UUID
 	JobID                int64
 	Host                 string
+	Source, FormURL      string // of the job
 	Token                string // only in the lease answer; the store keeps its hash
 	ExpiresAt            time.Time
 }

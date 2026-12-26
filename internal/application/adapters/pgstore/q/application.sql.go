@@ -794,10 +794,11 @@ WITH turn AS MATERIALIZED (
     (SELECT count(*) FROM submit_attempts sa WHERE sa.user_id = w.user_id AND sa.outcome IS DISTINCT FROM 'void'
       AND sa.started_at >= $3::timestamptz - interval '24 hours') < coalesce(s.daily_limit, 10) AS day_left,
     coalesce(s.runner_choice, 'server') = 'home_runner' AS all_home,
-    EXISTS (SELECT 1 FROM devices d WHERE d.user_id = w.user_id AND NOT d.paused AND d.seen_at > $9::timestamptz) AS device
+    EXISTS (SELECT 1 FROM devices d WHERE d.user_id = w.user_id AND NOT d.paused AND d.seen_at > $10::timestamptz AND d.kind = 'program') AS program,
+    EXISTS (SELECT 1 FROM devices d WHERE d.user_id = w.user_id AND NOT d.paused AND d.seen_at > $10::timestamptz AND d.kind = 'extension') AS extension
   FROM (SELECT DISTINCT v.user_id FROM applications v WHERE v.state = 'queued' AND NOT v.queue_paused AND v.place_at IS NOT NULL
       AND (v.urgent OR v.start_at IS NULL OR v.start_at <= $3::timestamptz)
-      AND ($10::uuid IS NULL OR v.user_id = $10::uuid)) w
+      AND ($11::uuid IS NULL OR v.user_id = $11::uuid)) w
   LEFT JOIN autonomy_settings s ON s.user_id = w.user_id
   CROSS JOIN LATERAL (SELECT max(b.leased_at) AS last_at,
       count(*) FILTER (WHERE b.busy) AS active, count(*) FILTER (WHERE b.busy AND b.picked) AS picked,
@@ -805,9 +806,10 @@ WITH turn AS MATERIALIZED (
     FROM (SELECT x.leased_at, x.picked, (x.finished_at IS NULL AND x.expires_at > $3::timestamptz AND y.state <> 'needs_input') AS busy
       FROM runs x JOIN applications y ON y.id = x.application_id
       WHERE x.user_id = w.user_id AND x.leased_at > $3::timestamptz - interval '24 hours') b) r
-  WHERE may_send(w.user_id) AND (coalesce(s.runner_choice, 'server') = 'server' OR $7::boolean AND s.runner_choice = 'home_runner')
+  WHERE may_send(w.user_id) AND (coalesce(s.runner_choice, 'server') = 'server' OR $8::boolean AND s.runner_choice = 'home_runner')
 )
-SELECT a.id, a.user_id, a.job_id, a.urgent, h.host::text AS host, p.portal::text AS portal, y.name::text AS system
+SELECT a.id, a.user_id, a.job_id, a.urgent, h.host::text AS host, p.portal::text AS portal, y.name::text AS system,
+  j.source, coalesce(nullif(j.apply_url, ''), j.url)::text AS form_url
 FROM applications a
 JOIN turn u ON u.user_id = a.user_id
 JOIN jobs j ON j.id = a.job_id
@@ -821,6 +823,8 @@ CROSS JOIN LATERAL (SELECT coalesce($1::jsonb->substring(h.host from '[^.]+\.[^.
 CROSS JOIN LATERAL (SELECT coalesce(z.found->>'key', h.host)::text AS name,
     coalesce((z.found->>'parallel')::bigint, $2::bigint) AS parallel,
     coalesce(z.found->>'device', '')::text AS device,
+    coalesce((($1::jsonb->substring(h.host from '[^.]+\.[^.]+$'))->>'extension' = 'true'
+    OR lower(j.source) LIKE 'greenhouse:%' AND coalesce(nullif(j.apply_url, ''), j.url) ~ '[?&]gh_jid=[0-9]+'), false) AS by_extension,
     $3::timestamptz - make_interval(secs => coalesce((z.found->>'gap')::float8, 0) / 1e9) AS gap_start) y
 WHERE a.state = 'queued'
   AND NOT a.queue_paused
@@ -835,14 +839,15 @@ WHERE a.state = 'queued'
       AND ((r.finished_at IS NULL AND r.expires_at > $3::timestamptz) OR r.leased_at > $5::timestamptz)))
   AND NOT EXISTS (SELECT 1 FROM runs r JOIN applications x ON x.id = r.application_id WHERE r.host = h.host AND r.user_id = a.user_id
     AND ((r.finished_at IS NULL AND r.expires_at > $3::timestamptz AND x.state <> 'needs_input') OR r.leased_at > $6::timestamptz))
-  AND CASE WHEN $7::boolean THEN u.all_home OR y.device <> ''
-    ELSE y.device = '' OR y.device = 'preferred' AND NOT u.device END
-  AND ($7::boolean OR (
+  AND CASE WHEN $7::boolean THEN y.device <> '' AND y.by_extension
+    WHEN $8::boolean THEN u.all_home OR y.device <> ''
+    ELSE y.device = '' OR y.device = 'preferred' AND NOT (u.program OR u.extension AND y.by_extension) END
+  AND ($8::boolean OR (
     NOT EXISTS (SELECT 1 FROM runs r WHERE r.system = y.name AND NOT r.home AND r.leased_at > y.gap_start)
     AND (SELECT count(*) FROM runs r JOIN applications x ON x.id = r.application_id
       WHERE r.system = y.name AND NOT r.home AND r.finished_at IS NULL AND r.expires_at > $3::timestamptz
         AND r.leased_at > $3::timestamptz - interval '24 hours' AND x.state IN ('queued', 'running', 'submitting')) < y.parallel))
-ORDER BY (a.urgent AND u.express < $8::bigint) DESC, u.active, u.last_at NULLS FIRST, a.urgent DESC,
+ORDER BY (a.urgent AND u.express < $9::bigint) DESC, u.active, u.last_at NULLS FIRST, a.urgent DESC,
   a.queue_pos NULLS LAST, a.id
 LIMIT 1
 FOR UPDATE OF a SKIP LOCKED
@@ -855,6 +860,7 @@ type LeaseCandidateParams struct {
 	Rules          int32
 	PortalGapStart time.Time
 	GapStart       time.Time
+	ByExtension    bool
 	Home           bool
 	ExpressLimit   int64
 	Away           time.Time
@@ -862,13 +868,15 @@ type LeaseCandidateParams struct {
 }
 
 type LeaseCandidateRow struct {
-	ID     uuid.UUID
-	UserID uuid.UUID
-	JobID  int64
-	Urgent bool
-	Host   string
-	Portal string
-	System string
+	ID      uuid.UUID
+	UserID  uuid.UUID
+	JobID   int64
+	Urgent  bool
+	Host    string
+	Portal  string
+	System  string
+	Source  string
+	FormUrl string
 }
 
 // System role: the queued application whose run starts next. What a user picked or resumed (urgent) goes first, one at a
@@ -878,7 +886,8 @@ type LeaseCandidateRow struct {
 // Every run keeps a pace: per user one on a host at a time with a gap in between, and over all users the limits of the
 // system it goes to (systems; any other host: host_parallel). Runs on a user's own computer (user_id) keep only the first.
 // Where a system looks at the address (systems, device), the user's computer sends while it was there since away: preferred
-// goes from the server otherwise, only never does. A user can also have everything sent from there.
+// goes from the server otherwise, only never does. The extension in the user's browser (by_extension) can send only to the
+// systems it asks the browser for: a form on their own hosts, or one of Greenhouse whose own address is known. A user can also have everything sent from there.
 // What nobody chose also keeps the user's daily limit, and an autopilot that is off or paused starts only what the user
 // chose or approved; what the autopilot chose waits while its rating is older than rules. Without a place in the user's plan, or for an account that may not send, nothing starts. A planned
 // application waits for its time. A portal run (LinkedIn, Indeed: the user's session cookies) always waits while the same
@@ -892,6 +901,7 @@ func (q *Queries) LeaseCandidate(ctx context.Context, arg LeaseCandidateParams) 
 		arg.Rules,
 		arg.PortalGapStart,
 		arg.GapStart,
+		arg.ByExtension,
 		arg.Home,
 		arg.ExpressLimit,
 		arg.Away,
@@ -906,6 +916,8 @@ func (q *Queries) LeaseCandidate(ctx context.Context, arg LeaseCandidateParams) 
 		&i.Host,
 		&i.Portal,
 		&i.System,
+		&i.Source,
+		&i.FormUrl,
 	)
 	return i, err
 }

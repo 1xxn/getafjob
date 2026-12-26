@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-rod/rod"
-
 	runnerv1 "github.com/1xxn/getafjob/internal/gen/proto/runner/v1"
 	"github.com/1xxn/getafjob/internal/runner/browser"
 )
@@ -24,9 +22,9 @@ type kept struct {
 
 // typed reads the values of the page that somebody can type or choose, by label. Files, passwords, codes and boxes are left
 // out: a box may be a consent, which holds only for the moment it is given.
-func typed(p *rod.Page) map[string]string {
-	p = p.Timeout(5 * time.Second)
-	defer p.CancelTimeout()
+func typed(p *browser.Page) map[string]string {
+	p, stop := p.Limit(5 * time.Second)
+	defer stop()
 	st, err := browser.Extract(p)
 	if err != nil {
 		return nil

@@ -186,7 +186,7 @@ func TestMultiPageApplication(t *testing.T) {
 		"Ich willige":       {Text: "true", Source: "answer#1"},
 		"Ich möchte in den": {Text: "false", Source: "profile.talent_pool"},
 	}
-	if err := r.engine(pl).Run(t.Context(), r.page); err != nil {
+	if err := r.engine(pl).Run(t.Context(), browser.Of(r.page)); err != nil {
 		t.Fatalf("run: %v (calls %v)", err, r.coord.calls)
 	}
 	subs := r.site.submissions()
@@ -215,12 +215,12 @@ func TestPageContinuesAfterTheAnswer(t *testing.T) {
 		"Ich möchte in den": {Text: "false", Source: "profile.talent_pool"},
 	}
 	e := r.engine(pl)
-	if err := e.Run(t.Context(), r.page); !errors.Is(err, ErrAsked) {
+	if err := e.Run(t.Context(), browser.Of(r.page)); !errors.Is(err, ErrAsked) {
 		t.Fatalf("run: %v (calls %v)", err, r.coord.calls)
 	}
 	asked := len(r.coord.pages)
 	pl["Ich willige"] = executor.Value{Text: "true", Source: "answer#1"}
-	if err := e.Run(t.Context(), r.page); err != nil {
+	if err := e.Run(t.Context(), browser.Of(r.page)); err != nil {
 		t.Fatalf("run after the answer: %v (calls %v)", err, r.coord.calls)
 	}
 	if got := r.coord.pages[asked-1]; got != 2 {
@@ -236,14 +236,14 @@ func TestNextPageNamesAMissingField(t *testing.T) {
 	r := start(t, "next_refused.html")
 	pl := planner{"First Name": {Text: "Max", Source: "profile.personal.first_name"}}
 	e := r.engine(pl)
-	if err := e.Run(t.Context(), r.page); !errors.Is(err, ErrAsked) {
+	if err := e.Run(t.Context(), browser.Of(r.page)); !errors.Is(err, ErrAsked) {
 		t.Fatalf("run: %v (calls %v)", err, r.coord.calls)
 	}
 	if len(r.coord.asked) != 1 || r.coord.asked[0].Label != "Favorite editor" || !r.coord.asked[0].Required || r.coord.asked[0].Hint != "Please tell us your editor" {
 		t.Fatalf("asked %+v", r.coord.asked)
 	}
 	pl["Favorite editor"] = executor.Value{Text: "vim", Source: "answer#1"}
-	if err := e.Run(t.Context(), r.page); err != nil || !r.coord.confirmed {
+	if err := e.Run(t.Context(), browser.Of(r.page)); err != nil || !r.coord.confirmed {
 		t.Fatalf("after the answer: %v (calls %v)", err, r.coord.calls)
 	}
 }
@@ -251,7 +251,7 @@ func TestNextPageNamesAMissingField(t *testing.T) {
 // A form that always sends to one more page parks after maxPages pages, without a submit (threat D2).
 func TestFormPageLimit(t *testing.T) {
 	r := start(t, "endless.html")
-	err := r.engine(planner{"Vorname": {Text: "Max", Source: "profile.personal.first_name"}}).Run(t.Context(), r.page)
+	err := r.engine(planner{"Vorname": {Text: "Max", Source: "profile.personal.first_name"}}).Run(t.Context(), browser.Of(r.page))
 	if !errors.Is(err, ErrParked) {
 		t.Fatalf("run: %v, want parked (calls %v)", err, r.coord.calls)
 	}
@@ -274,7 +274,7 @@ func TestSubmitUsesTheButtonInsideTheForm(t *testing.T) {
 		"Email":      {Text: "max.mustermann@example.org", Source: "profile.personal.email"},
 		"Resume/CV":  cv,
 	}
-	if err := r.engine(pl).Run(t.Context(), r.page); err != nil {
+	if err := r.engine(pl).Run(t.Context(), browser.Of(r.page)); err != nil {
 		t.Fatalf("run: %v (calls %v)", err, r.coord.calls)
 	}
 	if subs := r.site.submissions(); len(subs) != 1 || subs[0]["resume"] != "Max_Mustermann_CV.pdf" {
@@ -295,7 +295,7 @@ func TestApprovalParksWithoutAClick(t *testing.T) {
 		"Email":      {Text: "max.mustermann@example.org", Source: "profile.personal.email"},
 		"Resume/CV":  cv,
 	}
-	if err := r.engine(pl).Run(t.Context(), r.page); !errors.Is(err, ErrParked) {
+	if err := r.engine(pl).Run(t.Context(), browser.Of(r.page)); !errors.Is(err, ErrParked) {
 		t.Fatalf("run: %v, want parked", err)
 	}
 	if !slices.Contains(r.coord.calls, "park:"+ParkApproval) {
@@ -316,7 +316,7 @@ func TestNoClickWithoutRegisteredSubmit(t *testing.T) {
 		"Email":      {Text: "max.mustermann@example.org", Source: "profile.personal.email"},
 		"Resume/CV":  cv,
 	}
-	if err := r.engine(pl).Run(t.Context(), r.page); err == nil {
+	if err := r.engine(pl).Run(t.Context(), browser.Of(r.page)); err == nil {
 		t.Fatal("run went on without a registered submit")
 	}
 	time.Sleep(time.Second)
@@ -328,7 +328,7 @@ func TestNoClickWithoutRegisteredSubmit(t *testing.T) {
 func TestUnknownRequiredFieldAsksTheUser(t *testing.T) {
 	r := start(t, "greenhouse_header_submit.html")
 	pl := planner{"First Name": {Text: "Max", Source: "profile.personal.first_name"}}
-	if err := r.engine(pl).Run(t.Context(), r.page); !errors.Is(err, ErrAsked) {
+	if err := r.engine(pl).Run(t.Context(), browser.Of(r.page)); !errors.Is(err, ErrAsked) {
 		t.Fatalf("run: %v", err)
 	}
 	if len(r.coord.asked) != 3 || slices.Contains(r.coord.calls, "begin_submit") {
@@ -345,7 +345,7 @@ func TestFillBeforeAskFillsKnownFields(t *testing.T) {
 	pl := planner{"First Name": {Text: "Max", Source: "profile.personal.first_name"}}
 	e := r.engine(pl)
 	e.FillBeforeAsk = true
-	if err := e.Run(t.Context(), r.page); !errors.Is(err, ErrAsked) {
+	if err := e.Run(t.Context(), browser.Of(r.page)); !errors.Is(err, ErrAsked) {
 		t.Fatalf("run: %v", err)
 	}
 	if v := r.page.MustEval(`() => document.getElementById("first_name").value`).Str(); v != "Max" {
@@ -370,7 +370,7 @@ func TestPrepareReachesTheForm(t *testing.T) {
 	for fixture, want := range cases {
 		t.Run(fixture, func(t *testing.T) {
 			r := start(t, fixture)
-			p, err := r.engine(nil).Prepare(t.Context(), r.page)
+			p, err := r.engine(nil).Prepare(t.Context(), browser.Of(r.page))
 			if err != nil {
 				t.Fatalf("prepare: %v", err)
 			}
@@ -397,18 +397,18 @@ func TestPrepareReachesTheForm(t *testing.T) {
 
 func TestPrepareGivesUpWithoutAForm(t *testing.T) {
 	r := start(t, "clicks.html")
-	if _, err := r.engine(nil).Prepare(t.Context(), r.page); !errors.Is(err, ErrNoForm) {
+	if _, err := r.engine(nil).Prepare(t.Context(), browser.Of(r.page)); !errors.Is(err, ErrNoForm) {
 		t.Fatalf("prepare: %v", err)
 	}
 }
 
 func TestPrepareNamesASignIn(t *testing.T) {
 	r := start(t, "signin_gate.html")
-	if _, err := r.engine(nil).Prepare(t.Context(), r.page); !errors.Is(err, ErrSignIn) {
+	if _, err := r.engine(nil).Prepare(t.Context(), browser.Of(r.page)); !errors.Is(err, ErrSignIn) {
 		t.Fatalf("prepare: %v", err)
 	}
 	e := r.engine(planner{})
-	if err := e.Run(t.Context(), r.page); !errors.Is(err, ErrParked) || !strings.HasPrefix(r.coord.calls[len(r.coord.calls)-1], "park:account: ") {
+	if err := e.Run(t.Context(), browser.Of(r.page)); !errors.Is(err, ErrParked) || !strings.HasPrefix(r.coord.calls[len(r.coord.calls)-1], "park:account: ") {
 		t.Fatalf("run: %v, calls %v", err, r.coord.calls)
 	}
 }
@@ -418,7 +418,7 @@ func TestPrepareAsksForACaptchaOnTheWay(t *testing.T) {
 	r := start(t, "captcha_gate.html")
 	e := r.engine(nil)
 	e.Wait = time.Second
-	p, err := e.Prepare(t.Context(), r.page)
+	p, err := e.Prepare(t.Context(), browser.Of(r.page))
 	if !errors.Is(err, ErrAsked) || len(r.coord.asked) != 1 || r.coord.asked[0].Kind != "captcha" {
 		t.Fatalf("prepare: %v, asked %+v", err, r.coord.asked)
 	}
@@ -434,7 +434,7 @@ func TestPrepareAsksForACaptchaOnTheWay(t *testing.T) {
 
 func TestPrepareStopsOnEmailApply(t *testing.T) {
 	r := start(t, "email_posting.html")
-	if _, err := r.engine(nil).Prepare(t.Context(), r.page); !errors.Is(err, ErrEmailApply) {
+	if _, err := r.engine(nil).Prepare(t.Context(), browser.Of(r.page)); !errors.Is(err, ErrEmailApply) {
 		t.Fatalf("prepare: %v", err)
 	}
 }
@@ -450,7 +450,7 @@ func TestSilentAndDeadSubmits(t *testing.T) {
 		r := start(t, "silent_submit.html")
 		e := r.engine(pl)
 		e.Wait = 2 * time.Second
-		if err := e.Run(t.Context(), r.page); err != nil {
+		if err := e.Run(t.Context(), browser.Of(r.page)); err != nil {
 			t.Fatalf("run: %v (calls %v)", err, r.coord.calls)
 		}
 		if subs := r.site.submissions(); len(subs) != 1 || subs[0]["form"] != "silent_submit" {
@@ -465,7 +465,7 @@ func TestSilentAndDeadSubmits(t *testing.T) {
 		r := start(t, "dead_submit.html")
 		e := r.engine(pl)
 		e.Wait = 1500 * time.Millisecond
-		if err := e.Run(t.Context(), r.page); !errors.Is(err, ErrParked) {
+		if err := e.Run(t.Context(), browser.Of(r.page)); !errors.Is(err, ErrParked) {
 			t.Fatalf("run: %v (calls %v)", err, r.coord.calls)
 		}
 		if !slices.Contains(r.coord.calls, "park:submit had no effect after one retry") {
@@ -486,7 +486,7 @@ func TestSecurityCodeAlwaysGoesToHuman(t *testing.T) {
 		"Email":         {Text: "max.mustermann@example.org", Source: "profile.personal.email"},
 		"Security code": {Text: "STALE999", Source: "answer#1"},
 	}
-	if err := r.engine(pl).Run(t.Context(), r.page); !errors.Is(err, ErrAsked) {
+	if err := r.engine(pl).Run(t.Context(), browser.Of(r.page)); !errors.Is(err, ErrAsked) {
 		t.Fatalf("first run: %v", err)
 	}
 	if len(r.coord.asked) != 1 || r.coord.asked[0].Kind != "security_code" {
@@ -495,7 +495,7 @@ func TestSecurityCodeAlwaysGoesToHuman(t *testing.T) {
 	// Simulate the human entering the e-mail code in the remote browser during handoff.
 	r.page.MustEval(`() => { document.getElementById("security_code").value = "73918462"; }`)
 	delete(pl, "Security code")
-	if err := r.engine(pl).Run(t.Context(), r.page); err != nil {
+	if err := r.engine(pl).Run(t.Context(), browser.Of(r.page)); err != nil {
 		t.Fatalf("second run after human code entry: %v (calls %v)", err, r.coord.calls)
 	}
 	subs := r.site.submissions()
@@ -514,14 +514,14 @@ func TestCaptchaCountsAsSolvedOnlyWithToken(t *testing.T) {
 	t.Run("turnstile requires token not just checkbox", func(t *testing.T) {
 		r := start(t, "turnstile.html")
 		r.page.MustEval(`() => { document.getElementById("cf-check").checked = true; }`)
-		if err := r.engine(pl).Run(t.Context(), r.page); !errors.Is(err, ErrAsked) {
+		if err := r.engine(pl).Run(t.Context(), browser.Of(r.page)); !errors.Is(err, ErrAsked) {
 			t.Fatalf("without token: %v", err)
 		}
 		if len(r.coord.asked) != 1 || r.coord.asked[0].Kind != "captcha" {
 			t.Fatalf("asked = %+v", r.coord.asked)
 		}
 		r.page.MustEval(`() => { document.getElementById("cf-token").value = "XXXX.DUMMY.TOKEN.XXXX"; }`)
-		if err := r.engine(pl).Run(t.Context(), r.page); err != nil {
+		if err := r.engine(pl).Run(t.Context(), browser.Of(r.page)); err != nil {
 			t.Fatalf("with token: %v (calls %v)", err, r.coord.calls)
 		}
 		if subs := r.site.submissions(); len(subs) != 1 || subs[0]["turnstile"] != "XXXX.DUMMY.TOKEN.XXXX" {
@@ -531,14 +531,14 @@ func TestCaptchaCountsAsSolvedOnlyWithToken(t *testing.T) {
 
 	t.Run("recaptcha test key requires token", func(t *testing.T) {
 		r := start(t, "recaptcha_testkey.html")
-		if err := r.engine(pl).Run(t.Context(), r.page); !errors.Is(err, ErrAsked) {
+		if err := r.engine(pl).Run(t.Context(), browser.Of(r.page)); !errors.Is(err, ErrAsked) {
 			t.Fatalf("without token: %v", err)
 		}
 		if len(r.coord.asked) != 1 || r.coord.asked[0].Kind != "captcha" {
 			t.Fatalf("asked = %+v", r.coord.asked)
 		}
 		r.page.MustEval(`() => { document.getElementById("g-recaptcha-response").value = "03AGdBq24PBCbwiDRaS_test_token"; }`)
-		if err := r.engine(pl).Run(t.Context(), r.page); err != nil {
+		if err := r.engine(pl).Run(t.Context(), browser.Of(r.page)); err != nil {
 			t.Fatalf("with token: %v (calls %v)", err, r.coord.calls)
 		}
 		if subs := r.site.submissions(); len(subs) != 1 || subs[0]["recaptcha"] != "03AGdBq24PBCbwiDRaS_test_token" {
@@ -560,7 +560,7 @@ func TestAfterTheClick(t *testing.T) {
 		r := start(t, fixture)
 		e := r.engine(pl)
 		e.Wait = 2 * time.Second
-		return r, e, e.Run(t.Context(), r.page)
+		return r, e, e.Run(t.Context(), browser.Of(r.page))
 	}
 
 	t.Run("invisible CAPTCHA script", func(t *testing.T) {
@@ -579,7 +579,7 @@ func TestAfterTheClick(t *testing.T) {
 			t.Fatalf("calls %v", r.coord.calls)
 		}
 		r.page.MustEval("() => window.solve()") // the page sends the form itself
-		if err := e.Run(t.Context(), r.page); err != nil || !r.coord.confirmed {
+		if err := e.Run(t.Context(), browser.Of(r.page)); err != nil || !r.coord.confirmed {
 			t.Fatalf("after solving: %v, confirmed %v, calls %v", err, r.coord.confirmed, r.coord.calls)
 		}
 		if n := len(r.site.submissions()); n != 1 {

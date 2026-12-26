@@ -38,7 +38,11 @@ templ RoundBody(d RoundData) {
 				if c.Kind == "code" && d.Shown == "live" {
 					@codeForm(c.ID, "/round")
 				}
-				@LiveScreen(c.ID)
+				if c.AtHome {
+					@AtHome()
+				} else {
+					@LiveScreen(c.ID)
+				}
 			}
 			<form id="round-step" method="post" action="/round" class="round-skip" { HX(ctx, "hx-post", "/round", "hx-target", "#round", "hx-swap", "outerHTML transition:false")... }>
 				<input type="hidden" name="at" value={ c.ID }/>

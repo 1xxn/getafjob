@@ -15,8 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-rod/rod"
-
 	"github.com/1xxn/getafjob/internal/runner/browser"
 	"github.com/1xxn/getafjob/internal/runner/executor"
 )
@@ -45,6 +43,7 @@ type Checkpoint struct {
 	Effect     *browser.Effect   `json:"effect,omitempty"`
 	Errors     []string          `json:"errors,omitempty"`
 	Dialogs    []browser.Dialog  `json:"dialogs,omitempty"`
+	Said       string            `json:"said,omitempty"` // the text of the page after the submit, once the form is gone
 	Screenshot []byte            `json:"-"`
 	At         time.Time         `json:"at"`
 }
@@ -220,7 +219,7 @@ type Engine struct {
 	options   map[string][]browser.Option // what lists offered once they were open, by fieldKey
 	shown     map[string]string           // what fields showed after filling, by fieldKey
 	handed    bool                        // the user had the page: what stands in a field may be theirs
-	current   *rod.Page                   // the page the run is on; it changes with new tabs
+	current   *browser.Page               // the page the run is on; it changes with new tabs
 	start     string                      // address Prepare began at
 	again     bool                        // begin at start once more: the account works now
 	login     *Login                      // the account with the site, once it was needed
@@ -230,7 +229,7 @@ type Engine struct {
 }
 
 // Page is the page the run is on.
-func (e *Engine) Page() *rod.Page { return e.current }
+func (e *Engine) Page() *browser.Page { return e.current }
 
 // errBounced sends the loop back to the page after the form refused the submit.
 var errBounced = errors.New("the form refused the submit")
@@ -295,7 +294,7 @@ var confirmRx = regexp.MustCompile(`(?i)thank(s| you)( (so|very) much)? for (sub
 	`(wir haben|haben) (ihre|deine) (online-?)?bewerbung (erfolgreich )?erhalten`)
 
 // Run fills the application on page p (already at the employer's form) and submits it.
-func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
+func (e *Engine) Run(ctx context.Context, p *browser.Page) error {
 	p = p.Context(ctx) // every browser call below runs under ctx
 	e.current = p
 	if e.again {
@@ -327,7 +326,7 @@ func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
 				if err != nil || !eff.Any() {
 					break
 				}
-				_ = p.Timeout(e.wait()).WaitLoad()
+				p.Settle(e.wait())
 				time.Sleep(150 * time.Millisecond)
 				newSt, err := browser.Extract(p)
 				if err != nil {
@@ -406,14 +405,14 @@ func (e *Engine) Run(ctx context.Context, p *rod.Page) error {
 		if err := e.checkpoint(ctx, p, page, StepVerify, st, nil, &eff, dialogs); err != nil {
 			return err
 		}
-		_ = p.Timeout(e.wait()).WaitLoad()
+		p.Settle(e.wait())
 		time.Sleep(150 * time.Millisecond)
 	}
 	return e.park(ctx, p, fmt.Sprintf("more than %d form pages", maxPages))
 }
 
 // behindTheWall looks for the form again after an account page; without one the run stops there.
-func (e *Engine) behindTheWall(ctx context.Context, p *rod.Page) (*rod.Page, error) {
+func (e *Engine) behindTheWall(ctx context.Context, p *browser.Page) (*browser.Page, error) {
 	p, err := e.Prepare(ctx, p)
 	switch {
 	case errors.Is(err, ErrSignIn), errors.Is(err, ErrNoForm), errors.Is(err, ErrEmailApply):
@@ -430,7 +429,7 @@ func ended(err error) error {
 	return err
 }
 
-func hostOfPage(p *rod.Page) string {
+func hostOfPage(p *browser.Page) string {
 	if info, err := p.Info(); err == nil {
 		if u, err := url.Parse(info.URL); err == nil && u.Hostname() != "" {
 			return u.Hostname()
@@ -441,7 +440,7 @@ func hostOfPage(p *rod.Page) string {
 
 // stuck waits for what follows a next button: another step, or what the page misses. It reports whether the page stayed
 // and names fields, which are asked for then; moved is false when nothing happened at all.
-func (e *Engine) stuck(p *rod.Page, before *browser.State, btn browser.Button, eff browser.Effect) (stuck, moved bool) {
+func (e *Engine) stuck(p *browser.Page, before *browser.State, btn browser.Button, eff browser.Effect) (stuck, moved bool) {
 	if eff.Navigated {
 		return false, true
 	}
@@ -485,7 +484,7 @@ const maxRounds = 5
 // known once it is open. No field stops the others. One that does not take its value stays empty when it is optional;
 // a required one goes back to the planner and the server with what it offers, then to the user. It returns the filled
 // page and the questions that are left.
-func (e *Engine) fillPage(ctx context.Context, p *rod.Page, page int, st *browser.State, dialogs *browser.Dialogs) (
+func (e *Engine) fillPage(ctx context.Context, p *browser.Page, page int, st *browser.State, dialogs *browser.Dialogs) (
 	*browser.State, executor.Plan, []Question, error,
 ) {
 	for round := 1; ; round++ {
@@ -818,7 +817,7 @@ func buttonBelow(st *browser.State, form string) (below browser.Button, ok bool)
 var nextRx = regexp.MustCompile(`(?i)\b(next|continue|review|proceed|volgende|suivant|siguiente|avanti|dalej)\b|\bweiter( |$|\W)|fortfahren|überprüfen|ueberpruefen|vorschau|nächste[rn]? (schritt|seite)|nästa|næste`)
 
 // submit is the only path to the final click: register first, then click, then report.
-func (e *Engine) submit(ctx context.Context, p *rod.Page, page int, st *browser.State, btn browser.Button,
+func (e *Engine) submit(ctx context.Context, p *browser.Page, page int, st *browser.State, btn browser.Button,
 	dialogs *browser.Dialogs,
 ) error {
 	if err := e.checkpoint(ctx, p, page, StepSubmit, st, nil, nil, dialogs); err != nil {
@@ -873,7 +872,7 @@ func (e *Engine) submit(ctx context.Context, p *rod.Page, page int, st *browser.
 // sentMeanwhile reports whether the application went out while the user had the page: they pressed the button
 // themselves, or the CAPTCHA they solved after our click sent the form, which takes a moment. Without a confirmation
 // the form must be gone after a submit of ours.
-func (e *Engine) sentMeanwhile(p *rod.Page, st *browser.State, check bool) (sent, confirmed bool) {
+func (e *Engine) sentMeanwhile(p *browser.Page, st *browser.State, check bool) (sent, confirmed bool) {
 	if confirmation(st) {
 		return true, true
 	}
@@ -895,6 +894,26 @@ func (e *Engine) sentMeanwhile(p *rod.Page, st *browser.State, check bool) (sent
 	return gone, false
 }
 
+// Cleared looks whether a page still wants what the user was asked for. It returns "" while it does, else a mark of what the
+// page shows, which stays the same while nobody types.
+func (e *Engine) Cleared(p *browser.Page) (string, error) {
+	st, err := browser.Extract(p)
+	if err != nil {
+		return "", err
+	}
+	if confirmation(st) {
+		return "sent", nil
+	}
+	if len(captcha(st)) > 0 || len(securityCode(st)) > 0 {
+		return "", nil
+	}
+	mark := pageOf(st)
+	for _, f := range st.Fields() {
+		mark += "\x00" + f.Value
+	}
+	return mark, nil
+}
+
 // Results of a submit click with an effect.
 type result string
 
@@ -908,7 +927,7 @@ const (
 // settle watches the page after the submit click until it confirms the application or the wait is over. A form that
 // marks fields as wrong, asks for a code or shows a CAPTCHA has not taken the application: these checks run before
 // the server accepts it. Only what the page shows after the click counts.
-func (e *Engine) settle(p *rod.Page, before *browser.State, btn browser.Button, stopped map[string]string, native bool) (*browser.State, result, string) {
+func (e *Engine) settle(p *browser.Page, before *browser.State, btn browser.Button, stopped map[string]string, native bool) (*browser.State, result, string) {
 	var after *browser.State
 	deadline := e.clock().Add(e.wait())
 	for first := true; first || e.clock().Before(deadline); first = false {
@@ -1030,7 +1049,7 @@ func confirmation(st *browser.State) bool {
 
 // humanCheck returns a CAPTCHA the user has to solve on a filled page. Many check by themselves within seconds, so it
 // waits for the token before it asks.
-func (e *Engine) humanCheck(p *rod.Page, st *browser.State) []Question {
+func (e *Engine) humanCheck(p *browser.Page, st *browser.State) []Question {
 	qs := captcha(st)
 	for deadline := e.clock().Add(e.wait()); len(qs) > 0 && e.clock().Before(deadline); {
 		time.Sleep(300 * time.Millisecond)
@@ -1165,7 +1184,7 @@ func (e *Engine) ask(ctx context.Context, qs []Question) error {
 	return ErrAsked
 }
 
-func (e *Engine) park(ctx context.Context, p *rod.Page, reason string) error {
+func (e *Engine) park(ctx context.Context, p *browser.Page, reason string) error {
 	var shot []byte
 	if p != nil {
 		shot = browser.Shot(p)
@@ -1177,7 +1196,19 @@ func (e *Engine) park(ctx context.Context, p *rod.Page, reason string) error {
 	return ErrParked
 }
 
-func (e *Engine) checkpoint(ctx context.Context, p *rod.Page, page int, step Step, st *browser.State,
+// said is the beginning of what a page says.
+func said(st *browser.State) string {
+	var parts []string
+	for _, f := range st.Frames {
+		if t := strings.TrimSpace(f.Text); t != "" {
+			parts = append(parts, t)
+		}
+	}
+	r := []rune(strings.Join(strings.Fields(strings.Join(parts, " ")), " "))
+	return string(r[:min(len(r), 600)])
+}
+
+func (e *Engine) checkpoint(ctx context.Context, p *browser.Page, page int, step Step, st *browser.State,
 	filled []executor.Filled, eff *browser.Effect, dialogs *browser.Dialogs,
 ) error {
 	e.alive()
@@ -1188,6 +1219,9 @@ func (e *Engine) checkpoint(ctx context.Context, p *rod.Page, page int, step Ste
 			c.Errors = append(c.Errors, f.Errors...)
 		}
 		c.URL = st.Frames[0].URL
+		if step == StepVerify && len(c.Fields) == 0 {
+			c.Said = said(st)
+		}
 	}
 	c.Screenshot = browser.Shot(p)
 	return e.Coord.Checkpoint(ctx, c)
