@@ -11,6 +11,8 @@ import (
 
 	"github.com/google/uuid"
 	"golang.org/x/net/publicsuffix"
+
+	"github.com/1xxn/getafjob/internal/platform/mail"
 )
 
 // certain is how much must speak for an application, and lead how much more than for the next one, before a mail
@@ -122,7 +124,7 @@ type traces struct {
 }
 
 func newTraces(m Mail) traces {
-	t := traces{from: norm(m.FromName), subject: norm(m.Subject), body: norm(answerOnly(m.Text))}
+	t := traces{from: norm(m.FromName), subject: norm(m.Subject), body: norm(mail.OwnWords(m.Text))}
 	local, host, _ := strings.Cut(m.From, "@")
 	reg := registrable(host)
 	t.reg = reg

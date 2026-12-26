@@ -40,7 +40,10 @@
 	respond @internal 404
 
 	# No access log on purpose: request URIs can carry one-time tokens (magic links, invitations).
+	# While serve restarts, requests wait up to 20 seconds for it instead of failing.
 	reverse_proxy serve:8080 {
+		lb_try_duration 20s
+		lb_try_interval 250ms
 		header_up -X-Forwarded-Host
 	}
 

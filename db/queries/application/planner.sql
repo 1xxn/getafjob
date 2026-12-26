@@ -1,12 +1,15 @@
 -- Planner queries (#36, ADR 0016).
 
 -- name: PlanUsers :many
--- System role: active users whose autopilot applies on its own (not off, not paused, with a daily limit).
+-- System role: the users of a slot (by the hash of their ID, slot of slots) whose autopilot applies on its own (not off,
+-- not paused, with a daily limit) or who have applications that wait for their plan.
 SELECT u.id
 FROM users u
-JOIN autonomy_settings s ON s.user_id = u.id
-WHERE u.disabled_at IS NULL AND s.level IN ('approve', 'autonomous') AND (s.paused_at IS NULL OR s.paused_until <= now()) AND s.daily_limit > 0
-ORDER BY u.created_at, u.id;
+LEFT JOIN autonomy_settings s ON s.user_id = u.id
+WHERE (hashtext(u.id::text) & 2147483647) % sqlc.arg(slots)::int = sqlc.arg(slot)::int AND may_send(u.id)
+  AND (s.level IN ('approve', 'autonomous') AND (s.paused_at IS NULL OR s.paused_until <= now()) AND s.daily_limit > 0
+    OR EXISTS (SELECT 1 FROM applications a WHERE a.user_id = u.id AND a.state = 'queued' AND a.place_at IS NULL))
+ORDER BY u.id;
 
 -- name: ActiveApplicationsCount :one
 SELECT count(*)
@@ -16,10 +19,11 @@ WHERE user_id = $1 AND state IN ('queued', 'running', 'submitting');
 -- name: PlannerCandidates :many
 -- What the autopilot may start on its own: first what it can fill in alone, then forms nobody has read, then strong fits
 -- with an open question. Of about equal fits the newest goes first: early applications are read. A job that needs an
--- account with the employer only when the user allows one. Misfits and forms behind a bot check never.
+-- account with the employer only when the user allows one. Misfits, forms behind a bot check and ratings older than rules never.
 SELECT a.job_id, a.score, a.standing
 FROM agent_jobs a
 WHERE a.user_id = sqlc.arg(user_id) AND NOT a.planned AND a.score >= sqlc.arg(min_score)::smallint
+  AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.user_id = a.user_id AND m.job_id = a.job_id AND m.rules < sqlc.arg(rules)::int)
   AND NOT EXISTS (SELECT 1 FROM unnest(sqlc.arg(portals)::text[]) p WHERE a.host = p OR a.host LIKE '%.' || p)
   AND (a.standing IN ('ready', 'unknown') OR a.standing = 'account' AND sqlc.arg(accounts)::boolean
     OR a.standing = 'waiting' AND a.score >= sqlc.arg(strong_score)::smallint)
@@ -45,7 +49,8 @@ WITH unfit AS (
           AND EXISTS (SELECT 1 FROM form_checks c WHERE c.user_id = a.user_id AND c.job_id = a.job_id AND c.checked_at <= a.updated_at)))
   FOR UPDATE OF a SKIP LOCKED
 ), kept AS (
-  UPDATE applications a SET state = 'matched', version = a.version + 1, updated_at = sqlc.arg(now)::timestamptz, start_at = NULL
+  UPDATE applications a SET state = 'matched', version = a.version + 1, updated_at = sqlc.arg(now)::timestamptz, start_at = NULL,
+    place_at = NULL
   FROM unfit WHERE a.id = unfit.id AND unfit.marked
   RETURNING a.id
 ), noted AS (
@@ -83,10 +88,54 @@ SELECT count(*) FROM applications a JOIN jobs j ON j.id = a.job_id
 WHERE a.user_id = sqlc.arg(user_id) AND a.job_id <> sqlc.arg(job_id) AND a.state IN ('queued', 'running', 'needs_input')
   AND lower(j.company) = lower((SELECT x.company FROM jobs x WHERE x.id = sqlc.arg(job_id)));
 
--- name: UserPlan :one
-SELECT per_month, until FROM user_plans WHERE user_id = $1;
+-- name: Account :one
+-- What the plan and the right to send of an account rest on.
+-- Somebody who deleted an account and came back keeps its first day and what it sent, until that no longer counts.
+SELECT least(u.created_at, r.since)::timestamptz AS created_at, may_send(u.id)::boolean AS may_send, p.per_month, p.until,
+  coalesce(r.sent, 0)::integer AS sent_before, r.until AS before_until
+FROM users u LEFT JOIN user_plans p ON p.user_id = u.id LEFT JOIN returned_users r ON r.user_id = u.id
+WHERE u.id = $1;
+
+-- name: LockAccount :exec
+-- Changes of what an account may send, and of its places, go one after the other. Blocks no row that only refers to it.
+SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE;
+
+-- name: PlaceCounts :one
+-- sent: the form took them; one on its way counts for the hour it may take, one that failed, is unclear or was undone
+-- never. held: places of applications that are not sent yet. waiting: queued without a place.
+SELECT s.sent, s.oldest, a.held, a.waiting
+FROM (SELECT count(*)::integer AS sent, coalesce(min(x.started_at), 'epoch')::timestamptz AS oldest FROM submit_attempts x
+    WHERE x.user_id = sqlc.arg(user_id) AND x.started_at >= sqlc.arg(since)
+      AND (x.outcome = 'submitted' OR (x.outcome IS NULL AND x.started_at > sqlc.arg(under_way)))) s,
+  (SELECT count(*) FILTER (WHERE y.place_at IS NOT NULL)::integer AS held,
+    count(*) FILTER (WHERE y.state = 'queued' AND y.place_at IS NULL)::integer AS waiting
+    FROM applications y WHERE y.user_id = sqlc.arg(user_id)) a;
+
+-- name: GivePlaces :execrows
+-- The next n queued applications that wait for the plan get a place: what the user chose first. Nobody is waiting in
+-- front of the screen for them any more.
+UPDATE applications SET place_at = sqlc.arg(now)::timestamptz, urgent = false
+WHERE id IN (SELECT a.id FROM applications a
+  WHERE a.user_id = sqlc.arg(user_id) AND a.state = 'queued' AND a.place_at IS NULL
+  ORDER BY (a.wanted_at IS NULL), a.queue_pos NULLS LAST, a.id LIMIT sqlc.arg(n)
+  FOR UPDATE);
+
+-- name: FreePlannedPlace :execrows
+-- Takes the place of the last application the autopilot planned, for one the user wants.
+UPDATE applications SET place_at = NULL
+WHERE id = (SELECT a.id FROM applications a
+  WHERE a.user_id = sqlc.arg(user_id) AND a.state = 'queued' AND a.place_at IS NOT NULL AND a.wanted_at IS NULL
+    AND NOT a.urgent AND a.approved_at IS NULL
+  ORDER BY a.start_at DESC NULLS LAST, a.queue_pos DESC NULLS LAST, a.id DESC LIMIT 1
+  FOR UPDATE);
 
 -- name: SetUserPlan :exec
 INSERT INTO user_plans (user_id, per_month, until, updated_at) VALUES ($1, $2, $3, $4)
 ON CONFLICT (user_id) DO UPDATE SET per_month = EXCLUDED.per_month, until = EXCLUDED.until, updated_at = EXCLUDED.updated_at,
   source = 'admin';
+
+-- name: SetSendingStopped :execrows
+UPDATE users SET sending_stopped_at = sqlc.narg(at)::timestamptz WHERE id = sqlc.arg(user_id);
+
+-- name: SetDeleting :execrows
+UPDATE users SET deleting_at = sqlc.narg(at)::timestamptz WHERE id = sqlc.arg(user_id);

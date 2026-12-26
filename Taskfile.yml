@@ -119,7 +119,7 @@ tasks:
       - cmd: >-
           invite="$({{.COMPOSE}} exec -T serve /usr/local/bin/getafjob admin invite
           -email "e2e-$(date +%s)@example.org" | head -n 1)" &&
-          admin_invite="$({{.COMPOSE}} exec -T serve /usr/local/bin/getafjob admin invite -role admin
+          admin_invite="$({{.COMPOSE}} exec -T serve /usr/local/bin/getafjob admin invite -role owner
           -email "e2e-admin-$(date +%s)@example.org" | head -n 1)" &&
           jobs="$({{.COMPOSE}} exec -T serve /usr/local/bin/getafjob admin demo -jobs 0 -fresh 12
           -fixtures http://fixtures:8080 | sed -n 's/^fixture job //p' | paste -sd, -)" &&
@@ -180,26 +180,32 @@ tasks:
   image:runner:
     cmds:
       - docker build --target runner -t {{.RUNNER_IMAGE}} .
+  image:backup:
+    cmds:
+      - docker build --target backup -t getafjob-backup:dev .
   image:egress:
     cmds:
       - docker build --target egress -t getafjob-egress:dev .
   images:
-    desc: Build app, runner and egress images
+    desc: Build app, runner, egress and backup images
     cmds:
       - task: image:app
       - task: image:runner
       - task: image:egress
+      - task: image:backup
 
   dev:secrets:
     desc: Create random development secrets in deploy/secrets (never used in production)
     status:
       - test -f deploy/secrets/db_password
       - test -f deploy/secrets/db_app_password
+      - test -f deploy/secrets/db_backup_password
       - test -f deploy/secrets/master_key
       - test -f deploy/secrets/smtp_url
       - test -f deploy/secrets/runner_secret
       - test -f deploy/secrets/reader_secret
       - test -f deploy/secrets/backup_password
+      - test -f deploy/secrets/backup_known_hosts
     cmds:
       - go run ./internal/devsecrets
 
@@ -244,17 +250,17 @@ tasks:
       - go run ./cmd/getafjob admin load-test -url https://localhost:8443 -insecure -users 10 -duration 15s
 
   backup:
-    desc: Create an encrypted restic backup of PostgreSQL and blobs
+    desc: Back up database and files of the running stack now (its service backup has to run, --profile backup)
     cmds:
-      - deploy/backup.sh {{.CLI_ARGS}}
+      - '{{.COMPOSE}} --profile backup exec -T backup getafjob backup now {{.CLI_ARGS}}'
 
   restore:
-    desc: Restore from an encrypted restic backup into PostgreSQL and blobs
+    desc: Bring database and files back from the backup (deploy/restore.sh --help)
     cmds:
       - deploy/restore.sh {{.CLI_ARGS}}
 
   test:restore:
-    desc: Rehearse backup and restore into a fresh stack and verify with smoke test
+    desc: Rehearse the loss of a server and every way back, with a stack of its own (task images first)
     cmds:
       - deploy/test-restore.sh
 

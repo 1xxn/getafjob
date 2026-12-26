@@ -6,9 +6,12 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -103,6 +106,17 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.objs[r.URL.Path] = body
 		w.Header().Set("ETag", `"x"`)
 	case http.MethodGet, http.MethodHead:
+		if r.URL.Query().Get("list-type") == "2" {
+			w.Header().Set("Content-Type", "application/xml")
+			_, _ = io.WriteString(w, "<ListBucketResult><IsTruncated>false</IsTruncated>")
+			for name, b := range f.objs {
+				if key := strings.TrimPrefix(name, r.URL.Path); strings.HasPrefix(key, r.URL.Query().Get("prefix")) {
+					_, _ = fmt.Fprintf(w, "<Contents><Key>%s</Key><LastModified>2026-11-04T10:00:00.000Z</LastModified><Size>%d</Size></Contents>", key, len(b))
+				}
+			}
+			_, _ = io.WriteString(w, "</ListBucketResult>")
+			return
+		}
 		b, ok := f.objs[r.URL.Path]
 		if !ok {
 			w.Header().Set("Content-Type", "application/xml")
@@ -275,5 +289,51 @@ func TestSealedWithEnvelope(t *testing.T) {
 	}
 	if b, err := s.Get(t.Context(), max, "documents/1/cv.txt"); err != nil || !bytes.Equal(b, cv) {
 		t.Fatalf("get = %q, %v", b, err)
+	}
+}
+
+// The backup copies a bucket into a directory, only what changed, and a restore puts it back.
+func TestS3Mirror(t *testing.T) {
+	fake := &fakeS3{t: t, objs: map[string][]byte{"/bucket/other/x": []byte("not ours")}}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	s, err := blob.NewS3ForTest(srv.URL, "bucket", "getafjob", blob.S3Credentials{AccessKey: "AKMAX", SecretKey: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, dir := t.Context(), t.TempDir()
+	put := func(key, data string) {
+		t.Helper()
+		if err := s.Put(ctx, key, []byte(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	same := func(want map[string]string) {
+		t.Helper()
+		if err := s.Mirror(ctx, dir); err != nil {
+			t.Fatal(err)
+		}
+		for key, data := range want {
+			b, err := os.ReadFile(filepath.Join(dir, key))
+			if data == "" && !errors.Is(err, os.ErrNotExist) || data != "" && string(b) != data {
+				t.Errorf("%s = %q, %v; want %q", key, b, err, data)
+			}
+		}
+	}
+	put("a/one", "1")
+	put("a/two", "22")
+	same(map[string]string{"a/one": "1", "a/two": "22", "x": ""})
+	put("a/two", "333")
+	if err := s.Delete(ctx, "a/one"); err != nil {
+		t.Fatal(err)
+	}
+	same(map[string]string{"a/one": "", "a/two": "333"})
+
+	fake.objs = map[string][]byte{}
+	if err := s.Upload(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(fake.objs["/bucket/getafjob/a/two"]); got != "333" || len(fake.objs) != 1 {
+		t.Errorf("objects = %v", fake.objs)
 	}
 }

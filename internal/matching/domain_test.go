@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/1xxn/getafjob/internal/platform/places"
 )
 
 var now = time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
@@ -161,7 +159,7 @@ func TestLocation(t *testing.T) {
 		{de, "Remote - USA", "", "location.none", true},
 		{de, "", "remote", "location.remote_unknown", false},
 		{de, "", "", "location.unknown", false},
-		{Criteria{Remote: true}, "Remote - USA", "", "location.remote", false},
+		{Criteria{Remote: true}, "Remote - USA", "", "location.remote_home", false},
 		// the country of a German profile stands in for the regions (#619): Europe counts, the USA does not
 		{Criteria{Remote: true, RemoteRegions: []string{"Deutschland"}}, "Remote - Europe", "", "location.remote", false},
 		{Criteria{Remote: true, RemoteRegions: []string{"Deutschland"}}, "Remote - Germany", "", "location.remote", false},
@@ -179,10 +177,69 @@ func TestLocation(t *testing.T) {
 		{Criteria{Locations: []string{"Frankfurt"}}, "Frankfurt am Main", "", "location.city", false},
 	}
 	for _, tt := range tests {
-		r := NewMatcher(tt.c, nil).location(Job{Location: tt.loc, Workplace: tt.wp}, places.In(tt.loc))
+		r := NewMatcher(tt.c, nil).location(Prepare(Job{Location: tt.loc, Workplace: tt.wp}, nil))
 		if r.Code != tt.code || r.Hard != tt.hard {
 			t.Errorf("%q/%s: %+v, want %s", tt.loc, tt.wp, r, tt.code)
 		}
+	}
+}
+
+// What a user may do from home, for each combination of the regions they want or live in, their permit and what the posting
+// says. The first is the case of the audit: a German address without a country, a permit for the EU, a job in the USA.
+func TestRemoteReach(t *testing.T) {
+	eu, de, none := []string{"EU"}, []string{"Germany"}, []string(nil)
+	for _, c := range []struct {
+		regions, permit []string
+		loc             string
+		code            string
+		decision        Decision
+	}{
+		{de, eu, "Remote - USA", "location.permit", Skip},
+		{de, eu, "USA", "location.permit", Skip},
+		{de, eu, "Remote (US only)", "location.permit", Skip},
+		{de, eu, "Remote, Anywhere in the USA", "location.permit", Skip},
+		{de, eu, "Remote - Spain", "location.none", Skip},
+		{de, eu, "Remote - Germany", "location.remote", Match},
+		{de, eu, "Remote - Europe", "location.remote", Match},
+		{de, eu, "Remote - USA; Remote - EMEA", "location.remote", Match},
+		{de, eu, "Remote (CET)", "location.remote", Match},
+		{de, eu, "Remote, worldwide", "location.remote", Match},
+		{de, eu, "Remote", "location.remote_unknown", Maybe},
+		{de, eu, "Remote - Springfield", "location.remote_unknown", Maybe},
+		{de, eu, "", "location.remote_unknown", Maybe},
+		{de, none, "Remote - USA", "location.none", Skip},
+		{none, eu, "Remote - USA", "location.permit", Skip},
+		{none, eu, "Remote - Spain", "location.remote", Match},
+		{none, eu, "Remote - Switzerland", "location.remote", Match},
+		{none, eu, "Remote", "location.remote_unknown", Maybe},
+		{[]string{"USA"}, eu, "Remote - USA", "location.permit", Skip},
+		{[]string{"Switzerland"}, []string{"Switzerland"}, "Remote - Germany", "location.permit", Skip},
+		{[]string{"Switzerland"}, []string{"Switzerland"}, "Remote - EU", "location.permit", Skip},
+		{[]string{"Switzerland"}, []string{"Switzerland"}, "Remote - DACH", "location.remote", Match},
+		{none, none, "Remote - USA", "location.remote_home", Maybe},
+		{none, none, "Remote - Germany", "location.remote_home", Maybe},
+		{none, none, "Remote", "location.remote_home", Maybe},
+		{none, none, "Remote, worldwide", "location.remote", Match},
+	} {
+		m := NewMatcher(Criteria{Titles: []string{"Go Developer"}, Skills: []string{"Go"}, YearsTotal: "4", Remote: true, RemoteRegions: c.regions, Permit: c.permit}, nil)
+		r := m.Evaluate(Job{Title: "Go Developer", Description: "Go", Location: c.loc, Workplace: "remote"}, now)
+		if !slices.ContainsFunc(r.Reasons, func(x Reason) bool { return x.Code == c.code }) || r.Decision != c.decision {
+			t.Errorf("wants %v, may work in %v, %q: %s %+v, want %s %s", c.regions, c.permit, c.loc, r.Decision, r.Reasons, c.decision, c.code)
+		}
+	}
+}
+
+// On site, too, a job must be where the user may work, unless they want an employer to get them the permit.
+func TestPermitOnSite(t *testing.T) {
+	c := Criteria{Locations: []string{"Berlin", "London"}, Permit: []string{"EU"}}
+	for loc, want := range map[string]string{"London, United Kingdom": "location.permit", "Berlin": "location.city", "London; Berlin": "location.city"} {
+		if r := NewMatcher(c, nil).location(Prepare(Job{Location: loc, Workplace: "onsite"}, nil)); r.Code != want {
+			t.Errorf("%s: %+v, want %s", loc, r, want)
+		}
+	}
+	c.Sponsored = true
+	if r := NewMatcher(c, nil).location(Prepare(Job{Location: "London, United Kingdom"}, nil)); r.Code != "location.city" {
+		t.Errorf("with a sponsor: %+v", r)
 	}
 }
 

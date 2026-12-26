@@ -4,6 +4,8 @@ Decisions are recorded in the [MADR](https://adr.github.io/madr/) format: one fi
 rewritten once accepted: a changed decision gets a new ADR that supersedes the old one. Copy
 [`template.md`](template.md) to start a new one.
 
+What is true now, in one table: [what holds today](../today.md).
+
 | # | Decision | Status |
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | accepted |
@@ -38,15 +40,15 @@ rewritten once accepted: a changed decision gets a new ADR that supersedes the o
 | [0030](0030-approval-on-sites-the-job-does-not-name.md) | Approval on sites the job does not name | accepted |
 | [0031](0031-learned-score-weights-per-user.md) | Learned score weights per user | accepted |
 | [0032](0032-product-model-and-vocabulary.md) | Product model and vocabulary | states and glossary superseded by 0036 |
-| [0033](0033-navigation-and-settings.md) | Navigation and settings | navigation superseded by 0036 |
+| [0033](0033-navigation-and-settings.md) | Navigation and settings | accepted, navigation superseded by 0036, settings by 0044 |
 | [0034](0034-product-scope.md) | Product scope | accepted |
 | [0035](0035-design-language.md) | Design language "Precise" | accepted |
-| [0036](0036-start-as-inbox-and-application-phases.md) | Start as the inbox, application phases and the final vocabulary | accepted |
+| [0036](0036-start-as-inbox-and-application-phases.md) | Start as the inbox, application phases and the final vocabulary | accepted, navigation superseded by 0044 |
 | [0037](0037-e2e-in-the-pull-request-gate.md) | The pull request gate runs the same stack as main, e2e journeys included | accepted |
 | [0038](0038-find-every-it-job-by-channel.md) | Find every IT job: discovery by channel | accepted |
 | [0039](0039-first-to-know.md) | First to know: new postings within minutes | accepted |
 | [0040](0040-request-lanes-per-workday-data-center.md) | Request lanes per Workday data center | accepted |
 | [0041](0041-reader-for-workday-bot-checks.md) | A reader for Workday boards behind bot checks | accepted |
-| [0042](0042-autopilot.md) | The autopilot applies on its own | accepted |
+| [0042](0042-autopilot.md) | The autopilot applies on its own | accepted, levels superseded by 0044 |
 | [0043](0043-open-sign-up.md) | Open sign-up where the operator allows it | accepted |
 | [0044](0044-agent-without-a-language-model.md) | An agent that needs neither its user nor a language model | accepted |

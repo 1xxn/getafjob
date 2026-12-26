@@ -16,11 +16,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/1xxn/getafjob/internal/application"
 	"github.com/1xxn/getafjob/internal/billing"
 	billingstore "github.com/1xxn/getafjob/internal/billing/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/billing/adapters/stripe"
 	"github.com/1xxn/getafjob/internal/billing/adapters/stripe/fakestripe"
 	"github.com/1xxn/getafjob/internal/identity"
+	"github.com/1xxn/getafjob/internal/legal"
 	"github.com/1xxn/getafjob/internal/platform/crypto"
 	"github.com/1xxn/getafjob/internal/platform/mail"
 	"github.com/1xxn/getafjob/internal/web"
@@ -71,12 +73,12 @@ func openShop(t *testing.T, pool *pgxpool.Pool, srv *web.Server) *shop {
 	if err != nil {
 		t.Fatal(err)
 	}
-	apps := srv.Apps.WithPlanLimit(billing.Offers[0].PerMonth)
-	s.svc = &billing.Service{Store: billingstore.New(pool, box), Users: s, Jobs: s, Mailer: s, Base: srv.Public.Base, Zone: time.UTC, Legal: srv.Public.Legal,
+	apps := srv.Apps.WithPlanLimit(application.Limits{PerMonth: 5}.Fixed)
+	s.svc = &billing.Service{Allowance: func(context.Context) (int, error) { return 5, nil }, Store: billingstore.New(pool, box), Users: s, Jobs: s, Mailer: s, Base: srv.Public.Base, Zone: time.UTC, Legal: func(context.Context) legal.Facts { return srv.Public.Legal },
 		Gateway: &stripe.Client{HTTP: http.DefaultClient, Base: ts.URL, Key: "sk_test", Webhook: "whsec"}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Usage: func(ctx context.Context, id uuid.UUID) (int, int, error) {
 			u, err := apps.Usage(ctx, id)
-			return u.Month, u.PerMonth, err
+			return u.Sent, u.PerMonth, err
 		}}
 	srv.Billing = s.svc
 	return s
@@ -168,7 +170,7 @@ func TestDeclareWithoutSignIn(t *testing.T) {
 	say("withdraw", "max@example.org")
 
 	admin := a.visitor()
-	admin.cookies[web.SessionCookie] = signedInAs(t, a, "ops@example.org", identity.RoleAdmin)
+	admin.cookies[web.SessionCookie] = signedInAs(t, a, "ops@example.org", identity.RoleOwner)
 	id := regexp.MustCompile(`/admin/business/declarations/[0-9a-f-]+`)
 	page := want(t, admin.get("/admin/business"), http.StatusOK, "nobody@example.org", "Carry out", "Close, dealt with")
 	if len(id.FindAllString(page, -1)) != 2 {

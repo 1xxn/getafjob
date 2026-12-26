@@ -1,5 +1,5 @@
 {"held_out": true, "language": "de", "kind": "centred top, side bar left with stars, company, place and dates in one line below the title",
- "first_name": "Leonie", "last_name": "Fuchs", "email": "leonie.fuchs@example.org", "phone": "0176 0406 9345", "street": "Prinzenallee 44", "postal_code": "13359", "city": "Berlin", "website": "https://leoniefuchs.example.org", "current_title": "UX/UI Designerin",
+ "first_name": "Leonie", "last_name": "Fuchs", "email": "leonie.fuchs@example.org", "phone": "0176 0406 9345", "street": "Prinzenallee 44", "postal_code": "13359", "city": "Berlin", "country": "Deutschland", "website": "https://leoniefuchs.example.org", "current_title": "UX/UI Designerin",
  "stations": [
   {"title": "UX/UI Designerin", "company": "Panke Studios GmbH", "location": "Berlin", "start": "2020-11", "current": true, "bullets": ["Gestaltung einer Banking-App vom ersten Workshop bis zur Übergabe an die Entwicklung", "Durchführung von Interviews und Usability-Tests"]},
   {"title": "Junior Designerin", "company": "Agentur Wedding & Söhne", "location": "Berlin", "start": "2018-04", "end": "2020-10", "bullets": ["Entwurf von Websites und Kampagnen"]},

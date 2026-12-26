@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/1xxn/getafjob/internal/platform/places"
 	"github.com/1xxn/getafjob/internal/runner/browser"
 	"github.com/1xxn/getafjob/internal/runner/executor"
 )
@@ -72,18 +73,18 @@ func (p *Planner) workplaces() (codes []string, known bool) {
 	list, ok := p.fact("work.work_countries")
 	if !ok {
 		if p.K.Profile["work.work_authorized_eu"] == "true" {
-			return freeMovement, true
+			return places.FreeMovement, true
 		}
 		return nil, false
 	}
 	for entry := range strings.SplitSeq(list, ";") {
 		entry = strings.TrimSpace(entry)
 		if strings.EqualFold(entry, "EU") {
-			codes = append(codes, freeMovement...)
-		} else if c := countryCode(entry); c != "" {
+			codes = append(codes, places.FreeMovement...)
+		} else if c := places.CountryCode(entry); c != "" {
 			codes = append(codes, c)
-		} else if ps := placesIn(entry); len(ps) > 0 {
-			codes = append(codes, ps[0].countries...)
+		} else if ps := places.AreasIn(entry); len(ps) > 0 {
+			codes = append(codes, ps[0].Countries...)
 		} else if entry != "" {
 			return nil, false // a place we cannot read: no answer about any country
 		}
@@ -97,7 +98,7 @@ func (p *Planner) mayWork(code string) tri {
 	if known {
 		return triOf(slices.Contains(codes, code))
 	}
-	if p.K.Profile["work.work_authorized_eu"] == "false" && slices.Contains(freeMovement, code) {
+	if p.K.Profile["work.work_authorized_eu"] == "false" && slices.Contains(places.FreeMovement, code) {
 		return no
 	}
 	return unknown
@@ -105,14 +106,14 @@ func (p *Planner) mayWork(code string) tri {
 
 // mayWorkIn answers for a place. A region counts as a whole when the user may work in all or none of it; for a job
 // open to a region it counts whether they may work where they live.
-func (p *Planner) mayWorkIn(pl place, job bool) tri {
-	home := countryCode(p.K.Profile["personal.country"])
+func (p *Planner) mayWorkIn(pl places.Area, job bool) tri {
+	home := places.CountryCode(p.K.Profile["personal.country"])
 	var sum []tri
-	for _, c := range pl.countries {
+	for _, c := range pl.Countries {
 		if m := p.mayWork(c); !slices.Contains(sum, m) {
 			sum = append(sum, m)
 		}
-		if job && len(pl.countries) > 1 && c == home && p.mayWork(home) == yes {
+		if job && len(pl.Countries) > 1 && c == home && p.mayWork(home) == yes {
 			return yes
 		}
 	}
@@ -145,7 +146,7 @@ func (p *Planner) permit(f browser.Field, q question) (v executor.Value, ok, ask
 		return v, false, true // a visa for a journey
 	}
 	may, need, without := mayRx.MatchString(q.core), needRx.MatchString(q.core), withoutRx.MatchString(q.core)
-	if !may && !need || !need && selfEmployedRx.MatchString(q.core) && len(placesIn(q.raw)) == 0 {
+	if !may && !need || !need && selfEmployedRx.MatchString(q.core) && len(places.AreasIn(q.raw)) == 0 {
 		return v, false, false // "eligible to work as a contractor" is about the contract
 	}
 	if fromAbroadRx.MatchString(q.core) || withMoveRx.MatchString(q.core) && need || aboutPermitRx.MatchString(q.core) {
@@ -173,7 +174,7 @@ func (p *Planner) permit(f browser.Field, q question) (v executor.Value, ok, ask
 			answer = yes
 		default:
 			// The user's own answer to the same question, unless it names a country it was not meant for.
-			if fact := p.K.Profile["work.needs_sponsorship"]; fact != "" && p.K.Profile["job.location"] == "" && len(placesIn(q.raw)) == 0 && !usVisaRx.MatchString(q.all) {
+			if fact := p.K.Profile["work.needs_sponsorship"]; fact != "" && p.K.Profile["job.location"] == "" && len(places.AreasIn(q.raw)) == 0 && !usVisaRx.MatchString(q.all) {
 				return executor.Value{Text: yesNo(f, fact == "true"), Source: "profile.work.needs_sponsorship"}, true, true
 			}
 		}
@@ -210,7 +211,7 @@ func (p *Planner) permit(f browser.Field, q question) (v executor.Value, ok, ask
 
 // allowed reports whether the user may work in the country the question is about.
 func (p *Planner) allowed(q question) tri {
-	home := countryCode(p.K.Profile["personal.country"])
+	home := places.CountryCode(p.K.Profile["personal.country"])
 	if homeRx.MatchString(q.core) {
 		if home == "" {
 			return unknown
@@ -224,7 +225,7 @@ func (p *Planner) allowed(q question) tri {
 	if allRx.MatchString(q.core) {
 		return unknown
 	}
-	named := placesIn(q.raw + " " + q.list)
+	named := places.AreasIn(q.raw + " " + q.list)
 	if len(named) == 0 && chosenRx.MatchString(q.core) && strings.Contains(q.cleaned, "(") {
 		return unknown
 	}
@@ -243,14 +244,14 @@ func (p *Planner) allowed(q question) tri {
 }
 
 func (p *Planner) allowedForJob(q question) tri {
-	if p.named != nil && len(jobPlaces(p.K.Profile["job.location"])) == 0 {
+	if p.named != nil && len(places.JobAreas(p.K.Profile["job.location"])) == 0 {
 		return p.mayWorkIn(*p.named, false) // another question of the page says which country it is
 	}
-	if home := countryCode(p.K.Profile["personal.country"]); home != "" && !p.abroad && !seatRx.MatchString(q.core) && anywhereRx.MatchString(p.K.Profile["job.location"]) {
+	if home := places.CountryCode(p.K.Profile["personal.country"]); home != "" && !p.abroad && !seatRx.MatchString(q.core) && anywhereRx.MatchString(p.K.Profile["job.location"]) {
 		return p.mayWork(home) // a remote job is done where the applicant lives
 	}
 	var ts []tri
-	for _, pl := range jobPlaces(p.K.Profile["job.location"]) {
+	for _, pl := range places.JobAreas(p.K.Profile["job.location"]) {
 		ts = append(ts, p.mayWorkIn(pl, true))
 	}
 	return agree(ts)
@@ -266,15 +267,15 @@ var (
 )
 
 // permitCountry is the one country the page asks about when it asks for a permit; nil when it names none or several.
-func permitCountry(fs []browser.Field) *place {
-	var out *place
+func permitCountry(fs []browser.Field) *places.Area {
+	var out *places.Area
 	for _, f := range fs {
 		q := readQuestion(f)
 		if !mayRx.MatchString(q.core) && !needRx.MatchString(q.core) || q.followUp() || len(f.Options) > 5 {
 			continue
 		}
-		for _, pl := range placesIn(q.raw) {
-			if len(pl.countries) != 1 || out != nil && out.countries[0] != pl.countries[0] {
+		for _, pl := range places.AreasIn(q.raw) {
+			if len(pl.Countries) != 1 || out != nil && out.Countries[0] != pl.Countries[0] {
 				return nil
 			}
 			out = &pl
@@ -285,7 +286,7 @@ func permitCountry(fs []browser.Field) *place {
 
 // pointsAbroad reports a page that names another country than the user's in its questions, or is made for one.
 func (p *Planner) pointsAbroad(fs []browser.Field) bool {
-	home := countryCode(p.K.Profile["personal.country"])
+	home := places.CountryCode(p.K.Profile["personal.country"])
 	for _, f := range fs {
 		text := f.Label + " " + f.Hint
 		if len(f.Options) <= 5 {
@@ -297,7 +298,7 @@ func (p *Planner) pointsAbroad(fs []browser.Field) bool {
 		if len(f.Options) > 5 || !permitRx.MatchString(executor.Normalize(text)) && !strings.Contains(strings.ToLower(text), "located") {
 			continue // a list of countries or a talk in Paris says nothing about the job
 		}
-		if slices.ContainsFunc(placesIn(text), func(pl place) bool { return !slices.Contains(pl.countries, home) }) {
+		if slices.ContainsFunc(places.AreasIn(text), func(pl places.Area) bool { return !slices.Contains(pl.Countries, home) }) {
 			return true
 		}
 	}
@@ -314,17 +315,17 @@ func yesNoOptions(f browser.Field) bool {
 
 // livesIn reports whether the user lives in one of the places of the question.
 func (p *Planner) livesIn(q question) tri {
-	home, city := countryCode(p.K.Profile["personal.country"]), p.K.Profile["personal.city"]
-	named := placesIn(q.raw + " " + q.list)
+	home, city := places.CountryCode(p.K.Profile["personal.country"]), p.K.Profile["personal.city"]
+	named := places.AreasIn(q.raw + " " + q.list)
 	if home == "" || len(named) == 0 {
 		return unknown
 	}
 	var ts []tri
 	for _, pl := range named {
 		switch {
-		case !slices.Contains(pl.countries, home):
+		case !slices.Contains(pl.Countries, home):
 			ts = append(ts, no)
-		case !pl.city, sameCity(pl.name, city):
+		case !pl.City, places.SameCity(pl.Name, city):
 			ts = append(ts, yes)
 		default:
 			ts = append(ts, unknown) // another city of the same country: perhaps close enough
@@ -368,7 +369,7 @@ func (p *Planner) relocation(f browser.Field, q question) (v executor.Value, ok,
 		return v, false, true
 	}
 	// Somebody who lives there already has another answer than no.
-	if fact == "false" && len(placesIn(q.raw)) > 0 && p.livesIn(q) != no {
+	if fact == "false" && len(places.AreasIn(q.raw)) > 0 && p.livesIn(q) != no {
 		return v, false, true
 	}
 	return executor.Value{Text: yesNo(f, fact == "true"), Source: "profile.work.willing_to_relocate"}, true, true

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -153,11 +154,18 @@ func (s *Server) scene(ctx context.Context, u *identity.User) (scene, error) {
 		}
 	}
 	if s.Jobs != nil {
-		l, err := s.Jobs.List(ctx, u.ID, matching.Filter{Decisions: []matching.Decision{matching.Match}, Sort: "match", Page: 1})
-		if err != nil {
+		f := matching.Filter{Decisions: []matching.Decision{matching.Match}, Sort: "match", Page: 1, ItemsOnly: true}
+		if sc.fits, err = s.Jobs.List(ctx, u.ID, f); err != nil {
 			return sc, err
 		}
-		sc.fits, sc.ranked = l, len(l.Counts) > 0 || l.BlockedCount > 0
+		if sc.ranked = sc.fits.Total > 0; !sc.ranked { // nothing fits, or nothing is rated yet
+			f.ItemsOnly = false
+			l, err := s.Jobs.List(ctx, u.ID, f)
+			if err != nil {
+				return sc, err
+			}
+			sc.ranked = len(l.Counts) > 0 || l.BlockedCount > 0
+		}
 	}
 	if !sc.ranked && len(sc.apps) == 0 && s.Discovery != nil {
 		st, err := s.Discovery.CrawlStatus(ctx)
@@ -175,7 +183,30 @@ func (s *Server) settings(ctx context.Context, u *identity.User) (application.Se
 	if s.Apps == nil {
 		return application.DefaultSettings, nil
 	}
+	if m, ok := ctx.Value(onceKey{}).(*onceARequest); ok {
+		m.settings.Do(func() { m.st, m.stErr = s.Apps.Settings(ctx, u.ID) })
+		return m.st, m.stErr
+	}
 	return s.Apps.Settings(ctx, u.ID)
+}
+
+type onceKey struct{}
+
+// onceARequest keeps what both the frame and the page show, so that a page reads it once. Only requests that change
+// nothing have one.
+type onceARequest struct {
+	settings, use sync.Once
+	st            application.Settings
+	stErr, useErr error
+	used          application.Usage
+}
+
+func (s *Server) usage(ctx context.Context, u *identity.User) (application.Usage, error) {
+	if m, ok := ctx.Value(onceKey{}).(*onceARequest); ok {
+		m.use.Do(func() { m.used, m.useErr = s.Apps.Usage(ctx, u.ID) })
+		return m.used, m.useErr
+	}
+	return s.Apps.Usage(ctx, u.ID)
 }
 
 // runState is what the agent does right now, for the top bar and the first page.
@@ -190,8 +221,9 @@ func (s *Server) runState(ctx context.Context, u *identity.User, st application.
 	if s.Apps == nil {
 		return r, nil
 	}
-	use, err := s.Apps.Usage(ctx, u.ID)
-	r.Sent, r.Month, r.PerMonth = use.Today, use.Month, use.PerMonth
+	use, err := s.usage(ctx, u)
+	r.Sent, r.Month, r.PerMonth = use.Today, use.Sent, use.PerMonth
+	r.FreeAt = use.FreeAt
 	return r, err
 }
 
@@ -203,7 +235,7 @@ func (sc scene) stand(a application.PipelineApplication) stand {
 }
 
 func standOf(a application.PipelineApplication, reason string, held bool) stand {
-	return stand{State: a.State, Reason: reason, RetryAt: a.RetryAt, Paused: held, Interview: a.InterviewAt,
+	return stand{State: a.State, Reason: reason, RetryAt: a.RetryAt, Paused: held, NoPlace: a.NoPlace, Interview: a.InterviewAt,
 		Review: a.ApprovalAskedAt != nil && a.ApprovedAt == nil && (a.State == application.NeedsInput || a.State == application.Parked)}
 }
 
@@ -312,8 +344,8 @@ func idle(ctx context.Context, sc scene, c *views.AgentCard) string {
 		return T(ctx, "agent.idle.setup")
 	case sc.run.Mode != "on":
 		return T(ctx, "agent.idle."+sc.run.Mode)
-	case sc.run.Used():
-		return T(ctx, "agent.idle.used", "n", sc.run.PerMonth)
+	case sc.run.Used() && sc.run.FreeAt != nil:
+		return T(ctx, "agent.idle.used", "n", sc.run.PerMonth, "when", startWords(ctx, *sc.run.FreeAt))
 	case sc.run.Done():
 		return T(ctx, "agent.idle.done", "n", sc.run.Limit)
 	case sc.first != nil:
@@ -601,7 +633,7 @@ func (s *Server) log(ctx context.Context, u *identity.User, sc scene, d *views.A
 		}
 	}
 	if s.Jobs != nil && sc.ranked {
-		l, err := s.Jobs.List(ctx, u.ID, matching.Filter{Decisions: []matching.Decision{matching.Match}, Sort: "newest", SeenAfter: midnight, Page: 1})
+		l, err := s.Jobs.List(ctx, u.ID, matching.Filter{Decisions: []matching.Decision{matching.Match}, Sort: "newest", SeenAfter: midnight, Page: 1, ItemsOnly: true})
 		if err != nil {
 			return err
 		}

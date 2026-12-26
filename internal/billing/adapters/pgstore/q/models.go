@@ -43,4 +43,16 @@ type BillingOrder struct {
 	CompletedAt    *time.Time
 	MailedAt       *time.Time
 	WithdrawnAt    *time.Time
+	PlanVersion    int32
+}
+
+type Plan struct {
+	Key        string
+	Version    int32
+	Name       string
+	PerMonth   int32
+	PriceCents int32
+	ValidFrom  time.Time
+	ValidUntil *time.Time
+	CreatedBy  *uuid.UUID
 }

@@ -1,5 +1,5 @@
 {"language": "de", "kind": "table, dates left, company first, two pages with footer, hyphens as bullets",
- "first_name": "Bernd", "last_name": "Hofmann", "email": "bernd.hofmann@example.org", "phone": "0355 5550122", "street": "Karl-Liebknecht-Ring 120", "postal_code": "03046", "city": "Cottbus", "birth_date": "1970-03-12",
+ "first_name": "Bernd", "last_name": "Hofmann", "email": "bernd.hofmann@example.org", "phone": "0355 5550122", "street": "Karl-Liebknecht-Ring 120", "postal_code": "03046", "city": "Cottbus", "country": "Deutschland", "birth_date": "1970-03-12",
  "current_title": "SAP-Berater (Module MM und SD)",
  "stations": [{"title": "SAP-Berater (Module MM und SD)", "company": "Lausitz Energie IT GmbH", "location": "Cottbus", "start": "2014-03", "current": true, "bullets": ["Betreuung von 1.200 Anwendern", "Vorbereitung der Umstellung auf S/4HANA", "Schulungen für neue Kolleginnen und Kollegen"]},
   {"title": "SAP-Anwendungsbetreuer", "company": "Spreewald Konserven AG", "location": "Lübbenau", "start": "2009-06", "end": "2014-02", "bullets": ["Erste Anlaufstelle für Fragen aus Lager und Vertrieb", "Entwicklung von Auswertungen in ABAP"]},

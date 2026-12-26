@@ -1,6 +1,6 @@
 {"held_out": true, "language": "de", "kind": "design template with icons and blocks, career changer, years only",
  "first_name": "Lukas", "last_name": "Weiss", "email": "lukas.weiss@example.org", "phone": "+49 176 04069012",
- "postal_code": "04109", "city": "Leipzig", "website": "https://lukasweiss.example.org",
+ "postal_code": "04109", "city": "Leipzig", "country": "Deutschland", "website": "https://lukasweiss.example.org",
  "current_title": "Junior Webentwickler",
  "stations": [
   {"title": "Junior Webentwickler", "company": "Kreuzwerk Digital", "start": "2023", "current": true,

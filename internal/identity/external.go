@@ -61,7 +61,7 @@ func (s *Service) SignInExternal(ctx context.Context, x External, open bool) (u 
 		if !x.Owner {
 			return u, "", false, ErrProveAddress
 		}
-		if known, err = s.store.UserByEmail(ctx, email); errors.Is(err, ErrNotFound) {
+		if known, err = s.store.UserByMailbox(ctx, email); errors.Is(err, ErrNotFound) {
 			if !open {
 				return u, "", false, ErrNoAccount
 			}

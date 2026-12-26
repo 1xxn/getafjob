@@ -18,12 +18,14 @@ import (
 type PublicData struct {
 	SignUp string // closed, waitlist or open
 	Legal  legal.Facts
-	Base   string // the public address of the instance
-	Path   string // of the page
-	Lang   string // asked for in the address; empty: none
-	User   bool   // signed in
-	Jobs   int    // open jobs, for the start page; 0: not shown
-	Try    bool   // visitors can upload a CV
+	Base   string          // the public address of the instance
+	Path   string          // of the page
+	Lang   string          // asked for in the address; empty: none
+	User   bool            // signed in
+	Jobs   int             // open jobs, for the start page; 0: not shown
+	Try    bool            // visitors can upload a CV
+	Ask    *AskData        // they can write to support
+	Offers []billing.Offer // plans for sale, the free one first
 }
 
 func (d PublicData) waitlist() bool { return d.SignUp == "waitlist" }
@@ -56,6 +58,7 @@ type PageMeta struct {
 	Index              bool
 	Forward            string // the browser goes on there by itself
 	Script             bool
+	Help               bool // with the search and the conversation of js/help.js
 }
 
 // otherLanguage is the language the visitor can switch to.
@@ -83,7 +86,7 @@ func (d PublicData) offers() []billing.Offer {
 	if !d.Legal.Billing {
 		return nil
 	}
-	return billing.Offers
+	return d.Offers
 }
 
 func price(ctx context.Context, cents int) string { return i18n.Euro(Locale(ctx), cents) }
@@ -211,6 +214,8 @@ func (j PreviewJob) where() string {
 type PlanData struct {
 	PublicData
 	Plan           billing.Plan
+	Free           int           // applications a month without a contract
+	Next           billing.Offer // the smaller plan that follows; no key: none
 	Notice         string
 	Bad            bool
 	Invoices       []InvoiceRow
@@ -234,11 +239,11 @@ func (d PlanData) state(ctx context.Context) string {
 	}
 	switch p.Status {
 	case billing.StatusEnding:
-		return T(ctx, "billing.mine.ends", "date", date(p.EndsAt), "n", billing.Offers[0].PerMonth)
+		return T(ctx, "billing.mine.ends", "date", date(p.EndsAt), "n", d.Free)
 	case billing.StatusPastDue:
 		return T(ctx, "billing.mine.past_due", "date", date(p.GraceUntil))
 	case billing.StatusActive:
-		if next, ok := billing.OfferByKey(p.Next); ok {
+		if next := d.Next; next.Key != "" {
 			return T(ctx, "billing.mine.next", "date", date(p.RenewsAt), "plan", next.Name, "price", price(ctx, next.PriceCents))
 		}
 		return T(ctx, "billing.mine.renews", "date", date(p.RenewsAt), "price", price(ctx, p.PriceCents))

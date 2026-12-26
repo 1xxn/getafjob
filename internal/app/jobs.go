@@ -21,6 +21,7 @@ import (
 	applicationstore "github.com/1xxn/getafjob/internal/application/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/discovery"
 	"github.com/1xxn/getafjob/internal/discovery/adapters/sources"
+	"github.com/1xxn/getafjob/internal/operator"
 	"github.com/1xxn/getafjob/internal/platform/config"
 	"github.com/1xxn/getafjob/internal/platform/events"
 	"github.com/1xxn/getafjob/internal/platform/netguard"
@@ -108,8 +109,8 @@ type crawlWorker struct {
 	timeout time.Duration
 	metrics *crawlMetrics
 	notify  notifier
-	// portals are the job portals whose public search the crawl reads (GETAFJOB_PORTAL_SEARCHES).
-	portals []string
+	// portals are the job portals whose public search the crawl reads (settings source.*).
+	portals func(context.Context) []string
 	// catalog receives the built-in board catalog before the first crawl of the process (#694).
 	catalog discovery.Boards
 	// latest returns the newest job of the index: the jobs after it are new to the users (#717); nil: none.
@@ -152,7 +153,7 @@ func (w *crawlWorker) Work(ctx context.Context, _ *river.Job[CrawlArgs]) error {
 		return err
 	}
 	terms.Queries = inTurn(terms.Queries, crawlQueries, uint64(start.Unix()/int64(time.Hour/time.Second))) //nolint:gosec // after 1970
-	srcs, boards, err := crawlSources(ctx, w.client, w.boards, terms, w.portals, w.logger)
+	srcs, boards, err := crawlSources(ctx, w.client, w.boards, terms, w.portals(ctx), w.logger)
 	if err != nil {
 		return err
 	}
@@ -737,6 +738,7 @@ type cleanupWorker struct {
 	river.WorkerDefaults[CleanupArgs]
 	privacy *privacy.Service
 	steps   *applicationstore.Store
+	ops     *operator.Service
 	logger  *slog.Logger
 }
 
@@ -744,6 +746,9 @@ func (w *cleanupWorker) Work(ctx context.Context, _ *river.Job[CleanupArgs]) err
 	var errs []error
 	if w.privacy != nil {
 		errs = append(errs, w.privacy.Cleanup(ctx))
+	}
+	if w.ops != nil {
+		errs = append(errs, w.ops.Clean(ctx))
 	}
 	if w.steps != nil {
 		sealed := 0
@@ -783,8 +788,8 @@ func periodicJobs(cfg config.Config) []*river.PeriodicJob {
 			func() (river.JobArgs, *river.InsertOpts) { return RecoverArgs{}, nil }, start),
 		river.NewPeriodicJob(river.PeriodicInterval(time.Minute),
 			func() (river.JobArgs, *river.InsertOpts) { return HandoffArgs{}, nil }, start),
-		river.NewPeriodicJob(river.PeriodicInterval(5*time.Minute),
-			func() (river.JobArgs, *river.InsertOpts) { return PlanArgs{}, nil }, start),
+		river.NewPeriodicJob(river.PeriodicInterval(planEvery),
+			func() (river.JobArgs, *river.InsertOpts) { return PlanRoundArgs{}, nil }, start),
 		river.NewPeriodicJob(river.PeriodicInterval(formsEvery),
 			func() (river.JobArgs, *river.InsertOpts) { return FormsArgs{}, nil }, start),
 		river.NewPeriodicJob(river.PeriodicInterval(5*time.Minute),
@@ -797,14 +802,15 @@ func periodicJobs(cfg config.Config) []*river.PeriodicJob {
 			func() (river.JobArgs, *river.InsertOpts) { return SearchAlertArgs{}, nil }, start),
 		river.NewPeriodicJob(river.PeriodicInterval(time.Minute),
 			func() (river.JobArgs, *river.InsertOpts) { return EmailBundleArgs{}, nil }, start),
-	}
-	if cfg.MailboxEnabled {
-		jobs = append(jobs, river.NewPeriodicJob(river.PeriodicInterval(15*time.Minute),
+		river.NewPeriodicJob(river.PeriodicInterval(time.Minute),
+			func() (river.JobArgs, *river.InsertOpts) { return SupportSweepArgs{}, nil }, start),
+		river.NewPeriodicJob(river.PeriodicInterval(15*time.Minute),
 			func() (river.JobArgs, *river.InsertOpts) { return InboxArgs{}, nil }, start),
-			// A form waits for a code for minutes only.
-			river.NewPeriodicJob(river.PeriodicInterval(30*time.Second),
-				func() (river.JobArgs, *river.InsertOpts) { return InboxArgs{Waiting: true}, nil }, start))
+		// A form waits for a code for minutes only.
+		river.NewPeriodicJob(river.PeriodicInterval(30*time.Second),
+			func() (river.JobArgs, *river.InsertOpts) { return InboxArgs{Waiting: true}, nil }, start),
 	}
+	jobs = append(jobs, operatorPeriodic(start)...)
 	if cfg.CrawlInterval > 0 {
 		// The crawl is due CrawlInterval after the last one started, checked every few minutes and on start; the
 		// first one as soon as a user has a search.

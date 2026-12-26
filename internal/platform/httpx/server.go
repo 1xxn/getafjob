@@ -25,6 +25,15 @@ func NewServer(addr string, h http.Handler, logger *slog.Logger) *http.Server {
 	}
 }
 
+type closingKey struct{}
+
+// Closing returns a channel that is closed when the server of a request begins to shut down. Shutdown waits for every
+// open response, so a stream that never ends by itself has to end on it. Without Run the channel never closes.
+func Closing(ctx context.Context) <-chan struct{} {
+	ch, _ := ctx.Value(closingKey{}).(chan struct{})
+	return ch
+}
+
 // Run starts srv and shuts it down once ctx ends. It returns after the server has stopped.
 func Run(ctx context.Context, srv *http.Server, shutdownTimeout time.Duration, logger *slog.Logger) error {
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", srv.Addr)
@@ -32,6 +41,10 @@ func Run(ctx context.Context, srv *http.Server, shutdownTimeout time.Duration, l
 		return err
 	}
 	logger.Info("http server listening", "addr", ln.Addr().String())
+	closing := make(chan struct{})
+	srv.BaseContext = func(net.Listener) context.Context {
+		return context.WithValue(context.WithoutCancel(ctx), closingKey{}, closing)
+	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	select {
@@ -39,6 +52,7 @@ func Run(ctx context.Context, srv *http.Server, shutdownTimeout time.Duration, l
 		return err
 	case <-ctx.Done():
 	}
+	close(closing)
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(sctx); err != nil {

@@ -46,6 +46,8 @@ type Extras struct {
 	Mailbox   MailboxReader
 	Sites     SiteAccountLister
 	Wishes    WishLister
+	Support   SupportReader
+	MailLog   func(ctx context.Context, userID uuid.UUID) ([]MailLogSummary, error)
 }
 
 // MadeReader returns the documents made for applications (documents.ErrNotFound when there are none) and the letters the user
@@ -115,6 +117,8 @@ type ApplicationService interface {
 	Evidence(ctx context.Context, userID, id uuid.UUID) (application.Evidence, error)
 	UserApplications(ctx context.Context, userID uuid.UUID) ([]application.ApplicationSummary, error)
 	UserScreenshots(ctx context.Context, userID uuid.UUID) ([]string, error)
+	// Deleting stops everything that would still be sent for the user, or allows it again.
+	Deleting(ctx context.Context, userID uuid.UUID, on bool) error
 	Settings(ctx context.Context, userID uuid.UUID) (application.Settings, error)
 	PurgeExpiredScreenshots(ctx context.Context, blobs application.ScreenshotDeleter) (int, error)
 }
@@ -132,6 +136,12 @@ type KeyManager interface {
 // BlobStore removes stored files and screenshots.
 type BlobStore interface {
 	Delete(ctx context.Context, userID uuid.UUID, key string) error
+}
+
+// SupportReader returns the conversations with support and their files by name.
+type SupportReader interface {
+	Conversations(ctx context.Context, userID uuid.UUID) ([]ConversationSummary, map[string][]byte, error)
+	PurgeFiles(ctx context.Context, userID uuid.UUID) error
 }
 
 // WishLister lists what the user told the agent in a sentence.

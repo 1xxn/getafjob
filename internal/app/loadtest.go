@@ -34,6 +34,9 @@ func adminLoadTest(ctx context.Context, args []string, env Env) int {
 		email    string
 		cookie   string
 		insecure bool
+		think    time.Duration
+		accounts int
+		stream   bool
 	)
 
 	fs.StringVar(&rawURL, "url", "", "target base URL (defaults to GETAFJOB_PUBLIC_URL or http://localhost:8080)")
@@ -45,6 +48,9 @@ func adminLoadTest(ctx context.Context, args []string, env Env) int {
 	fs.IntVar(&requests, "n", 0, "maximum total requests (shorthand)")
 	fs.DurationVar(&slo, "slo", loadtest.DefaultTargetSLO, "p95 latency SLO threshold")
 	fs.StringVar(&email, "email", "", "user email to authenticate as via database session")
+	fs.DurationVar(&think, "think", 0, "time a user reads before the next page (0: none)")
+	fs.IntVar(&accounts, "accounts", 0, "use sessions of this many accounts instead of one")
+	fs.BoolVar(&stream, "stream", false, "every user keeps the live events open")
 	fs.StringVar(&cookie, "cookie", "", "session cookie value (__Host-gaj_session)")
 	fs.BoolVar(&insecure, "insecure", false, "skip TLS certificate validation (e.g. for localhost HTTPS)")
 	fs.BoolVar(&insecure, "k", false, "skip TLS certificate validation (shorthand)")
@@ -63,6 +69,7 @@ func adminLoadTest(ctx context.Context, args []string, env Env) int {
 	}
 
 	var sessionCookie *http.Cookie
+	var sessions []*http.Cookie
 	var sampleJobID int64
 
 	// If a direct cookie was passed, use it
@@ -97,7 +104,8 @@ func adminLoadTest(ctx context.Context, args []string, env Env) int {
 						return err
 					}
 					sessionCookie = &http.Cookie{Name: web.SessionCookie, Value: string(st), Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
-					return nil
+					sessions, err = accountSessions(ctx, tx, accounts, now)
+					return err
 				})
 				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 					_, _ = fmt.Fprintf(env.Stderr, "warning: could not seed session from database: %v\n", err)
@@ -116,9 +124,8 @@ func adminLoadTest(ctx context.Context, args []string, env Env) int {
 			{Path: "/jobs?decision=all&page=2", Weight: 15},
 			{Path: "/applications", Weight: 10},
 			{Path: "/applications?phase=sent", Weight: 10},
-			{Path: "/notifications/bell", Weight: 15},
-			{Path: "/profile", Weight: 10},
-			{Path: "/autopilot", Weight: 5},
+			{Path: "/me", Weight: 10},
+			{Path: "/settings", Weight: 5},
 			{Path: "/healthz", Weight: 5},
 		}
 		if sampleJobID > 0 {
@@ -137,7 +144,7 @@ func adminLoadTest(ctx context.Context, args []string, env Env) int {
 	}
 
 	var cookies []*http.Cookie
-	if sessionCookie != nil {
+	if sessionCookie != nil && len(sessions) == 0 {
 		cookies = append(cookies, sessionCookie)
 	}
 
@@ -150,6 +157,11 @@ func adminLoadTest(ctx context.Context, args []string, env Env) int {
 		MaxRequests: requests,
 		TargetSLO:   slo,
 		Insecure:    insecure,
+		Think:       think,
+		Sessions:    sessions,
+	}
+	if stream && sessionCookie != nil {
+		loadCfg.Stream = "/events"
 	}
 
 	_, _ = fmt.Fprintf(env.Stdout, "Starting load test against %s (%d workers, %s)...\n", rawURL, users, duration)
@@ -168,4 +180,26 @@ func adminLoadTest(ctx context.Context, args []string, env Env) int {
 	}
 
 	return ExitOK
+}
+
+// accountSessions signs n accounts in, the newest first.
+func accountSessions(ctx context.Context, tx pgx.Tx, n int, now time.Time) ([]*http.Cookie, error) {
+	rows, err := tx.Query(ctx, "SELECT id FROM users WHERE disabled_at IS NULL ORDER BY created_at DESC, id LIMIT $1", n)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*http.Cookie, 0, len(ids))
+	for _, id := range ids {
+		token, hash := identity.NewToken()
+		if _, err := tx.Exec(ctx, "INSERT INTO sessions (token_hash, user_id, method, created_at, expires_at) VALUES ($1, $2, $3, $4, $5)",
+			hash[:], id, string(identity.MethodMagicLink), now, now.Add(24*time.Hour)); err != nil {
+			return nil, err
+		}
+		out = append(out, &http.Cookie{Name: web.SessionCookie, Value: string(token), Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	}
+	return out, nil
 }

@@ -1,5 +1,5 @@
 {"held_out": true, "language": "de", "kind": "centred headings, date above the title, two pages, levels in a grid",
- "first_name": "Nguyen Thi Mai", "last_name": "Anh", "email": "maianh.nguyen@example.org", "phone": "0341 0406 977", "street": "Gohliser Str. 77", "postal_code": "04155", "city": "Leipzig", "current_title": "Testautomatisiererin",
+ "first_name": "Nguyen Thi Mai", "last_name": "Anh", "email": "maianh.nguyen@example.org", "phone": "0341 0406 977", "street": "Gohliser Str. 77", "postal_code": "04155", "city": "Leipzig", "country": "Deutschland", "current_title": "Testautomatisiererin",
  "stations": [
   {"title": "Testautomatisiererin", "company": "Pleiße Healthcare SE", "location": "Leipzig", "start": "2023-03", "current": true, "bullets": ["Aufbau einer Testumgebung mit Playwright und TypeScript, die jede Nacht über 1.200 Fälle in drei Browsern prüft und das Ergebnis an das Team meldet", "Schulung der Fachabteilungen im Schreiben von Testfällen", "Auswertung von Fehlern gemeinsam mit der Entwicklung"]},
   {"title": "Manuelle Testerin", "company": "Messestadt Software GmbH", "location": "Leipzig", "start": "2019-06", "end": "2023-02", "bullets": ["Testpläne nach ISTQB für Kassensysteme", "Pflege der Testfälle in TestRail und Jira", "Abnahmetests bei Kunden vor Ort in ganz Deutschland, mit Bericht an die Projektleitung und an den Vertrieb"]},

@@ -381,7 +381,7 @@ func (q *Queries) FinishSubmitAttempt(ctx context.Context, arg FinishSubmitAttem
 
 const getApplication = `-- name: GetApplication :one
 SELECT id, job_id, state, version, updated_at, approval_asked_at, approval_reasons, approved_at, cv_document_id,
-  wanted_at, urgent, retries, retry_at,
+  wanted_at, urgent, retries, retry_at, place_at,
   EXISTS (SELECT 1 FROM submit_attempts s WHERE s.application_id = applications.id
     AND s.outcome IS DISTINCT FROM 'void')::boolean AS attempted,
   EXISTS (SELECT 1 FROM application_events e WHERE e.application_id = applications.id AND e.event = 'answer'
@@ -409,6 +409,7 @@ type GetApplicationRow struct {
 	Urgent          bool
 	Retries         int16
 	RetryAt         *time.Time
+	PlaceAt         *time.Time
 	Attempted       bool
 	HandedOver      bool
 }
@@ -432,6 +433,7 @@ func (q *Queries) GetApplication(ctx context.Context, arg GetApplicationParams) 
 		&i.Urgent,
 		&i.Retries,
 		&i.RetryAt,
+		&i.PlaceAt,
 		&i.Attempted,
 		&i.HandedOver,
 	)
@@ -440,7 +442,7 @@ func (q *Queries) GetApplication(ctx context.Context, arg GetApplicationParams) 
 
 const getApplicationByJob = `-- name: GetApplicationByJob :one
 SELECT id, job_id, state, version, updated_at, approval_asked_at, approval_reasons, approved_at, cv_document_id,
-  wanted_at, urgent, retries, retry_at,
+  wanted_at, urgent, retries, retry_at, place_at,
   EXISTS (SELECT 1 FROM submit_attempts s WHERE s.application_id = applications.id
     AND s.outcome IS DISTINCT FROM 'void')::boolean AS attempted,
   EXISTS (SELECT 1 FROM application_events e WHERE e.application_id = applications.id AND e.event = 'answer'
@@ -468,6 +470,7 @@ type GetApplicationByJobRow struct {
 	Urgent          bool
 	Retries         int16
 	RetryAt         *time.Time
+	PlaceAt         *time.Time
 	Attempted       bool
 	HandedOver      bool
 }
@@ -489,6 +492,7 @@ func (q *Queries) GetApplicationByJob(ctx context.Context, arg GetApplicationByJ
 		&i.Urgent,
 		&i.Retries,
 		&i.RetryAt,
+		&i.PlaceAt,
 		&i.Attempted,
 		&i.HandedOver,
 	)
@@ -672,8 +676,8 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) error 
 }
 
 const insertRun = `-- name: InsertRun :one
-INSERT INTO runs (application_id, user_id, runner_id, host, token_hash, leased_at, expires_at, portal)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id
+INSERT INTO runs (application_id, user_id, runner_id, host, token_hash, leased_at, expires_at, portal, system, picked, home)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id
 `
 
 type InsertRunParams struct {
@@ -685,6 +689,9 @@ type InsertRunParams struct {
 	LeasedAt      time.Time
 	ExpiresAt     time.Time
 	Portal        string
+	System        string
+	Picked        bool
+	Home          bool
 }
 
 func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID, error) {
@@ -697,6 +704,9 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID
 		arg.LeasedAt,
 		arg.ExpiresAt,
 		arg.Portal,
+		arg.System,
+		arg.Picked,
+		arg.Home,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -737,49 +747,107 @@ func (q *Queries) JobClosed(ctx context.Context, id int64) (bool, error) {
 	return column_1, err
 }
 
+const keptSteps = `-- name: KeptSteps :many
+SELECT c.run_id, c.data, c.sealed FROM run_checkpoints c JOIN runs r ON r.id = c.run_id
+WHERE r.application_id = $1 AND c.user_id = $2 AND c.step = 'kept' ORDER BY c.id
+`
+
+type KeptStepsParams struct {
+	ApplicationID uuid.UUID
+	UserID        uuid.UUID
+}
+
+type KeptStepsRow struct {
+	RunID  uuid.UUID
+	Data   []byte
+	Sealed []byte
+}
+
+func (q *Queries) KeptSteps(ctx context.Context, arg KeptStepsParams) ([]KeptStepsRow, error) {
+	rows, err := q.db.Query(ctx, keptSteps, arg.ApplicationID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KeptStepsRow{}
+	for rows.Next() {
+		var i KeptStepsRow
+		if err := rows.Scan(&i.RunID, &i.Data, &i.Sealed); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const leaseCandidate = `-- name: LeaseCandidate :one
-SELECT a.id, a.user_id, a.job_id, h.host::text AS host, p.portal::text AS portal
+WITH turn AS MATERIALIZED (
+  SELECT w.user_id, r.last_at, r.active, r.picked, r.express,
+    ((s.paused_at IS NULL OR s.paused_until <= $3::timestamptz) AND coalesce(s.level, 'suggest') <> 'suggest') AS on_its_own,
+    (SELECT count(*) FROM submit_attempts sa WHERE sa.user_id = w.user_id AND sa.outcome IS DISTINCT FROM 'void'
+      AND sa.started_at >= $3::timestamptz - interval '24 hours') < coalesce(s.daily_limit, 10) AS day_left
+  FROM (SELECT DISTINCT v.user_id FROM applications v WHERE v.state = 'queued' AND NOT v.queue_paused AND v.place_at IS NOT NULL
+      AND (v.urgent OR v.start_at IS NULL OR v.start_at <= $3::timestamptz)
+      AND ($9::uuid IS NULL OR v.user_id = $9::uuid)) w
+  LEFT JOIN autonomy_settings s ON s.user_id = w.user_id
+  CROSS JOIN LATERAL (SELECT max(b.leased_at) AS last_at,
+      count(*) FILTER (WHERE b.busy) AS active, count(*) FILTER (WHERE b.busy AND b.picked) AS picked,
+      count(*) FILTER (WHERE b.picked AND b.leased_at > $3::timestamptz - interval '1 hour') AS express
+    FROM (SELECT x.leased_at, x.picked, (x.finished_at IS NULL AND x.expires_at > $3::timestamptz AND y.state <> 'needs_input') AS busy
+      FROM runs x JOIN applications y ON y.id = x.application_id
+      WHERE x.user_id = w.user_id AND x.leased_at > $3::timestamptz - interval '24 hours') b) r
+  WHERE may_send(w.user_id) AND coalesce(s.runner_choice, 'server') = $7::text
+)
+SELECT a.id, a.user_id, a.job_id, a.urgent, h.host::text AS host, p.portal::text AS portal, y.name::text AS system
 FROM applications a
+JOIN turn u ON u.user_id = a.user_id
 JOIN jobs j ON j.id = a.job_id
-CROSS JOIN LATERAL (SELECT lower(coalesce(substring(coalesce(nullif(j.apply_url, ''), j.url) from '^[a-zA-Z]+://([^/:?#]+)'), '')) AS host) h
+CROSS JOIN LATERAL (SELECT lower(coalesce(substring(coalesce(nullif(j.apply_url, ''), j.url) from '^[a-zA-Z]+://([^/:?#]+)'), '')) AS host OFFSET 0) h
 CROSS JOIN LATERAL (SELECT CASE
     WHEN lower(j.source) = 'linkedin' OR lower(j.source) LIKE 'linkedin:%' OR h.host ~ '(^|\.)linkedin\.com$' THEN 'linkedin'
     WHEN lower(j.source) = 'indeed' OR lower(j.source) LIKE 'indeed:%' OR h.host ~ '(^|\.)indeed\.com$' THEN 'indeed'
     ELSE '' END AS portal) p
-CROSS JOIN LATERAL (SELECT max(r.leased_at) AS last_at,
-    count(*) FILTER (WHERE r.finished_at IS NULL AND r.expires_at > $1::timestamptz AND x.state <> 'needs_input') AS active
-  FROM runs r JOIN applications x ON x.id = r.application_id WHERE r.user_id = a.user_id AND r.leased_at > $1::timestamptz - interval '24 hours') u
-LEFT JOIN autonomy_settings s ON s.user_id = a.user_id
+CROSS JOIN LATERAL (SELECT coalesce($1::jsonb->substring(h.host from '[^.]+\.[^.]+$'),
+    $1::jsonb->lower(split_part(j.source, ':', 1))) AS found OFFSET 0) z
+CROSS JOIN LATERAL (SELECT coalesce(z.found->>'key', h.host)::text AS name,
+    coalesce((z.found->>'parallel')::bigint, $2::bigint) AS parallel,
+    $3::timestamptz - make_interval(secs => coalesce((z.found->>'gap')::float8, 0) / 1e9) AS gap_start) y
 WHERE a.state = 'queued'
   AND NOT a.queue_paused
-  AND (a.urgent OR a.start_at IS NULL OR a.start_at <= $1::timestamptz)
-  AND (a.urgent OR a.wanted_at IS NOT NULL OR a.approved_at IS NOT NULL
-    OR ((s.paused_at IS NULL OR s.paused_until <= $1::timestamptz) AND coalesce(s.level, 'suggest') <> 'suggest'))
-  AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.application_id = a.id AND r.finished_at IS NULL AND r.expires_at > $1::timestamptz)
+  AND a.place_at IS NOT NULL
+  AND (a.urgent OR a.start_at IS NULL OR a.start_at <= $3::timestamptz)
+  AND (a.urgent OR a.wanted_at IS NOT NULL OR a.approved_at IS NOT NULL OR u.on_its_own)
+  AND (a.urgent OR a.wanted_at IS NOT NULL OR a.approved_at IS NOT NULL OR NOT EXISTS (SELECT 1 FROM matches m
+    WHERE m.user_id = a.user_id AND m.job_id = a.job_id AND m.rules < $4::int))
+  AND CASE WHEN a.urgent THEN u.picked = 0 ELSE a.wanted_at IS NOT NULL OR u.day_left END
+  AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.application_id = a.id AND r.finished_at IS NULL AND r.expires_at > $3::timestamptz)
   AND (p.portal = '' OR NOT EXISTS (SELECT 1 FROM runs r WHERE r.user_id = a.user_id AND r.portal = p.portal
-      AND ((r.finished_at IS NULL AND r.expires_at > $1::timestamptz) OR r.leased_at > $2::timestamptz)))
-  AND (a.urgent OR (
-    NOT EXISTS (SELECT 1 FROM runs r JOIN applications x ON x.id = r.application_id WHERE r.host = h.host AND r.user_id = a.user_id
-      AND ((r.finished_at IS NULL AND r.expires_at > $1::timestamptz AND x.state <> 'needs_input') OR r.leased_at > $3::timestamptz))
+      AND ((r.finished_at IS NULL AND r.expires_at > $3::timestamptz) OR r.leased_at > $5::timestamptz)))
+  AND NOT EXISTS (SELECT 1 FROM runs r JOIN applications x ON x.id = r.application_id WHERE r.host = h.host AND r.user_id = a.user_id
+    AND ((r.finished_at IS NULL AND r.expires_at > $3::timestamptz AND x.state <> 'needs_input') OR r.leased_at > $6::timestamptz))
+  AND ($7::text <> 'server' OR (
+    NOT EXISTS (SELECT 1 FROM runs r WHERE r.system = y.name AND NOT r.home AND r.leased_at > y.gap_start)
     AND (SELECT count(*) FROM runs r JOIN applications x ON x.id = r.application_id
-      WHERE r.host = h.host AND r.finished_at IS NULL AND r.expires_at > $1::timestamptz
-        AND x.state IN ('running', 'submitting')) < $4::bigint
-    AND (a.wanted_at IS NOT NULL OR (SELECT count(*) FROM submit_attempts sa WHERE sa.user_id = a.user_id
-      AND sa.outcome IS DISTINCT FROM 'void'
-      AND sa.started_at >= $1::timestamptz - interval '24 hours') < coalesce(s.daily_limit, 10))))
-  AND coalesce(s.runner_choice, 'server') = $5::text
-  AND ($6::uuid IS NULL OR a.user_id = $6::uuid)
-ORDER BY a.urgent DESC, u.active, u.last_at NULLS FIRST, a.queue_pos NULLS LAST, a.id
+      WHERE r.system = y.name AND NOT r.home AND r.finished_at IS NULL AND r.expires_at > $3::timestamptz
+        AND r.leased_at > $3::timestamptz - interval '24 hours' AND x.state IN ('queued', 'running', 'submitting')) < y.parallel))
+ORDER BY (a.urgent AND u.express < $8::bigint) DESC, u.active, u.last_at NULLS FIRST, a.urgent DESC,
+  a.queue_pos NULLS LAST, a.id
 LIMIT 1
 FOR UPDATE OF a SKIP LOCKED
 `
 
 type LeaseCandidateParams struct {
+	Systems        []byte
+	HostParallel   int64
 	Now            time.Time
+	Rules          int32
 	PortalGapStart time.Time
 	GapStart       time.Time
-	HostParallel   int64
 	RunnerChoice   string
+	ExpressLimit   int64
 	UserID         *uuid.UUID
 }
 
@@ -787,24 +855,33 @@ type LeaseCandidateRow struct {
 	ID     uuid.UUID
 	UserID uuid.UUID
 	JobID  int64
+	Urgent bool
 	Host   string
 	Portal string
+	System string
 }
 
-// System role: the queued application whose run starts next. What a user waits for (urgent) goes first and at once;
-// then the users take turns: fewest working runs, then the longest time since the last one, then their queue order.
-// A run that waits for its user holds nobody up: neither the user's other applications on the host nor their turn.
-// Automatic runs keep a pace: per user one run on a host at a time with a gap in between, over all users at most
-// host_parallel working runs on one host, and the user's daily limit. An autopilot that is off or paused starts only
-// what the user chose or approved. A planned application waits for its time. A portal run (LinkedIn, Indeed: the user's session cookies) always waits while the same user has an active
-// run on that portal or leased one within the portal gap.
+// System role: the queued application whose run starts next. What a user picked or resumed (urgent) goes first, one at a
+// time per user and up to express_limit an hour; beyond that, and for all others, the users take turns: fewest working
+// runs, then the longest time since the last one, then their queue order. A run that waits for its user holds nobody up:
+// neither the user's other applications on the host nor their turn.
+// Every run keeps a pace: per user one on a host at a time with a gap in between, and over all users the limits of the
+// system it goes to (systems; any other host: host_parallel). Runs on a user's own computer keep only the first.
+// What nobody chose also keeps the user's daily limit, and an autopilot that is off or paused starts only what the user
+// chose or approved; what the autopilot chose waits while its rating is older than rules. Without a place in the user's plan, or for an account that may not send, nothing starts. A planned
+// application waits for its time. A portal run (LinkedIn, Indeed: the user's session cookies) always waits while the same
+// user has an active run on that portal or leased one within the portal gap.
+// turn holds what is the same for all applications of a user.
 func (q *Queries) LeaseCandidate(ctx context.Context, arg LeaseCandidateParams) (LeaseCandidateRow, error) {
 	row := q.db.QueryRow(ctx, leaseCandidate,
+		arg.Systems,
+		arg.HostParallel,
 		arg.Now,
+		arg.Rules,
 		arg.PortalGapStart,
 		arg.GapStart,
-		arg.HostParallel,
 		arg.RunnerChoice,
+		arg.ExpressLimit,
 		arg.UserID,
 	)
 	var i LeaseCandidateRow
@@ -812,8 +889,10 @@ func (q *Queries) LeaseCandidate(ctx context.Context, arg LeaseCandidateParams) 
 		&i.ID,
 		&i.UserID,
 		&i.JobID,
+		&i.Urgent,
 		&i.Host,
 		&i.Portal,
+		&i.System,
 	)
 	return i, err
 }
@@ -928,7 +1007,7 @@ func (q *Queries) PurgeCheckpoints(ctx context.Context, at time.Time) (int64, er
 }
 
 const queuedApplications = `-- name: QueuedApplications :many
-SELECT a.id, a.job_id, j.title, j.company, a.queue_paused, a.start_at
+SELECT a.id, a.job_id, j.title, j.company, a.queue_paused, a.start_at, (a.place_at IS NULL)::boolean AS no_place
 FROM applications a JOIN jobs j ON j.id = a.job_id
 WHERE a.user_id = $1 AND a.state = 'queued'
 ORDER BY a.queue_pos NULLS LAST, a.id
@@ -941,6 +1020,7 @@ type QueuedApplicationsRow struct {
 	Company     string
 	QueuePaused bool
 	StartAt     *time.Time
+	NoPlace     bool
 }
 
 // The user's queue in the order the runs start.
@@ -960,6 +1040,7 @@ func (q *Queries) QueuedApplications(ctx context.Context, userID uuid.UUID) ([]Q
 			&i.Company,
 			&i.QueuePaused,
 			&i.StartAt,
+			&i.NoPlace,
 		); err != nil {
 			return nil, err
 		}
@@ -1004,7 +1085,8 @@ func (q *Queries) RetryDue(ctx context.Context, now time.Time) ([]RetryDueRow, e
 }
 
 const runByToken = `-- name: RunByToken :one
-SELECT id, application_id, user_id, expires_at, finished_at FROM runs WHERE token_hash = $1
+SELECT r.id, r.application_id, r.user_id, r.expires_at, r.finished_at FROM runs r JOIN applications a ON a.id = r.application_id
+WHERE r.token_hash = $1 AND (a.state = 'submitting' OR may_send(r.user_id))
 `
 
 type RunByTokenRow struct {
@@ -1015,7 +1097,8 @@ type RunByTokenRow struct {
 	FinishedAt    *time.Time
 }
 
-// System role: the run a token belongs to.
+// System role: the run a token belongs to. For an account that may not send any more the token opens only the report of a
+// submit that is on its way.
 func (q *Queries) RunByToken(ctx context.Context, tokenHash []byte) (RunByTokenRow, error) {
 	row := q.db.QueryRow(ctx, runByToken, tokenHash)
 	var i RunByTokenRow
@@ -1216,8 +1299,9 @@ const setState = `-- name: SetState :execrows
 UPDATE applications SET state = $1, version = version + 1, updated_at = $2,
   handoff_until = $3, handoff_warned = false, urgent = $4,
   retries = $5, retry_at = $6, start_at = $7,
-  wanted_at = coalesce($8::timestamptz, wanted_at)
-WHERE id = $9 AND user_id = $10 AND state = $11 AND version = $12
+  wanted_at = coalesce($8::timestamptz, wanted_at),
+  place_at = CASE $9::text WHEN 'keep' THEN place_at WHEN 'take' THEN coalesce(place_at, $2) END
+WHERE id = $10 AND user_id = $11 AND state = $12 AND version = $13
 `
 
 type SetStateParams struct {
@@ -1229,6 +1313,7 @@ type SetStateParams struct {
 	RetryAt      *time.Time
 	StartAt      *time.Time
 	WantedAt     *time.Time
+	Place        string
 	ID           uuid.UUID
 	UserID       uuid.UUID
 	FromState    string
@@ -1245,6 +1330,7 @@ func (q *Queries) SetState(ctx context.Context, arg SetStateParams) (int64, erro
 		arg.RetryAt,
 		arg.StartAt,
 		arg.WantedAt,
+		arg.Place,
 		arg.ID,
 		arg.UserID,
 		arg.FromState,
@@ -1356,6 +1442,19 @@ func (q *Queries) SubmitsPerDay(ctx context.Context, arg SubmitsPerDayParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const submittingRuns = `-- name: SubmittingRuns :one
+SELECT count(*) FROM runs r JOIN applications a ON a.id = r.application_id
+WHERE r.finished_at IS NULL AND a.state = 'submitting' AND a.updated_at >= $1
+`
+
+// System role: runs that are sending right now.
+func (q *Queries) SubmittingRuns(ctx context.Context, since time.Time) (int64, error) {
+	row := q.db.QueryRow(ctx, submittingRuns, since)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const unfinishedRuns = `-- name: UnfinishedRuns :many
@@ -1539,7 +1638,7 @@ func (q *Queries) UserApplications(ctx context.Context, userID uuid.UUID) ([]Use
 const userApplicationsWithPipeline = `-- name: UserApplicationsWithPipeline :many
 SELECT a.id, a.job_id, a.state, a.version, a.created_at, a.updated_at,
        a.approval_asked_at, a.approval_reasons, a.approved_at, a.cv_document_id, a.handoff_until,
-       a.wanted_at, a.retry_at, a.start_at,
+       a.wanted_at, a.retry_at, a.start_at, (a.state = 'queued' AND a.place_at IS NULL)::boolean AS no_place,
        j.company, j.title, j.location, j.workplace, j.url, j.apply_url,
        COALESCE(m.score, 0)::integer AS score,
        COALESCE(n.notes, '')::text AS notes,
@@ -1568,6 +1667,7 @@ type UserApplicationsWithPipelineRow struct {
 	WantedAt        *time.Time
 	RetryAt         *time.Time
 	StartAt         *time.Time
+	NoPlace         bool
 	Company         string
 	Title           string
 	Location        string
@@ -1605,6 +1705,7 @@ func (q *Queries) UserApplicationsWithPipeline(ctx context.Context, userID uuid.
 			&i.WantedAt,
 			&i.RetryAt,
 			&i.StartAt,
+			&i.NoPlace,
 			&i.Company,
 			&i.Title,
 			&i.Location,

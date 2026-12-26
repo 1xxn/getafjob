@@ -54,7 +54,11 @@ func newPrivacyServiceFromConfig(ctx context.Context, cfg config.Config, pool *p
 	}
 
 	pstore := profilestore.New(pool)
-	ids := identity.NewService(pgstore.New(pool), nil, cfg.PublicURL)
+	people, err := newIdentityStore(ctx, pool, env)
+	if err != nil {
+		return nil, err
+	}
+	ids := identity.NewService(people, nil, cfg.PublicURL)
 	profiles := profile.NewService(pstore, env)
 	items := profile.NewItems(pstore, env)
 	docs := profile.NewDocuments(pstore, sealedFiles, env)
@@ -69,14 +73,15 @@ func newPrivacyServiceFromConfig(ctx context.Context, cfg config.Config, pool *p
 	if err != nil {
 		return nil, err
 	}
-	plans, err := newBilling(ctx, cfg, pool, env, ins, ids, apps, slog.Default())
+	ops := newOperator(cfg, pool, nil)
+	plans, err := newBilling(ctx, cfg, pool, env, ins, ids, apps, ops, slog.Default())
 	if err != nil {
 		return nil, err
 	}
 	return privacy.NewService(ids, profiles, items, docs, apps, listings, env, sealedFiles).
 		WithContracts(contractKeeper{plans}).
 		WithStations(profile.NewStations(pstore, env)).
-		WithExtras(privacy.Extras{Notes: apps, Made: newDocuments(pool, env, runData{}), Searches: matching.NewSavedSearches(mstore, listings), Blocklist: listings,
+		WithExtras(privacy.Extras{MailLog: mailLog(ops), Notes: apps, Made: newDocuments(pool, env, runData{}), Searches: matching.NewSavedSearches(mstore, listings), Blocklist: listings,
 			Notify: notifySvc, Mailbox: trackingSvc, Wishes: exportedWishes{wishes.NewService(wishesstore.New(pool), nil, env)}}), nil
 }
 

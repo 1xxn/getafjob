@@ -61,20 +61,28 @@ func TestMissing(t *testing.T) {
 	}
 }
 
-// Remote jobs must be where the user named, else in the country of the profile; with neither, anywhere (#619).
+// Remote jobs must be where the user named, else where they live, else where they may work (#619).
 func TestSnapshotRegions(t *testing.T) {
 	for _, c := range []struct {
-		named   []string
-		country string
-		want    []string
+		name  string
+		named []string
+		lives Personal
+		work  Work
+		want  []string
 	}{
-		{[]string{"EU"}, "Germany", []string{"EU"}},
-		{nil, " Germany ", []string{"Germany"}},
-		{nil, "", nil},
+		{"named", []string{"EU"}, Personal{Country: "Germany"}, Work{}, []string{"EU"}},
+		{"country", nil, Personal{Country: " Deutschland "}, Work{}, []string{"Germany"}},
+		{"address without a country", nil, Personal{City: "Hamburg", PostalCode: "20095"}, Work{WorkCountries: []string{"EU"}}, []string{"Germany"}},
+		{"phone number alone", nil, Personal{Phone: "+43 1 2345678"}, Work{}, []string{"Austria"}},
+		{"permit alone", nil, Personal{}, Work{WorkCountries: []string{"EU"}}, []string{"EU"}},
+		{"permit of an old profile", nil, Personal{}, Work{WorkAuthorizedEU: Yes}, []string{"EU"}},
+		{"lives where they may not work", nil, Personal{Country: "Turkey"}, Work{WorkCountries: []string{"EU"}}, []string{"EU"}},
+		{"Switzerland with a permit for the EU", nil, Personal{City: "Zürich"}, Work{WorkCountries: []string{"EU"}}, []string{"Switzerland"}},
+		{"nothing", nil, Personal{}, Work{}, nil},
 	} {
-		s := Snapshot{Profile: Profile{Personal: Personal{Country: c.country}}, Preferences: Preferences{RemoteRegions: c.named}}
+		s := Snapshot{Profile: Profile{Personal: c.lives, Work: c.work}, Preferences: Preferences{RemoteRegions: c.named}}
 		if got := s.Regions(); !slices.Equal(got, c.want) {
-			t.Errorf("Regions(%v, %q) = %v, want %v", c.named, c.country, got, c.want)
+			t.Errorf("%s: Regions = %v, want %v", c.name, got, c.want)
 		}
 	}
 }

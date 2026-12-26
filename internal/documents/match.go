@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/1xxn/getafjob/internal/platform/career"
 	"github.com/1xxn/getafjob/internal/platform/vocab"
 )
 
@@ -314,12 +315,11 @@ func know(p Person, now time.Time) *known {
 	k := &known{Person: p, stations: p.byDate()}
 	spans := make([]span, len(k.stations))
 	dated := make([]bool, len(k.stations))
-	var all []span
+	positions := make([]career.Position, len(k.stations))
 	texts, norms := make([]string, len(k.stations)), make([]string, len(k.stations))
 	for i, s := range k.stations {
-		if spans[i], dated[i] = s.span(now); dated[i] {
-			all = append(all, spans[i])
-		}
+		spans[i], dated[i] = s.span(now)
+		positions[i] = career.Position{Title: s.Title, Start: s.Start, End: s.End, Current: s.Current}
 		texts[i] = s.Title + "\n" + strings.Join(s.Lines, "\n")
 		norms[i] = vocab.Normalize(texts[i])
 		for _, l := range s.Lines {
@@ -327,7 +327,7 @@ func know(p Person, now time.Time) *known {
 			k.works = append(k.works, work{text: l, norm: n, station: i, skills: skillsIn(l, n), topics: topicNames(l)})
 		}
 	}
-	if k.total = years(all); wholeRx.MatchString(p.YearsTotal) {
+	if k.total, _ = career.Years(positions, now); wholeRx.MatchString(p.YearsTotal) {
 		k.total, _ = strconv.Atoi(wholeRx.FindString(p.YearsTotal))
 	}
 	add := func(name string) {
@@ -344,7 +344,7 @@ func know(p Person, now time.Time) *known {
 			if t.last < 0 {
 				t.last, t.steady = i, k.stations[i].Current && dated[i]
 			}
-			if dated[i] && !k.started(k.stations[i], t) {
+			if dated[i] && career.Professional(k.stations[i].Title) && !k.started(k.stations[i], t) {
 				used = append(used, spans[i])
 			}
 		}

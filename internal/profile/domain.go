@@ -25,7 +25,7 @@ type Profile struct {
 	Statements     Statements `json:"statements"`
 	// Settled: the user confirmed that they have not done what neither the profile nor the stations name. Only then an
 	// absent skill, tool, industry, activity or certificate means no.
-	Settled bool `json:"settled,omitempty"`
+	Settled bool `json:"all_named,omitempty"`
 	// SkillYears are full years of work with a skill whose time the stations do not show, by the name of the skill.
 	SkillYears map[string]int `json:"skill_years,omitempty"`
 	Stories    []Story        `json:"stories,omitempty"`

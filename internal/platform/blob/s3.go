@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/minio/minio-go/v7"
@@ -111,4 +114,73 @@ func notFound(err error) error {
 		return ErrNotFound
 	}
 	return err
+}
+
+// Mirror makes dir a copy of the store: it loads what is new or changed and removes what is gone.
+func (s *S3) Mirror(ctx context.Context, dir string) error {
+	root, err := NewDir(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	prefix := ""
+	if s.prefix != "" {
+		prefix = s.prefix + "/"
+	}
+	there := map[string]bool{}
+	for o := range s.client.ListObjectsIter(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
+		if o.Err != nil {
+			return fmt.Errorf("list objects: %w", o.Err)
+		}
+		key := strings.TrimPrefix(o.Key, prefix)
+		if !ValidKey(key) {
+			continue // not from getafjob
+		}
+		there[key] = true
+		if fi, err := os.Stat(filepath.Join(dir, filepath.FromSlash(key))); err == nil && fi.Size() == o.Size && fi.ModTime().After(o.LastModified) {
+			continue
+		}
+		b, err := s.Get(ctx, key)
+		if errors.Is(err, ErrNotFound) {
+			delete(there, key)
+			continue
+		}
+		if err == nil {
+			err = root.Put(ctx, key, b)
+		}
+		if err != nil {
+			return fmt.Errorf("copy object: %w", err)
+		}
+	}
+	return walk(dir, func(key string) error {
+		if there[key] {
+			return nil
+		}
+		return root.Delete(ctx, key)
+	})
+}
+
+// Upload puts every file of dir into the store.
+func (s *S3) Upload(ctx context.Context, dir string) error {
+	return walk(dir, func(key string) error {
+		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(key))) //nolint:gosec // the operator's directory
+		if err != nil {
+			return err
+		}
+		return s.Put(ctx, key, b)
+	})
+}
+
+// walk calls f with the key of every file in dir.
+func walk(dir string, f func(key string) error) error {
+	return filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		if key := filepath.ToSlash(rel); err == nil && ValidKey(key) {
+			return f(key)
+		}
+		return err
+	})
 }

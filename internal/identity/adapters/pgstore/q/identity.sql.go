@@ -12,38 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const adminAuditEvents = `-- name: AdminAuditEvents :many
-SELECT id, user_id, actor, code, params, created_at FROM audit_events
-WHERE actor = 'admin' ORDER BY id DESC LIMIT $1
-`
-
-func (q *Queries) AdminAuditEvents(ctx context.Context, limit int32) ([]AuditEvent, error) {
-	rows, err := q.db.Query(ctx, adminAuditEvents, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []AuditEvent{}
-	for rows.Next() {
-		var i AuditEvent
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.Actor,
-			&i.Code,
-			&i.Params,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const cancelRecovery = `-- name: CancelRecovery :execrows
 DELETE FROM recoveries WHERE user_id = $1
 `
@@ -321,6 +289,18 @@ func (q *Queries) DeletePasskey(ctx context.Context, arg DeletePasskeyParams) (i
 	return result.RowsAffected(), nil
 }
 
+const deletePasskeys = `-- name: DeletePasskeys :execrows
+DELETE FROM passkeys WHERE user_id = $1
+`
+
+func (q *Queries) DeletePasskeys(ctx context.Context, userID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePasskeys, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteSession = `-- name: DeleteSession :exec
 DELETE FROM sessions s USING sessions t
 WHERE t.token_hash = $1 AND s.family = t.family
@@ -585,6 +565,56 @@ func (q *Queries) JoinWaitlist(ctx context.Context, arg JoinWaitlistParams) erro
 	return err
 }
 
+const keepDeleted = `-- name: KeepDeleted :exec
+INSERT INTO deleted_addresses (hash, since, sent, deleted_at) VALUES ($1, $2, $3, $4)
+ON CONFLICT (hash) DO UPDATE SET since = least(deleted_addresses.since, EXCLUDED.since),
+  sent = greatest(deleted_addresses.sent, EXCLUDED.sent), deleted_at = EXCLUDED.deleted_at
+`
+
+type KeepDeletedParams struct {
+	Hash      []byte
+	Since     time.Time
+	Sent      int32
+	DeletedAt time.Time
+}
+
+func (q *Queries) KeepDeleted(ctx context.Context, arg KeepDeletedParams) error {
+	_, err := q.db.Exec(ctx, keepDeleted,
+		arg.Hash,
+		arg.Since,
+		arg.Sent,
+		arg.DeletedAt,
+	)
+	return err
+}
+
+const leaving = `-- name: Leaving :one
+SELECT coalesce(u.address_key, '')::text AS mailbox, least(u.created_at, r.since)::timestamptz AS since,
+  ((SELECT count(*) FROM submit_attempts t WHERE t.user_id = u.id AND t.outcome = 'submitted' AND t.started_at > $1)
+    + CASE WHEN r.until > $2 THEN r.sent ELSE 0 END)::integer AS sent
+FROM users u LEFT JOIN returned_users r ON r.user_id = u.id WHERE u.id = $3
+`
+
+type LeavingParams struct {
+	CountedSince time.Time
+	At           time.Time
+	UserID       uuid.UUID
+}
+
+type LeavingRow struct {
+	Mailbox string
+	Since   time.Time
+	Sent    int32
+}
+
+// What stays of a deleted account for 30 days: its mailbox (hashed by the caller), when it began and what it had sent.
+func (q *Queries) Leaving(ctx context.Context, arg LeavingParams) (LeavingRow, error) {
+	row := q.db.QueryRow(ctx, leaving, arg.CountedSince, arg.At, arg.UserID)
+	var i LeavingRow
+	err := row.Scan(&i.Mailbox, &i.Since, &i.Sent)
+	return i, err
+}
+
 const linkIdentity = `-- name: LinkIdentity :exec
 INSERT INTO user_identities (provider, subject, user_id, created_at) VALUES ($1, $2, $3, $4)
 ON CONFLICT (provider, subject) DO NOTHING
@@ -667,7 +697,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 }
 
 const lockAdmins = `-- name: LockAdmins :many
-SELECT id FROM users WHERE role = 'admin' AND disabled_at IS NULL FOR UPDATE
+SELECT id FROM users WHERE role = 'owner' AND disabled_at IS NULL FOR UPDATE
 `
 
 func (q *Queries) LockAdmins(ctx context.Context) ([]uuid.UUID, error) {
@@ -688,6 +718,17 @@ func (q *Queries) LockAdmins(ctx context.Context) ([]uuid.UUID, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const mailbox = `-- name: Mailbox :one
+SELECT coalesce(address_key, '')::text FROM users WHERE id = $1
+`
+
+func (q *Queries) Mailbox(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, mailbox, id)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const markInvitationAccepted = `-- name: MarkInvitationAccepted :execrows
@@ -792,6 +833,24 @@ func (q *Queries) ReplaceSession(ctx context.Context, arg ReplaceSessionParams) 
 		&i.Family,
 	)
 	return i, err
+}
+
+const returned = `-- name: Returned :exec
+INSERT INTO returned_users (user_id, since, sent, until)
+SELECT $1, d.since, d.sent, d.deleted_at + interval '30 days' FROM deleted_addresses d
+WHERE d.hash = $2 AND d.deleted_at > $3::timestamptz
+`
+
+type ReturnedParams struct {
+	UserID    uuid.UUID
+	Hash      []byte
+	KeptSince time.Time
+}
+
+// The account goes on where the deleted one of the same mailbox stopped.
+func (q *Queries) Returned(ctx context.Context, arg ReturnedParams) error {
+	_, err := q.db.Exec(ctx, returned, arg.UserID, arg.Hash, arg.KeptSince)
+	return err
 }
 
 const revokeInvitation = `-- name: RevokeInvitation :execrows
@@ -1064,6 +1123,35 @@ type UserByIdentityRow struct {
 func (q *Queries) UserByIdentity(ctx context.Context, arg UserByIdentityParams) (UserByIdentityRow, error) {
 	row := q.db.QueryRow(ctx, userByIdentity, arg.Provider, arg.Subject)
 	var i UserByIdentityRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.DisplayName,
+		&i.Role,
+		&i.Locale,
+		&i.DisabledAt,
+	)
+	return i, err
+}
+
+const userByMailbox = `-- name: UserByMailbox :one
+SELECT id, email, display_name, role, locale, disabled_at FROM users
+WHERE users.address_key = address_key($1::text) ORDER BY created_at LIMIT 1
+`
+
+type UserByMailboxRow struct {
+	ID          uuid.UUID
+	Email       string
+	DisplayName string
+	Role        string
+	Locale      string
+	DisabledAt  *time.Time
+}
+
+// The first account of the mailbox behind an address, however the address is written (address_key).
+func (q *Queries) UserByMailbox(ctx context.Context, address string) (UserByMailboxRow, error) {
+	row := q.db.QueryRow(ctx, userByMailbox, address)
+	var i UserByMailboxRow
 	err := row.Scan(
 		&i.ID,
 		&i.Email,

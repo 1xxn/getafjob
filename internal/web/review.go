@@ -221,6 +221,10 @@ func (s *Server) changeSource(ctx context.Context, u *identity.User, source, edi
 			return "profile.error.invalid"
 		}
 		p := snap.Profile
+		value, code := profile.ReadFact(rest, value)
+		if code != "" {
+			return code
+		}
 		if !p.SetFact(rest, value) {
 			return "profile.error.invalid"
 		}

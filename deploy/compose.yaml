@@ -32,9 +32,33 @@ x-app-env: &app-env
   GETAFJOB_MAILBOX_ENABLED: ${GETAFJOB_MAILBOX_ENABLED:-false}
   # Domain of the application addresses; empty: off.
   GETAFJOB_MAIL_DOMAIN: ${GETAFJOB_MAIL_DOMAIN:-}
+  GETAFJOB_OPERATOR_EMAIL: ${GETAFJOB_OPERATOR_EMAIL:-} # support is on with it: people can write to you
   # Applications a user may send in 30 days; 0: no limit.
   GETAFJOB_APPLICATIONS_PER_MONTH: ${GETAFJOB_APPLICATIONS_PER_MONTH:-0}
+  GETAFJOB_APPLICATIONS_FIRST_MONTH: ${GETAFJOB_APPLICATIONS_FIRST_MONTH:-0}
   GETAFJOB_PACE: ${GETAFJOB_PACE:-true}
+
+# The backup and the restore, one with the rights to read the database, the other with those of its owner.
+x-backup: &backup
+  <<: *hardening
+  image: getafjob-backup:dev
+  build: { context: .., target: backup }
+  tmpfs:
+    - /tmp:rw,size=256m,mode=1777
+x-backup-env: &backup-env
+  GETAFJOB_LOG_FORMAT: json
+  GETAFJOB_LOG_LEVEL: ${GETAFJOB_LOG_LEVEL:-info}
+  GETAFJOB_PUBLIC_URL: ${GETAFJOB_PUBLIC_URL:-https://localhost:8443}
+  GETAFJOB_TIMEZONE: ${GETAFJOB_TIMEZONE:-Europe/Berlin}
+  GETAFJOB_BLOB_URL: file:///var/lib/getafjob/blobs
+  GETAFJOB_BACKUP_REPOSITORY: ${GETAFJOB_BACKUP_REPOSITORY:-/backups}
+  GETAFJOB_BACKUP_LOCAL: ${GETAFJOB_BACKUP_LOCAL:-false}
+  GETAFJOB_BACKUP_INTERVAL: ${GETAFJOB_BACKUP_INTERVAL:-5m}
+  GETAFJOB_BACKUP_PASSWORD_FILE: /run/secrets/backup_password
+  GETAFJOB_BACKUP_ACCESS_KEY_FILE: /run/secrets/backup_access_key
+  GETAFJOB_BACKUP_SECRET_KEY_FILE: /run/secrets/backup_secret_key
+  GETAFJOB_BACKUP_SSH_KEY_FILE: /run/secrets/backup_ssh_key
+  GETAFJOB_BACKUP_KNOWN_HOSTS_FILE: /run/secrets/backup_known_hosts
 
 services:
   postgres:
@@ -43,9 +67,13 @@ services:
       POSTGRES_USER: getafjob
       POSTGRES_DB: getafjob
       POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    # Its own list of who may connect lets the backup read the log of changes. That log is kept until the backup has it,
+    # up to 8 GB, so that a backup that stands still never fills the disk.
+    command: [postgres, -c, hba_file=/etc/postgresql/pg_hba.conf, -c, max_slot_wal_keep_size=8GB, -c, wal_compression=zstd]
     secrets: [db_password]
     volumes:
       - pgdata:/var/lib/postgresql
+      - ./postgres:/etc/postgresql:ro
     tmpfs:
       - /var/run/postgresql
       - /tmp
@@ -53,6 +81,7 @@ services:
     security_opt: [no-new-privileges:true]
     shm_size: 256mb
     restart: unless-stopped
+    stop_grace_period: 60s
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U getafjob -d getafjob"]
       interval: 5s
@@ -71,7 +100,8 @@ services:
       GETAFJOB_DATABASE_URL: postgres://getafjob@postgres:5432/getafjob?sslmode=disable
       GETAFJOB_DATABASE_PASSWORD_FILE: /run/secrets/db_password
       GETAFJOB_DATABASE_APP_PASSWORD_FILE: /run/secrets/db_app_password
-    secrets: [db_password, db_app_password]
+      GETAFJOB_DATABASE_BACKUP_PASSWORD_FILE: /run/secrets/db_backup_password
+    secrets: [db_password, db_app_password, db_backup_password]
     depends_on:
       postgres: { condition: service_healthy }
     networks: [backend]
@@ -81,6 +111,7 @@ services:
     image: getafjob:dev
     pull_policy: never
     command: [serve]
+    stop_grace_period: 120s # GETAFJOB_DRAIN_TIMEOUT, GETAFJOB_SHUTDOWN_TIMEOUT and a rest
     environment:
       <<: *app-env
       GETAFJOB_HTTP_ADDR: ":8080"
@@ -94,7 +125,6 @@ services:
       GETAFJOB_SIGNUP: ${GETAFJOB_SIGNUP:-closed}
       GETAFJOB_OPERATOR_NAME: ${GETAFJOB_OPERATOR_NAME:-}
       GETAFJOB_OPERATOR_ADDRESS: ${GETAFJOB_OPERATOR_ADDRESS:-}
-      GETAFJOB_OPERATOR_EMAIL: ${GETAFJOB_OPERATOR_EMAIL:-}
       GETAFJOB_OPERATOR_PHONE: ${GETAFJOB_OPERATOR_PHONE:-}
       GETAFJOB_OPERATOR_DETAILS: ${GETAFJOB_OPERATOR_DETAILS:-}
       GETAFJOB_OPERATOR_PROCESSORS: ${GETAFJOB_OPERATOR_PROCESSORS:-}
@@ -124,6 +154,7 @@ services:
     image: getafjob:dev
     pull_policy: never
     command: [worker]
+    stop_grace_period: 40s
     environment:
       <<: *app-env
       GETAFJOB_HEALTH_ADDR: ":8081"
@@ -153,6 +184,50 @@ services:
       start_interval: 1s
     networks: [backend, proxy, observability, readers]
 
+  # Copies database and files to another place (docs/operations.md, Backup). On in production, --profile backup elsewhere.
+  backup:
+    <<: *backup
+    profiles: [backup]
+    command: [backup]
+    stop_grace_period: 40s
+    environment:
+      <<: *backup-env
+      GETAFJOB_DATABASE_URL: postgres://getafjob_backup@postgres:5432/getafjob?sslmode=disable
+      GETAFJOB_DATABASE_PASSWORD_FILE: /run/secrets/db_backup_password
+    secrets: [db_backup_password, backup_password, backup_access_key, backup_secret_key, backup_ssh_key, backup_known_hosts]
+    volumes:
+      - blobs:/var/lib/getafjob/blobs:ro
+      - backup:/var/lib/getafjob/backup # the log of changes until it is saved, and room for the check
+      - ${GETAFJOB_BACKUP_DIR:-backups}:/backups # only for a repository on this server
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/getafjob", "healthcheck", "http://127.0.0.1:8081/readyz"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      start_interval: 1s
+    # Straight to the internet: the place for backups may be in a private network, which the egress proxy refuses.
+    networks: [backend, internet]
+
+  # Never runs by itself: deploy/restore.sh starts its steps.
+  restore:
+    <<: *backup
+    profiles: [restore]
+    command: [backup, list]
+    restart: "no"
+    environment:
+      <<: *backup-env
+      GETAFJOB_DATABASE_URL: postgres://getafjob@postgres:5432/getafjob?sslmode=disable
+      GETAFJOB_DATABASE_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password, backup_password, backup_access_key, backup_secret_key, backup_ssh_key, backup_known_hosts]
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - blobs:/var/lib/getafjob/blobs
+      - backup:/var/lib/getafjob/backup
+      - ${GETAFJOB_BACKUP_DIR:-backups}:/backups
+    networks: [backend, internet]
+
   # Receives mails for the application addresses (docs/configuration.md, Application mailbox). Started with
   # --profile mail and GETAFJOB_MAIL_DOMAIN set.
   mail:
@@ -161,6 +236,7 @@ services:
     image: getafjob:dev
     pull_policy: never
     command: [mail]
+    stop_grace_period: 40s
     environment:
       <<: *app-env
       GETAFJOB_HEALTH_ADDR: ":8081"
@@ -191,6 +267,7 @@ services:
     image: getafjob-runner:dev
     build: { context: .., target: runner }
     command: [runner]
+    stop_grace_period: 120s # GETAFJOB_DRAIN_TIMEOUT, GETAFJOB_SHUTDOWN_TIMEOUT and a rest
     environment:
       GETAFJOB_LOG_FORMAT: json
       GETAFJOB_LOG_LEVEL: ${GETAFJOB_LOG_LEVEL:-info}
@@ -286,7 +363,7 @@ services:
     ports:
       - "127.0.0.1:8443:443"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy:/etc/caddy:ro # the directory: a single file would stay the old one after git replaced it
       - ./maintenance:/srv/maintenance:ro
       - caddy_data:/data
       - caddy_config:/config
@@ -307,11 +384,10 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    command: ["--config=/etc/otelcol-contrib/${GETAFJOB_OTEL_CONFIG:-config.yaml}"]
     volumes:
+      - ./observability/metrics.yaml:/etc/otelcol-contrib/metrics.yaml:ro
       - ./observability/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
-    ports:
-      - "127.0.0.1:4318:4318"
     networks: [observability]
     restart: unless-stopped
 
@@ -324,14 +400,16 @@ services:
     command:
       - --config.file=/etc/prometheus/prometheus.yaml
       - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=1GB
       - --web.enable-lifecycle
     volumes:
       - ./observability/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
       - ./observability/alerts.yaml:/etc/prometheus/alerts.yaml:ro
       - prometheus_data:/prometheus
     ports:
-      - "127.0.0.1:9090:9090"
-    networks: [observability]
+      - "127.0.0.1:${GETAFJOB_PROMETHEUS_PORT:-9090}:9090"
+    networks: [observability, devtools] # Docker publishes no port of an internal network
     restart: unless-stopped
 
   # Mails the alerts of alerts.yaml. It reaches the mail server directly, so an alert does not depend on the egress proxy.
@@ -347,7 +425,7 @@ services:
       - ${GETAFJOB_ALERTMANAGER_PASSWORD:-/dev/null}:/etc/alertmanager/password:ro
       - alertmanager_data:/alertmanager
     ports:
-      - "127.0.0.1:9093:9093"
+      - "127.0.0.1:${GETAFJOB_ALERTMANAGER_PORT:-9093}:9093"
     networks: [observability, internet]
     restart: unless-stopped
 
@@ -361,8 +439,6 @@ services:
     volumes:
       - ./observability/tempo.yaml:/etc/tempo/tempo.yaml:ro
       - tempo_data:/var/tempo
-    ports:
-      - "127.0.0.1:3200:3200"
     networks: [observability]
     restart: unless-stopped
 
@@ -376,8 +452,6 @@ services:
     volumes:
       - ./observability/loki.yaml:/etc/loki/loki.yaml:ro
       - loki_data:/var/loki
-    ports:
-      - "127.0.0.1:3100:3100"
     networks: [observability]
     restart: unless-stopped
 
@@ -400,7 +474,7 @@ services:
       - /tmp
     ports:
       - "127.0.0.1:3000:3000"
-    networks: [observability]
+    networks: [observability, devtools]
     restart: unless-stopped
 
 networks:
@@ -420,8 +494,20 @@ secrets:
     file: ${GETAFJOB_SECRETS_DIR:-./secrets}/db_password
   db_app_password:
     file: ${GETAFJOB_SECRETS_DIR:-./secrets}/db_app_password
+  db_backup_password:
+    file: ${GETAFJOB_SECRETS_DIR:-./secrets}/db_backup_password
   master_key:
     file: ${GETAFJOB_SECRETS_DIR:-./secrets}/master_key
+  backup_password:
+    file: ${GETAFJOB_SECRETS_DIR:-./secrets}/backup_password
+  backup_access_key:
+    file: ${GETAFJOB_SECRETS_DIR:-./secrets}/backup_access_key
+  backup_secret_key:
+    file: ${GETAFJOB_SECRETS_DIR:-./secrets}/backup_secret_key
+  backup_ssh_key:
+    file: ${GETAFJOB_SECRETS_DIR:-./secrets}/backup_ssh_key
+  backup_known_hosts:
+    file: ${GETAFJOB_SECRETS_DIR:-./secrets}/backup_known_hosts
   smtp_url:
     file: ${GETAFJOB_SECRETS_DIR:-./secrets}/smtp_url
   runner_secret:
@@ -434,6 +520,8 @@ volumes:
   caddy_data: {}
   caddy_config: {}
   blobs: {}
+  backup: {}
+  backups: {}
   prometheus_data: {}
   alertmanager_data: {}
   tempo_data: {}

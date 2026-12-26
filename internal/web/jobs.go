@@ -326,7 +326,7 @@ func (s *Server) jobDo(do func(ctx context.Context, u *identity.User, j matching
 			return
 		}
 		s.flash(w, key)
-		if key == planUsedKey && s.Features.Billing {
+		if key == planUsedKey && s.features(r.Context()).Billing {
 			http.Redirect(w, r, "/plans", http.StatusSeeOther) // where they can go on
 			return
 		}
@@ -334,7 +334,8 @@ func (s *Server) jobDo(do func(ctx context.Context, u *identity.User, j matching
 	}
 }
 
-// jobApply starts the application the user chose: it runs at once and needs no fit and no free place of the day.
+// jobApply starts the application the user chose: it runs at once and needs no fit and no free place of the day. When the
+// plan is used up it waits for the next free place.
 func (s *Server) jobApply(ctx context.Context, u *identity.User, j matching.Detail) (string, error) {
 	if byMail(j) {
 		return "flash.jobs.not_started.mail", nil
@@ -342,8 +343,14 @@ func (s *Server) jobApply(ctx context.Context, u *identity.User, j matching.Deta
 	if err := s.Apps.CheckGuard(ctx, u.ID, j.JobID); err != nil {
 		return guardFlash(err), nil
 	}
-	_, _, err := s.Apps.Choose(ctx, u.ID, j.JobID)
-	return "flash.jobs.started", err
+	id, _, err := s.Apps.Choose(ctx, u.ID, j.JobID)
+	if err != nil {
+		return "", err
+	}
+	if app, err := s.Apps.Get(ctx, u.ID, id); err == nil && app.State == application.Queued && app.PlaceAt == nil {
+		return "flash.jobs.waits_plan", nil
+	}
+	return "flash.jobs.started", nil
 }
 
 // jobLeave drops a job, or takes that back. A planned application goes with it; the row of the list swaps in place.

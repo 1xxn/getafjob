@@ -1,5 +1,5 @@
 {"held_out": true, "language": "de", "kind": "Word, dates with a colon before a tab, tasks in one line, headings with a colon",
- "first_name": "Christina", "last_name": "Neubauer", "email": "christina.neubauer@example.org", "phone": "0172 / 04069 45", "street": "Tulpenweg 18", "postal_code": "86150", "city": "Augsburg", "current_title": "Scrum Masterin",
+ "first_name": "Christina", "last_name": "Neubauer", "email": "christina.neubauer@example.org", "phone": "0172 / 04069 45", "street": "Tulpenweg 18", "postal_code": "86150", "city": "Augsburg", "country": "Deutschland", "current_title": "Scrum Masterin",
  "stations": [
   {"title": "Scrum Masterin", "company": "Lechtal Digital GmbH", "location": "Augsburg", "start": "2020-09", "current": true, "bullets": ["Moderation, Coaching von zwei Teams, Abbau von Hindernissen"]},
   {"title": "Testmanagerin", "company": "Fuggerstadt Bank eG", "location": "Augsburg", "start": "2017-04", "end": "2020-08", "bullets": ["Testplanung, Steuerung externer Tester, Berichte an den Vorstand"]},

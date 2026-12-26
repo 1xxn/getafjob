@@ -56,7 +56,8 @@ func (a newJobAlert) send(ctx context.Context, u uuid.UUID, after int64) error {
 		best := fresh.Best[0]
 		n := notify.Notification{UserID: u, Event: notify.EventNewJobs, Key: "new_jobs", URL: "/jobs",
 			Priority: notify.PriorityNormal,
-			Params:   map[string]any{"n": fresh.Total, "title": best.Title, "company": best.Company, "fit": best.Score}}
+			Params:   named(best.Company, best.Title)}
+		n.Params["n"], n.Params["fit"] = fresh.Total, best.Score
 		if fresh.Total == 1 {
 			n.Key, n.URL = "new_job", "/jobs/"+strconv.FormatInt(best.JobID, 10)
 		}

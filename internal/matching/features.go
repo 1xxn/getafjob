@@ -34,11 +34,13 @@ type Prepared struct {
 	years     int  // years of experience asked, 0 when not named
 	vec       []float32
 	places    [][]places.Place // the places the location names (places.In)
+	countries []string         // the countries it names
+	remote    []area           // where it may be done from at home
 }
 
 // Prepare works out the parts of j that do not depend on the user. emb may be nil.
 func Prepare(j Job, emb Embedder) *Prepared {
-	p := &Prepared{Job: j, title: vocab.ExpandTitle(normalize(j.Title)), places: places.In(j.Location)}
+	p := &Prepared{Job: j, title: vocab.ExpandTitle(normalize(j.Title)), places: places.In(j.Location), countries: areaOf(j.Location).codes, remote: remoteAreas(j.Location, j.Workplace == "remote")}
 	p.text = p.title + normalize(j.Description)
 	p.preferred = preferredText(j.Description)
 	p.skills = findSkills(p.text, p.preferred)

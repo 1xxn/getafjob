@@ -27,10 +27,11 @@ import (
 	runnerv1 "github.com/1xxn/getafjob/internal/gen/proto/runner/v1"
 	"github.com/1xxn/getafjob/internal/gen/proto/runner/v1/runnerv1connect"
 	"github.com/1xxn/getafjob/internal/identity"
-	"github.com/1xxn/getafjob/internal/identity/adapters/pgstore"
+	identitystore "github.com/1xxn/getafjob/internal/identity/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/matching"
 	matchingstore "github.com/1xxn/getafjob/internal/matching/adapters/pgstore"
 	notifystore "github.com/1xxn/getafjob/internal/notify/adapters/pgstore"
+	"github.com/1xxn/getafjob/internal/operator"
 	"github.com/1xxn/getafjob/internal/platform/blob"
 	"github.com/1xxn/getafjob/internal/platform/config"
 	"github.com/1xxn/getafjob/internal/platform/crypto"
@@ -55,6 +56,7 @@ import (
 	"github.com/1xxn/getafjob/internal/runner/ats"
 	"github.com/1xxn/getafjob/internal/runner/browser"
 	"github.com/1xxn/getafjob/internal/runner/reader"
+	"github.com/1xxn/getafjob/internal/support"
 	"github.com/1xxn/getafjob/internal/tracking"
 	trackingimap "github.com/1xxn/getafjob/internal/tracking/adapters/imap"
 	"github.com/1xxn/getafjob/internal/web"
@@ -78,15 +80,13 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	health := httpx.NewHealth(logger)
 	health.Add("database", db.Ping(pool))
 	health.Add("schema", db.SchemaCurrent(pool))
-	mailer, err := newMailer(cfg)
+	var apps *application.Service // set below; the settings are needed before
+	ops := newOperator(cfg, pool, func() *application.Service { return apps })
+	mailer, err := newMailer(cfg, ops)
 	if err != nil {
 		return err
 	}
-	ids := identity.NewService(pgstore.New(pool), mailer, cfg.PublicURL).WithZone(cfg.TimeZone)
-	if err := ids.EnablePasskeys(cfg.PublicURL); err != nil {
-		return err
-	}
-
+	go flushCounts(ctx, ops, logger)
 	mux := http.NewServeMux()
 	health.Register(mux)
 	ring, err := crypto.NewKeyring(cfg.MasterKey, cfg.MasterKeyOld)
@@ -94,6 +94,14 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return fmt.Errorf("GETAFJOB_MASTER_KEY: %w", err)
 	}
 	env := crypto.NewEnvelope(ring, pool)
+	people, err := newIdentityStore(ctx, pool, env)
+	if err != nil {
+		return err
+	}
+	ids := identity.NewService(people, mailer, cfg.PublicURL).WithZone(cfg.TimeZone)
+	if err := ids.EnablePasskeys(cfg.PublicURL); err != nil {
+		return err
+	}
 	if cfg.BlobURL == "" {
 		return errors.New("GETAFJOB_BLOB_URL is not set")
 	}
@@ -131,9 +139,9 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	notifySvc, _, vapidPub := newNotifyService(ctx, pool, env, cfg, logger)
+	notifySvc, _, vapidPub := newNotifyService(ctx, pool, env, cfg, ops, logger)
 	astore := applicationstore.New(pool).WithSealer(env)
-	apps := application.NewService(astore).WithPlanLimit(planLimit(cfg)).WithOnSettings(next.Answered).
+	apps = application.NewService(astore).WithPlanLimit(allowance(ops)).WithRules(matching.RulesVersion).WithOnSettings(next.Answered).
 		WithOnConsent(func(ctx context.Context, userID uuid.UUID, c application.Consent, given bool) error {
 			code := "application." + string(c) + map[bool]string{true: "_given", false: "_withdrawn"}[given]
 			return ids.Record(ctx, userID, code, map[string]any{"version": application.MandateVersion})
@@ -142,15 +150,13 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	appNotifier := newNotifyAppNotifier(notifySvc, apps, cfg.TimeZone)
 	portalsStore := portalsstore.New(pool)
 	portalsCipher := portalscrypto.NewCipher(env)
-	portalsSvc := portals.NewService(portalsStore, portalsCipher, newAutonomyAdapter(apps), cfg.EasyApplyEnabled)
+	portalsSvc := portals.NewService(portalsStore, portalsCipher, newAutonomyAdapter(apps), ops.On(operator.FeatureEasyApply))
 	sites := portals.NewSites(portalsStore, portalsCipher)
 	maint := maintenance.New(pool)
 	liveEvents := events.NewHub()
 	go events.Listen(ctx, pool, liveEvents, logger)
 	mailOptions := tracking.Options{Files: sealedFiles, Apps: mailMoves{apps}, People: mailPeople{ids, profiles}, Jobs: mailJobs{inserter}}
-	if cfg.MailboxEnabled {
-		mailOptions.Mailbox = trackingimap.NewClient(cfg.EgressProxy)
-	}
+	mailOptions.Mailbox, mailOptions.MailboxOn = trackingimap.NewClient(cfg.EgressProxy), ops.On(operator.FeatureMailbox)
 	trackingSvc := newTracking(pool, env, cfg, mailOptions, logger)
 	emb := loadEmbedder(cfg, logger)
 	data := runData{profiles: profiles, items: items, docs: docs, stations: profile.NewStations(pstore, env), jobs: astore, apps: astore, portals: portalsSvc, mails: trackingSvc, now: time.Now,
@@ -173,38 +179,29 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		forms := newForesight(pool, env, desk, nil)
 		appNotifier.mayAsk, formsAhead = forms.MayPush, forms
 		gw = &gateway.Server{Runs: application.NewRuns(apps, astore), Apps: apps, Shots: sealedFiles,
-			Secret: cfg.RunnerSecret.Reveal(), HomeRunners: cfg.HomeRunnerEnabled, Logger: logger, Notify: appNotifier.YourTurn, NotifyApproval: appNotifier.ApprovalAsked, ATSMetrics: atsMetrics,
-			Portals: portalsSvc, Paused: paused(maint), Ended: next.Ended,
+			Secret: cfg.RunnerSecret.Reveal(), HomeRunners: ops.On(operator.FeatureHomeRunner), Logger: logger, Notify: appNotifier.YourTurn, NotifyApproval: appNotifier.ApprovalAsked, ATSMetrics: atsMetrics,
+			Portals: portalsSvc, Paused: maint.Held, Ended: next.Ended,
 			Accounts: sites, Presence: here, NotifyCheck: appNotifier.CheckWaits, ReadsMail: trackingSvc.ReadsCodes,
-			Forms: formSink{forms}, Data: data, Answers: desk}
+			Forms: formSink{forms}, Data: data, Seen: runnerSeen(ops, logger), Answers: desk}
 		go gw.ReapLost(ctx)
 	}
 
-	// Without a mail domain and without the mailboxes of users there are no mails to show. The data export still has them.
-	var trackingWeb web.TrackingService
-	if cfg.MailboxEnabled || cfg.MailDomain != "" {
-		trackingWeb = trackingSvc
-	}
 	if gw != nil {
 		go deliverCodes(ctx, trackingSvc, gw, logger)
 	}
-	// The extension is off unless the operator switches it on (ADR 0034): no pairing, its API answers 404.
-	var assistAPI apiv1.AssistService
-	var assistWeb web.AssistService
-	if cfg.ExtensionEnabled {
-		svc := newAssistService(pool, profiles, items, docs, apps, logger)
-		assistAPI, assistWeb = svc, svc
-	}
+	extension := newAssistService(pool, profiles, items, docs, apps, logger)
 
 	dstore := discoverystore.New(pool)
 	mstore := matchingstore.New(pool)
 	listings := matching.NewListings(mstore)
+	help := newSupport(pool, env, cfg, ops, files, support.Options{Apps: supportApps{apps}, Log: supportLog{ops}, Jobs: supportJobs{inserter}, Online: here.Here}, logger)
+	supportFigures(ops, help)
 	looks := userLooks{profiles: profiles, apps: apps, blocked: listings, now: time.Now}
 	told := wishes.NewService(wishesstore.New(pool), looks, env)
 	stations := profile.NewStations(pstore, env)
 	privacySvc := privacy.NewService(ids, profiles, items, docs, apps, listings, env, sealedFiles).WithStations(stations).
-		WithExtras(privacy.Extras{Notes: apps, Made: data.made, Searches: matching.NewSavedSearches(mstore, listings), Blocklist: listings,
-			Notify: notifySvc, Mailbox: trackingSvc, Sites: sites, Wishes: exportedWishes{told}})
+		WithExtras(privacy.Extras{MailLog: mailLog(ops), Notes: apps, Made: data.made, Searches: matching.NewSavedSearches(mstore, listings), Blocklist: listings,
+			Notify: notifySvc, Mailbox: trackingSvc, Sites: sites, Wishes: exportedWishes{told}, Support: supportExport{help}})
 	crawlQueue := NewCrawlQueue(inserter, pool)
 	evaluator := NewMatchEvaluator(profileCriteria{svc: profiles, store: pstore}, mstore)
 	discoverySvc := urlimport.NewService(urlimport.Options{
@@ -219,7 +216,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		Coverage:  dstore,
 		Listed:    listings.Listed,
 	})
-	plans, err := newBilling(ctx, cfg, pool, env, inserter, ids, apps, logger)
+	plans, err := newBilling(ctx, cfg, pool, env, inserter, ids, apps, ops, logger)
 	if err != nil {
 		return err
 	}
@@ -227,21 +224,27 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	importer := cvimport.NewImporter(docs, profiles, stations, extractor)
 	visitors := preview.NewService(previewstore.New(pool), importer, emb)
 	go visitors.Sweep(ctx, logger)
-	apiv1.Mount(mux, assistAPI, discoverySvc)
+	apiv1.Mount(mux, extension, discoverySvc, ops.On(operator.FeatureExtension))
 	(&web.Server{Identity: ids, Logger: logger, Profile: profiles, Documents: docs, Items: items, Stations: stations,
 		Importer: importer, Jobs: listings, Searches: matching.NewSavedSearches(mstore, listings), Discovery: discoverySvc,
-		PushStore: webpush.NewStore(pool), VAPIDPublicKey: vapidPub, Apps: apps, Tracking: trackingWeb, Mail: trackingSvc, SiteAccounts: sites, Papers: data.made, Looks: looks, Wishes: told, Notify: notifySvc, Assist: assistWeb, Portals: portalsSvc, Privacy: privacySvc, Shots: sealedFiles, Handoffs: gw, Found: answers.NewService(answersstore.New(pool), env), Events: liveEvents, Foresight: formsAhead, Presence: here, TimeZone: cfg.TimeZone,
-		System: systemFacts{pool: pool, cfg: cfg}, Ops: adminOps{pool: pool, queue: inserter},
-		Features:    views.Features{Extension: cfg.ExtensionEnabled, HomeRunner: cfg.HomeRunnerEnabled, Ntfy: cfg.NtfyEnabled, Mailbox: cfg.MailboxEnabled, EasyApply: cfg.EasyApplyEnabled, Billing: plans.Enabled()},
+		PushStore: webpush.NewStore(pool), VAPIDPublicKey: vapidPub, Apps: apps, Tracking: trackingSvc, Mail: trackingSvc, SiteAccounts: sites, Papers: data.made, Looks: looks, Wishes: told, Notify: notifySvc, Assist: extension, Portals: portalsSvc, Privacy: privacySvc, Shots: sealedFiles, Handoffs: gw, Found: answers.NewService(answersstore.New(pool), env), Events: liveEvents, Foresight: formsAhead, Presence: here, TimeZone: cfg.TimeZone,
+		System: systemFacts{pool: pool, cfg: cfg}, Ops: adminOps{pool: pool, queue: inserter}, Operator: ops,
+		Features:    views.Features{Billing: plans.Enabled()},
 		Maintenance: newMaintenanceControl(pool, maint),
-		Public:      web.Public{SignUp: cfg.SignUp, Legal: legalFacts(cfg), Base: cfg.PublicURL, Preview: visitors, Google: newGoogle(cfg)},
-		Billing:     plans}).Register(mux) //nolint:contextcheck // templ hands the context to every part
+		Public:      web.Public{Facts: currentFacts(cfg, ops), Base: cfg.PublicURL, Preview: visitors, Google: newGoogle(cfg)},
+		Billing:     plans, Support: help}).Register(mux) //nolint:contextcheck // templ hands the context to every part
 
 	h := httpx.Instrument(httpx.RequestLog(httpx.Protect(maintenanceAPI(maint, httpx.Routes(mux)), maxBody, cfg.PublicURL.Scheme == "https",
 		httpx.Upload{Path: "/documents", Max: web.MaxUpload}, httpx.Upload{Path: "/setup/cv", Max: web.MaxUpload},
-		httpx.Upload{Path: "/preview", Max: preview.MaxFile + 64<<10}), logger))
+		httpx.Upload{Path: "/help/messages", Max: support.MaxFiles*support.MaxFile + 64<<10}, httpx.Upload{Path: "/preview", Max: preview.MaxFile + 64<<10}), logger))
 
-	// UI and gateway stop together: when one fails, the other is shut down.
+	// UI and gateway keep answering until nothing is being sent any more, then they stop together: when one fails, the
+	// other is shut down.
+	if gw != nil {
+		drained, cancel := afterDrain(ctx, gw, cfg.DrainTimeout, logger)
+		defer cancel()
+		ctx = drained
+	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	gatewayDone := make(chan error, 1)
@@ -270,6 +273,8 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 	defer pool.Close()
 
+	var apps *application.Service // set below; the settings are needed before
+	ops := newOperator(cfg, pool, func() *application.Service { return apps })
 	store := discoverystore.New(pool)
 	workers := river.NewWorkers()
 	client := sourceClient(cfg)
@@ -283,9 +288,9 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 	env := crypto.NewEnvelope(ring, pool)
 	var sealed *blob.Sealed
+	var files blob.Store
 	if cfg.BlobURL != "" {
-		files, err := blob.Open(cfg.BlobURL, blob.S3Credentials{AccessKey: cfg.BlobAccessKey, SecretKey: cfg.BlobSecretKey})
-		if err != nil {
+		if files, err = blob.Open(cfg.BlobURL, blob.S3Credentials{AccessKey: cfg.BlobAccessKey, SecretKey: cfg.BlobSecretKey}); err != nil {
 			return err
 		}
 		sealed = blob.NewSealed(files, env)
@@ -300,11 +305,11 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 	progress := newProgressSink(store.SaveRunProgress, client.Lanes, logger)
 	go progress.run(ctx, progressEvery)
-	river.AddWorker(workers, &crawlWorker{svc: discovery.NewService(store).WithImportChecker(recheck).WithProgress(progress.report), boards: store, states: store, catalog: store, client: client, portals: cfg.PortalSearches,
+	river.AddWorker(workers, &crawlWorker{svc: discovery.NewService(store).WithImportChecker(recheck).WithProgress(progress.report), boards: store, states: store, catalog: store, client: client, portals: ops.Searched,
 		terms: preferenceTerms(pstore, logger), logger: logger, timeout: 90 * time.Minute, metrics: metrics,
 		notify: pageNotifier(pool, logger), latest: store.LatestJobID})
 	river.AddWorker(workers, &watchWorker{svc: discovery.NewService(store).WithProgress(progress.report), boards: store, client: client,
-		terms: preferenceTerms(pstore, logger), portals: cfg.PortalSearches, crawled: crawled, logger: logger})
+		terms: preferenceTerms(pstore, logger), portals: ops.Searched, crawled: crawled, logger: logger})
 	waiting := crawlWaiting(pool)
 	river.AddWorker(workers, &boardDiscoveryWorker{
 		discovery: discovery.NewBoardDiscovery(store, store, sources.NewFinder(client)), logger: logger, metrics: metrics,
@@ -324,23 +329,23 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		sources.NewSiteFinder(client), sources.NewWebDataCommons(client), sources.NewWikidata(client)),
 		crawled: crawled, waiting: busy})
 	astore := applicationstore.New(pool).WithSealer(env)
-	apps := application.NewService(astore).WithPlanLimit(planLimit(cfg))
+	apps = application.NewService(astore).WithPlanLimit(allowance(ops)).WithRules(matching.RulesVersion)
 	if cfg.Pace {
 		pace := application.DefaultPace
 		pace.Zone = cfg.TimeZone
 		apps.WithPace(pace)
 	}
-	ids := identity.NewService(pgstore.New(pool), nil, cfg.PublicURL)
+	ids := identity.NewService(identitystore.New(pool), nil, cfg.PublicURL)
 	docs := profile.NewDocuments(pstore, sealed, env)
 	items := profile.NewItems(pstore, env)
 	privacySvc := privacy.NewService(ids, profile.NewService(pstore, env), items, docs, apps, nil, env, sealed)
-	river.AddWorker(workers, &cleanupWorker{privacy: privacySvc, steps: astore, logger: logger})
+	river.AddWorker(workers, &cleanupWorker{privacy: privacySvc, steps: astore, ops: ops, logger: logger})
 	river.AddWorker(workers, &recoverWorker{svc: apps, logger: logger})
 	inserter, err := queue.NewInserter(pool, logger)
 	if err != nil {
 		return err
 	}
-	plans, err := newBilling(ctx, cfg, pool, env, inserter, ids, apps, logger)
+	plans, err := newBilling(ctx, cfg, pool, env, inserter, ids, apps, ops, logger)
 	if err != nil {
 		return err
 	}
@@ -348,7 +353,10 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err := registerBusiness(pool, plans); err != nil {
 		return err
 	}
-	notifySvc, _, _ := newNotifyService(ctx, pool, env, cfg, logger)
+	notifySvc, pusher, _ := newNotifyService(ctx, pool, env, cfg, ops, logger)
+	if err := addOperatorWorkers(workers, cfg, ops, notifySvc, pusher, logger); err != nil {
+		return err
+	}
 	appNotifier := newNotifyAppNotifier(notifySvc, apps, cfg.TimeZone)
 	alerts := newJobAlert{settings: apps, jobs: matching.NewListings(mstore), progress: notifystore.New(pool),
 		notify: notifySvc, logger: logger}
@@ -366,7 +374,10 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	desk := newAnswerDesk(pool, env, data, apps, emb, nil) // it only checks, and a check asks no model
 	ahead := newForesight(pool, env, desk, client)
 	apps.WithRating(either(ratingUser(pool), readingFor(pool, ahead)))
-	river.AddWorker(workers, &planWorker{svc: apps, desk: desk, forms: ahead, rating: ratingUser(pool), logger: logger})
+	plan := &userPlanner{svc: apps, desk: desk, forms: ahead, rating: ratingUser(pool), logger: logger}
+	river.AddWorker(workers, &planWorker{userPlanner: plan})
+	river.AddWorker(workers, &planRoundWorker{svc: apps, insert: insertSlots, logger: logger})
+	river.AddWorker(workers, &planSlotWorker{userPlanner: plan})
 	river.AddWorker(workers, &formsWorker{svc: ahead, logger: logger})
 	mailQueue, err := queue.NewInserter(pool, logger)
 	if err != nil {
@@ -374,17 +385,29 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 	mails := newTracking(pool, env, cfg, tracking.Options{Files: sealed, Apps: mailMoves{apps}, People: mailPeople{ids, profile.NewService(pstore, env)},
 		Notifier: mailNews{appNotifier}, Jobs: mailJobs{mailQueue}, Mailbox: trackingimap.NewClient(cfg.EgressProxy)}, logger)
-	river.AddWorker(workers, &inboxWorker{svc: mails, logger: logger})
+	river.AddWorker(workers, &inboxWorker{on: ops.On(operator.FeatureMailbox), svc: mails, logger: logger})
 	river.AddWorker(workers, &mailReadWorker{svc: mails})
 	river.AddWorker(workers, &mailSendWorker{svc: mails})
 	river.AddWorker(workers, &mailSweepWorker{svc: mails, logger: logger})
+	help := newSupport(pool, env, cfg, ops, files, support.Options{Notifier: supportNews{notifySvc}, Log: supportLog{ops}, Jobs: supportJobs{mailQueue}}, logger)
+	supportFigures(ops, help)
+	river.AddWorker(workers, &supportSweepWorker{svc: help})
+	river.AddWorker(workers, &supportMailWorker{svc: help})
 	jobs, err := queue.NewWorker(pool, queue.Options{Workers: workers, Periodic: periodicJobs(cfg), Logger: logger,
-		Paused: paused(maintenance.New(pool))})
+		Failed: jobFailed(ops, logger), Paused: maintenance.New(pool).On})
 	if err != nil {
 		return err
 	}
 	if err := jobs.Start(ctx); err != nil {
 		return err
+	}
+	// An update brought other rules: every rating is made again, and what does not fit any more leaves the plan.
+	if stale, err := mstore.Stale(ctx); err != nil {
+		logger.Warn("age of the ratings", "err", err)
+	} else if stale {
+		if _, err := jobs.Insert(ctx, MatchArgs{}, nil); err != nil {
+			logger.Warn("rate again", "err", err)
+		}
 	}
 	defer func() {
 		stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
@@ -420,10 +443,16 @@ func runner(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 	a := &agent.Agent{Client: client, Secret: cfg.RunnerSecret.Reveal(), Logger: logger,
 		Kind: kind, Parallel: cfg.RunnerParallel, QuestionHold: cfg.QuestionHold, Browser: browser.Options{Bin: cfg.BrowserBin, Proxy: cfg.EgressProxy}}
-	ctx, stop := context.WithCancel(ctx)
+	ctx, stop := afterDrain(ctx, a, cfg.DrainTimeout, logger)
 	defer stop()
 	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx); stop() }()
+	go func() {
+		err := a.Run(ctx)
+		done <- err
+		if err != nil {
+			stop() // without one it was drained, and what is left ends with it
+		}
+	}()
 	err := serveHealth(ctx, cfg, health, logger)
 	stop()
 	return errors.Join(err, <-done)
@@ -513,7 +542,8 @@ func migrate(ctx context.Context, cfg config.Config, logger *slog.Logger) error 
 	if len(riverVersions) > 0 {
 		logger.Info("queue migrations applied", "versions", riverVersions)
 	}
-	if err := db.SetAppRolePassword(ctx, pool, cfg.DatabaseAppPassword); err != nil {
+	if err := errors.Join(db.SetRolePassword(ctx, pool, db.AppRole, cfg.DatabaseAppPassword),
+		db.SetRolePassword(ctx, pool, db.BackupRole, cfg.DatabaseBackupPassword)); err != nil {
 		return err
 	}
 	logger.Info("database schema up to date", "applied", len(applied))

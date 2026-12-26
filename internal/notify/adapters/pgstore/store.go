@@ -73,6 +73,7 @@ func (s *Store) GetPreferences(ctx context.Context, userID uuid.UUID) (notify.Pr
 			NewJobs:             r.NewJobs,
 			EmailNewJobs:        r.EmailNewJobs,
 			EmailWeekly:         r.EmailWeekly,
+			EmailNews:           r.EmailNews,
 			CreatedAt:           r.CreatedAt,
 			UpdatedAt:           r.UpdatedAt,
 		}
@@ -111,6 +112,7 @@ func (s *Store) SavePreferences(ctx context.Context, p notify.Preferences) error
 			NewJobs:             p.NewJobs,
 			EmailNewJobs:        p.EmailNewJobs,
 			EmailWeekly:         p.EmailWeekly,
+			EmailNews:           p.EmailNews,
 			CreatedAt:           p.CreatedAt,
 		})
 	})
@@ -148,6 +150,7 @@ func (s *Store) ListDailySummaryCandidates(ctx context.Context) ([]notify.Prefer
 				NewJobs:             r.NewJobs,
 				EmailNewJobs:        r.EmailNewJobs,
 				EmailWeekly:         r.EmailWeekly,
+				EmailNews:           r.EmailNews,
 				CreatedAt:           r.CreatedAt,
 				UpdatedAt:           r.UpdatedAt,
 			}

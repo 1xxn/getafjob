@@ -1,5 +1,5 @@
 {"held_out": true, "language": "de", "kind": "Word, fields with labels",
- "first_name": "Melanie", "last_name": "Pohl", "email": "melanie.pohl@example.org", "phone": "0151 04069 220", "postal_code": "30449", "city": "Hannover", "current_title": "Business Analystin",
+ "first_name": "Melanie", "last_name": "Pohl", "email": "melanie.pohl@example.org", "phone": "0151 04069 220", "postal_code": "30449", "city": "Hannover", "country": "Deutschland", "current_title": "Business Analystin",
  "stations": [
   {"title": "Business Analystin", "company": "Leinetal Versicherungen a.G.", "location": "Hannover", "start": "2021-04", "current": true, "bullets": ["Anforderungen für die Schadenbearbeitung aufnehmen und abstimmen", "Prozesse in BPMN modellieren"]},
   {"title": "Anwendungsbetreuerin", "company": "Calenberg IT-Service GmbH", "location": "Hannover", "start": "2016-10", "end": "2021-03", "bullets": ["Betreuung von SAP und Jira für 900 Personen"]}],

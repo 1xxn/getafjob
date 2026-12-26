@@ -31,7 +31,8 @@ UPDATE autonomy_settings SET first_look = first_look - 1 WHERE user_id = $1 AND 
 UPDATE autonomy_settings SET home_runner_token_hash = $2, updated_at = $3 WHERE user_id = $1;
 
 -- name: UserByHomeRunnerToken :one
-SELECT user_id FROM autonomy_settings WHERE home_runner_token_hash = $1;
+-- The key of an account that may not send opens nothing.
+SELECT user_id FROM autonomy_settings WHERE home_runner_token_hash = $1 AND may_send(user_id);
 
 -- name: AskApproval :exec
 -- Puts an application on the approval list; a former approval no longer counts.
@@ -61,12 +62,6 @@ SELECT step, page, url, data FROM run_checkpoints WHERE run_id = $1 AND user_id 
 
 -- name: SubmitsSince :one
 SELECT count(*) FROM submit_attempts WHERE user_id = $1 AND started_at >= $2 AND outcome IS DISTINCT FROM 'void';
-
--- name: SentSince :one
--- Applications that count against a plan: the form took them. One on its way counts for the hour it may take, so that
--- a plan cannot be overdrawn; one that failed, is unclear or was undone never counts.
-SELECT count(*) FROM submit_attempts WHERE user_id = $1 AND started_at >= sqlc.arg(since)
-  AND (outcome = 'submitted' OR (outcome IS NULL AND started_at > sqlc.arg(under_way)));
 
 -- name: RunAdapter :one
 SELECT adapter FROM runs WHERE id = $1 AND user_id = $2;

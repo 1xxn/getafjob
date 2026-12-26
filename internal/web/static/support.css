@@ -1,0 +1,802 @@
+/*
+  Help and the conversation with support, in the panel of the app and on the pages for visitors. Only tokens that ui.css
+  and public.css share. Phone first.
+*/
+.help-open {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border-radius: 10px;
+  color: var(--text-2);
+  font-size: 0.9375rem;
+  font-weight: 560;
+  text-decoration: none;
+}
+
+.help-open:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+/* on a phone the word is for screen readers only */
+.help-word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.help-new {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.4375rem;
+  width: 0.625rem;
+  height: 0.625rem;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--warning);
+  box-sizing: content-box;
+}
+
+dialog.help {
+  position: fixed;
+  z-index: 25;
+  inset: 0;
+  display: none;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--surface);
+  color: var(--text);
+}
+
+dialog.help[open] {
+  display: grid;
+}
+
+.help-head {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 3.5rem;
+  padding: 0 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.help-head h2 {
+  flex: 1;
+  margin: 0;
+  padding-inline: 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.help-head h2:focus {
+  outline: 0;
+}
+
+.help-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  overflow-y: auto;
+  padding: 1.25rem 1rem calc(1.25rem + env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
+}
+
+.help-view[aria-busy="true"]:empty::before {
+  height: 9rem;
+  border-radius: 14px;
+  background: var(--surface-2);
+  content: "";
+}
+
+.help-view:has(> .chat) {
+  align-content: stretch;
+}
+
+.help-home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+.help-home h3,
+.help-common {
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.help-text h3 {
+  font-size: 1.25rem;
+  letter-spacing: -0.015em;
+}
+
+.help-text h4,
+.help-text.help-home .help-common {
+  margin: 0.5rem 0 -1rem;
+}
+
+.help-home.help-text {
+  gap: 0.75rem;
+}
+
+/* the search */
+.help-search {
+  position: relative;
+}
+
+.help-search svg {
+  position: absolute;
+  top: 50%;
+  left: 0.875rem;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--text-3);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.help-search input {
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.5rem 0.875rem 0.5rem 2.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.help-search input::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+.help-search input:focus,
+.chat-form textarea:focus,
+.ask-card textarea:focus {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+/* the questions */
+.help-list {
+  margin-top: 0.5rem;
+}
+
+.help-list details,
+.help-links li {
+  border-bottom: 1px solid var(--border);
+}
+
+.help-list summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 3rem;
+  padding: 0.625rem 0;
+  font-weight: 560;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.help-list summary svg {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--text-3);
+  transition: transform 140ms ease-out;
+}
+
+.help-list details[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.help-list summary:hover {
+  color: var(--accent-text);
+}
+
+.help-list .help-text {
+  padding-bottom: 1rem;
+  color: var(--text-2);
+}
+
+.help-text p + p {
+  margin-top: 0.75rem;
+}
+
+.help-home.help-text > p {
+  margin: 0;
+}
+
+.help-more {
+  margin-top: 0.75rem;
+}
+
+.help-more a,
+.help-mine > p a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--text-2);
+  font-size: 0.9375rem;
+}
+
+.help-links a {
+  display: flex;
+  align-items: center;
+  min-height: 3rem;
+  padding: 0.625rem 0;
+  color: var(--text);
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.help-links a:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
+.help-home > .help-common:not(:first-child),
+.help-public [data-help-results] .help-common:not(:first-child) {
+  margin-top: 1.5rem;
+}
+
+.help-home > .help-links {
+  margin-top: -1rem;
+}
+
+.help-none {
+  color: var(--text-2);
+}
+
+/* the user's conversations */
+.help-mine li + li {
+  margin-top: 0.5rem;
+}
+
+.help-mine ul {
+  margin-top: 0.625rem;
+}
+
+.help-mine li a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.help-mine li a:hover b {
+  text-decoration: underline;
+}
+
+.help-mine li b,
+.help-mine li small {
+  display: block;
+}
+
+.help-mine li b {
+  font-weight: 600;
+}
+
+.help-mine li small,
+.help-state {
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+
+.help-state {
+  flex: none;
+}
+
+.help-fresh .help-state {
+  color: var(--accent-text);
+  font-weight: 650;
+}
+
+/* the way to a person */
+.help-write {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.875rem;
+  padding: 1rem;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.help-write b {
+  display: block;
+  margin-bottom: 0.125rem;
+}
+
+.chat-presence {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  color: var(--text-2);
+  font-size: 0.9375rem;
+}
+
+.chat-presence i {
+  display: none;
+}
+
+.chat-here i {
+  display: block;
+  flex: none;
+  width: 0.5625rem;
+  height: 0.5625rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.chat-here {
+  color: var(--accent-text);
+  font-weight: 560;
+}
+
+.help-about {
+  display: grid;
+  gap: 0.875rem;
+  padding: 0.875rem 1rem;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.help-about small,
+.help-about b,
+.help-about span {
+  display: block;
+}
+
+.help-about > p small,
+.help-about > p span {
+  color: var(--text-2);
+  font-size: 0.9375rem;
+}
+
+/* pictures and documents */
+.chat-files {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.625rem;
+  min-height: 2.75rem;
+  color: var(--text-2);
+  font-size: 0.9375rem;
+}
+
+.chat-files label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-weight: 560;
+}
+
+.chat-files small {
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.chat-files svg,
+.chat-file svg {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.chat-files input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.chat-files:focus-within {
+  border-radius: 7px;
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* the conversation */
+.chat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(8rem, 1fr) auto auto auto auto;
+  gap: 0.75rem;
+  min-height: 0;
+}
+
+.help-view > .chat {
+  height: 100%;
+}
+
+.chat-top {
+  display: grid;
+  gap: 0.125rem;
+}
+
+.chat-top a {
+  display: block;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.chat-log {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: 34rem;
+  margin: 0;
+  padding: 0.25rem 0.125rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.help-view .chat-log {
+  max-height: none;
+}
+
+.help-page {
+  margin-top: 1.5rem;
+}
+
+/* the last message and the field to answer are on the screen together */
+.help-page .chat-log {
+  max-height: max(13rem, calc(100dvh - 36rem));
+}
+
+.chat-log > :first-child {
+  margin-top: auto;
+}
+
+.chat-day,
+.chat-event {
+  align-self: center;
+  max-width: 28rem;
+  padding: 0.25rem 0;
+  color: var(--text-3);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+.chat-msg {
+  display: grid;
+  justify-items: start;
+  align-self: flex-start;
+  gap: 0.125rem;
+  max-width: 88%;
+}
+
+.chat-own {
+  justify-items: end;
+  align-self: flex-end;
+}
+
+.chat-bubble {
+  max-width: 100%;
+  padding: 0.625rem 0.875rem;
+  border-radius: 14px 14px 14px 4px;
+  background: var(--surface-2);
+}
+
+.chat-own .chat-bubble {
+  border-radius: 14px 14px 4px;
+  background: var(--accent-soft);
+}
+
+.chat-bubble p {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.chat-bubble > * + * {
+  margin-top: 0.5rem;
+}
+
+.chat-bubble .chat-note {
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+
+.chat-who,
+.chat-when {
+  padding-inline: 0.25rem;
+  color: var(--text-3);
+  font-size: 0.8125rem;
+}
+
+.chat-picture {
+  display: block;
+}
+
+.chat-picture img {
+  display: block;
+  max-width: 100%;
+  max-height: 15rem;
+  border-radius: 8px;
+}
+
+.chat-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2rem;
+}
+
+.chat-typing {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+
+.chat-typing[hidden] {
+  display: none;
+}
+
+.chat-typing i {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--text-3);
+  animation: chat-dot 1.2s infinite ease-in-out;
+}
+
+.chat-typing i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.chat-typing i:nth-child(3) {
+  margin-inline-end: 0.375rem;
+  animation-delay: 0.3s;
+}
+
+@keyframes chat-dot {
+  30% {
+    transform: translateY(-3px);
+  }
+
+  60% {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-typing i,
+  .help-list summary svg {
+    animation: none;
+    transition: none;
+  }
+}
+
+.chat-end:empty {
+  display: none;
+}
+
+.chat-end {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.chat-done,
+.chat-look {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.875rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 0.9375rem;
+}
+
+.chat-done form {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.chat-look {
+  flex-wrap: nowrap;
+}
+
+.chat-look p {
+  flex: 1;
+  color: var(--text-2);
+}
+
+.chat-look .chat-link {
+  flex: none;
+  max-width: 45%;
+}
+
+.chat-link {
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 560;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.chat-solve {
+  justify-self: center;
+}
+
+.chat-form {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.chat-form textarea,
+.ask-card textarea {
+  width: 100%;
+  min-height: 4.25rem;
+  max-height: 14rem;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+  field-sizing: content;
+}
+
+.chat-form textarea::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+.chat-send {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.chat-send > :only-child {
+  margin-inline-start: auto;
+}
+
+.chat-problem {
+  color: var(--danger-text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.chat-form[data-sending] .btn {
+  opacity: 0.6;
+}
+
+.chat-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* pages for visitors */
+.help-public.help-text > .help-common {
+  margin-top: 2.25rem;
+}
+
+.help-public [data-help-results] {
+  margin-top: 1.75rem;
+}
+
+.help-public .help-common {
+  font-size: 1.25rem;
+  letter-spacing: -0.015em;
+}
+
+.help-public blockquote {
+  margin-inline: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.ask-card summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.ask-card summary::-webkit-details-marker {
+  display: none;
+}
+
+.ask-card[open] summary .btn {
+  display: none;
+}
+
+.ask-card .form {
+  margin-top: 1.25rem;
+}
+
+.ask-trap {
+  position: absolute;
+  left: -999rem;
+}
+
+/* beside the page */
+@media (min-width: 52rem) {
+  .help-page .chat-log {
+    max-height: max(16rem, calc(100dvh - 29rem));
+  }
+
+  .help-open {
+    padding-inline: 0.75rem;
+  }
+
+  .help-word {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  .help-open > svg {
+    display: none;
+  }
+
+  .help-new {
+    top: 0.4375rem;
+    right: 0.125rem;
+  }
+
+  dialog.help {
+    inset: auto 1.25rem 1.25rem auto;
+    width: 25rem;
+    height: min(44rem, calc(100dvh - 6.5rem));
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow-3);
+    overflow: hidden;
+  }
+}

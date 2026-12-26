@@ -13,6 +13,7 @@ coverage.*
 /deploy/secrets/*
 !/deploy/secrets/README.md
 /deploy/backups/
+/deploy/.state/
 /.data/
 /tmp/
 /backups/

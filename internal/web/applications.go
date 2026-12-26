@@ -304,7 +304,8 @@ func (s *Server) appDetail(ctx context.Context, u *identity.User, id uuid.UUID) 
 	}
 	d := views.AppDetail{Name: u.DisplayName, ID: id.String(), JobID: app.JobID, State: string(app.State),
 		Watchable: liveStates[app.State] && app.State != application.Queued, Moves: movesFrom(app.State)}
-	st := stand{State: app.State, Reason: reason, RetryAt: app.RetryAt, Review: app.AwaitingApproval()}
+	st := stand{State: app.State, Reason: reason, RetryAt: app.RetryAt, Review: app.AwaitingApproval(),
+		NoPlace: app.State == application.Queued && app.PlaceAt == nil}
 	if n, err := s.Apps.GetNotes(ctx, u.ID, id); err == nil {
 		d.Notes = views.AppNotes{Text: n.Notes, Salary: n.SalaryDiscussed}
 		if st.Interview = n.InterviewAt; n.InterviewAt != nil {
@@ -378,6 +379,7 @@ func (s *Server) appJob(ctx context.Context, u *identity.User, app application.A
 	}
 	d.Title, d.Company, d.Location = j.Title, j.Company, jobRow(ctx, j.Item, time.Now()).Place(ctx)
 	d.ApplyURL = webLink(cmp.Or(j.ApplyURL, j.URL))
+	d.CanAsk = s.Support.On() && !slices.Contains([]string{"saved", "planned", "running", "submitting"}, d.Key)
 	d.CanRetry = applymode.Of(j.URL, j.ApplyURL) == applymode.Form && !app.Attempted && j.Open
 	d.CV = s.cvChoice(ctx, u.ID, j)
 	return &j, nil

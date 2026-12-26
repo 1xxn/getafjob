@@ -296,7 +296,7 @@ func (q *Queries) EnqueuePendingEmail(ctx context.Context, arg EnqueuePendingEma
 }
 
 const getPreferences = `-- name: GetPreferences :one
-SELECT user_id, email_enabled, email_address, webpush_enabled, ntfy_enabled, ntfy_url, ntfy_topic, ntfy_token, daily_summary_enabled, daily_summary_time, last_summary_at, quiet_hours_enabled, quiet_hours_start, quiet_hours_end, created_at, updated_at, email_needs_input, email_approvals, email_search_alerts, email_daily_summary, new_jobs, email_new_jobs, email_weekly FROM notify_preferences
+SELECT user_id, email_enabled, email_address, webpush_enabled, ntfy_enabled, ntfy_url, ntfy_topic, ntfy_token, daily_summary_enabled, daily_summary_time, last_summary_at, quiet_hours_enabled, quiet_hours_start, quiet_hours_end, created_at, updated_at, email_needs_input, email_approvals, email_search_alerts, email_daily_summary, new_jobs, email_new_jobs, email_weekly, email_news FROM notify_preferences
 WHERE user_id = $1
 `
 
@@ -327,6 +327,7 @@ func (q *Queries) GetPreferences(ctx context.Context, userID uuid.UUID) (NotifyP
 		&i.NewJobs,
 		&i.EmailNewJobs,
 		&i.EmailWeekly,
+		&i.EmailNews,
 	)
 	return i, err
 }
@@ -408,7 +409,7 @@ func (q *Queries) ListDueEmailPending(ctx context.Context, readyBefore time.Time
 }
 
 const listEnabledDailySummaryUsers = `-- name: ListEnabledDailySummaryUsers :many
-SELECT np.user_id, np.email_enabled, np.email_address, np.webpush_enabled, np.ntfy_enabled, np.ntfy_url, np.ntfy_topic, np.ntfy_token, np.daily_summary_enabled, np.daily_summary_time, np.last_summary_at, np.quiet_hours_enabled, np.quiet_hours_start, np.quiet_hours_end, np.created_at, np.updated_at, np.email_needs_input, np.email_approvals, np.email_search_alerts, np.email_daily_summary, np.new_jobs, np.email_new_jobs, np.email_weekly, u.email AS user_email
+SELECT np.user_id, np.email_enabled, np.email_address, np.webpush_enabled, np.ntfy_enabled, np.ntfy_url, np.ntfy_topic, np.ntfy_token, np.daily_summary_enabled, np.daily_summary_time, np.last_summary_at, np.quiet_hours_enabled, np.quiet_hours_start, np.quiet_hours_end, np.created_at, np.updated_at, np.email_needs_input, np.email_approvals, np.email_search_alerts, np.email_daily_summary, np.new_jobs, np.email_new_jobs, np.email_weekly, np.email_news, u.email AS user_email
 FROM notify_preferences np
 JOIN users u ON u.id = np.user_id
 WHERE np.daily_summary_enabled = true OR np.email_daily_summary = true
@@ -438,6 +439,7 @@ type ListEnabledDailySummaryUsersRow struct {
 	NewJobs             bool
 	EmailNewJobs        bool
 	EmailWeekly         bool
+	EmailNews           bool
 	UserEmail           string
 }
 
@@ -474,6 +476,7 @@ func (q *Queries) ListEnabledDailySummaryUsers(ctx context.Context) ([]ListEnabl
 			&i.NewJobs,
 			&i.EmailNewJobs,
 			&i.EmailWeekly,
+			&i.EmailNews,
 			&i.UserEmail,
 		); err != nil {
 			return nil, err
@@ -569,7 +572,7 @@ INSERT INTO notify_preferences (
     ntfy_enabled, ntfy_url, ntfy_topic, ntfy_token,
     daily_summary_enabled, daily_summary_time,
     quiet_hours_enabled, quiet_hours_start, quiet_hours_end,
-    new_jobs, email_new_jobs, email_weekly,
+    new_jobs, email_new_jobs, email_weekly, email_news,
     created_at, updated_at
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
@@ -577,7 +580,7 @@ INSERT INTO notify_preferences (
     $9, $10, $11, $12,
     $13, $14,
     $15, $16, $17,
-    $19, $20, $21,
+    $19, $20, $21, $22,
     $18, $18
 )
 ON CONFLICT (user_id) DO UPDATE SET
@@ -600,6 +603,7 @@ ON CONFLICT (user_id) DO UPDATE SET
     new_jobs = EXCLUDED.new_jobs,
     email_new_jobs = EXCLUDED.email_new_jobs,
     email_weekly = EXCLUDED.email_weekly,
+    email_news = EXCLUDED.email_news,
     updated_at = EXCLUDED.updated_at
 `
 
@@ -625,6 +629,7 @@ type UpsertPreferencesParams struct {
 	NewJobs             bool
 	EmailNewJobs        bool
 	EmailWeekly         bool
+	EmailNews           bool
 }
 
 func (q *Queries) UpsertPreferences(ctx context.Context, arg UpsertPreferencesParams) error {
@@ -650,6 +655,7 @@ func (q *Queries) UpsertPreferences(ctx context.Context, arg UpsertPreferencesPa
 		arg.NewJobs,
 		arg.EmailNewJobs,
 		arg.EmailWeekly,
+		arg.EmailNews,
 	)
 	return err
 }

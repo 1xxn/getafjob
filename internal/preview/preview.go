@@ -266,9 +266,7 @@ func read(cv cvimport.ParsedCV) state {
 	if p.Personal.City != "" {
 		c.Locations = []string{p.Personal.City}
 	}
-	if p.Personal.Country != "" {
-		c.RemoteRegions = []string{p.Personal.Country}
-	}
+	c.RemoteRegions = profile.Snapshot{Profile: p}.Regions()
 	years, _ := strconv.Atoi(strings.TrimRight(p.Work.YearsTotal, "+ ")) // left out when not a plain number
 	return state{Criteria: c, View: View{Name: p.Personal.FirstName, FullName: strings.TrimSpace(p.Personal.FirstName + " " + p.Personal.LastName),
 		Email: p.Personal.Email, Years: years, Skills: mostUsed(cv), Wish: Wish{Titles: c.Titles, Place: p.Personal.City, Remote: true}}}

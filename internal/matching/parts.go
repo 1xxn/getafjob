@@ -222,23 +222,33 @@ func (m *Matcher) seniority(job level, titled bool) Reason {
 	}
 }
 
-func (m *Matcher) location(j Job, found [][]places.Place) Reason {
+func (m *Matcher) location(p *Prepared) Reason {
+	j := p.Job
 	loc := normalize(j.Location)
-	remoteJob := j.Workplace == "remote"
-	empty := strings.TrimSpace(loc) == ""
-	switch {
-	case empty && !remoteJob:
+	if len(p.remote) == 0 && strings.TrimSpace(loc) == "" {
 		return Reason{Code: "location.unknown", Points: maxLocation / 2}
-	case empty && m.remote && len(m.regions) > 0:
-		return Reason{Code: "location.remote_unknown", Points: maxLocation / 2}
-	case m.remote && m.remoteInRegion(j.Location, remoteJob):
+	}
+	remote := no
+	if m.remote {
+		remote = m.home.remote(p.remote)
+	}
+	if remote == yes {
 		return Reason{Code: "location.remote", Points: maxLocation}
+	}
+	if !m.sponsored && m.home.barred(p.countries) {
+		return Reason{Code: "location.permit", Hard: true, Params: map[string]string{"location": j.Location}}
 	}
 	if c, ok := anyIn(m.cities, loc); ok {
 		return Reason{Code: "location.city", Points: maxLocation, Params: map[string]string{"city": m.name(c)}}
 	}
-	if r, ok := m.near(found); ok {
+	if r, ok := m.near(p.places); ok {
 		return r
+	}
+	if remote == unsure {
+		if m.home.codes == nil {
+			return Reason{Code: "location.remote_home", Points: maxLocation / 2}
+		}
+		return Reason{Code: "location.remote_unknown", Points: maxLocation / 2}
 	}
 	if len(m.cities) == 0 && !m.remote {
 		return Reason{Code: "location.any", Points: maxLocation / 2}
@@ -280,44 +290,6 @@ func (m *Matcher) near(found [][]places.Place) (Reason, bool) {
 	}
 	return Reason{Code: "location.near", Points: maxLocation, Params: map[string]string{"city": w.label,
 		"place": at.Name, "km": strconv.Itoa(int(math.Round(bestKm)))}}, true
-}
-
-// remoteInRegion reports whether a job is remote in one of the user's regions. The remote mark and the region
-// must belong to the same place: in "Munich, Germany; Remote Sweden" Germany is the office, remote is Sweden.
-func (m *Matcher) remoteInRegion(location string, remoteJob bool) bool {
-	inRegion := func(text string) bool {
-		_, ok := anyIn(m.regions, text)
-		_, all := anyIn(everywhere, text)
-		return len(m.regions) == 0 || ok || all
-	}
-	if strings.TrimSpace(normalize(location)) == "" {
-		return remoteJob
-	}
-	bare := false
-	for _, part := range strings.FieldsFunc(location, func(r rune) bool { return r == ';' || r == '|' || r == '\n' }) {
-		chunks := strings.Split(part, ",")
-		for i, chunk := range chunks {
-			c := normalize(chunk)
-			w, ok := anyIn(remoteWords, c)
-			if !ok {
-				continue
-			}
-			if rest := strings.Replace(c, pad(w), " ", 1); strings.TrimSpace(rest) != "" {
-				if inRegion(rest) {
-					return true // "Remote - Germany", "Germany (Remote)"
-				}
-				continue
-			}
-			// only "Remote": the region stands next to it ("Remote, Germany") or is missing
-			for k := max(0, i-1); k < min(len(chunks), i+2); k++ {
-				if k != i && inRegion(normalize(chunks[k])) {
-					return true
-				}
-			}
-			bare = true
-		}
-	}
-	return (bare || remoteJob) && inRegion(normalize(location))
 }
 
 // spoken returns the languages a user can work in: level B2 and up, or no level given. It is nil (unknown, no

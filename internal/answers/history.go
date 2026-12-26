@@ -89,7 +89,7 @@ func history(p *person, r *reading) (*Answer, bool) {
 				want = append(want, l)
 			}
 		}
-		n, ok := p.years(false, func(s stint) bool { return has(words(s.Title), `\b(`+strings.Join(want, "|")+`)\b`) })
+		n, ok := p.years(func(s stint) bool { return has(words(s.Title), `\b(`+strings.Join(want, "|")+`)\b`) })
 		if !ok {
 			return nil, true
 		}

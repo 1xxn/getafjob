@@ -143,7 +143,7 @@ func (s *Service) ReadsCodes(ctx context.Context, userID uuid.UUID) bool {
 			return true
 		}
 	}
-	if s.o.Mailbox == nil {
+	if s.o.Mailbox == nil || s.o.MailboxOn != nil && !s.o.MailboxOn(ctx) {
 		return false
 	}
 	acc, err := s.store.GetMailbox(ctx, userID)
@@ -189,6 +189,9 @@ type Target struct {
 	UserID  uuid.UUID
 	Answers uuid.UUID // the mail this one answers or reports about; zero: a new mail to the application address
 	Bounce  bool
+	Support string // the address belongs to support, which takes the mail itself
+	// Returned: the sender address of the service itself, where its own mails come back.
+	Returned bool
 }
 
 // Recipient finds out whose address it is; ErrNotFound for every address that is not ours.

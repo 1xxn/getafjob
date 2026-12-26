@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/1xxn/getafjob/internal/identity"
+	"github.com/1xxn/getafjob/internal/operator"
 	"github.com/1xxn/getafjob/internal/platform/buildinfo"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
 	"github.com/1xxn/getafjob/internal/platform/maintenance"
@@ -43,19 +44,37 @@ type SystemService interface {
 	Facts(ctx context.Context) (SystemFacts, error)
 }
 
-// adminOnly runs h for admins; everyone else gets the page that does not exist, so the console stays hidden.
-func (s *Server) adminOnly(h func(http.ResponseWriter, *http.Request, *identity.User)) http.Handler {
-	return s.page(func(w http.ResponseWriter, r *http.Request, u *identity.User) {
-		if u == nil {
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
-			return
-		}
-		if u.Role != identity.RoleAdmin {
-			s.notFound(w, r, u)
-			return
-		}
-		h(w, r, u)
-	})
+// consoleRoutes are the addresses of the console.
+func (s *Server) consoleRoutes() []operatorRoute {
+	list := []operatorRoute{
+		{pattern: "GET /admin", handle: func(w http.ResponseWriter, r *http.Request, _ *identity.User) {
+			http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
+		}},
+		{pattern: "GET /admin/users", handle: s.adminUsers},
+		{pattern: "POST /admin/invites", code: "admin.invitation_created", fresh: true, limited: true, handle: s.adminInvite},
+		{pattern: "POST /admin/invites/{id}/revoke", code: "admin.invitation_revoked", handle: s.adminRevoke},
+		{pattern: "POST /admin/users/{id}/role", code: "admin.role_changed", fresh: true, handle: s.adminRole},
+		{pattern: "POST /admin/users/{id}/sign-out", code: "admin.signed_out", handle: s.adminSignOut},
+		{pattern: "POST /admin/users/{id}/disable", code: "admin.user_disabled", fresh: true, handle: s.adminDisable(true)},
+		{pattern: "POST /admin/users/{id}/enable", code: "admin.user_enabled", handle: s.adminDisable(false)},
+		{pattern: "POST /admin/users/{id}/delete", code: "admin.user_deleted", fresh: true, handle: s.adminDelete},
+		{pattern: "GET /admin/business", handle: s.adminBusiness},
+		{pattern: "GET /admin/system", handle: s.adminSystem},
+		{pattern: "POST /admin/maintenance", code: "admin.maintenance_changed", fresh: true, handle: s.adminMaintenance},
+		{pattern: "GET /admin/runners", handle: s.adminRunners},
+		{pattern: "GET /admin/sources", handle: s.adminSources},
+		{pattern: "GET /admin/sources/live", handle: s.adminCrawlLive},
+		{pattern: "POST /admin/sources", code: "admin.source_added", limited: true, handle: s.adminAddBoard},
+		{pattern: "POST /admin/sources/crawl", code: "admin.crawl_started", limited: true, handle: s.adminCrawl},
+		{pattern: "POST /admin/sources/{id}/enable", code: "admin.source_enabled", handle: s.adminSourceSwitch(true)},
+		{pattern: "POST /admin/sources/{id}/disable", code: "admin.source_disabled", handle: s.adminSourceSwitch(false)},
+		{pattern: "GET /admin/queue", handle: s.adminQueue},
+		{pattern: "POST /admin/queue/{id}/retry", code: "admin.job_retried", handle: s.adminRetry},
+	}
+	if s.Billing.Enabled() {
+		list = append(list, operatorRoute{pattern: "POST /admin/business/declarations/{id}", code: "admin.declaration_carried_out", fresh: true, handle: s.adminDeclaration})
+	}
+	return list
 }
 
 func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, u *identity.User) {
@@ -82,7 +101,7 @@ func (s *Server) renderAdminUsers(w http.ResponseWriter, r *http.Request, u *ide
 		s.failed(w, r, u, err)
 		return
 	}
-	audit, err := s.Identity.AdminAudit(ctx, 20)
+	audit, _, err := s.Operator.Entries(ctx, operator.EntryFilter{Limit: 20})
 	if err != nil {
 		s.failed(w, r, u, err)
 		return
@@ -91,9 +110,7 @@ func (s *Server) renderAdminUsers(w http.ResponseWriter, r *http.Request, u *ide
 	if d.Form.Values == nil {
 		d.Form.Values = map[string]string{"role": "user"}
 	}
-	emails := map[uuid.UUID]string{}
 	for _, x := range users {
-		emails[x.ID] = x.Email
 		name := x.DisplayName
 		if name == "" {
 			name = x.Email
@@ -107,7 +124,7 @@ func (s *Server) renderAdminUsers(w http.ResponseWriter, r *http.Request, u *ide
 			Expires: views.When(ctx, i.ExpiresAt)})
 	}
 	for _, a := range audit {
-		if text := auditText(ctx, a, emails); text != "" {
+		if text := auditText(ctx, a); text != "" {
 			d.Audit = append(d.Audit, views.AdminAuditRow{At: views.When(ctx, a.At), Text: text})
 		}
 	}
@@ -120,23 +137,20 @@ func (s *Server) renderAdminUsers(w http.ResponseWriter, r *http.Request, u *ide
 }
 
 // auditText puts an admin action in words; the account an action was about is named by its address while it exists.
-func auditText(ctx context.Context, a identity.AuditEntry, emails map[uuid.UUID]string) string {
+func auditText(ctx context.Context, a operator.Entry) string {
 	who := func() string {
-		id, _ := a.Params["user"].(string)
-		if uid, err := uuid.Parse(id); err == nil {
-			if e, ok := emails[uid]; ok {
-				return e
-			}
+		if a.SubjectName != "" {
+			return a.SubjectName
 		}
 		return views.T(ctx, "admin.audit.someone")
 	}
 	switch a.Code {
-	case "identity.invitation_created":
-		return views.T(ctx, "admin.audit.invited", "role", views.T(ctx, "admin.role."+fmt.Sprint(a.Params["role"])))
+	case "admin.invitation_created":
+		return views.T(ctx, "admin.audit.invited", "role", views.T(ctx, "admin.role."+fmt.Sprint(a.Details["role"])))
 	case "admin.invitation_revoked":
 		return views.T(ctx, "admin.audit.revoked")
 	case "admin.role_changed":
-		return views.T(ctx, "admin.audit.role", "user", who(), "role", views.T(ctx, "admin.role."+fmt.Sprint(a.Params["role"])))
+		return views.T(ctx, "admin.audit.role", "user", who(), "role", views.T(ctx, "admin.role."+fmt.Sprint(a.Details["role"])))
 	case "admin.signed_out":
 		return views.T(ctx, "admin.audit.signed_out", "user", who())
 	case "admin.user_disabled", "admin.user_enabled":
@@ -144,13 +158,16 @@ func auditText(ctx context.Context, a identity.AuditEntry, emails map[uuid.UUID]
 	case "admin.user_deleted":
 		return views.T(ctx, "admin.audit.deleted")
 	case "admin.source_enabled", "admin.source_disabled":
-		return views.T(ctx, "admin.audit."+strings.TrimPrefix(a.Code, "admin."), "source", fmt.Sprint(a.Params["source"]))
-	case "admin.maintenance_on", "admin.maintenance_off":
-		return views.T(ctx, "admin.audit."+strings.TrimPrefix(a.Code, "admin."))
+		return views.T(ctx, "admin.audit."+strings.TrimPrefix(a.Code, "admin."), "source", fmt.Sprint(a.Details["source"]))
+	case "admin.maintenance_changed":
+		if on, _ := a.Details["on"].(bool); on {
+			return views.T(ctx, "admin.audit.maintenance_on")
+		}
+		return views.T(ctx, "admin.audit.maintenance_off")
 	case "admin.crawl_started":
 		return views.T(ctx, "admin.audit.crawl_started")
 	case "admin.job_retried":
-		return views.T(ctx, "admin.audit.job_retried", "job", fmt.Sprint(a.Params["job"]))
+		return views.T(ctx, "admin.audit.job_retried", "job", fmt.Sprint(a.Details["job"]))
 	}
 	return ""
 }
@@ -163,6 +180,7 @@ func (s *Server) adminInvite(w http.ResponseWriter, r *http.Request, u *identity
 	by := u.ID
 	req := identity.InviteRequest{Email: email, Role: identity.Role(role), By: &by, Locale: i18n.Parse(locale)}
 	link, expires, err := s.Identity.CreateInvitation(r.Context(), req)
+	logDetail(r, "role", role)
 	d := views.AdminUsersData{Form: views.Form{Values: map[string]string{"email": email, "role": role, "locale": locale,
 		"send": r.PostFormValue("send")}, Errors: map[string]string{}}}
 	switch {
@@ -198,6 +216,15 @@ func pathID(r *http.Request) (uuid.UUID, bool) {
 	return id, err == nil
 }
 
+// accountID reads the account an action is about and tells the log.
+func accountID(r *http.Request) (uuid.UUID, bool) {
+	id, ok := pathID(r)
+	if ok {
+		logSubject(r, id)
+	}
+	return id, ok
+}
+
 // adminDone answers an admin action: back to the list with a message, or the list with what went wrong.
 func (s *Server) adminDone(w http.ResponseWriter, r *http.Request, u *identity.User, done string, err error) {
 	var key string
@@ -211,6 +238,8 @@ func (s *Server) adminDone(w http.ResponseWriter, r *http.Request, u *identity.U
 		key = "admin.error.last_admin"
 	case errors.Is(err, identity.ErrSelf):
 		key = "admin.error.self"
+	case errors.Is(err, identity.ErrNoPasskey):
+		key = "admin.error.no_passkey"
 	case errors.Is(err, errDeleteAdmin):
 		key = "admin.error.delete_admin"
 	default:
@@ -226,20 +255,22 @@ func (s *Server) adminRevoke(w http.ResponseWriter, r *http.Request, u *identity
 		s.notFound(w, r, u)
 		return
 	}
-	s.adminDone(w, r, u, "revoked", s.Identity.RevokeInvite(r.Context(), u.ID, id))
+	logDetail(r, "invitation", id)
+	s.adminDone(w, r, u, "revoked", s.Identity.RevokeInvite(r.Context(), id))
 }
 
 func (s *Server) adminRole(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	id, ok := pathID(r)
+	id, ok := accountID(r)
 	if !ok {
 		s.notFound(w, r, u)
 		return
 	}
+	logDetail(r, "role", r.PostFormValue("role"))
 	s.adminDone(w, r, u, "role", s.Identity.SetRole(r.Context(), u.ID, id, identity.Role(r.PostFormValue("role"))))
 }
 
 func (s *Server) adminSignOut(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	id, ok := pathID(r)
+	id, ok := accountID(r)
 	if !ok {
 		s.notFound(w, r, u)
 		return
@@ -255,7 +286,7 @@ func (s *Server) adminDisable(disabled bool) func(http.ResponseWriter, *http.Req
 		done = "disabled"
 	}
 	return func(w http.ResponseWriter, r *http.Request, u *identity.User) {
-		id, ok := pathID(r)
+		id, ok := accountID(r)
 		if !ok {
 			s.notFound(w, r, u)
 			return
@@ -266,7 +297,7 @@ func (s *Server) adminDisable(disabled bool) func(http.ResponseWriter, *http.Req
 
 // adminDelete removes an account with all its data, the same way the account owner can.
 func (s *Server) adminDelete(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	id, ok := pathID(r)
+	id, ok := accountID(r)
 	if !ok {
 		s.notFound(w, r, u)
 		return
@@ -280,7 +311,7 @@ func (s *Server) adminDelete(w http.ResponseWriter, r *http.Request, u *identity
 		s.adminDone(w, r, u, "", err)
 		return
 	}
-	if target.Role == identity.RoleAdmin {
+	if target.Role.Operator() {
 		s.adminDone(w, r, u, "", errDeleteAdmin)
 		return
 	}
@@ -292,7 +323,7 @@ func (s *Server) adminDelete(w http.ResponseWriter, r *http.Request, u *identity
 		s.failed(w, r, u, err)
 		return
 	}
-	s.adminDone(w, r, u, "deleted", s.Identity.RecordDeletion(r.Context(), u.ID, id))
+	s.adminDone(w, r, u, "deleted", nil)
 }
 
 func (s *Server) adminSystem(w http.ResponseWriter, r *http.Request, u *identity.User) {

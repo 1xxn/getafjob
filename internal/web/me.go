@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -18,6 +19,7 @@ import (
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/matching"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
+	"github.com/1xxn/getafjob/internal/platform/places"
 	"github.com/1xxn/getafjob/internal/profile"
 	"github.com/1xxn/getafjob/internal/web/views"
 )
@@ -294,6 +296,10 @@ func (m mine) fact(ctx context.Context, key string, edit bool) views.Fact {
 		switch name := payWords(ctx, wk.SalaryExpectation); {
 		case least == "" && name == "":
 			open(key)
+		case wk.SalaryExpectation == profile.Negotiable && least == "":
+			say("pay_open", map[string]string{"name": name})
+		case wk.SalaryExpectation == profile.Negotiable:
+			say("pay_open_least", map[string]string{"least": least, "name": name})
 		case least == "":
 			say("pay_name", map[string]string{"name": name})
 		case name == "":
@@ -444,16 +450,21 @@ func remoteIn(ctx context.Context, regions []string) string {
 	if len(regions) == 0 {
 		return ""
 	}
-	return T(ctx, "search.remote_in", "where", orList(ctx, regions))
+	return T(ctx, "search.remote_in", "where", orList(ctx, regionWords(ctx, regions)))
 }
 
-// payWords groups the digits of a typed salary; words stay as typed.
+// payWords says the salary to name; "" for text of earlier times that is none: forms get nothing from it either.
 func payWords(ctx context.Context, v string) string {
-	digits := strings.NewReplacer(".", "", ",", "", " ", "", "€", "", "EUR", "").Replace(v)
-	if _, err := strconv.Atoi(digits); err == nil {
-		return views.Amount(ctx, digits) + " €"
+	v, ok := profile.ReadSalary(v)
+	switch from, to, isRange := strings.Cut(v, "-"); {
+	case !ok || v == "":
+		return ""
+	case v == profile.Negotiable:
+		return T(ctx, "me.negotiable")
+	case isRange:
+		return T(ctx, "me.pay_range", "from", views.Amount(ctx, from), "to", views.Amount(ctx, to))
 	}
-	return v
+	return views.Amount(ctx, v) + " €"
 }
 
 func dateWords(ctx context.Context, v string) string {
@@ -471,7 +482,41 @@ func countryWords(ctx context.Context, places []string) []string {
 	for i, p := range out {
 		if p == euCountries {
 			out[i] = T(ctx, "me.eu")
+		} else {
+			out[i] = regionWord(ctx, p)
 		}
+	}
+	return out
+}
+
+// withArticle are countries that stand with an article behind "in".
+var withArticle = map[i18n.Locale]map[string]string{
+	i18n.DE: {"CH": "der Schweiz", "US": "den USA", "GB": "Großbritannien", "NL": "den Niederlanden", "TR": "der Türkei", "SK": "der Slowakei", "UA": "der Ukraine", "AE": "den Vereinigten Arabischen Emiraten", "PH": "den Philippinen",
+		"DO": "der Dominikanischen Republik", "CI": "der Elfenbeinküste", "IR": "dem Iran", "IQ": "dem Irak", "LB": "dem Libanon", "MN": "der Mongolei"},
+	i18n.EN: {"US": "the USA", "GB": "the UK", "NL": "the Netherlands", "AE": "the United Arab Emirates", "PH": "the Philippines", "DO": "the Dominican Republic"},
+}
+
+// regionWord is a country or region in the reader's language as it stands behind "in"; anything else stays as typed.
+func regionWord(ctx context.Context, region string) string {
+	l := views.Locale(ctx)
+	if code := places.CountryCode(region); code != "" {
+		return cmp.Or(withArticle[l][code], places.CountryName(code, string(l)), region)
+	}
+	switch strings.ToLower(strings.TrimSpace(region)) {
+	case "eu", "european union", "europäische union":
+		return T(ctx, "region.eu")
+	case "dach":
+		return T(ctx, "region.dach")
+	case "europe", "europa":
+		return T(ctx, "region.europe")
+	}
+	return region
+}
+
+func regionWords(ctx context.Context, regions []string) []string {
+	out := make([]string, len(regions))
+	for i, r := range regions {
+		out[i] = regionWord(ctx, r)
 	}
 	return out
 }
@@ -556,14 +601,35 @@ func startValue(ctx context.Context, wk profile.Work) string {
 }
 
 // readStart reads when the user can start: a usual notice period, or their own words or date.
-func readStart(r *http.Request, wk *profile.Work) {
+func readStart(r *http.Request, wk *profile.Work) []profile.FieldError {
 	v := posted(r)
 	switch c := v("start"); {
 	case slices.Contains(startChoices, c):
 		wk.NoticePeriod, wk.EarliestStart = T(r.Context(), "start.stored."+c), ""
 	case c == "other":
-		wk.NoticePeriod, wk.EarliestStart = v("notice_period"), v("earliest_start")
+		return readFacts(v, map[string]*string{"notice_period": &wk.NoticePeriod, "earliest_start": &wk.EarliestStart})
 	}
+	return nil
+}
+
+// readFacts stores posted fields of Work, or says which of them are wrong.
+func readFacts(v func(string) string, fields map[string]*string) (errs []profile.FieldError) {
+	for _, name := range slices.Sorted(maps.Keys(fields)) {
+		stored, code := profile.ReadFact("work."+name, v(name))
+		if code != "" {
+			errs = append(errs, profile.FieldError{Field: name, Code: code})
+			continue
+		}
+		*fields[name] = stored
+	}
+	return errs
+}
+
+func unknownPlace(field string, list []string) []profile.FieldError {
+	if profile.UnknownPlace(list) != "" {
+		return []profile.FieldError{{Field: field, Code: "profile.error.country"}}
+	}
+	return nil
 }
 
 // posted reads trimmed form values.
@@ -575,8 +641,9 @@ func joinLines(vs []string) string { return strings.Join(vs, "\n") }
 
 // readVisaFree reads where the user may work without a visa, the EU by its tick and other countries by name, and
 // brings the older yes/no answer about the EU in line with it.
-func readVisaFree(r *http.Request, wk *profile.Work) {
+func readVisaFree(r *http.Request, wk *profile.Work) []profile.FieldError {
 	wk.WorkCountries = profile.Lines(r.PostFormValue("work_countries"))
+	errs := unknownPlace("work_countries", wk.WorkCountries)
 	switch {
 	case r.PostFormValue("work_eu") == "on":
 		wk.WorkCountries, wk.WorkAuthorizedEU = append([]string{euCountries}, wk.WorkCountries...), profile.Yes
@@ -585,6 +652,7 @@ func readVisaFree(r *http.Request, wk *profile.Work) {
 	case wk.WorkAuthorizedEU == profile.Yes:
 		wk.WorkAuthorizedEU = profile.Unknown
 	}
+	return errs
 }
 
 // amount reads a yearly salary with or without separators; ok is false for anything but a number.
@@ -611,17 +679,19 @@ func (m *mine) apply(r *http.Request, key string) []profile.FieldError {
 	case "place":
 		p.Locations, p.RemoteRegions, p.Remote = lines("locations"), lines("remote_regions"), v("remote") == "on"
 		wk.OfficeDays, wk.WillingToRelocate = v("office_days"), profile.ParseTri(v("relocate"))
+		return unknownPlace("remote_regions", p.RemoteRegions)
 	case "pay":
 		n, ok := amount(v("min_salary"))
 		if !ok {
 			return []profile.FieldError{{Field: "min_salary", Code: "profile.error.invalid"}}
 		}
-		p.MinSalary, wk.SalaryExpectation = n, plainAmount(v("salary_expectation"))
+		p.MinSalary = n
+		return readFacts(v, map[string]*string{"salary_expectation": &wk.SalaryExpectation})
 	case "start":
-		readStart(r, wk)
+		return readStart(r, wk)
 	case "permit":
-		readVisaFree(r, wk)
 		wk.NeedsSponsorship = profile.ParseTri(v("sponsorship"))
+		return readVisaFree(r, wk)
 	case "speak":
 		m.snap.Profile.Languages = nil
 		for i := range 6 {
@@ -638,10 +708,14 @@ func (m *mine) apply(r *http.Request, key string) []profile.FieldError {
 	case "contact":
 		pe.FirstName, pe.LastName, pe.Email, pe.Phone = v("first_name"), v("last_name"), v("email"), v("phone")
 		pe.Street, pe.PostalCode, pe.City, pe.Country = v("street"), v("postal_code"), v("city"), v("country")
+		if _, code := profile.ReadFact("personal.country", pe.Country); code != "" {
+			return []profile.FieldError{{Field: "country", Code: code}}
+		}
 	case "links":
 		pe.LinkedIn, pe.GitHub, pe.Website = profile.WebURL(v("linkedin")), profile.WebURL(v("github")), profile.WebURL(v("website"))
 	case "years":
-		wk.YearsTotal, wk.YearsRelevant, wk.CurrentTitle, wk.CurrentEmployer = v("years_total"), v("years_relevant"), v("current_title"), v("current_employer")
+		wk.CurrentTitle, wk.CurrentEmployer = v("current_title"), v("current_employer")
+		return readFacts(v, map[string]*string{"years_total": &wk.YearsTotal, "years_relevant": &wk.YearsRelevant})
 	case "kind":
 		m.snap.Profile.Statements.WorkingTime, m.snap.Profile.Statements.Contract = v("working_time"), v("contract")
 	case "diversity":
@@ -652,14 +726,6 @@ func (m *mine) apply(r *http.Request, key string) []profile.FieldError {
 		m.snap.Profile.SetFact(rareFacts[key], v(key))
 	}
 	return nil
-}
-
-// plainAmount stores a number without separators and anything else as typed.
-func plainAmount(v string) string {
-	if n, ok := amount(v); ok && n > 0 {
-		return strconv.Itoa(n)
-	}
-	return v
 }
 
 func fieldErrors(ctx context.Context, errs []profile.FieldError) map[string]string {
@@ -743,6 +809,11 @@ func (s *Server) factSave(w http.ResponseWriter, r *http.Request, u *identity.Us
 	if len(errs) > 0 {
 		f, _ := m.view(ctx, key, true)
 		f.Form.Errors = fieldErrors(ctx, errs)
+		for k := range f.Form.Values { // what they typed, to correct it
+			if r.PostForm.Has(k) {
+				f.Form.Values[k] = r.PostForm.Get(k)
+			}
+		}
 		if !partial(r) {
 			s.renderMe(w, r, u, http.StatusUnprocessableEntity, T(ctx, "me.invalid"))
 			return
@@ -1230,7 +1301,7 @@ func readEducation(r *http.Request, id uuid.UUID) profile.EducationStation {
 func bulletLines(s string) []string {
 	var out []string
 	for _, l := range strings.Split(strings.ToValidUTF8(s, ""), "\n") {
-		if l = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(l), "-*•")); l != "" {
+		if l = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(l), "-*•·–▪ ")); l != "" {
 			out = append(out, l)
 		}
 	}

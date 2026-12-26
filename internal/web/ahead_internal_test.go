@@ -61,7 +61,7 @@ func TestPlannedApplication(t *testing.T) {
 	s := newScenery("week", i18n.EN)
 	id := s.apps.queue[1].ID.String()
 	page := s.get("/applications/"+id, false).Body.String()
-	for _, want := range []string{"I start ", `action="/applications/` + id + `/start"`, "What they will get from you", "3 answers"} {
+	for _, want := range []string{"I start ", `action="/applications/` + id + `/start"`, "What they will get from you", "5 answers"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the planned application lacks %q", want)
 		}

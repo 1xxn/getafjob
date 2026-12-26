@@ -73,6 +73,8 @@ type Store interface {
 	SignUpStore
 	ExternalStore
 	UserByEmail(ctx context.Context, email string) (User, error)
+	// UserByMailbox finds the account of the mailbox behind an address: max+x@ is max@. ErrNotFound.
+	UserByMailbox(ctx context.Context, email string) (User, error)
 	CreateInvitation(ctx context.Context, inv NewInvitation, audit AuditEvent) error
 	InvitationByHash(ctx context.Context, h Hash) (Invitation, error)
 	// AcceptInvitation creates the user, marks the invitation used and creates the session atomically.
@@ -119,14 +121,16 @@ type Store interface {
 	DeleteSession(ctx context.Context, h Hash, audit AuditEvent) error
 	// DeleteExpired removes what ran out at now, including sessions without activity since idleSince.
 	DeleteExpired(ctx context.Context, now, idleSince time.Time) error
-	// DeleteUser permanently removes a user and their cascading tenant rows.
-	DeleteUser(ctx context.Context, userID uuid.UUID) error
+	// DeleteUser permanently removes a user and their cascading tenant rows. A keyed hash of the address stays for 30
+	// days with what was used, so that a new account does not start the free allowance again.
+	DeleteUser(ctx context.Context, userID uuid.UUID, at time.Time) error
 	// AuditEvents returns all audit log events recorded for a user.
 	AuditEvents(ctx context.Context, userID uuid.UUID) ([]AuditEntry, error)
 }
 
 // Mail is a mail about an account.
 type Mail struct {
+	Kind    string // what the mail is, for the operator's log
 	To      string
 	Locale  i18n.Locale
 	Subject string

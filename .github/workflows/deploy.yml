@@ -117,10 +117,10 @@ jobs:
         run: |
           if [ "$TARGET_ACTION" = "rollback" ]; then
             ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" -o BatchMode=yes "${SSH_USER}@${SSH_HOST}" \
-              "cd /opt/getafjob && GETAFJOB_ENV='$TARGET_ENV' deploy/rollback.sh $TARGET_VERSION"
+              "cd /opt/getafjob && GETAFJOB_ENV='$TARGET_ENV' deploy/rollback.sh --sync $TARGET_VERSION"
           else
             ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" -o BatchMode=yes "${SSH_USER}@${SSH_HOST}" \
-              "cd /opt/getafjob && GETAFJOB_ENV='$TARGET_ENV' GETAFJOB_VERSION='$TARGET_VERSION' deploy/deploy.sh"
+              "cd /opt/getafjob && GETAFJOB_ENV='$TARGET_ENV' deploy/deploy.sh --sync '$TARGET_VERSION'"
           fi
       - name: cleanup credentials
         if: always()

@@ -10,6 +10,7 @@ import (
 
 	"github.com/1xxn/getafjob/internal/identity"
 	"github.com/1xxn/getafjob/internal/legal"
+	"github.com/1xxn/getafjob/internal/operator"
 	"github.com/1xxn/getafjob/internal/platform/i18n"
 	"github.com/1xxn/getafjob/internal/preview"
 	"github.com/1xxn/getafjob/internal/profile"
@@ -61,7 +62,7 @@ func previewProblem(ctx context.Context, err error) (status int, text string) {
 
 // previewUpload reads a visitor's CV and shows which jobs fit.
 func (s *Server) previewUpload(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u != nil || !s.Public.open() {
+	if u != nil || !s.takes(r.Context()) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
@@ -94,6 +95,9 @@ func (s *Server) previewUpload(w http.ResponseWriter, r *http.Request, u *identi
 		}
 	}
 	setPreview(w, token)
+	if s.Operator != nil {
+		s.Operator.Count(operator.FigureTried)
+	}
 	http.Redirect(w, r, "/preview", http.StatusSeeOther)
 }
 
@@ -162,7 +166,7 @@ func (s *Server) previewForget(w http.ResponseWriter, r *http.Request, u *identi
 // anybody out of the account; what fails is logged, and the setup asks for the CV then. It returns where to go on.
 func (s *Server) welcome(w http.ResponseWriter, r *http.Request, u identity.User) string {
 	ctx := r.Context()
-	if s.Public.Legal.Operator.Known() {
+	if s.legal(r.Context()).Operator.Known() {
 		if err := s.Identity.Record(ctx, u.ID, "identity.terms_accepted", map[string]any{"version": legal.Version}); err != nil {
 			s.Logger.WarnContext(ctx, "terms not recorded", "err", err)
 		}
@@ -251,7 +255,7 @@ func (s *Server) googleFailed(w http.ResponseWriter, r *http.Request, err error)
 	default:
 		s.Logger.WarnContext(r.Context(), "sign-in with Google failed", "err", err)
 	}
-	s.render(w, r, status, views.Login("", views.T(r.Context(), key), s.Identity.PasskeysEnabled(), s.loginWays()))
+	s.render(w, r, status, views.Login("", views.T(r.Context(), key), s.Identity.PasskeysEnabled(), s.loginWays(r.Context())))
 }
 
 // googleBack ends the sign-in at Google. An address Google does not run gets a link by mail instead, exactly as if it
@@ -275,9 +279,9 @@ func (s *Server) googleBack(w http.ResponseWriter, r *http.Request, _ *identity.
 	if x.Locale == "" || x.Locale == i18n.Default {
 		x.Locale = views.Locale(ctx)
 	}
-	u, session, created, err := s.Identity.SignInExternal(ctx, x, s.Public.SignUp == "open")
+	u, session, created, err := s.Identity.SignInExternal(ctx, x, s.signUp(r.Context()) == "open")
 	if errors.Is(err, identity.ErrProveAddress) {
-		if s.Public.SignUp == "open" {
+		if s.signUp(r.Context()) == "open" {
 			err = s.Identity.SignUp(ctx, identity.SignUpRequest{Email: x.Email, Locale: x.Locale, Client: clientIP(r)})
 		} else {
 			err = s.Identity.RequestMagicLink(ctx, x.Email)
@@ -300,8 +304,8 @@ func (s *Server) googleBack(w http.ResponseWriter, r *http.Request, _ *identity.
 }
 
 // loginWays says what the sign-in page offers besides the link by mail.
-func (s *Server) loginWays() views.LoginWays {
-	return views.LoginWays{Google: s.Public.Google != nil, SignUp: s.Public.open()}
+func (s *Server) loginWays(ctx context.Context) views.LoginWays {
+	return views.LoginWays{Google: s.Public.Google != nil, SignUp: s.takes(ctx)}
 }
 
 // mailOff asks before the mails of a kind are switched off.

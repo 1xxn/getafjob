@@ -1,5 +1,5 @@
 {"held_out": true, "language": "de", "kind": "coloured top bar, headings in own words, place and dates on the right",
- "first_name": "Tobias", "last_name": "Kaufmann", "email": "tobias.kaufmann@example.org", "phone": "+49 911 0406955", "street": "Feldstraße 118", "postal_code": "90409", "city": "Nürnberg", "website": "https://gitlab.com/tkaufmann", "current_title": "Cloud Engineer",
+ "first_name": "Tobias", "last_name": "Kaufmann", "email": "tobias.kaufmann@example.org", "phone": "+49 911 0406955", "street": "Feldstraße 118", "postal_code": "90409", "city": "Nürnberg", "country": "Deutschland", "website": "https://gitlab.com/tkaufmann", "current_title": "Cloud Engineer",
  "stations": [
   {"title": "Cloud Engineer", "company": "Pegnitz Data GmbH", "location": "Nürnberg", "start": "2022-02", "current": true, "bullets": ["Aufbau einer Landing Zone in Azure mit Terraform", "Kostenberichte für 25 Teams"]},
   {"title": "Linux-Administrator", "company": "Hosting Franken", "location": "Fürth", "start": "2017-09", "end": "2022-01", "bullets": ["Betrieb von 400 Debian-Servern mit Puppet", "Umstellung der Überwachung auf Prometheus"]}],

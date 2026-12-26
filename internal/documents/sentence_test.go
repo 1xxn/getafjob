@@ -28,6 +28,8 @@ func TestSay(t *testing.T) {
 		{"Betreuung von 200 Anwendern an drei Standorten", "de", true, lead{at: "bei Nordwind"}, "Zu meinen Aufgaben bei Nordwind gehört die Betreuung von 200 Anwendern an drei Standorten."},
 		{"Eigenständige Entwicklung von Schnittstellen in Java", "de", false, lead{}, "Zu meinen Aufgaben gehörte die eigenständige Entwicklung von Schnittstellen in Java."},
 		{"Führte GitLab CI für 14 Teams ein", "de", false, lead{front: "dort"}, "Dort führte ich GitLab CI für 14 Teams ein."},
+		{"Betrieb von Kubernetes auf AWS mit Terraform", "de", true, lead{at: "bei Nordwind"}, "Zu meinen Aufgaben bei Nordwind gehört der Betrieb von Kubernetes auf AWS mit Terraform."},
+		{"Betrieb die Plattform für 30 Dienste", "de", false, lead{at: "bei Nordwind"}, "Bei Nordwind betrieb ich die Plattform für 30 Dienste."},
 		{"Verantwortlich für die Datensicherung", "de", true, lead{at: "bei Nordwind"}, "Bei Nordwind bin ich für die Datensicherung verantwortlich."},
 	} {
 		c, ok := say(x.line, x.language, x.current)

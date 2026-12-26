@@ -65,7 +65,7 @@ func (s *Server) loginForm(w http.ResponseWriter, r *http.Request, u *identity.U
 	case r.URL.Query().Get("deleted") == "1":
 		notice = views.T(r.Context(), "account.deleted.notice")
 	}
-	s.render(w, r, http.StatusOK, views.Login("", notice, s.Identity.PasskeysEnabled(), s.loginWays()))
+	s.render(w, r, http.StatusOK, views.Login("", notice, s.Identity.PasskeysEnabled(), s.loginWays(r.Context())))
 }
 
 func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request, _ *identity.User) {
@@ -126,7 +126,7 @@ func (s *Server) inviteForm(w http.ResponseWriter, r *http.Request, u *identity.
 			name = v.FullName
 		}
 	}
-	s.render(w, r, http.StatusOK, views.Invite("/invite/"+token, inv.Email, sessionEmail(u), name, s.Public.Legal.Operator.Known()))
+	s.render(w, r, http.StatusOK, views.Invite("/invite/"+token, inv.Email, sessionEmail(u), name, s.legal(r.Context()).Operator.Known()))
 }
 
 // sessionEmail is the address of the open session, if any.

@@ -102,7 +102,7 @@ func registerBusiness(pool *pgxpool.Pool, plans *billing.Service) error {
 		"getafjob.forms.day":            "Applications of the last 24 hours by job system and result.",
 		"getafjob.queue.oldest.age":     "Seconds the longest waiting job of a queue is overdue.",
 		"getafjob.queue.given.up":       "Jobs given up in the last hour, by kind.",
-		"getafjob.backup.age":           "Seconds since the last backup.",
+		"getafjob.backup.age":           "Seconds since the last backup that worked, by kind.",
 		"getafjob.billing":              "Contracts and calls of the payment provider, by state.",
 	}
 	gauges, list := map[string]metric.Int64ObservableGauge{}, []metric.Observable{}
@@ -174,16 +174,10 @@ func measure(ctx context.Context, pool *pgxpool.Pool, plans *billing.Service, no
 		add("getafjob.billing", int64(len(n.Declared)), "state", "declared")
 	}
 	err = db.InSystemTx(ctx, pool, func(tx pgx.Tx) error {
-		var age *float64
-		if err := tx.QueryRow(ctx, "SELECT extract(epoch FROM $1 - max(finished_at)) FROM backups", now).Scan(&age); err != nil {
-			return err
-		}
-		if age != nil {
-			add("getafjob.backup.age", int64(*age))
-		}
 		for _, x := range []struct{ name, label, query string }{
 			{"getafjob.queue.oldest.age", "queue", `SELECT queue, extract(epoch FROM $1 - min(scheduled_at))::bigint FROM river_job
 				WHERE state = 'available' AND scheduled_at < $1 GROUP BY 1`},
+			{"getafjob.backup.age", "kind", `SELECT kind, extract(epoch FROM $1 - max(finished_at))::bigint FROM backups WHERE error = '' GROUP BY 1`},
 			{"getafjob.queue.given.up", "job_kind", `SELECT kind, count(*) FROM river_job
 				WHERE state = 'discarded' AND finalized_at > $1::timestamptz - interval '1 hour' GROUP BY 1`},
 		} {

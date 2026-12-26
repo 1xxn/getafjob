@@ -39,7 +39,8 @@ type Options struct {
 	People    People
 	Notifier  Notifier
 	Jobs      Jobs
-	Mailbox   MailboxClient // the users' own mailboxes
+	Mailbox   MailboxClient              // the users' own mailboxes
+	MailboxOn func(context.Context) bool // the operator's switch for them; nil: on
 	Logger    *slog.Logger
 	Now       func() time.Time
 }

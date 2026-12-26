@@ -1,5 +1,5 @@
 {"held_out": true, "language": "de", "kind": "Word tables without styles, title and company in a sentence with bei",
- "first_name": "Fatma", "last_name": "Yıldırım-Koch", "email": "fatma.yk@example.org", "phone": "0561 / 040 69 07", "street": "Am Hang 3", "postal_code": "34117", "city": "Kassel", "birth_date": "1984-05-14", "nationality": "deutsch",
+ "first_name": "Fatma", "last_name": "Yıldırım-Koch", "email": "fatma.yk@example.org", "phone": "0561 / 040 69 07", "street": "Am Hang 3", "postal_code": "34117", "city": "Kassel", "country": "Deutschland", "birth_date": "1984-05-14", "nationality": "deutsch",
  "current_title": "Systemadministratorin",
  "stations": [
   {"title": "Systemadministratorin", "company": "Fuldaaue Energie AG", "location": "Kassel", "start": "2019-08", "current": true, "bullets": ["Betreuung von 200 virtuellen Servern unter VMware", "Automatisierung mit Ansible und PowerShell"]},

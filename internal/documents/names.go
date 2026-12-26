@@ -140,6 +140,9 @@ var payRxOf = regexp.MustCompile(`(\d{2,3})[.,' ]?(\d{3})|(\d{2,3})\s?[kK]\b`)
 
 // paySentence says the expected pay. The profile holds it in euros, so a job in Switzerland gets none.
 func paySentence(p Person, r Reading, language string) string {
+	if p.Salary == "negotiable" { // profile.Negotiable
+		return map[bool]string{true: "mein Gehaltswunsch ist verhandelbar", false: "my salary expectation is negotiable"}[language == prose.German]
+	}
 	m := payRxOf.FindStringSubmatch(p.Salary)
 	if m == nil || r.Swiss {
 		return ""

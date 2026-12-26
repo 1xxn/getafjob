@@ -26,12 +26,15 @@ import (
 
 // Message is a mail; Notice renders one with both versions.
 type Message struct {
+	Kind        string // what the mail is, for the log: magic_link, billing_ordered ...
+	ID          string // Message-ID; made when empty
 	To          string
 	Subject     string
 	Text        string
 	HTML        string // empty: plain text only
 	ReplyTo     string // answers go there; empty: to the sender
 	Unsubscribe string // link that switches such mails off, also with one click in the mail program (RFC 8058)
+	Thread      string // Message-ID that all mails of a conversation refer to, so that mail programs keep them together
 }
 
 // senderName stands before the address in From.
@@ -39,6 +42,8 @@ const senderName = "getafjob"
 
 // Sender delivers mail to one SMTP server.
 type Sender struct {
+	// Sent hears of every mail to a person and how it went; nil: nobody.
+	Sent     func(ctx context.Context, m Message, err error)
 	host     string // host:port
 	tls      bool   // implicit TLS (smtps)
 	starttls bool   // STARTTLS required (smtp)
@@ -81,8 +86,14 @@ func New(rawURL, from string, proxy *url.URL) (*Sender, error) {
 
 // Send delivers m and counts whether that worked (metric getafjob.mail.sent).
 func (s *Sender) Send(ctx context.Context, m Message) error {
+	if m.ID == "" {
+		m.ID = NewMessageID(s.from)
+	}
 	err := s.send(ctx, m)
 	count(ctx, err)
+	if s.Sent != nil {
+		s.Sent(ctx, m, err)
+	}
 	return err
 }
 
@@ -101,7 +112,7 @@ func count(ctx context.Context, err error) {
 }
 
 func (s *Sender) send(ctx context.Context, m Message) error {
-	for _, v := range []string{m.To, m.Subject, m.ReplyTo, m.Unsubscribe} {
+	for _, v := range []string{m.To, m.Subject, m.ReplyTo, m.Unsubscribe, m.Thread, m.ID} {
 		if strings.ContainsAny(v, "\r\n") {
 			return ErrHeaderInjection
 		}
@@ -184,7 +195,14 @@ func Compose(from string, m Message, now time.Time) []byte {
 	}
 	fmt.Fprintf(&b, "Subject: %s\r\n", mime.QEncoding.Encode("utf-8", m.Subject))
 	fmt.Fprintf(&b, "Date: %s\r\n", now.UTC().Format(time.RFC1123Z))
-	fmt.Fprintf(&b, "Message-ID: <%s>\r\n", NewMessageID(from))
+	id := m.ID
+	if id == "" {
+		id = NewMessageID(from)
+	}
+	fmt.Fprintf(&b, "Message-ID: <%s>\r\n", id)
+	if m.Thread != "" {
+		fmt.Fprintf(&b, "In-Reply-To: <%s>\r\nReferences: <%s>\r\n", m.Thread, m.Thread)
+	}
 	if m.Unsubscribe != "" {
 		fmt.Fprintf(&b, "List-Unsubscribe: <%s>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n", m.Unsubscribe)
 	}

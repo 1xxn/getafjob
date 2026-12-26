@@ -121,6 +121,54 @@ func TestLetterParts(t *testing.T) {
 	}
 }
 
+// A student job is no professional experience: neither counted nor added to the years with a technology.
+func TestLetterYears(t *testing.T) {
+	p := Person{FirstName: "Max", LastName: "Mustermann", Skills: []string{"Go"}, Work: []Station{
+		{Company: "Beispiel AG", Title: "Backend Engineer", Start: "2020-01", End: "2023-12", Lines: []string{"Built services in Go"}},
+		{Company: "Beispiel Labor GmbH", Title: "Working Student Backend", Start: "2017-01", End: "2019-12", Lines: []string{"Tested services in Go"}}}}
+	k := know(p, testNow)
+	if k.total != 4 || k.terms[0].years != 4 {
+		t.Errorf("%d years in all, %d with Go, want 4", k.total, k.terms[0].years)
+	}
+	if p.YearsTotal = "3"; know(p, testNow).total != 3 {
+		t.Error("the confirmed number does not win")
+	}
+}
+
+// No wording says what the user feels, likes or has read, gives a reason they never gave, or praises them.
+func TestWordingsClaimNothing(t *testing.T) {
+	rx := regexp.MustCompile(`(?i)interess|interested|gelesen|\bread (your|the)\b|stolz|proud|passion|begeister|leidenschaft|excited|\blove|\balways\b|immer schon|deshalb|because|\bweil\b|\bso I\b|perfe[ck]t|ideal|exzellent|excellent|besonders|expert`)
+	for _, set := range []map[string][]string{openings, plainOpenings, situations, longs, mores, fields, schools, certificates, closings} {
+		for _, list := range set {
+			for _, w := range list {
+				if m := rx.FindString(w); m != "" {
+					t.Errorf("%q in %q", m, w)
+				}
+			}
+		}
+	}
+}
+
+// Studies without a degree are not completed, and neither are those that end later.
+func TestLetterSchool(t *testing.T) {
+	of := func(s School) string {
+		p := Person{FirstName: "Max", LastName: "Mustermann", Education: []School{s}}
+		return WriteLetter(invented[4], p, "1", testNow).Body
+	}
+	s := School{Institution: "TU Musterstadt", Degree: "Bachelor", Field: "Computer Science", Start: "2019-10", End: "2023-09"}
+	if b := of(s); !strings.Contains(b, "TU Musterstadt") {
+		t.Errorf("no degree in\n%s", b)
+	}
+	s.End = "2090-09"
+	if b := of(s); !regexp.MustCompile(`still studying|At the moment I study`).MatchString(b) {
+		t.Errorf("not said to go on:\n%s", b)
+	}
+	s.End, s.Degree = "2021-09", "Informatikstudium (ohne Abschluss)"
+	if b := of(s); strings.Contains(b, "TU Musterstadt") {
+		t.Errorf("studies without a degree:\n%s", b)
+	}
+}
+
 func TestLettersDiffer(t *testing.T) {
 	seen := map[string]bool{}
 	for seed := range 40 {

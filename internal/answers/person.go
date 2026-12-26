@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/1xxn/getafjob/internal/platform/career"
 )
 
 // person is the knowledge taken apart once per page for the rules.
@@ -186,18 +188,15 @@ func monthOf(y, m int) (time.Time, bool) {
 	return time.Date(y, time.Month(m), 1, 0, 0, 0, 0, time.UTC), true
 }
 
-// years is how long the positions that pass lasted together; overlapping ones count once. ok is false when none
-// passes or, with all set, when one has no readable dates.
-func (p *person) years(all bool, pass func(stint) bool) (float64, bool) {
+// years is how long the professional positions that pass lasted together; overlapping ones count once. ok is false when none
+// passes with readable dates.
+func (p *person) years(pass func(stint) bool) (float64, bool) {
 	var in []stint
 	for _, s := range p.work {
-		if !pass(s) {
+		if !career.Professional(s.Title) || !pass(s) {
 			continue
 		}
 		if !s.dated {
-			if all {
-				return 0, false
-			}
 			continue
 		}
 		in = append(in, s)
@@ -239,8 +238,12 @@ func (p *person) totalYears() (float64, string, bool) {
 	if n, ok := leadingNumber(p.fact("work.years_total")); ok {
 		return n, "fact:work.years_total", true
 	}
-	n, ok := p.years(true, func(stint) bool { return true })
-	return n, "work", ok
+	ps := make([]career.Position, len(p.k.Work))
+	for i, w := range p.k.Work {
+		ps[i] = career.Position{Title: w.Title, Start: w.Start, End: w.End, Current: w.Current}
+	}
+	n, ok := career.Years(ps, p.now)
+	return float64(n), "work", ok
 }
 
 var leadingRx = regexp.MustCompile(`\d+(?:[.,]\d+)?`)

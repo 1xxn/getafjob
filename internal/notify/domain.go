@@ -31,6 +31,7 @@ const (
 	EventDailySummary   Event = "daily_summary"
 	EventSearchAlert    Event = "search_alert"
 	EventNewJobs        Event = "new_jobs" // new jobs at or above the user's minimum fit (#717)
+	EventSupport        Event = "support"  // an answer of support; support mails it itself
 	EventTest           Event = "test"
 )
 
@@ -81,6 +82,7 @@ type Preferences struct {
 	QuietHoursEnd       string // "HH:MM", defaults to "08:00"
 	NewJobs             bool   // new fitting jobs by Web Push and ntfy (on by default)
 	EmailNewJobs        bool   // new fitting jobs in the mail bundle
+	EmailNews           bool   // announcements of the operator
 	EmailWeekly         bool   // what the agent did in a week, on Mondays
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
@@ -97,6 +99,7 @@ const (
 	EmailKindDailySummary = "daily_summary"
 	EmailKindNewJobs      = "new_jobs"
 	EmailKindWeekly       = "weekly"
+	EmailKindNews         = "news" // announcements of the operator
 )
 
 // waitsForUser reports events that cost the user something when they come late: the first mail goes out at once, only
@@ -154,7 +157,7 @@ func (p Preferences) EmailFor(ev Event) bool {
 	if ev == EventTest {
 		return p.AnyEmailEvent() || p.EmailEnabled
 	}
-	if ev == EventMail {
+	if ev == EventMail || ev == EventSupport {
 		return false // the mail itself is in the user's mailbox already
 	}
 	kind, _ := EmailBundleKind(ev)
@@ -194,6 +197,7 @@ func DefaultPreferences(userID uuid.UUID, fallbackEmail string) Preferences {
 		EmailApprovals:      true,
 		NewJobs:             true,
 		EmailWeekly:         true,
+		EmailNews:           true,
 		NtfyEnabled:         false,
 		NtfyURL:             "https://ntfy.sh",
 		NtfyTopic:           "",

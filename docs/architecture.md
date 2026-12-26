@@ -1,6 +1,6 @@
 # Architecture & Security Model
 
-`getafjob` is a modular Go monolith backed by PostgreSQL 18. A single static binary (`cmd/getafjob`) runs in separate process roles with least-privilege database roles and isolated Docker networks.
+`getafjob` is a modular Go monolith backed by PostgreSQL 19. A single static binary (`cmd/getafjob`) runs in separate process roles with least-privilege database roles and isolated Docker networks.
 
 ## 1. Process Roles & Network Topology
 
@@ -8,7 +8,7 @@
 flowchart LR
   User["Browser / PWA"] -->|HTTPS| Caddy["caddy"]
   Caddy -->|edge| Serve["serve (UI, API, Connect Gateway)"]
-  Serve -->|backend| PG[("PostgreSQL 18 + River")]
+  Serve -->|backend| PG[("PostgreSQL 19 + River")]
   Worker["worker (River Jobs)"] -->|backend| PG
   Serve & Worker -->|filesystem / S3| Blobs[("Encrypted Blobs")]
   Runner["runner xN (Chromium + go-rod)"] -->|gateway (Connect RPC)| Serve
@@ -16,8 +16,8 @@ flowchart LR
   Egress -->|internet| Web["ATS Boards, Job Feeds & Forms"]
 ```
 
-- **No direct internet access for workers or runners**: Only `caddy` (inbound TLS) and `egress` (outbound HTTP/HTTPS proxy) attach to the external `internet` network in [deploy/compose.yaml](deploy/compose.yaml). `edge`, `backend`, `gateway`, `proxy`, and `observability` are Docker `internal: true` networks.
-- **Database credential separation**: `migrate` uses the database owner role (`getafjob`) solely for schema migrations and maintenance. Long-running `serve` and `worker` processes authenticate as `getafjob_app`, which is subject to Row-Level Security. `runner` holds zero database or queue credentials.
+- **No direct internet access for workers or runners**: Only `caddy` (inbound TLS), `egress` (outbound HTTP/HTTPS proxy), `backup` (to the place for backups) and `alertmanager` (mail to the operator) attach to the external `internet` network in [deploy/compose.yaml](deploy/compose.yaml). `edge`, `backend`, `gateway`, `proxy`, and `observability` are Docker `internal: true` networks.
+- **Database credential separation**: `migrate` uses the database owner role (`getafjob`) solely for schema migrations and maintenance. Long-running `serve` and `worker` processes authenticate as `getafjob_app`, which is subject to Row-Level Security. `backup` authenticates as `getafjob_backup`, which reads everything and writes nothing. `runner` holds zero database or queue credentials.
 - **Dev safety override**: [deploy/compose.dev.yaml](deploy/compose.dev.yaml) replaces the runner's egress proxy with `runner-egress`, restricting outbound browser traffic strictly to the local `fixtures` container (`testdata/fixtures/site`).
 
 ## 2. Package Layout & Dependency Boundaries
@@ -27,6 +27,7 @@ Business domains live under `internal/` and communicate through interfaces wired
 | Package | Responsibility |
 |---|---|
 | `internal/identity` | Invitations, WebAuthn Passkeys, magic-link recovery, sessions, roles, audit log |
+| `internal/operator` | What the console stands on: settings changed at runtime, log of operators, customers and applications without contents, figures per day, errors, mail log, alerts, announcements |
 | `internal/profile` | Candidate profile, encrypted documents, CV text extraction child process (`extract-text`), answers, search preferences |
 | `internal/discovery` | ATS board adapters, career-page crawlers, job feeds, conditional caching, snapshots, board auto-discovery |
 | `internal/matching` | Constraint filters, deterministic weighted scoring, quantized local static embeddings (`internal/matching/embed`), match reasons |
@@ -73,6 +74,10 @@ discovered -> matched -> queued -> running <-> needs_input -> submitting -> subm
 2. **Step Engine & Provenance**: Runners lease one run at a time from `internal/gateway` over Connect RPC (`Lease`), receiving only the fields needed for that application. Before writing any DOM field, `executor` verifies value provenance (profile field, approved answer, or explicit user input during handoff) and refuses unattributed fields or cross-origin form hijacks.
 3. **Single-Submit Guarantee**: Before clicking the final submit control, the runner calls `BeginSubmit`. `serve` records a unique row in `submit_attempts` atomically with the transition to `submitting`; without that answer there is no click. Crashes during submission move the application to `submit_unknown`, never to an automatic retry, and an application with an attempt is never queued again.
 4. **Human Handoff**: Anti-bot challenges, logins, verification codes, or unmapped questions pause the run (`needs_input`), notify the user, and stream the live Chromium tab over a WebSocket (`/applications/{id}/screen`) that only the signed-in owner opens, so the user completes the step directly.
+5. **Who may send, and how much**: `may_send` in the database is the one answer to whether anything goes out for an account (not disabled, not being deleted, not stopped by its contract). An application holds a place of the user's plan from when it is queued until it is sent or stops for good; without one it stays queued and goes on when there is room. Lease, start and the transaction of `BeginSubmit` check both, the last one behind a lock per user.
+6. **Turns and limits**: What a user picks goes first, one run at a time and five an hour; everything else takes turns by user. Employers on one application system share its limits (`application.Systems`: runs at a time and seconds between two starts), any other site takes three runs at a time. Runs on a user's own computer do not count for them.
+7. **Planning**: Every five minutes a round sorts the users into slots of about 25, spread over four minutes, on a queue of its own. What changes for one user plans for them at once.
+8. **Stopping**: `Drain` of the gateway and of the runner hand out nothing new and let a submit finish. What was being filled in is queued again, a question stays with its user.
 
 ## 4. Security Model
 
@@ -81,4 +86,4 @@ discovered -> matched -> queued -> running <-> needs_input -> submitting -> subm
 - **Envelope Encryption & Crypto-Shredding**: `internal/platform/crypto` seals the profile, career stations, answers and text blocks, document names and files, screenshots (`internal/platform/blob` over `os.Root` or S3), portal sessions, the mailbox password and the mails of the applications with per-user AES-256-GCM data keys (`DEK`) using user/purpose associated data. Search preferences stay readable for the crawl. Data keys are wrapped with `GETAFJOB_MASTER_KEY` and stored in `user_keys`. Running `getafjob admin delete-user` removes the user's wrapped data key, cryptographically shredding historical blobs and backups.
 - **SSRF & Egress Control**: [internal/platform/netguard](internal/platform/netguard) rejects private, loopback, link-local, and non-public URLs both at validation time and inside the dialer. Outbound HTTP from `serve`, `worker`, and `runner` routes through `smokescreen` (`egress`), configured in [Dockerfile](Dockerfile) to block RFC 1918, loopback, link-local (`169.254.169.254`), CGNAT (`100.64.0.0/10`), multicast, and IPv6 ULA/link-local ranges.
 - **Browser Sandbox & Container Hardening**: Containers run with read-only root filesystems, `cap_drop: [ALL]`, and `no-new-privileges:true`. The `runner` image removes `apt` after patching, disables `--no-sandbox` via `forbidigo` in [.golangci.yml](.golangci.yml), enables Chromium site isolation, and uses [deploy/seccomp/chromium.json](deploy/seccomp/chromium.json) to permit renderer user namespaces without `CAP_SYS_ADMIN`. CV PDF/DOCX parsing runs in an isolated subprocess (`getafjob extract-text`).
-- **Redacted Structured Logging**: Secrets use `config.Secret` (`TestConfigSecretsUseSecretType`), structured fields pass key redaction (`TestSensitiveKeywordsCoverage`), and Caddy strips one-time invite/login path tokens and query strings from access logs ([deploy/Caddyfile](deploy/Caddyfile)).
+- **Redacted Structured Logging**: Secrets use `config.Secret` (`TestConfigSecretsUseSecretType`), structured fields pass key redaction (`TestSensitiveKeywordsCoverage`), and Caddy strips one-time invite/login path tokens and query strings from access logs ([deploy/caddy/Caddyfile](../deploy/caddy/Caddyfile)).

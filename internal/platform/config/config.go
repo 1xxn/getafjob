@@ -61,6 +61,10 @@ type Config struct {
 	DatabasePassword Secret
 	// DatabaseAppPassword is set on the application role by migrate (serve and worker log in with it).
 	DatabaseAppPassword Secret
+	// DatabaseBackupPassword is set on the role of the backup by migrate.
+	DatabaseBackupPassword Secret
+	// Backup says where the backup role keeps its copies.
+	Backup Backup
 	// LogLevel and LogFormat configure slog.
 	LogLevel  slog.Level
 	LogFormat string
@@ -70,6 +74,8 @@ type Config struct {
 	EgressProxy *url.URL
 	// OTelEndpoint is the OTLP/HTTP endpoint for traces and metrics (http://otel-collector:4318). Empty: off.
 	OTelEndpoint *url.URL
+	// AlertmanagerURL is where the open alerts are read (http://alertmanager:9093). Empty: none are shown.
+	AlertmanagerURL *url.URL
 	// MasterKey wraps the users' data keys (32 bytes, base64url); MasterKeyOld is the previous one during a
 	// rotation (admin rotate-master-key).
 	MasterKey, MasterKeyOld Secret
@@ -92,6 +98,9 @@ type Config struct {
 	VAPIDSubject string
 	// ShutdownTimeout bounds the graceful shutdown.
 	ShutdownTimeout time.Duration
+	// DrainTimeout is how long serve and runner let applications finish that are being sent when they are told to stop,
+	// before the shutdown.
+	DrainTimeout time.Duration
 	// CrawlInterval is the time between two crawls (worker); 0 schedules none.
 	CrawlInterval time.Duration
 	// WatchInterval is the time between two watch passes (worker, ADR 0039); 0 schedules none.
@@ -122,6 +131,8 @@ type Config struct {
 
 	// PerMonth is how many applications a user without a plan of their own may send in 30 days; 0: no limit.
 	PerMonth int
+	// FirstMonth is the same for the first 30 days of an account; 0: PerMonth from the start.
+	FirstMonth int
 	// Pace plans automatic applications over the day, the first ones of a user with an hour of notice; off: they start at
 	// once (tests, demos).
 	Pace bool
@@ -226,17 +237,28 @@ var specs = []spec{
 	{"DATABASE_URL", "", setDatabaseURL},
 	{"DATABASE_PASSWORD", "", func(c *Config, v string) error { c.DatabasePassword = Secret(v); return nil }},
 	{"DATABASE_APP_PASSWORD", "", func(c *Config, v string) error { c.DatabaseAppPassword = Secret(v); return nil }},
+	{"DATABASE_BACKUP_PASSWORD", "", func(c *Config, v string) error { c.DatabaseBackupPassword = Secret(v); return nil }},
 	{"LOG_LEVEL", "info", func(c *Config, v string) error { return c.LogLevel.UnmarshalText([]byte(v)) }},
 	{"LOG_FORMAT", "json", setLogFormat},
 	{"BROWSER_BIN", "", func(c *Config, v string) error { c.BrowserBin = v; return nil }},
 	{"EGRESS_PROXY", "", setEgressProxy},
 	{"OTEL_ENDPOINT", "", setOTelEndpoint},
+	{"ALERTMANAGER_URL", "", setAlertmanagerURL},
 	{"MASTER_KEY", "", func(c *Config, v string) error { return setKey(&c.MasterKey, v) }},
 	{"MASTER_KEY_OLD", "", func(c *Config, v string) error { return setKey(&c.MasterKeyOld, v) }},
+	{"BACKUP_REPOSITORY", "", setBackupRepository},
+	{"BACKUP_PASSWORD", "", func(c *Config, v string) error { c.Backup.Password = Secret(v); return nil }},
+	{"BACKUP_ACCESS_KEY", "", func(c *Config, v string) error { c.Backup.AccessKey = Secret(v); return nil }},
+	{"BACKUP_SECRET_KEY", "", func(c *Config, v string) error { c.Backup.SecretKey = Secret(v); return nil }},
+	{"BACKUP_SSH_KEY", "", func(c *Config, v string) error { c.Backup.SSHKey = Secret(v); return nil }},
+	{"BACKUP_KNOWN_HOSTS", "", func(c *Config, v string) error { c.Backup.KnownHosts = v; return nil }},
+	{"BACKUP_LOCAL", "false", func(c *Config, v string) error { return setBool(&c.Backup.Local, v) }},
+	{"BACKUP_INTERVAL", "5m", setBackupInterval},
 	{"BLOB_URL", "", setBlobURL},
 	{"BLOB_ACCESS_KEY", "", func(c *Config, v string) error { c.BlobAccessKey = Secret(v); return nil }},
 	{"BLOB_SECRET_KEY", "", func(c *Config, v string) error { c.BlobSecretKey = Secret(v); return nil }},
-	{"SHUTDOWN_TIMEOUT", "20s", setShutdownTimeout},
+	{"SHUTDOWN_TIMEOUT", "20s", func(c *Config, v string) error { return setStop(&c.ShutdownTimeout, v) }},
+	{"DRAIN_TIMEOUT", "90s", func(c *Config, v string) error { return setStop(&c.DrainTimeout, v) }},
 	{"SMTP_URL", "", func(c *Config, v string) error { c.SMTPURL = Secret(v); return nil }},
 	{"MAIL_FROM", "getafjob@localhost", setMailFrom},
 	{"MAIL_DOMAIN", "", func(c *Config, v string) error { return setDomain(&c.MailDomain, v) }},
@@ -258,14 +280,8 @@ var specs = []spec{
 	{"DEV_FIXTURE_HOST", "", func(c *Config, v string) error { c.DevFixtureHost = strings.ToLower(strings.TrimSpace(v)); return nil }},
 	{"TIMEZONE", "Europe/Berlin", setTimeZone},
 	{"PACE", "true", func(c *Config, v string) error { return setBool(&c.Pace, v) }},
-	{"APPLICATIONS_PER_MONTH", "0", func(c *Config, v string) error {
-		n, err := strconv.Atoi(strings.TrimSpace(v))
-		if err != nil || n < 0 || n > 100000 {
-			return errors.New("must be a number from 0 (no limit) to 100000")
-		}
-		c.PerMonth = n
-		return nil
-	}},
+	{"APPLICATIONS_PER_MONTH", "0", func(c *Config, v string) error { return setApplications(&c.PerMonth, v) }},
+	{"APPLICATIONS_FIRST_MONTH", "0", func(c *Config, v string) error { return setApplications(&c.FirstMonth, v) }},
 	{"SIGNUP", SignUpClosed, setSignUp},
 	{"OPERATOR_NAME", "", func(c *Config, v string) error { c.Operator.Name = strings.TrimSpace(v); return nil }},
 	{"OPERATOR_ADDRESS", "", func(c *Config, v string) error { c.Operator.Address = strings.TrimSpace(v); return nil }},
@@ -285,6 +301,68 @@ var specs = []spec{
 	{"ANSWER_MODEL", "claude-opus-5-6", setAnswerModel},
 	{"ANSWER_EFFORT", "medium", setAnswerEffort},
 	{"ANSWER_FALLBACKS", "true", func(c *Config, v string) error { return setBool(&c.AnswerFallbacks, v) }},
+}
+
+// Backup is the place for backups in the words of restic, with what it takes to get in.
+type Backup struct {
+	// Repository is s3:https://host/bucket, sftp://user@host/path, rest:https://host/path or a directory.
+	Repository string
+	// Password encrypts the backups.
+	Password Secret
+	// AccessKey and SecretKey open S3 (user and password of a rest server).
+	AccessKey, SecretKey Secret
+	// SSHKey is a private key for sftp, KnownHosts the keys of the server in the format of known_hosts.
+	SSHKey     Secret
+	KnownHosts string
+	// Local allows a directory on the server itself outside of development.
+	Local bool
+	// Every is the time between two copies of the log of changes: what a loss of the server costs at most.
+	Every time.Duration
+}
+
+// Elsewhere reports whether the backups leave the server.
+func (b Backup) Elsewhere() bool {
+	for _, p := range []string{"s3:", "sftp:", "rest:"} {
+		if strings.HasPrefix(b.Repository, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func setBackupRepository(c *Config, v string) error {
+	v = strings.TrimSpace(v)
+	c.Backup.Repository = v
+	if scheme, _, ok := strings.Cut(v, ":"); ok && !c.Backup.Elsewhere() && len(scheme) > 1 {
+		return errors.New("must begin with s3:, sftp: or rest:, or be a directory")
+	}
+	if u, err := url.Parse(strings.TrimPrefix(strings.TrimPrefix(v, "s3:"), "rest:")); err == nil && u.User != nil {
+		if _, secret := u.User.Password(); secret {
+			return errors.New("must not contain a password; use GETAFJOB_BACKUP_ACCESS_KEY and GETAFJOB_BACKUP_SECRET_KEY")
+		}
+	}
+	return nil
+}
+
+func setAlertmanagerURL(c *Config, v string) error {
+	if v = strings.TrimSpace(v); v == "" {
+		return nil
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return errors.New("must be http(s)://host[:port]")
+	}
+	c.AlertmanagerURL = u
+	return nil
+}
+
+func setBackupInterval(c *Config, v string) error {
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 10*time.Second || d > 24*time.Hour {
+		return errors.New("must be a duration between 10s and 24h")
+	}
+	c.Backup.Every = d
+	return nil
 }
 
 // Names returns all known variable names (with prefix), e.g. for the docs.
@@ -573,12 +651,12 @@ func setMailFrom(c *Config, v string) error {
 	return nil
 }
 
-func setShutdownTimeout(c *Config, v string) error {
+func setStop(to *time.Duration, v string) error {
 	d, err := time.ParseDuration(v)
 	if err != nil || d < time.Second || d > 5*time.Minute {
 		return errors.New("must be a duration between 1s and 5m")
 	}
-	c.ShutdownTimeout = d
+	*to = d
 	return nil
 }
 
@@ -650,6 +728,7 @@ func (c Config) LogValue() slog.Value {
 		slog.Bool("old_master_key_set", c.MasterKeyOld != ""),
 		slog.String("blob_store", blobScheme(c.BlobURL)),
 		slog.Duration("shutdown_timeout", c.ShutdownTimeout),
+		slog.Duration("drain_timeout", c.DrainTimeout),
 	)
 }
 
@@ -732,5 +811,14 @@ func setPortalSearches(c *Config, v string) error {
 			return fmt.Errorf("unknown job portal %q (linkedin, xing, stepstone, indeed, glassdoor or none)", p)
 		}
 	}
+	return nil
+}
+
+func setApplications(dst *int, v string) error {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n < 0 || n > 100000 {
+		return errors.New("must be a number from 0 (no limit) to 100000")
+	}
+	*dst = n
 	return nil
 }

@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/proto"
 )
 
 var (
@@ -31,11 +33,46 @@ func Admin(t *testing.T) *rod.Browser {
 		if adminErr == nil {
 			adminErr = signIn(adminBrowser, invite)
 		}
+		if adminErr == nil {
+			adminErr = setUpPasskey(adminBrowser)
+		}
 	})
 	if adminErr != nil {
 		t.Fatalf("admin sign in: %v", adminErr)
 	}
 	return adminBrowser
+}
+
+// setUpPasskey goes through the gate of the console as an owner does on the first visit: make a passkey, sign in with it.
+func setUpPasskey(b *rod.Browser) error {
+	p, err := b.Page(proto.TargetCreateTarget{})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = p.Close() }()
+	p = p.Timeout(30 * time.Second)
+	if err := (proto.WebAuthnEnable{}).Call(p); err != nil {
+		return err
+	}
+	if _, err := (proto.WebAuthnAddVirtualAuthenticator{Options: &proto.WebAuthnVirtualAuthenticatorOptions{Protocol: proto.WebAuthnAuthenticatorProtocolCtap2,
+		Transport: proto.WebAuthnAuthenticatorTransportInternal, HasResidentKey: true, HasUserVerification: true, IsUserVerified: true,
+		AutomaticPresenceSimulation: true}}).Call(p); err != nil {
+		return err
+	}
+	if err := p.Navigate(base + "/admin/users"); err != nil {
+		return err
+	}
+	for _, step := range []string{"register", "sign-in"} {
+		btn, err := p.Element(`button[data-passkey="` + step + `"]:not([hidden])`)
+		if err != nil {
+			return fmt.Errorf("passkey %s: %w", step, err)
+		}
+		if err := btn.Click(proto.InputMouseButtonLeft, 1); err != nil {
+			return err
+		}
+	}
+	_, err = p.Element("[data-invite]")
+	return err
 }
 
 // An admin invites without the CLI, sees the link once and revokes it, at both

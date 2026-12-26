@@ -1,5 +1,5 @@
 {"held_out": true, "language": "de", "kind": "table with company first and position below, a gap, a photo",
- "first_name": "Stefan", "last_name": "Gärtner", "email": "s.gaertner86@example.org", "phone": "+49 (0) 375 / 040690", "street": "Rosenweg 5b", "postal_code": "08056", "city": "Zwickau", "birth_date": "1986-02-17",
+ "first_name": "Stefan", "last_name": "Gärtner", "email": "s.gaertner86@example.org", "phone": "+49 (0) 375 / 040690", "street": "Rosenweg 5b", "postal_code": "08056", "city": "Zwickau", "country": "Deutschland", "birth_date": "1986-02-17",
  "current_title": "IT-Koordinator Produktion", "optional_stations": ["Arbeitssuchend"],
  "stations": [
   {"title": "IT-Koordinator Produktion", "company": "Muldental Automotive GmbH", "location": "Zwickau", "start": "2022-07", "current": true, "bullets": ["Ansprechpartner der Fertigung für alle IT-Themen", "Ablösung der Altsysteme durch ein MES auf Basis von .NET und Oracle"]},

@@ -323,7 +323,11 @@ var moreTech = set(`vaadin|onnx|s3|glue|athena|redshift|kinesis|sqs|sns|ecs|farg
 	data vault|star schema|data warehouse|data modeling|datenmodellierung|incident response|on-call|observability|monitoring|virtualisierung|virtualization|firewalls|linux administration|netzwerke|datenbanken|it-sicherheit|informationssicherheit|
 	celery|sqlalchemy|pulsar|puppeteer|karma|jasmine|mobx|zustand|solidjs|electron|tauri|ionic|cordova|sbt|zephyr|yocto|can bus|plc|sps|simatic|tia portal|codesys|jamf|xen|kvm|nutanix|bacula|flux|apache|iis|aws cdk|cdk|aws lambda|lambda|
 	kali linux|opnsense|sinatra|craft cms|asp.net core|sap hana|sap fiori|sapui5|dynamics 365|power automate|power apps|ksql|debezium|nifi|oracle|firebase|supabase|hasura|prisma|typeorm|sequelize|fpga|bdd|cobit|azure ml|transformers|
-	openai api|pinecone|weaviate|qdrant|faiss|chroma|pgvector|gradio|dash|beam|apache beam|dataflow|pub/sub|cloud run|app engine|cloudflare|akamai|vercel|netlify|heroku|digitalocean`)
+	openai api|pinecone|weaviate|qdrant|faiss|chroma|pgvector|gradio|dash|beam|apache beam|dataflow|pub/sub|cloud run|app engine|cloudflare|akamai|vercel|netlify|heroku|digitalocean|
+	gitlab ci/cd|gitlab runner|github copilot|github enterprise|claude code|jetbrains ai|docker compose|docker swarm|docker desktop|jenkins pipelines|terraform cloud|terraform enterprise|vault enterprise|argo workflows|argo rollouts|
+	apache kafka|apache airflow|apache spark|apache flink|apache cassandra|apache tomcat|apache maven|apache http server|kafka streams|kafka connect|unity catalog|vue router|vue.js|nuxt.js|next.js|angular material|react router|react query|redux toolkit|
+	vmware vsphere|vmware esxi|vmware nsx|red hat|red hat enterprise linux|red hat openshift|visual studio code|spring cloud|spring mvc|google kubernetes engine|google bigquery|amazon s3|amazon ec2|amazon rds|aws glue|azure ai|azure data factory|
+	azure synapse|azure kubernetes service|azure active directory|ibm db2|ibm mainframe|ms sql server|microsoft sql server|microsoft teams|microsoft exchange server|entra id|elastic search|elastic stack|elk stack|prometheus operator|new relic|cisco ios|sap bw|sap abap`)
 
 // isTech reports whether a whole text is the name of a technology.
 func isTech(s string) bool {

@@ -150,7 +150,9 @@ func plainLayout(text string) Layout {
 	return out
 }
 
-const bulletRunes = "•·▪●◦‣▸➢➤*○∘■□◆✓✔➔→"
+// The last ones are the signs of the fonts Symbol and Wingdings, which Word uses for its lists; they have no letters of
+// their own and stand in the private area.
+const bulletRunes = "•·▪●◦‣▸➢➤*○∘■□◆✓✔➔→∙⁃▶►❖" + "\uf0b7\uf0a7\uf0d8\uf0fc\uf076\uf0a8\uf06e\uf06c\uf071\uf0e0\uf0e8\uf02d"
 
 // tidy takes a bullet off the line and drops empty cells.
 func tidy(l Line) Line {

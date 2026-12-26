@@ -36,16 +36,18 @@ const StuckAfter = 15 * time.Minute
 
 // Service changes application states.
 type Service struct {
-	store    Store
-	now      func() time.Time
-	vetted   func(ctx context.Context, jobID int64, origin string) bool
-	perMonth int // applications in PlanWindow for users without a plan of their own; 0: no limit
+	store  Store
+	now    func() time.Time
+	vetted func(ctx context.Context, jobID int64, origin string) bool
+	// limits says what users without a plan of their own may send (nil: no limit).
+	limits func(ctx context.Context) (Limits, error)
 	// onConsent runs when the user gives or withdraws one of the consents of the settings, for the record.
 	onConsent func(ctx context.Context, userID uuid.UUID, c Consent, given bool) error
 	// onSettings runs after saved settings, so a changed autopilot takes effect at once.
 	onSettings func(ctx context.Context, userID uuid.UUID)
 	// rating reports whether the user's jobs are still being rated by their latest wishes.
 	rating func(ctx context.Context, userID uuid.UUID) (bool, error)
+	rules  int   // the version of the rules a rating needs before the autopilot acts on it; 0: any
 	pace   *Pace // nil: automatic applications start at once
 }
 
@@ -95,6 +97,10 @@ func (s *Service) WithRating(fn func(ctx context.Context, userID uuid.UUID) (boo
 	return s
 }
 
+// WithRules sets the version of the matching rules. What the autopilot chose by an older rating waits until the job is
+// rated again; what the user picked or approved goes on.
+func (s *Service) WithRules(version int) *Service { s.rules = version; return s }
+
 // WithClock sets the clock (tests).
 func (s *Service) WithClock(now func() time.Time) *Service { s.now = now; return s }
 
@@ -111,6 +117,11 @@ func (s *Service) Questions(ctx context.Context, userID, id uuid.UUID) ([]Questi
 // Evidence returns the audit evidence of an application.
 func (s *Service) Evidence(ctx context.Context, userID, id uuid.UUID) (Evidence, error) {
 	return s.store.Evidence(ctx, userID, id)
+}
+
+// Kept returns what the user typed into the forms of earlier runs of the application.
+func (s *Service) Kept(ctx context.Context, userID, id uuid.UUID) ([]Kept, error) {
+	return s.store.Kept(ctx, userID, id)
 }
 
 // CheckpointScreenshot returns the blob key of a checkpoint screenshot of an application.
@@ -235,6 +246,11 @@ func (s *Service) applyChange(ctx context.Context, userID, id uuid.UUID, c Chang
 		c.Approval = nil
 	}
 	c.plan(app)
+	if c.Place == PlaceAsk || c.Event == EvBeginSubmit {
+		if c.Limits, err = s.planLimits(ctx); err != nil {
+			return app.State, err
+		}
+	}
 	if err := s.store.Apply(ctx, userID, app, c); err != nil {
 		return app.State, err
 	}
@@ -252,8 +268,10 @@ func (s *Service) lookedAt(ctx context.Context, userID uuid.UUID, app App) error
 	return s.store.LookedAt(ctx, userID)
 }
 
-// plan sets the automatic tries of a change: a stop gets its next one, the user's own step starts the count anew.
+// plan sets the automatic tries of a change and what becomes of the application's place in the plan: a stop gets its
+// next try, the user's own step starts the count anew.
 func (c *Change) plan(app App) {
+	defer c.place(app)
 	switch {
 	case c.To == Parked || c.To == Failed:
 		c.Retries = app.Retries
@@ -269,24 +287,48 @@ func (c *Change) plan(app App) {
 	}
 }
 
-// parkWhileRunning parks the application with reason only while it is running or needs input; in any other state
-// (submitting above all) it returns ErrTransition, and ErrConflict when the state changed while parking.
-func (s *Service) parkWhileRunning(ctx context.Context, userID, id uuid.UUID, reason string) error {
-	app, err := s.store.Get(ctx, userID, id)
+// place decides about the place of an application after its next try is known.
+func (c *Change) place(app App) {
+	switch c.To {
+	case Queued:
+		c.Place = PlaceAsk
+		if c.Event == EvPostpone {
+			c.Place = PlaceKeep
+			if stopReason(c.Detail) == ErrPlan.Error() {
+				c.Place = PlaceDrop
+			}
+		}
+	case Running:
+		c.Place = PlaceKeep
+		if app.State == Submitting { // the form refused it, the same run goes on
+			c.Place = PlaceTake
+		}
+	case NeedsInput:
+		c.Place = PlaceKeep
+	case Parked, Failed:
+		c.Place = PlaceDrop
+		if c.RetryAt != nil || app.AwaitingApproval() || StopOf(stopReason(c.Detail)) == StopApproval {
+			c.Place = PlaceKeep // it goes on by itself, or needs only the user's yes
+		}
+	default:
+		c.Place = PlaceDrop
+	}
+}
+
+// changeFrom writes c for the application as it was read, and only while it is still like that (ErrConflict otherwise).
+func (s *Service) changeFrom(ctx context.Context, userID uuid.UUID, app App, c Change) error {
+	to, err := Next(app.State, c.Event)
 	if err != nil {
 		return err
 	}
-	if app.State != Running && app.State != NeedsInput {
-		return fmt.Errorf("%w: park on %s", ErrTransition, app.State)
-	}
-	c := Change{Event: EvPark, Actor: ActorSystem, Detail: map[string]any{"reason": reason}, From: app.State, To: Parked,
-		At: s.now()}
+	c.From, c.To, c.At = app.State, to, s.now()
 	c.plan(app)
 	return s.store.Apply(ctx, userID, app, c)
 }
 
 // Start runs the guards and moves a queued application to running. A failing guard parks it with the reason; one
-// whose posting is gone is skipped, there is nothing left to do.
+// whose posting is gone is skipped, there is nothing left to do. For an account that may not send it stays queued
+// (ErrStopped).
 func (s *Service) Start(ctx context.Context, userID, id uuid.UUID, actor Actor) error {
 	app, err := s.store.Get(ctx, userID, id)
 	if err != nil {
@@ -663,7 +705,8 @@ func (s *Service) Candidate(ctx context.Context, userID uuid.UUID, jobID int64) 
 	return s.store.Candidate(ctx, userID, jobID)
 }
 
-// CheckGuard verifies whether an application can start for a job based on filters, duplicates, company limit and plan.
+// CheckGuard verifies whether an application can start for a job based on filters, duplicates, company limit and plan. A
+// plan that is used up lets as many wait as it allows in one period.
 func (s *Service) CheckGuard(ctx context.Context, userID uuid.UUID, jobID int64) error {
 	if app, err := s.store.ByJob(ctx, userID, jobID); err == nil {
 		if app.State.Open() || app.State.Sent() {
@@ -684,7 +727,7 @@ func (s *Service) CheckGuard(ctx context.Context, userID uuid.UUID, jobID int64)
 	if err != nil {
 		return err
 	}
-	if left, limited := use.Left(); limited && left == 0 {
+	if _, limited := use.Left(); limited && use.Waiting >= use.PerMonth {
 		return ErrPlan
 	}
 	return nil
@@ -734,6 +777,7 @@ type QueueItem struct {
 	Company string
 	Paused  bool
 	StartAt *time.Time // of a planned one
+	NoPlace bool       // waits for a place in the plan
 }
 
 // QueueItems lists the user's queued applications in the order their runs start.

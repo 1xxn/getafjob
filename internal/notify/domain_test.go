@@ -95,10 +95,10 @@ func TestFormatSummary(t *testing.T) {
 			t.Errorf("summary lacks %q: %s", want, body)
 		}
 	}
-	if title != "getafjob: your day" {
+	if title != "Your day" {
 		t.Errorf("title = %q", title)
 	}
-	if title, body := stats.FormatSummary(i18n.DE); title != "getafjob: dein Tag" || !strings.Contains(body, "Gesendete Bewerbungen: 3") {
+	if title, body := stats.FormatSummary(i18n.DE); title != "Dein Tag" || !strings.Contains(body, "Gesendete Bewerbungen: 3") {
 		t.Errorf("German summary: %q %q", title, body)
 	}
 }

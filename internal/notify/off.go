@@ -18,7 +18,7 @@ type Box interface {
 }
 
 // EmailKinds are the kinds of mails a user can switch off.
-var EmailKinds = []string{EmailKindNeedsInput, EmailKindApprovals, EmailKindSearchAlerts, EmailKindNewJobs, EmailKindDailySummary, EmailKindWeekly}
+var EmailKinds = []string{EmailKindNeedsInput, EmailKindApprovals, EmailKindSearchAlerts, EmailKindNewJobs, EmailKindDailySummary, EmailKindWeekly, EmailKindNews}
 
 type offLink struct {
 	User uuid.UUID `json:"u"`
@@ -29,6 +29,9 @@ const offName = "mail-off"
 
 // WithOffLinks adds to each mail the link that switches its kind off.
 func (s *Service) WithOffLinks(b Box) *Service { s.box = b; return s }
+
+// OffURL is the link that switches a kind of mails off for a user; empty: there is none.
+func (s *Service) OffURL(userID uuid.UUID, kind string) string { return s.offURL(userID, kind) }
 
 func (s *Service) offURL(userID uuid.UUID, kind string) string {
 	if s.box == nil || s.baseURL == "" {
@@ -86,7 +89,7 @@ func (p *Preferences) without(kind string) {
 		p.EmailNeedsInput, p.EmailApprovals, p.EmailSearchAlerts, p.EmailDailySummary, p.EmailNewJobs = true, true, true, true, true
 	}
 	flags := map[string]*bool{EmailKindNeedsInput: &p.EmailNeedsInput, EmailKindApprovals: &p.EmailApprovals, EmailKindSearchAlerts: &p.EmailSearchAlerts,
-		EmailKindDailySummary: &p.EmailDailySummary, EmailKindNewJobs: &p.EmailNewJobs, EmailKindWeekly: &p.EmailWeekly}
+		EmailKindDailySummary: &p.EmailDailySummary, EmailKindNewJobs: &p.EmailNewJobs, EmailKindWeekly: &p.EmailWeekly, EmailKindNews: &p.EmailNews}
 	if f := flags[kind]; f != nil {
 		*f = false
 	}

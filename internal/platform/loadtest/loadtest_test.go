@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -150,5 +151,38 @@ func TestRunContextCancellation(t *testing.T) {
 	}
 	if stats.TotalCount == 0 {
 		t.Errorf("expected some requests before cancellation")
+	}
+}
+
+// Users read between pages, each with a session of their own and an open stream.
+func TestThinkingUsers(t *testing.T) {
+	var pages, streams atomic.Int64
+	var seen sync.Map
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/events" {
+			streams.Add(1)
+			w.WriteHeader(http.StatusOK)
+			_ = http.NewResponseController(w).Flush()
+			<-r.Context().Done()
+			return
+		}
+		pages.Add(1)
+		if c, err := r.Cookie("s"); err == nil {
+			seen.Store(c.Value, true)
+		}
+	}))
+	defer srv.Close()
+	stats, err := loadtest.Run(t.Context(), loadtest.Config{BaseURL: srv.URL, Concurrency: 4, Duration: 600 * time.Millisecond, Think: 100 * time.Millisecond,
+		Sessions: []*http.Cookie{{Name: "s", Value: "a"}, {Name: "s", Value: "b"}}, Stream: "/events"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := pages.Load(); n < 8 || n > 60 || stats.TotalCount > int(n) {
+		t.Errorf("%d pages, want about 24", n)
+	}
+	_, a := seen.Load("a")
+	_, b := seen.Load("b")
+	if !a || !b || streams.Load() != 4 {
+		t.Errorf("sessions a %v b %v, %d streams", a, b, streams.Load())
 	}
 }

@@ -42,7 +42,7 @@ func (s *Server) maintenanceState(ctx context.Context) maintenance.State {
 // blockedForMaintenance answers with the maintenance page while the instance is in maintenance, except for admins
 // and the open routes, and reports whether it answered.
 func (s *Server) blockedForMaintenance(w http.ResponseWriter, r *http.Request, u *identity.User, st maintenance.State) bool {
-	if !st.On || maintenanceOpen[r.Pattern] || (u != nil && u.Role == identity.RoleAdmin) {
+	if !st.On || maintenanceOpen[r.Pattern] || (u != nil && u.Role == identity.RoleOwner) {
 		return false
 	}
 	w.Header().Set("Retry-After", maintenanceRetry)
@@ -63,13 +63,6 @@ func (s *Server) adminMaintenance(w http.ResponseWriter, r *http.Request, u *ide
 		s.failed(w, r, u, err)
 		return
 	}
-	code := "admin.maintenance_off"
-	if on {
-		code = "admin.maintenance_on"
-	}
-	if err := s.Identity.RecordAdmin(r.Context(), u.ID, code, nil); err != nil {
-		s.failed(w, r, u, err)
-		return
-	}
+	logDetail(r, "on", on)
 	http.Redirect(w, r, localBack(r.PostFormValue("back")), http.StatusSeeOther) //nolint:gosec // localBack keeps only paths on this site
 }

@@ -43,6 +43,7 @@ type Parsed struct {
 	Calendars  []string // text/calendar parts
 	Files      []string // names of the attachments
 	Auto       bool     // written by a machine as an answer (out of office, delivery report)
+	Generated  bool     // written by a machine, answer or not
 	Bulk       bool     // sent to a list
 	Forwarded  bool     // getafjob passed it on before
 }
@@ -74,6 +75,7 @@ func Parse(raw []byte) (Parsed, error) {
 	}
 	auto, prec := strings.ToLower(h.Get("Auto-Submitted")), strings.ToLower(h.Get("Precedence"))
 	p.Auto = strings.HasPrefix(auto, "auto-replied") || prec == "auto_reply" || h.Has("X-Autoreply") || h.Has("X-Autorespond")
+	p.Generated = p.Auto || auto != "" && !strings.HasPrefix(auto, "no")
 	p.Bulk = h.Has("List-Unsubscribe") || h.Has("List-Id") || prec == "bulk" || prec == "list"
 
 	var r reader

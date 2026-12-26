@@ -136,6 +136,7 @@ templ shellPage(s Shell, p Page) {
 		<header class="top top-focus">
 			<div class="top-in">
 				@brand()
+				@helpButton(nil)
 				<a class="top-out" href={ templ.URL(p.FocusHref) } data-focus-out>{ p.Focus }</a>
 			</div>
 		</header>
@@ -149,6 +150,7 @@ templ shellPage(s Shell, p Page) {
 				@brand()
 				@shellNav(s, n)
 				@RunPill(n, s.Back)
+				@helpButton(n)
 				@userMenu(s)
 			</div>
 		</header>
@@ -157,9 +159,13 @@ templ shellPage(s Shell, p Page) {
 		if s.Maintenance && p.Focus == "" {
 			@maintenanceBanner()
 		}
+		if p.Focus == "" && s.Announcements != nil {
+			@announcementBanners(s.Announcements(), s.Back)
+		}
 		{ children... }
 	</main>
 	@confirmDialog()
+	@helpPanel()
 	@ui.ToastRegion() {
 		if s.Flash != "" {
 			@ui.Toast(flashTone(s.Flash), T(ctx, s.Flash), T(ctx, "shell.close"))

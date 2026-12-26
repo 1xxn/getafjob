@@ -25,6 +25,7 @@ import (
 	"github.com/1xxn/getafjob/internal/platform/mail"
 	"github.com/1xxn/getafjob/internal/platform/queue"
 	"github.com/1xxn/getafjob/internal/profile"
+	"github.com/1xxn/getafjob/internal/support"
 	"github.com/1xxn/getafjob/internal/tracking"
 	trackingcrypto "github.com/1xxn/getafjob/internal/tracking/adapters/crypto"
 	trackingstore "github.com/1xxn/getafjob/internal/tracking/adapters/pgstore"
@@ -168,6 +169,7 @@ func (m mailNews) MailCame(ctx context.Context, userID uuid.UUID, msg tracking.M
 	if msg.Application != nil {
 		out.Key, out.URL = "mail."+string(msg.Kind), "/applications/"+msg.Application.String()
 		out.Params, _ = m.n.params(ctx, userID, *msg.Application)
+		out.Key = about(out.Key, out.Params)
 	}
 	return m.n.svc.Notify(ctx, out)
 }
@@ -316,7 +318,14 @@ func mailRole(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		return err
 	}
 	svc := newTracking(pool, env, cfg, tracking.Options{Files: blob.NewSealed(files, env), Jobs: mailJobs{inserter}}, logger)
-	srv, err := smtp.New(svc, smtp.Options{Addr: cfg.MailAddr, Host: cfg.MailHost, Certificate: cfg.MailCertFile, Key: cfg.MailCertPrivate, Logger: logger})
+	ops := newOperator(cfg, pool, nil)
+	inbox := returned{Inbox: post{svc, newSupport(pool, env, cfg, ops, files, support.Options{Jobs: supportJobs{inserter}}, logger)}, from: cfg.MailFrom, ops: ops, logger: logger}
+	if cfg.SMTPURL != "" {
+		if inbox.sender, err = newSender(cfg, ops); err != nil {
+			return err
+		}
+	}
+	srv, err := smtp.New(inbox, smtp.Options{Addr: cfg.MailAddr, Host: cfg.MailHost, Certificate: cfg.MailCertFile, Key: cfg.MailCertPrivate, Logger: logger})
 	if err != nil {
 		return err
 	}
@@ -353,6 +362,7 @@ func (InboxArgs) InsertOpts() river.InsertOpts {
 
 type inboxWorker struct {
 	river.WorkerDefaults[InboxArgs]
+	on     func(context.Context) bool // users may connect a mailbox of their own
 	svc    *tracking.Service
 	logger *slog.Logger
 }
@@ -361,6 +371,9 @@ type inboxWorker struct {
 func (w *inboxWorker) Timeout(*river.Job[InboxArgs]) time.Duration { return 15 * time.Minute }
 
 func (w *inboxWorker) Work(ctx context.Context, job *river.Job[InboxArgs]) error {
+	if !w.on(ctx) {
+		return nil
+	}
 	n, err := w.svc.CheckMailboxes(ctx, job.Args.Waiting)
 	if n > 0 {
 		w.logger.InfoContext(ctx, "mailboxes checked", "count", n)

@@ -7,7 +7,7 @@ RETURNING id;
 -- attempted: a submit that went out or may have; one that certainly sent nothing (void) does not count.
 -- handed_over: the user had the browser of the last run.
 SELECT id, job_id, state, version, updated_at, approval_asked_at, approval_reasons, approved_at, cv_document_id,
-  wanted_at, urgent, retries, retry_at,
+  wanted_at, urgent, retries, retry_at, place_at,
   EXISTS (SELECT 1 FROM submit_attempts s WHERE s.application_id = applications.id
     AND s.outcome IS DISTINCT FROM 'void')::boolean AS attempted,
   EXISTS (SELECT 1 FROM application_events e WHERE e.application_id = applications.id AND e.event = 'answer'
@@ -17,7 +17,7 @@ FROM applications WHERE applications.id = $1 AND applications.user_id = $2;
 
 -- name: GetApplicationByJob :one
 SELECT id, job_id, state, version, updated_at, approval_asked_at, approval_reasons, approved_at, cv_document_id,
-  wanted_at, urgent, retries, retry_at,
+  wanted_at, urgent, retries, retry_at, place_at,
   EXISTS (SELECT 1 FROM submit_attempts s WHERE s.application_id = applications.id
     AND s.outcome IS DISTINCT FROM 'void')::boolean AS attempted,
   EXISTS (SELECT 1 FROM application_events e WHERE e.application_id = applications.id AND e.event = 'answer'
@@ -39,7 +39,8 @@ RETURNING id;
 UPDATE applications SET state = sqlc.arg(to_state), version = version + 1, updated_at = sqlc.arg(at),
   handoff_until = sqlc.narg(handoff_until), handoff_warned = false, urgent = sqlc.arg(urgent),
   retries = sqlc.arg(retries), retry_at = sqlc.narg(retry_at), start_at = sqlc.narg(start_at),
-  wanted_at = coalesce(sqlc.narg(wanted_at)::timestamptz, wanted_at)
+  wanted_at = coalesce(sqlc.narg(wanted_at)::timestamptz, wanted_at),
+  place_at = CASE sqlc.arg(place)::text WHEN 'keep' THEN place_at WHEN 'take' THEN coalesce(place_at, sqlc.arg(at)) END
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND state = sqlc.arg(from_state) AND version = sqlc.arg(version);
 
 -- name: InsertEvent :exec
@@ -110,55 +111,80 @@ WHERE state = 'needs_input' AND handoff_until IS NOT NULL AND handoff_until < $1
 UPDATE applications SET handoff_warned = true WHERE id = $1 AND user_id = $2 AND state = 'needs_input' AND NOT handoff_warned;
 
 -- name: LeaseCandidate :one
--- System role: the queued application whose run starts next. What a user waits for (urgent) goes first and at once;
--- then the users take turns: fewest working runs, then the longest time since the last one, then their queue order.
--- A run that waits for its user holds nobody up: neither the user's other applications on the host nor their turn.
--- Automatic runs keep a pace: per user one run on a host at a time with a gap in between, over all users at most
--- host_parallel working runs on one host, and the user's daily limit. An autopilot that is off or paused starts only
--- what the user chose or approved. A planned application waits for its time. A portal run (LinkedIn, Indeed: the user's session cookies) always waits while the same user has an active
--- run on that portal or leased one within the portal gap.
-SELECT a.id, a.user_id, a.job_id, h.host::text AS host, p.portal::text AS portal
+-- System role: the queued application whose run starts next. What a user picked or resumed (urgent) goes first, one at a
+-- time per user and up to express_limit an hour; beyond that, and for all others, the users take turns: fewest working
+-- runs, then the longest time since the last one, then their queue order. A run that waits for its user holds nobody up:
+-- neither the user's other applications on the host nor their turn.
+-- Every run keeps a pace: per user one on a host at a time with a gap in between, and over all users the limits of the
+-- system it goes to (systems; any other host: host_parallel). Runs on a user's own computer keep only the first.
+-- What nobody chose also keeps the user's daily limit, and an autopilot that is off or paused starts only what the user
+-- chose or approved; what the autopilot chose waits while its rating is older than rules. Without a place in the user's plan, or for an account that may not send, nothing starts. A planned
+-- application waits for its time. A portal run (LinkedIn, Indeed: the user's session cookies) always waits while the same
+-- user has an active run on that portal or leased one within the portal gap.
+-- turn holds what is the same for all applications of a user.
+WITH turn AS MATERIALIZED (
+  SELECT w.user_id, r.last_at, r.active, r.picked, r.express,
+    ((s.paused_at IS NULL OR s.paused_until <= sqlc.arg(now)::timestamptz) AND coalesce(s.level, 'suggest') <> 'suggest') AS on_its_own,
+    (SELECT count(*) FROM submit_attempts sa WHERE sa.user_id = w.user_id AND sa.outcome IS DISTINCT FROM 'void'
+      AND sa.started_at >= sqlc.arg(now)::timestamptz - interval '24 hours') < coalesce(s.daily_limit, 10) AS day_left
+  FROM (SELECT DISTINCT v.user_id FROM applications v WHERE v.state = 'queued' AND NOT v.queue_paused AND v.place_at IS NOT NULL
+      AND (v.urgent OR v.start_at IS NULL OR v.start_at <= sqlc.arg(now)::timestamptz)
+      AND (sqlc.narg(user_id)::uuid IS NULL OR v.user_id = sqlc.narg(user_id)::uuid)) w
+  LEFT JOIN autonomy_settings s ON s.user_id = w.user_id
+  CROSS JOIN LATERAL (SELECT max(b.leased_at) AS last_at,
+      count(*) FILTER (WHERE b.busy) AS active, count(*) FILTER (WHERE b.busy AND b.picked) AS picked,
+      count(*) FILTER (WHERE b.picked AND b.leased_at > sqlc.arg(now)::timestamptz - interval '1 hour') AS express
+    FROM (SELECT x.leased_at, x.picked, (x.finished_at IS NULL AND x.expires_at > sqlc.arg(now)::timestamptz AND y.state <> 'needs_input') AS busy
+      FROM runs x JOIN applications y ON y.id = x.application_id
+      WHERE x.user_id = w.user_id AND x.leased_at > sqlc.arg(now)::timestamptz - interval '24 hours') b) r
+  WHERE may_send(w.user_id) AND coalesce(s.runner_choice, 'server') = sqlc.arg(runner_choice)::text
+)
+SELECT a.id, a.user_id, a.job_id, a.urgent, h.host::text AS host, p.portal::text AS portal, y.name::text AS system
 FROM applications a
+JOIN turn u ON u.user_id = a.user_id
 JOIN jobs j ON j.id = a.job_id
-CROSS JOIN LATERAL (SELECT lower(coalesce(substring(coalesce(nullif(j.apply_url, ''), j.url) from '^[a-zA-Z]+://([^/:?#]+)'), '')) AS host) h
+CROSS JOIN LATERAL (SELECT lower(coalesce(substring(coalesce(nullif(j.apply_url, ''), j.url) from '^[a-zA-Z]+://([^/:?#]+)'), '')) AS host OFFSET 0) h
 CROSS JOIN LATERAL (SELECT CASE
     WHEN lower(j.source) = 'linkedin' OR lower(j.source) LIKE 'linkedin:%' OR h.host ~ '(^|\.)linkedin\.com$' THEN 'linkedin'
     WHEN lower(j.source) = 'indeed' OR lower(j.source) LIKE 'indeed:%' OR h.host ~ '(^|\.)indeed\.com$' THEN 'indeed'
     ELSE '' END AS portal) p
-CROSS JOIN LATERAL (SELECT max(r.leased_at) AS last_at,
-    count(*) FILTER (WHERE r.finished_at IS NULL AND r.expires_at > sqlc.arg(now)::timestamptz AND x.state <> 'needs_input') AS active
-  FROM runs r JOIN applications x ON x.id = r.application_id WHERE r.user_id = a.user_id AND r.leased_at > sqlc.arg(now)::timestamptz - interval '24 hours') u
-LEFT JOIN autonomy_settings s ON s.user_id = a.user_id
+CROSS JOIN LATERAL (SELECT coalesce(sqlc.arg(systems)::jsonb->substring(h.host from '[^.]+\.[^.]+$'),
+    sqlc.arg(systems)::jsonb->lower(split_part(j.source, ':', 1))) AS found OFFSET 0) z
+CROSS JOIN LATERAL (SELECT coalesce(z.found->>'key', h.host)::text AS name,
+    coalesce((z.found->>'parallel')::bigint, sqlc.arg(host_parallel)::bigint) AS parallel,
+    sqlc.arg(now)::timestamptz - make_interval(secs => coalesce((z.found->>'gap')::float8, 0) / 1e9) AS gap_start) y
 WHERE a.state = 'queued'
   AND NOT a.queue_paused
+  AND a.place_at IS NOT NULL
   AND (a.urgent OR a.start_at IS NULL OR a.start_at <= sqlc.arg(now)::timestamptz)
-  AND (a.urgent OR a.wanted_at IS NOT NULL OR a.approved_at IS NOT NULL
-    OR ((s.paused_at IS NULL OR s.paused_until <= sqlc.arg(now)::timestamptz) AND coalesce(s.level, 'suggest') <> 'suggest'))
+  AND (a.urgent OR a.wanted_at IS NOT NULL OR a.approved_at IS NOT NULL OR u.on_its_own)
+  AND (a.urgent OR a.wanted_at IS NOT NULL OR a.approved_at IS NOT NULL OR NOT EXISTS (SELECT 1 FROM matches m
+    WHERE m.user_id = a.user_id AND m.job_id = a.job_id AND m.rules < sqlc.arg(rules)::int))
+  AND CASE WHEN a.urgent THEN u.picked = 0 ELSE a.wanted_at IS NOT NULL OR u.day_left END
   AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.application_id = a.id AND r.finished_at IS NULL AND r.expires_at > sqlc.arg(now)::timestamptz)
   AND (p.portal = '' OR NOT EXISTS (SELECT 1 FROM runs r WHERE r.user_id = a.user_id AND r.portal = p.portal
       AND ((r.finished_at IS NULL AND r.expires_at > sqlc.arg(now)::timestamptz) OR r.leased_at > sqlc.arg(portal_gap_start)::timestamptz)))
-  AND (a.urgent OR (
-    NOT EXISTS (SELECT 1 FROM runs r JOIN applications x ON x.id = r.application_id WHERE r.host = h.host AND r.user_id = a.user_id
-      AND ((r.finished_at IS NULL AND r.expires_at > sqlc.arg(now)::timestamptz AND x.state <> 'needs_input') OR r.leased_at > sqlc.arg(gap_start)::timestamptz))
+  AND NOT EXISTS (SELECT 1 FROM runs r JOIN applications x ON x.id = r.application_id WHERE r.host = h.host AND r.user_id = a.user_id
+    AND ((r.finished_at IS NULL AND r.expires_at > sqlc.arg(now)::timestamptz AND x.state <> 'needs_input') OR r.leased_at > sqlc.arg(gap_start)::timestamptz))
+  AND (sqlc.arg(runner_choice)::text <> 'server' OR (
+    NOT EXISTS (SELECT 1 FROM runs r WHERE r.system = y.name AND NOT r.home AND r.leased_at > y.gap_start)
     AND (SELECT count(*) FROM runs r JOIN applications x ON x.id = r.application_id
-      WHERE r.host = h.host AND r.finished_at IS NULL AND r.expires_at > sqlc.arg(now)::timestamptz
-        AND x.state IN ('running', 'submitting')) < sqlc.arg(host_parallel)::bigint
-    AND (a.wanted_at IS NOT NULL OR (SELECT count(*) FROM submit_attempts sa WHERE sa.user_id = a.user_id
-      AND sa.outcome IS DISTINCT FROM 'void'
-      AND sa.started_at >= sqlc.arg(now)::timestamptz - interval '24 hours') < coalesce(s.daily_limit, 10))))
-  AND coalesce(s.runner_choice, 'server') = sqlc.arg(runner_choice)::text
-  AND (sqlc.narg(user_id)::uuid IS NULL OR a.user_id = sqlc.narg(user_id)::uuid)
-ORDER BY a.urgent DESC, u.active, u.last_at NULLS FIRST, a.queue_pos NULLS LAST, a.id
+      WHERE r.system = y.name AND NOT r.home AND r.finished_at IS NULL AND r.expires_at > sqlc.arg(now)::timestamptz
+        AND r.leased_at > sqlc.arg(now)::timestamptz - interval '24 hours' AND x.state IN ('queued', 'running', 'submitting')) < y.parallel))
+ORDER BY (a.urgent AND u.express < sqlc.arg(express_limit)::bigint) DESC, u.active, u.last_at NULLS FIRST, a.urgent DESC,
+  a.queue_pos NULLS LAST, a.id
 LIMIT 1
 FOR UPDATE OF a SKIP LOCKED;
 
 -- name: InsertRun :one
-INSERT INTO runs (application_id, user_id, runner_id, host, token_hash, leased_at, expires_at, portal)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id;
+INSERT INTO runs (application_id, user_id, runner_id, host, token_hash, leased_at, expires_at, portal, system, picked, home)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id;
 
 -- name: RunByToken :one
--- System role: the run a token belongs to.
-SELECT id, application_id, user_id, expires_at, finished_at FROM runs WHERE token_hash = $1;
+-- System role: the run a token belongs to. For an account that may not send any more the token opens only the report of a
+-- submit that is on its way.
+SELECT r.id, r.application_id, r.user_id, r.expires_at, r.finished_at FROM runs r JOIN applications a ON a.id = r.application_id
+WHERE r.token_hash = $1 AND (a.state = 'submitting' OR may_send(r.user_id));
 
 -- name: FinishRun :exec
 UPDATE runs SET finished_at = $3, outcome = $4 WHERE id = $1 AND user_id = $2 AND finished_at IS NULL;
@@ -200,6 +226,10 @@ SELECT c.id, c.run_id, c.step, c.page, c.url, c.data, c.screenshot, c.at, c.seal
 FROM run_checkpoints c JOIN runs r ON r.id = c.run_id
 WHERE r.application_id = $1 AND c.user_id = $2
 ORDER BY c.id;
+
+-- name: KeptSteps :many
+SELECT c.run_id, c.data, c.sealed FROM run_checkpoints c JOIN runs r ON r.id = c.run_id
+WHERE r.application_id = $1 AND c.user_id = $2 AND c.step = 'kept' ORDER BY c.id;
 
 -- name: CheckpointScreenshot :one
 SELECT c.screenshot
@@ -248,7 +278,7 @@ RETURNING id;
 -- name: UserApplicationsWithPipeline :many
 SELECT a.id, a.job_id, a.state, a.version, a.created_at, a.updated_at,
        a.approval_asked_at, a.approval_reasons, a.approved_at, a.cv_document_id, a.handoff_until,
-       a.wanted_at, a.retry_at, a.start_at,
+       a.wanted_at, a.retry_at, a.start_at, (a.state = 'queued' AND a.place_at IS NULL)::boolean AS no_place,
        j.company, j.title, j.location, j.workplace, j.url, j.apply_url,
        COALESCE(m.score, 0)::integer AS score,
        COALESCE(n.notes, '')::text AS notes,
@@ -275,6 +305,11 @@ JOIN applications a ON a.id = r.application_id
 WHERE r.finished_at IS NULL AND a.state IN ('running', 'needs_input')
 ORDER BY r.leased_at
 LIMIT 500;
+
+-- name: SubmittingRuns :one
+-- System role: runs that are sending right now.
+SELECT count(*) FROM runs r JOIN applications a ON a.id = r.application_id
+WHERE r.finished_at IS NULL AND a.state = 'submitting' AND a.updated_at >= sqlc.arg(since);
 
 -- name: ParkReasons :many
 SELECT DISTINCT ON (e.application_id) e.application_id, coalesce(e.detail->>'reason', e.detail->>'guard', '')::text AS reason
@@ -309,7 +344,7 @@ WHERE a.user_id = $1 AND a.id = ANY (sqlc.arg(ids)::uuid[]);
 
 -- name: QueuedApplications :many
 -- The user's queue in the order the runs start.
-SELECT a.id, a.job_id, j.title, j.company, a.queue_paused, a.start_at
+SELECT a.id, a.job_id, j.title, j.company, a.queue_paused, a.start_at, (a.place_at IS NULL)::boolean AS no_place
 FROM applications a JOIN jobs j ON j.id = a.job_id
 WHERE a.user_id = $1 AND a.state = 'queued'
 ORDER BY a.queue_pos NULLS LAST, a.id;

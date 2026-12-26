@@ -124,7 +124,7 @@ func (s *Service) SendInvitation(ctx context.Context, r InviteRequest, link stri
 			key, params["name"] = "mail.invitation.body_by", by.DisplayName
 		}
 	}
-	if err := s.mailer.Send(ctx, Mail{To: email, Locale: l, Subject: i18n.T(l, "mail.invitation.subject", nil), Text: i18n.T(l, key, params), Button: i18n.T(l, "invite.submit", nil)}); err != nil {
+	if err := s.mailer.Send(ctx, Mail{Kind: "invitation", To: email, Locale: l, Subject: i18n.T(l, "mail.invitation.subject", nil), Text: i18n.T(l, key, params), Button: i18n.T(l, "invite.submit", nil)}); err != nil {
 		return fmt.Errorf("send invitation: %w", err)
 	}
 	return nil
@@ -194,7 +194,7 @@ func (s *Service) RequestMagicLink(ctx context.Context, email string) error {
 	body := i18n.T(l, "mail.magic_link.body", map[string]any{
 		"name": u.DisplayName, "link": s.link("/login/link/", token), "minutes": int(MagicLinkTTL.Minutes()),
 	})
-	return s.mailer.Send(ctx, Mail{To: u.Email, Locale: l, Subject: i18n.T(l, "mail.magic_link.subject", nil), Text: body, Button: i18n.T(l, "link.submit", nil)})
+	return s.mailer.Send(ctx, Mail{Kind: "magic_link", To: u.Email, Locale: l, Subject: i18n.T(l, "mail.magic_link.subject", nil), Text: body, Button: i18n.T(l, "link.submit", nil)})
 }
 
 // SignInWithMagicLink consumes a magic link and starts a session.
@@ -213,7 +213,7 @@ func (s *Service) SignInWithMagicLink(ctx context.Context, token string) (User, 
 		}
 		l := u.Locale
 		body := i18n.T(l, "mail.recovered.body", map[string]any{"name": u.DisplayName, "time": s.stamp(l, now), "account": s.link("/account", "")})
-		if err := s.mailer.Send(ctx, Mail{To: u.Email, Locale: l, Subject: i18n.T(l, "mail.recovered.subject", nil), Text: body}); err != nil {
+		if err := s.mailer.Send(ctx, Mail{Kind: "recovered", To: u.Email, Locale: l, Subject: i18n.T(l, "mail.recovered.subject", nil), Text: body}); err != nil {
 			return fmt.Errorf("send recovery notice: %w", err)
 		}
 		return nil
@@ -243,7 +243,7 @@ func (s *Service) startRecovery(ctx context.Context, u User, now time.Time) erro
 	body := i18n.T(l, "mail.recovery.body", map[string]any{
 		"name": u.DisplayName, "ready": s.stamp(l, r.ReadyAt), "until": s.stamp(l, r.ExpiresAt), "login": s.link("/login", ""),
 	})
-	return s.mailer.Send(ctx, Mail{To: u.Email, Locale: l, Subject: i18n.T(l, "mail.recovery.subject", nil), Text: body, Button: i18n.T(l, "link.submit", nil)})
+	return s.mailer.Send(ctx, Mail{Kind: "recovery", To: u.Email, Locale: l, Subject: i18n.T(l, "mail.recovery.subject", nil), Text: body, Button: i18n.T(l, "link.submit", nil)})
 }
 
 // Recovery returns the user's pending recovery, if any.
@@ -395,7 +395,7 @@ func (s *Service) UserByID(ctx context.Context, id uuid.UUID) (User, error) {
 
 // DeleteUser permanently deletes an account and all its personal data.
 func (s *Service) DeleteUser(ctx context.Context, userID uuid.UUID) error {
-	return s.store.DeleteUser(ctx, userID)
+	return s.store.DeleteUser(ctx, userID, s.now())
 }
 
 // AuditEvents returns all audit log events recorded for a user.

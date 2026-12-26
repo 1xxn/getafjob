@@ -100,7 +100,7 @@ func invented() applicant {
 		Statements: profile.Statements{Relatives: "none", PublicOffice: "none", Restrictions: "none", SideJobs: "none", Recording: "yes", Checks: "agree",
 			WorkingTime: "full_time", Contract: "permanent", Clearance: "none", Military: "not_applicable"},
 	}
-	prefs := profile.Preferences{Remote: true, TalentPool: true, Diversity: "decline"}
+	prefs := profile.Preferences{Titles: []string{"Senior Software Engineer", "Backend Engineer"}, Remote: true, TalentPool: true, Diversity: "decline"}
 	work := []profile.WorkExperience{
 		{Company: "Beispiel Software GmbH", Title: "Senior Software Engineer", Location: "Berlin", WorkplaceType: "hybrid", StartDate: "2022-03", IsCurrent: true,
 			DescriptionBullets: []string{"Build payment services in Go on Kubernetes and AWS", "Lead a team of four engineers"}},
@@ -128,7 +128,7 @@ func setUp() applicant {
 	a.docs = append(a.docs, profile.Document{ID: uuid.UUID{15: 4}, Name: "arbeitszeugnis.pdf", Kind: profile.KindCertificate, Language: "de"},
 		profile.Document{ID: uuid.UUID{15: 5}, Name: "masterzeugnis.pdf", Kind: profile.KindCertificate, Language: "de"})
 	for _, lang := range []string{"en", "de"} {
-		a.Profile.Stories = append(a.Profile.Stories, profile.DraftStories(a.Profile, a.work, a.edu, lang)...)
+		a.Profile.Stories = append(a.Profile.Stories, profile.DraftStories(a.Profile, a.Preferences.Titles, a.work, a.edu, lang)...)
 	}
 	return a
 }

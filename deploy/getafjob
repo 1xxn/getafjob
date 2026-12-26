@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# The command of the operator. deploy/install.sh puts a link to it into /usr/local/bin.
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: getafjob [--staging] <command>
+
+  status                     how the instance does; ends with 1 when something needs you
+  update [version]           put a version into service (default: the newest release)
+  rollback [version]         go back to the version before
+  backup [kind ...]          back up now; "backup list" shows what there is, "backup check" restores it for a test
+  restore [options]          bring database and files back (restore --help)
+  sending hold|release       stop all applications while the site stays open
+  maintenance on|off         close the site for everybody but operators
+  logs [service]             follow the log
+  admin <command>            everything else (admin help)
+  compose <arguments>        docker compose with the settings of this instance
+EOF
+  exit "${1:-1}"
+}
+
+ENV_NAME="${GETAFJOB_ENV:-production}" PROJECT_NAME="" STATE_DIR=""
+if [ "${1:-}" = --staging ]; then ENV_NAME=staging; shift; fi
+[ $# -gt 0 ] || usage
+command="$1"
+shift
+
+cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.."
+# shellcheck source=deploy/lib.sh
+. deploy/lib.sh
+load_env
+resolve_instance
+resolve_state
+export GETAFJOB_ENV="$ENV_NAME"
+sync=(--sync)
+[ "${GETAFJOB_SYNC:-true}" = true ] || sync=()
+
+newest_release() {
+  git ls-remote --tags --refs origin 'v*' | sed 's|.*/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1
+}
+in_service() {
+  export GETAFJOB_VERSION="${GETAFJOB_VERSION:-$CURRENT}"
+  [ -n "$GETAFJOB_VERSION" ] || die "no version runs here yet; see deploy/install.sh"
+  "${compose[@]}" "$@"
+}
+tty=(-T)
+[ -t 0 ] && [ -t 1 ] && tty=()
+
+case "$command" in
+  update)
+    version="${1:-$(newest_release)}"
+    [ -n "$version" ] || die "there is no release"
+    [ "$version" != "$CURRENT" ] || { say "$version runs already"; exit 0; }
+    exec deploy/deploy.sh "${sync[@]}" "$version"
+    ;;
+  rollback) exec deploy/deploy.sh rollback "${sync[@]}" "$@" ;;
+  restore) exec deploy/restore.sh "$@" ;;
+  backup)
+    if [ "${1:-}" = list ]; then
+      in_service exec -T backup getafjob backup list
+    else
+      in_service exec -T backup getafjob backup now "$@"
+    fi
+    ;;
+  status)
+    in_service ps --all --format 'table {{.Service}}\t{{.Status}}'
+    in_service exec -T serve /usr/local/bin/getafjob admin status
+    ;;
+  sending | maintenance) in_service exec -T serve /usr/local/bin/getafjob admin "$command" "$@" ;;
+  admin) in_service exec "${tty[@]}" serve /usr/local/bin/getafjob admin "$@" ;;
+  logs) in_service logs --tail 200 --follow "$@" ;;
+  compose) in_service "$@" ;;
+  help | --help | -h) usage 0 ;;
+  *) usage ;;
+esac

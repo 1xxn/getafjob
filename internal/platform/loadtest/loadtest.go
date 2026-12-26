@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	mathrand "math/rand/v2"
 	"net/http"
 	"net/url"
 	"slices"
@@ -37,6 +38,12 @@ type Config struct {
 	Headers     http.Header
 	Concurrency int           // number of concurrent virtual users (workers)
 	Duration    time.Duration // total run time
+	// Think is how long a user reads before the next page, on average; 0: none, each worker asks without a pause.
+	Think time.Duration
+	// Sessions are the cookies of different users, handed out in turn (nil: Cookies for all).
+	Sessions []*http.Cookie
+	// Stream is a path every user keeps open meanwhile, such as the live events ("": none).
+	Stream      string
 	MaxRequests int           // optional cap on total requests (0 for unlimited)
 	TargetSLO   time.Duration // p95 latency SLO threshold (defaults to 200ms)
 	Insecure    bool          // skip TLS certificate verification
@@ -93,6 +100,29 @@ type Stats struct {
 	PathStats    []PathStats
 }
 
+// hold keeps a stream open until ctx ends, as an open page does; a lost one is opened again.
+func hold(ctx context.Context, rt http.RoundTripper, target string, cookies []*http.Cookie) {
+	client := &http.Client{Transport: rt} // no time limit: it is meant to stay
+	for ctx.Err() == nil {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		if err != nil {
+			return
+		}
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		if res, err := client.Do(req); err == nil {
+			_, _ = io.Copy(io.Discard, res.Body)
+			_ = res.Body.Close()
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(3 * time.Second):
+		}
+	}
+}
+
 // Run executes concurrent load against the configured BaseURL and returns computed statistics.
 func Run(ctx context.Context, cfg Config) (*Stats, error) {
 	if cfg.BaseURL == "" {
@@ -121,8 +151,8 @@ func Run(ctx context.Context, cfg Config) (*Stats, error) {
 	client := cfg.Client
 	if client == nil {
 		tr := &http.Transport{
-			MaxIdleConns:        100,
-			MaxIdleConnsPerHost: 100,
+			MaxIdleConns:        max(100, cfg.Concurrency),
+			MaxIdleConnsPerHost: max(100, cfg.Concurrency),
 			IdleConnTimeout:     90 * time.Second,
 		}
 		if cfg.Insecure {
@@ -183,8 +213,27 @@ func Run(ctx context.Context, cfg Config) (*Stats, error) {
 		go func() {
 			defer wg.Done()
 			var localSamples []Sample
-
-			for {
+			cookies := cfg.Cookies
+			if n := len(cfg.Sessions); n > 0 {
+				cookies = append(slices.Clone(cookies), cfg.Sessions[i%n])
+			}
+			if cfg.Stream != "" {
+				wg.Go(func() {
+					hold(runCtx, client.Transport, baseURL.ResolveReference(&url.URL{Path: cfg.Stream}).String(), cookies)
+				})
+			}
+			for first := true; ; first = false {
+				if cfg.Think > 0 {
+					// The first pages are spread, too: people do not arrive in the same moment.
+					wait := cfg.Think/2 + mathrand.N(cfg.Think) //nolint:gosec // reading time, no secret
+					if first {
+						wait = mathrand.N(cfg.Think) //nolint:gosec // as above
+					}
+					select {
+					case <-runCtx.Done():
+					case <-time.After(wait):
+					}
+				}
 				select {
 				case <-runCtx.Done():
 					mu.Lock()
@@ -245,7 +294,7 @@ func Run(ctx context.Context, cfg Config) (*Stats, error) {
 				}
 
 				// Add cookies
-				for _, c := range cfg.Cookies {
+				for _, c := range cookies {
 					req.AddCookie(c)
 				}
 

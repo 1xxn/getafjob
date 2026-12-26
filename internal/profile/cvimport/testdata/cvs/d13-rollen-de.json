@@ -1,5 +1,5 @@
 {"language": "de", "kind": "several roles below one company with a date of its own",
- "first_name": "Sebastian", "last_name": "Kühn", "email": "s.kuehn@example.org", "phone": "+49 (0)521 5550199", "street": "Bahnhofstr. 3b", "postal_code": "33602", "city": "Bielefeld", "github": "https://github.com/skuehn-dev",
+ "first_name": "Sebastian", "last_name": "Kühn", "email": "s.kuehn@example.org", "phone": "+49 (0)521 5550199", "street": "Bahnhofstr. 3b", "postal_code": "33602", "city": "Bielefeld", "country": "Deutschland", "github": "https://github.com/skuehn-dev",
  "current_title": "Teamleiter Softwareentwicklung",
  "stations": [{"title": "Teamleiter Softwareentwicklung", "company": "Teutoburg Maschinenbau SE", "location": "Bielefeld", "start": "2020-01", "current": true, "bullets": ["Disziplinarische Führung von neun Personen", "Planung der Plattform für vernetzte Maschinen"]},
   {"title": "Senior Softwareentwickler", "company": "Teutoburg Maschinenbau SE", "location": "Bielefeld", "start": "2017-04", "end": "2019-12", "bullets": ["Entwicklung von Diensten in Go und MQTT"]},

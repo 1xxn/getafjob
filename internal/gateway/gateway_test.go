@@ -62,7 +62,7 @@ func setupWithServer(t *testing.T, opts ...func(*gateway.Server)) (*pgxpool.Pool
 	apps := application.NewService(st)
 	sh := &shots{}
 	srv := &gateway.Server{Runs: application.NewRuns(apps, st), Apps: apps, Data: data{}, Shots: sh, Secret: secret,
-		HomeRunners: true, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		HomeRunners: func(context.Context) bool { return true }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	for _, o := range opts {
 		o(srv)
 	}
@@ -382,7 +382,7 @@ func TestGatewayHomeRunnerCannotUseAnotherRunnerID(t *testing.T) {
 
 // With the home runner switched off (ADR 0034) a user's key opens nothing.
 func TestGatewayHomeRunnersSwitchedOff(t *testing.T) {
-	pool, apps, c, _, _ := setupWithServer(t, func(s *gateway.Server) { s.HomeRunners = false })
+	pool, apps, c, _, _ := setupWithServer(t, func(s *gateway.Server) { s.HomeRunners = nil })
 	ctx := t.Context()
 	u := queue(t, pool, apps)
 	token, err := apps.GenerateHomeRunnerToken(ctx, u)

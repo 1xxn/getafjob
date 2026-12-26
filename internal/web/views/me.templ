@@ -285,8 +285,8 @@ templ factFields(f Fact) {
 			@ui.Picks(f.Form.picks(ctx, "office_days", "days.", "0", "1", "2", "3", "4", "5"))
 			@ui.Picks(f.Form.picks(ctx, "relocate", "tri.", "true", "false"))
 		case "pay":
-			@ui.Input(money(f.Form.input(ctx, "min_salary", "", "off", 12), true))
-			@ui.Input(money(f.Form.input(ctx, "salary_expectation", "", "off", 40), false))
+			@ui.Input(money(f.Form.input(ctx, "min_salary", "", "off", 12)))
+			@ui.Input(payInput(ctx, f.Form))
 		case "start":
 			@startFields(f.Form, false)
 		case "permit":
@@ -294,8 +294,7 @@ templ factFields(f Fact) {
 		case "speak":
 			@languageFields(f.Form)
 		case "settled":
-			@ui.Picks(ui.PicksProps{Name: "settled", Legend: T(ctx, "field.settled"), Stack: true, Options: []ui.Option{
-				{Value: "1", Label: T(ctx, "me.settled_yes"), Selected: f.Form.Checks["settled"]}, {Value: "0", Label: T(ctx, "me.settled_no"), Selected: !f.Form.Checks["settled"]}}})
+			@ui.Picks(settledPicks(ctx, f.Form.Checks["settled"], true))
 		case "travel":
 			@ui.Picks(f.Form.travel(ctx))
 		case "out":
@@ -350,11 +349,18 @@ func first(p ui.TextareaProps) ui.TextareaProps {
 }
 
 // money is a yearly amount; number allows digits only.
-func money(p ui.InputProps, number bool) ui.InputProps {
+func money(p ui.InputProps) ui.InputProps {
 	p.Unit = "€"
-	p.Attrs = templ.Attributes{"inputmode": "numeric"}
-	if number {
-		p.Attrs["pattern"] = `[0-9 .,]*`
+	p.Attrs = templ.Attributes{"inputmode": "numeric", "pattern": `[0-9 .,]*`}
+	return p
+}
+
+// payInput takes the salary to name: a number, two, or that it is negotiable.
+func payInput(ctx context.Context, f Form) ui.InputProps {
+	p := f.input(ctx, "salary_expectation", "", "off", 40)
+	p.Unit, p.Hint = "€", T(ctx, "field.salary_expectation.hint")
+	if p.Value == "negotiable" {
+		p.Value = T(ctx, "me.negotiable")
 	}
 	return p
 }
@@ -561,7 +567,7 @@ templ ExperienceItem(w ExperienceRow) {
 				@ui.Checkbox(ui.CheckProps{ID: "is_current-" + or(w.ID, "new-work"), Name: "is_current", Label: T(ctx, "station.here"), Checked: w.IsCurrent})
 				@ui.Input(stationInput(ctx, "location", w.ID, w.Location, 200))
 				<input type="hidden" name="workplace_type" value={ w.WorkplaceType }/>
-				@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "bullets-" + or(w.ID, "new"), Name: "bullets", Label: T(ctx, "station.bullets"), Hint: T(ctx, "station.bullets_hint")}, Value: strings.Join(w.Bullets, "\n"), Rows: 5, MaxLength: 5000})
+				@ui.Textarea(ui.TextareaProps{FieldProps: ui.FieldProps{ID: "bullets-" + or(w.ID, "new"), Name: "bullets", Label: T(ctx, "station.bullets"), Hint: T(ctx, "station.bullets_hint")}, Value: bulletText(w.Bullets), Rows: 5, MaxLength: 5000, Attrs: templ.Attributes{"data-points": ""}})
 				@stationActions(url, w.ID)
 			</form>
 			@stationSteps(url, w.ID)

@@ -85,7 +85,7 @@ func TestRatingUserHoldsThePlan(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w := &planWorker{rating: ratingUser(pool)}
+	w := &planWorker{userPlanner: &userPlanner{rating: ratingUser(pool)}}
 	for _, state := range []string{"available", "running", "retryable"} {
 		if _, err := pool.Exec(ctx, "UPDATE river_job SET state = $1::river_job_state", state); err != nil {
 			t.Fatal(err)

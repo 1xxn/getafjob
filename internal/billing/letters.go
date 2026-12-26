@@ -51,7 +51,10 @@ func (s *Service) SendMail(ctx context.Context, j MailJob) error {
 		if err != nil || o.MailedAt != nil || o.CompletedAt == nil {
 			return err
 		}
-		offer, _ := OfferByKey(o.Plan)
+		offer, err := s.version(ctx, o.Plan, o.Version)
+		if err != nil {
+			return err
+		}
 		params["plan"], params["limit"], params["price"] = offer.Name, offer.PerMonth, i18n.Euro(c.Locale, o.PriceCents)
 		params["ordered"], params["started"] = s.stamp(c.Locale, o.StartNow), s.stamp(c.Locale, *o.CompletedAt)
 		params["until"] = i18n.Date(c.Locale, LastWithdrawalDay(withdrawUntil(*o.CompletedAt, s.Zone)))
@@ -60,8 +63,8 @@ func (s *Service) SendMail(ctx context.Context, j MailJob) error {
 			key = "mail.billing.ordered_later" // a smaller plan, from the next period
 			params["from"] = i18n.Date(c.Locale, sub.PeriodEnd.In(s.Zone))
 		}
-		appendix = legal.Text(i18n.T(c.Locale, "legal.terms.title", nil), legal.Terms(c.Locale, s.Legal)) + "\n\n" +
-			legal.Text(i18n.T(c.Locale, "legal.withdrawal.title", nil), legal.Withdrawal(c.Locale, s.Legal))
+		appendix = legal.Text(i18n.T(c.Locale, "legal.terms.title", nil), legal.Terms(c.Locale, s.Legal(ctx))) + "\n\n" +
+			legal.Text(i18n.T(c.Locale, "legal.withdrawal.title", nil), legal.Withdrawal(c.Locale, s.Legal(ctx)))
 	case KindCancel, KindWithdraw, MailReceived:
 		if id, err = uuid.Parse(j.Ref); err != nil {
 			return err
@@ -85,12 +88,16 @@ func (s *Service) SendMail(ctx context.Context, j MailJob) error {
 		}
 		params["until"] = i18n.Date(c.Locale, t.In(s.Zone))
 	case MailEnded:
-		params["limit"], path = Offers[0].PerMonth, "/plans"
+		free, err := s.free(ctx)
+		if err != nil {
+			return err
+		}
+		params["limit"], path = free.PerMonth, "/plans"
 	default:
 		return fmt.Errorf("billing: unknown mail %q", j.Kind)
 	}
 	params["link"] = s.link(path)
-	if err := s.Mailer.Send(ctx, c.Email, mail.Notice{Locale: c.Locale, ReplyTo: s.Legal.Operator.Email, Subject: i18n.T(c.Locale, key+".subject", params),
+	if err := s.Mailer.Send(ctx, c.Email, mail.Notice{Kind: "billing_" + j.Kind, Locale: c.Locale, ReplyTo: s.Legal(ctx).Operator.Email, Subject: i18n.T(c.Locale, key+".subject", params),
 		Text: i18n.T(c.Locale, key+".body", params), Button: i18n.T(c.Locale, "mail.billing.button", nil),
 		Reason: i18n.T(c.Locale, "mail.billing.reason", nil), Appendix: appendix}); err != nil {
 		return err
@@ -109,7 +116,7 @@ func (s *Service) stamp(l i18n.Locale, t time.Time) string { return i18n.Stamp(l
 // mailOperator tells the operator about a declaration that needs a person.
 func (s *Service) mailOperator(ctx context.Context, j MailJob) error {
 	id, err := uuid.Parse(j.Ref)
-	if err != nil || s.Legal.Operator.Email == "" {
+	if err != nil || s.Legal(ctx).Operator.Email == "" {
 		return err
 	}
 	d, err := s.Store.Declaration(ctx, id)
@@ -118,7 +125,7 @@ func (s *Service) mailOperator(ctx context.Context, j MailJob) error {
 	}
 	l := i18n.Default
 	st := d.Statement
-	return s.Mailer.Send(ctx, s.Legal.Operator.Email, mail.Notice{Locale: l, ReplyTo: st.Email, Subject: i18n.T(l, "mail.billing.operator.subject", map[string]any{"kind": d.Kind}),
+	return s.Mailer.Send(ctx, s.Legal(ctx).Operator.Email, mail.Notice{Kind: "billing_operator", Locale: l, ReplyTo: st.Email, Subject: i18n.T(l, "mail.billing.operator.subject", map[string]any{"kind": d.Kind}),
 		Text: i18n.T(l, "mail.billing.operator.body", map[string]any{"kind": d.Kind, "received": s.stamp(l, d.ReceivedAt), "name": st.Name,
 			"email": st.Email, "contract": dash(st.Contract), "reason": dash(st.Reason), "link": s.link("/admin/business")})})
 }

@@ -1,5 +1,5 @@
 {"language": "de", "kind": "student, education first, dates right, expected end",
- "first_name": "Mia", "last_name": "Pfeiffer", "email": "mia.pfeiffer@example.org", "phone": "0176 04069077", "street": "Rosenweg 8", "postal_code": "35037", "city": "Marburg",
+ "first_name": "Mia", "last_name": "Pfeiffer", "email": "mia.pfeiffer@example.org", "phone": "0176 04069077", "street": "Rosenweg 8", "postal_code": "35037", "city": "Marburg", "country": "Deutschland",
  "current_title": "Werkstudentin Backend-Entwicklung",
  "stations": [{"title": "Werkstudentin Backend-Entwicklung", "company": "Pillenwerk Pharma IT GmbH", "location": "Marburg", "start": "2024-11", "current": true, "bullets": ["Dienste in Rust und Go für die Auswertung von Messdaten", "Einführung von Tests mit Testcontainers"]},
   {"title": "Studentische Hilfskraft", "company": "Universität Lahnberge", "start": "2023-04", "end": "2024-03", "bullets": ["Betreuung der Übungen zu Algorithmen und Datenstrukturen"]},

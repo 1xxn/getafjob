@@ -1,5 +1,5 @@
 {"held_out": true, "language": "de", "kind": "time line with dots, place behind the dates, name on two lines, bars",
- "first_name": "Franziska", "last_name": "von Hohenfels", "email": "f.vonhohenfels@example.org", "phone": "0170 0406 923", "street": "Weinsteige 9", "postal_code": "70180", "city": "Stuttgart", "linkedin": "https://linkedin.com/in/fvonhohenfels", "current_title": "Senior Produktmanagerin",
+ "first_name": "Franziska", "last_name": "von Hohenfels", "email": "f.vonhohenfels@example.org", "phone": "0170 0406 923", "street": "Weinsteige 9", "postal_code": "70180", "city": "Stuttgart", "country": "Deutschland", "linkedin": "https://linkedin.com/in/fvonhohenfels", "current_title": "Senior Produktmanagerin",
  "stations": [
   {"title": "Senior Produktmanagerin", "company": "Neckartal Mobility AG", "location": "Stuttgart", "start": "2021-04", "current": true, "bullets": ["Verantwortung für die Ladeplattform mit 300.000 aktiven Kundinnen und Kunden in vier Ländern", "Führung von drei Product Ownern"]},
   {"title": "Produktmanagerin", "company": "Fächerstadt Software GmbH", "location": "Karlsruhe", "start": "2016-07", "end": "2021-03", "bullets": ["Produktstrategie für eine Buchhaltungssoftware", "Auswertung von Nutzungsdaten mit SQL"]},

@@ -12,14 +12,16 @@ import (
 	"github.com/google/uuid"
 )
 
-// Run limits: a lease is valid for RunTTL. A user's automatic runs go to one host one after the other with HostGap
-// between them, and at most HostParallel runs of all users work on one host. A user's portal (LinkedIn, Indeed) gets
-// one run at a time and at most one lease per PortalGap, always: every run there uses the same session cookies (#514).
-// The gaps are fixed, no random jitter.
+// Run limits: a lease is valid for RunTTL. A user's runs go to one host one after the other with HostGap between them, and
+// over all users a system takes what Systems says, any other host at most HostParallel at a time. What a user picked goes
+// before everything else, one at a time and ExpressLimit an hour; their further picks take turns with the other users. A
+// user's portal (LinkedIn, Indeed) gets one run at a time and at most one lease per PortalGap, always: every run there uses
+// the same session cookies (#514). The gaps are fixed, no random jitter.
 const (
 	RunTTL       = 60 * time.Minute
 	HostGap      = 90 * time.Second
 	HostParallel = 3
+	ExpressLimit = 5
 	PortalGap    = 10 * time.Minute
 )
 
@@ -29,6 +31,9 @@ type LeaseLimits struct {
 	GapStart       time.Time // no automatic run of the same user on the host since then
 	PortalGapStart time.Time // no run of the same user on the portal since then
 	HostParallel   int
+	ExpressLimit   int
+	Systems        []System
+	Rules          int // ratings with older rules start nothing the autopilot chose
 }
 
 // ErrNoRun reports a token that names no active run.
@@ -58,10 +63,21 @@ type Checkpoint struct {
 	At         time.Time
 }
 
+// StepKept is the step in which a run keeps what the user typed into the form before it was parked.
+const StepKept = "kept"
+
+// Kept is a value the user typed into the form of an earlier run of the application.
+type Kept struct {
+	Question string `json:"question"`
+	Answer   string `json:"answer"`
+}
+
 // RunStore persists runs (row-level security; leasing in the system role).
 type RunStore interface {
 	// UnfinishedRuns lists runs without a finish whose application still waits on its runner.
 	UnfinishedRuns(ctx context.Context) ([]UnfinishedRun, error)
+	// SubmittingRuns counts the runs that have been submitting since a time or later.
+	SubmittingRuns(ctx context.Context, since time.Time) (int, error)
 	// LeaseNext leases the queued application whose turn it is and that passes the limits.
 	LeaseNext(ctx context.Context, runnerID string, tokenHash []byte, runnerChoice string, userID *uuid.UUID, l LeaseLimits) (Lease, bool, error)
 	RunByToken(ctx context.Context, tokenHash []byte) (RunRef, time.Time, *time.Time, error)
@@ -99,7 +115,8 @@ func (r *Runs) Lease(ctx context.Context, runnerID string, choice RunnerChoice, 
 		token := base64.RawURLEncoding.EncodeToString(b)
 		now := r.apps.now()
 		l, ok, err := r.store.LeaseNext(ctx, runnerID, tokenHash(token), runnerChoice, userID, LeaseLimits{Now: now,
-			Expires: now.Add(RunTTL), GapStart: now.Add(-HostGap), PortalGapStart: now.Add(-PortalGap), HostParallel: HostParallel})
+			Expires: now.Add(RunTTL), GapStart: now.Add(-HostGap), PortalGapStart: now.Add(-PortalGap), HostParallel: HostParallel,
+			ExpressLimit: ExpressLimit, Systems: Systems, Rules: r.apps.rules})
 		if err != nil || !ok {
 			return Lease{}, false, err
 		}
@@ -107,7 +124,7 @@ func (r *Runs) Lease(ctx context.Context, runnerID string, choice RunnerChoice, 
 		if err := r.apps.Start(ctx, l.UserID, l.AppID, ActorRunner); err != nil {
 			_ = r.store.FinishRun(ctx, ref, "guard", now)
 			if errors.Is(err, ErrExcluded) || errors.Is(err, ErrDuplicate) || errors.Is(err, ErrCompanyWindow) ||
-				errors.Is(err, ErrClosed) || errors.Is(err, ErrConflict) || errors.Is(err, ErrTransition) {
+				errors.Is(err, ErrClosed) || errors.Is(err, ErrStopped) || errors.Is(err, ErrConflict) || errors.Is(err, ErrTransition) {
 				continue
 			}
 			return Lease{}, false, err
@@ -182,10 +199,13 @@ func (r *Runs) ReapLost(ctx context.Context, lastSeen func(runID uuid.UUID) (tim
 // ParkedForMaintenance is the park reason of runs stopped because the instance went into maintenance.
 const ParkedForMaintenance = "maintenance: the instance went into maintenance"
 
-// ParkForMaintenance parks every application whose run is still going (running or needs_input) and ends the run,
-// so its runner stops at the next call. An application that moved on in the meantime (submitting) keeps its run
-// and finishes the attempt. Parked applications start again on their own after the maintenance.
-func (r *Runs) ParkForMaintenance(ctx context.Context) (int, error) {
+// RunnerStopped is the reason a runner gives for the runs it cannot finish because it is being stopped.
+const RunnerStopped = "maintenance: the runner is being restarted"
+
+// SetAside ends every run that still fills in a form or waits, so that its runner stops at the next call: the instance
+// goes into maintenance or is being replaced. What was being filled in is queued again, what waits for the user goes on
+// waiting without its browser. A run that is submitting keeps going. It returns how many it ended.
+func (r *Runs) SetAside(ctx context.Context) (int, error) {
 	runs, err := r.store.UnfinishedRuns(ctx)
 	if err != nil {
 		return 0, err
@@ -193,21 +213,65 @@ func (r *Runs) ParkForMaintenance(ctx context.Context) (int, error) {
 	n := 0
 	var errs []error
 	for _, u := range runs {
-		err := r.apps.parkWhileRunning(ctx, u.UserID, u.AppID, ParkedForMaintenance)
-		switch {
-		case errors.Is(err, ErrTransition), errors.Is(err, ErrConflict):
-			continue
+		switch err := r.setAside(ctx, u.RunRef, ParkedForMaintenance); {
+		case errors.Is(err, ErrTransition), errors.Is(err, ErrConflict): // it moved on meanwhile
 		case err != nil:
 			errs = append(errs, err)
-			continue
+		default:
+			n++
 		}
-		if err := r.store.FinishRun(ctx, u.RunRef, "parked", r.apps.now()); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		n++
 	}
 	return n, errors.Join(errs...)
+}
+
+// setAside ends one run that is not submitting. Where the user had the browser they may have sent the form themselves:
+// such an application stays parked for them (reason) and is not tried again on its own.
+func (r *Runs) setAside(ctx context.Context, ref RunRef, reason string) error {
+	app, err := r.apps.store.Get(ctx, ref.UserID, ref.AppID)
+	if err != nil {
+		return err
+	}
+	c := Change{Event: EvPark, Actor: ActorSystem}
+	switch {
+	case app.State == Running && !app.HandedOver:
+		c.Event = EvPostpone
+	case app.State == Running:
+	case app.State == NeedsInput:
+		if reason, err = r.waitsFor(ctx, ref, app); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("%w: set aside on %s", ErrTransition, app.State)
+	}
+	c.Detail = map[string]any{"reason": reason}
+	if err := r.apps.changeFrom(ctx, ref.UserID, app, c); err != nil {
+		return err
+	}
+	return r.store.FinishRun(ctx, ref, "parked", r.apps.now())
+}
+
+// waitsFor is the park reason of a run that asked something, so that it stays in the list where the user looks for it.
+func (r *Runs) waitsFor(ctx context.Context, ref RunRef, app App) (string, error) {
+	if app.AwaitingApproval() {
+		return "waiting for your approval; the browser was closed", nil
+	}
+	qs, err := r.apps.store.Questions(ctx, ref.UserID, ref.AppID)
+	if err != nil {
+		return "", err
+	}
+	for _, q := range qs {
+		if q.Kind != QuestionField {
+			return "check: the browser was closed before it was done", nil
+		}
+	}
+	return "waiting for your answers; the browser was closed", nil
+}
+
+// Drain ends the runs that are not submitting and returns how many are: call it until none is left.
+func (r *Runs) Drain(ctx context.Context) (submitting int, err error) {
+	_, err = r.SetAside(ctx)
+	n, cerr := r.store.SubmittingRuns(ctx, r.apps.now().Add(-StuckAfter))
+	return n, errors.Join(err, cerr)
 }
 
 // Checkpoint stores a step.
@@ -226,7 +290,9 @@ func (r *Runs) Ask(ctx context.Context, ref RunRef, questions any) error {
 // BeginSubmit checks the guards and the rule, then registers the submit of the run's application. A failing guard
 // stops the application and returns the guard's error. When the rule finds something and the user has not approved
 // the submit yet, the run asks for the approval instead: the application waits on the approval list and an
-// *ApprovalError (ErrNeedsApproval) is returned. Only a nil answer allows the click.
+// *ApprovalError (ErrNeedsApproval) is returned. An account that may not send any more stops here (ErrStopped), and an
+// application beyond the plan goes back to the queue, where it waits for a place (ErrPlan). Only a nil answer allows
+// the click.
 func (r *Runs) BeginSubmit(ctx context.Context, ref RunRef) error {
 	s := r.apps
 	app, err := s.store.Get(ctx, ref.UserID, ref.AppID)
@@ -271,6 +337,14 @@ func (r *Runs) BeginSubmit(ctx context.Context, ref RunRef) error {
 	}
 	_, err = s.applyChange(ctx, ref.UserID, ref.AppID, Change{Event: EvBeginSubmit, Actor: ActorRunner,
 		Detail: map[string]any{"via": via}, BeginSubmit: true})
+	switch {
+	case errors.Is(err, ErrStopped):
+		_, perr := s.apply(ctx, ref.UserID, ref.AppID, EvPark, ActorSystem, map[string]any{"guard": ErrStopped.Error()}, false)
+		return errors.Join(err, perr)
+	case errors.Is(err, ErrPlan):
+		_, perr := s.apply(ctx, ref.UserID, ref.AppID, EvPostpone, ActorSystem, map[string]any{"reason": ErrPlan.Error()}, false)
+		return errors.Join(err, perr)
+	}
 	return err
 }
 
@@ -324,8 +398,13 @@ func IsWaitingForUserPark(reason string) bool {
 	return StopOf(reason).NeedsYou()
 }
 
-// Park stops the run for a human look.
+// Park stops the run for a human look; one whose runner is only restarted (RunnerStopped) goes on later.
 func (r *Runs) Park(ctx context.Context, ref RunRef, reason, screenshot string) error {
+	if reason == RunnerStopped {
+		if err := r.setAside(ctx, ref, reason); !errors.Is(err, ErrTransition) {
+			return err
+		}
+	}
 	if _, err := r.apps.Fire(ctx, ref.UserID, ref.AppID, EvPark, ActorRunner,
 		map[string]any{"reason": reason, "screenshot": screenshot}); err != nil && !errors.Is(err, ErrTransition) {
 		return err

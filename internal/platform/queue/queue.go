@@ -24,6 +24,7 @@ const (
 	// Slow runs the backlog reads of the systems with a long request gap beside the others (discovery.SlowOnly).
 	Slow  = "slow"
 	Apply = "apply"
+	Plan  = "plan" // chooses the next applications: a round over all users must not hold up what watches the runs
 	Mail  = "mail"
 	Post  = "post" // mails of the applications: a code must not wait behind a mailbox that does not answer
 )
@@ -56,6 +57,8 @@ type Options struct {
 	// Paused, when set and true, cancels every job before it runs (maintenance mode, #518): nothing started
 	// meanwhile runs later on its own; periodic jobs come again at their next time.
 	Paused func(ctx context.Context) bool
+	// Failed hears of every job that ended with an error or a panic; nil: nobody.
+	Failed func(ctx context.Context, kind string, err error)
 }
 
 // NewWorker returns a client that works the queues; start it with Start and stop it with Stop.
@@ -68,6 +71,9 @@ func NewWorker(pool *pgxpool.Pool, o Options) (*Client, error) {
 		return nil, err
 	}
 	mw := []rivertype.Middleware{t}
+	if o.Failed != nil {
+		mw = append(mw, &failures{tell: o.Failed})
+	}
 	if o.Paused != nil {
 		mw = append(mw, &pause{paused: o.Paused})
 	}
@@ -80,6 +86,7 @@ func NewWorker(pool *pgxpool.Pool, o Options) (*Client, error) {
 			Discover:           {MaxWorkers: 1},
 			Slow:               {MaxWorkers: 1},
 			Apply:              {MaxWorkers: 2},
+			Plan:               {MaxWorkers: 4},
 			Mail:               {MaxWorkers: 2},
 			Post:               {MaxWorkers: 4},
 		},

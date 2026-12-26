@@ -34,6 +34,8 @@ import (
 	matchingstore "github.com/1xxn/getafjob/internal/matching/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/notify"
 	notifystore "github.com/1xxn/getafjob/internal/notify/adapters/pgstore"
+	"github.com/1xxn/getafjob/internal/operator"
+	operatorstore "github.com/1xxn/getafjob/internal/operator/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/platform/blob"
 	"github.com/1xxn/getafjob/internal/platform/config"
 	"github.com/1xxn/getafjob/internal/platform/crypto"
@@ -45,6 +47,9 @@ import (
 	"github.com/1xxn/getafjob/internal/profile"
 	profilestore "github.com/1xxn/getafjob/internal/profile/adapters/pgstore"
 	"github.com/1xxn/getafjob/internal/profile/cvimport"
+	"github.com/1xxn/getafjob/internal/support"
+	supportstore "github.com/1xxn/getafjob/internal/support/adapters/pgstore"
+	supportseal "github.com/1xxn/getafjob/internal/support/adapters/seal"
 	"github.com/1xxn/getafjob/internal/web"
 	"github.com/1xxn/getafjob/internal/web/views"
 )
@@ -84,13 +89,14 @@ func (e *testMatchEvaluator) EvaluateAndSave(ctx context.Context, userID uuid.UU
 }
 
 type app struct {
-	t     *testing.T
-	h     http.Handler
-	ids   *identity.Service
-	mail  *mailbox
-	pool  *pgxpool.Pool
-	items *profile.Items
-	shop  *shop // with plans only
+	t       *testing.T
+	h       http.Handler
+	ids     *identity.Service
+	mail    *mailbox
+	pool    *pgxpool.Pool
+	items   *profile.Items
+	shop    *shop // with plans only
+	support *support.Service
 }
 
 func newApp(t *testing.T, opts ...func(*web.Server)) *app {
@@ -144,9 +150,17 @@ func newApp(t *testing.T, opts ...func(*web.Server)) *app {
 		Logger: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})),
 		// as the dev stack
 		Features: views.Features{Extension: true, HomeRunner: true, Ntfy: true, Mailbox: true}}
+	key := func(context.Context) ([]byte, error) { return bytes.Repeat([]byte{8}, 32), nil }
+	sealer := supportseal.New(env, key)
+	srv.Support = support.NewService(supportstore.New(pool), sealer, support.Options{Email: "kontakt@example.org", From: "getafjob@example.org", BaseURL: base.String(),
+		Key: key, Files: supportseal.NewFiles(sealedFiles, dir, sealer), Transport: mb})
 	for _, o := range opts {
 		o(srv)
 	}
+	f := srv.Features
+	srv.Operator = operator.New(operatorstore.New(pool), operator.Options{Mail: true, Defaults: operator.Settings{SignUp: srv.Public.SignUp,
+		Operator: operator.Texts{Name: "Max Mustermann", Address: "Musterweg 1", Email: "ops@example.org"},
+		Features: map[string]bool{"extension": f.Extension, "home_runner": f.HomeRunner, "ntfy": f.Ntfy, "mailbox": f.Mailbox, "easy_apply": f.EasyApply}}})
 	if srv.Public.SignUp != "" {
 		srv.Public.Preview = preview.NewService(previewstore.New(pool), importer, nil)
 	}
@@ -155,7 +169,7 @@ func newApp(t *testing.T, opts ...func(*web.Server)) *app {
 		sh = openShop(t, pool, srv)
 	}
 	srv.Register(mux)
-	return &app{shop: sh, t: t, h: httpx.RequestLog(httpx.Protect(httpx.Routes(mux), 1<<20, true, httpx.Upload{Path: "/documents", Max: web.MaxUpload},
+	return &app{support: srv.Support, shop: sh, t: t, h: httpx.RequestLog(httpx.Protect(httpx.Routes(mux), 1<<20, true, httpx.Upload{Path: "/documents", Max: web.MaxUpload},
 		httpx.Upload{Path: "/setup/cv", Max: web.MaxUpload}, httpx.Upload{Path: "/preview", Max: preview.MaxFile + 64<<10}), srv.Logger), ids: ids, mail: mb, pool: pool, items: items}
 }
 
@@ -883,10 +897,9 @@ func TestCVFillsTheProfile(t *testing.T) {
 		t.Fatalf("upload %d %s", rec.Code, flashOf(rec))
 	}
 	body := a.do(http.MethodGet, "/me", nil, session, nil).Body.String()
-	// What was entered before stays; the years in total come from the stations (#631).
-	years := profile.YearsOfExperience([]profile.WorkExperience{{StartDate: "2021-01", IsCurrent: true}}, time.Now())
+	// What was entered before stays; the years in total are the ones the CV states.
 	for _, want := range []string{"Maximilian Mustermann", "max.mustermann@example.org", "Berlin", "Kubernetes", "PostgreSQL", "German as your native language",
-		"Senior Platform Engineer", "Built cloud developer platform", "TU Berlin", years + " years"} {
+		"Senior Platform Engineer", "Built cloud developer platform", "TU Berlin", "8 years"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("profile lacks %q", want)
 		}

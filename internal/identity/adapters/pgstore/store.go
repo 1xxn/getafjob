@@ -25,7 +25,10 @@ import (
 )
 
 // Store is the PostgreSQL identity store.
-type Store struct{ pool *pgxpool.Pool }
+type Store struct {
+	pool       *pgxpool.Pool
+	addressKey []byte // nil: deleted addresses are not remembered
+}
 
 var _ identity.Store = (*Store)(nil)
 
@@ -113,6 +116,9 @@ func (s *Store) AcceptInvitation(ctx context.Context, inv identity.Invitation, u
 		}
 		if err := qs.CreateSession(ctx, q.CreateSessionParams{TokenHash: sess.Hash[:], UserID: r.ID, Method: string(sess.Method),
 			CreatedAt: sess.CreatedAt, ExpiresAt: sess.ExpiresAt}); err != nil {
+			return err
+		}
+		if err := s.returned(ctx, qs, r.ID, at); err != nil {
 			return err
 		}
 		created = toUser(r.ID, r.Email, r.DisplayName, r.Role, r.Locale, r.DisabledAt)
@@ -252,7 +258,7 @@ func (s *Store) SessionByHash(ctx context.Context, h identity.Hash) (u identity.
 			return notFound(err)
 		}
 		u = toUser(r.UserID, r.Email, r.DisplayName, r.Role, r.Locale, r.DisabledAt)
-		u.DockLayout = r.DockLayout
+		u.DockLayout, u.SignIn, u.SignedIn = r.DockLayout, identity.Method(r.Method), r.CreatedAt
 		sess = identity.Session{UserID: r.UserID, Method: identity.Method(r.Method), CreatedAt: r.CreatedAt, LastSeen: r.LastSeenAt,
 			ExpiresAt: r.ExpiresAt, RotatedAt: deref(r.RotatedAt), ReplacedAt: deref(r.ReplacedAt)}
 		return nil
@@ -461,8 +467,11 @@ func (s *Store) DeletePasskey(ctx context.Context, userID uuid.UUID, id []byte, 
 }
 
 // DeleteUser deletes the user row; cascade foreign keys delete all tenant rows.
-func (s *Store) DeleteUser(ctx context.Context, userID uuid.UUID) error {
+func (s *Store) DeleteUser(ctx context.Context, userID uuid.UUID, at time.Time) error {
 	return s.system(ctx, func(qs *q.Queries) error {
+		if err := s.leaving(ctx, qs, userID, at); err != nil {
+			return err
+		}
 		n, err := qs.DeleteUser(ctx, userID)
 		if err != nil {
 			return err

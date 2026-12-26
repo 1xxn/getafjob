@@ -1,0 +1,32 @@
+# Collector in production: metrics for the alerts, nothing else, in little memory. For traces and logs, too, start the
+# profile observability with GETAFJOB_OTEL_CONFIG=config.yaml.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 5s
+    limit_mib: 100
+  batch:
+    timeout: 5s
+
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    send_timestamps: true
+  nop: {}
+
+service:
+  telemetry:
+    metrics: { level: none }
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus]
+    traces:
+      receivers: [otlp]
+      exporters: [nop]

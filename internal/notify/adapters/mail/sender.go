@@ -24,6 +24,6 @@ func (s *Sender) SendEmail(ctx context.Context, m notify.Email) error {
 	if s.sender == nil {
 		return nil
 	}
-	return s.sender.Send(ctx, platformmail.Notice{Locale: m.Locale, Subject: m.Subject, Text: m.Body, Unsubscribe: m.Off,
+	return s.sender.Send(ctx, platformmail.Notice{Kind: m.Kind, Locale: m.Locale, Subject: m.Subject, Text: m.Body, Unsubscribe: m.Off,
 		Reason: i18n.T(m.Locale, "mail.notify.reason", nil)}.Message(m.To))
 }

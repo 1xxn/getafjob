@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/1xxn/getafjob/internal/identity"
+	"github.com/1xxn/getafjob/internal/platform/db"
 	"github.com/1xxn/getafjob/internal/web"
 )
 
@@ -23,14 +25,30 @@ func signedInAs(t *testing.T, a *app, email string, role identity.Role) string {
 		t.Fatal(err)
 	}
 	rec := a.do(http.MethodPost, strings.TrimPrefix(link, "https://jobs.example.org"), url.Values{"name": {strings.Split(email, "@")[0]}, "locale": {"en"}}, "", nil)
-	return sessionFrom(t, rec)
+	cookie := sessionFrom(t, rec)
+	if role.Operator() {
+		a.passkeySession(t, email)
+	}
+	return cookie
+}
+
+// passkeySession makes the sessions of an account look as if they began with a passkey; TestConsoleNeedsAPasskey goes
+// the real way.
+func (a *app) passkeySession(t *testing.T, email string) {
+	t.Helper()
+	if err := db.InSystemTx(t.Context(), a.pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(t.Context(), "UPDATE sessions SET method = 'passkey' WHERE user_id = (SELECT id FROM users WHERE email = $1)", email)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Only admins see the console; an admin invites without the CLI, changes roles, signs out and deletes accounts,
 // never their own, and every action shows in the log.
 func TestAdminConsole(t *testing.T) {
 	a := newApp(t)
-	admin := signedInAs(t, a, "admin@example.org", identity.RoleAdmin)
+	admin := signedInAs(t, a, "admin@example.org", identity.RoleOwner)
 	user := signedIn(t, a)
 
 	for _, p := range []string{"/admin/users", "/admin/system"} {
@@ -97,7 +115,16 @@ func TestAdminConsole(t *testing.T) {
 	post := func(path string, form url.Values) *http.Response {
 		return a.do(http.MethodPost, path, form, admin, nil).Result()
 	}
-	if r := post("/admin/users/"+maxUser.ID.String()+"/role", url.Values{"role": {"admin"}}); r.Header.Get("Location") != "/admin/users?done=role" {
+	if r := post("/admin/users/"+maxUser.ID.String()+"/role", url.Values{"role": {"owner"}}); r.StatusCode != http.StatusConflict {
+		t.Fatalf("an owner without a passkey: %d", r.StatusCode)
+	}
+	if err := db.InSystemTx(t.Context(), a.pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(t.Context(), "INSERT INTO passkeys (id, user_id, name, credential) VALUES ('0123456789abcdef', $1, 'Laptop', '{}')", maxUser.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := post("/admin/users/"+maxUser.ID.String()+"/role", url.Values{"role": {"owner"}}); r.Header.Get("Location") != "/admin/users?done=role" {
 		t.Fatalf("make admin %d", r.StatusCode)
 	}
 	if r := post("/admin/users/"+maxUser.ID.String()+"/delete", nil); r.StatusCode != http.StatusConflict {
@@ -176,7 +203,7 @@ func TestAdminSystemBackupAndProxy(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newApp(t, func(s *web.Server) { s.System = facts{tc.facts} })
-			admin := signedInAs(t, a, "admin@example.org", identity.RoleAdmin)
+			admin := signedInAs(t, a, "admin@example.org", identity.RoleOwner)
 			body := a.do(http.MethodGet, "/admin/system", nil, admin, nil).Body.String()
 			for _, w := range tc.want {
 				if !strings.Contains(body, w) {

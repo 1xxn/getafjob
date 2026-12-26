@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -19,28 +20,24 @@ import (
 	"github.com/1xxn/getafjob/internal/notify/adapters/ntfy"
 	notifystore "github.com/1xxn/getafjob/internal/notify/adapters/pgstore"
 	notifywebpush "github.com/1xxn/getafjob/internal/notify/adapters/webpush"
+	"github.com/1xxn/getafjob/internal/operator"
 	"github.com/1xxn/getafjob/internal/platform/config"
 	"github.com/1xxn/getafjob/internal/platform/crypto"
 	"github.com/1xxn/getafjob/internal/platform/db"
-	"github.com/1xxn/getafjob/internal/platform/mail"
 	"github.com/1xxn/getafjob/internal/platform/netguard"
 	"github.com/1xxn/getafjob/internal/platform/queue"
 	"github.com/1xxn/getafjob/internal/web"
 )
 
-func newNotifyService(ctx context.Context, pool *pgxpool.Pool, env *crypto.Envelope, cfg config.Config, logger *slog.Logger) (*notify.Service, pushNotifier, string) {
+func newNotifyService(ctx context.Context, pool *pgxpool.Pool, env *crypto.Envelope, cfg config.Config, ops *operator.Service, logger *slog.Logger) (*notify.Service, pushNotifier, string) {
 	notifier, vapidPub := newPushNotifier(ctx, pool, env, cfg, logger)
 	nstore := notifystore.New(pool)
-	// The ntfy server is the user's choice: public targets only, through the egress proxy when there is one. ntfy is
-	// off unless the operator switches it on (ADR 0034).
-	var ntfyClient notify.NtfyClient
-	if cfg.NtfyEnabled {
-		ntfyClient = ntfy.NewClientWithHTTP(netguard.NewClient(netguard.ClientOptions{Proxy: cfg.EgressProxy, Timeout: 10 * time.Second}))
-	}
+	// The ntfy server is the user's choice: public targets only, through the egress proxy when there is one.
+	ntfyClient := ntfySwitch{ntfy.NewClientWithHTTP(netguard.NewClient(netguard.ClientOptions{Proxy: cfg.EgressProxy, Timeout: 10 * time.Second})), ops.On(operator.FeatureNtfy)}
 
 	var emailClient notify.EmailClient
 	if cfg.SMTPURL != "" {
-		if s, err := mail.New(cfg.SMTPURL.Reveal(), cfg.MailFrom, cfg.EgressProxy); err == nil {
+		if s, err := newSender(cfg, ops); err == nil {
 			emailClient = notifymail.NewSender(s)
 		} else {
 			logger.Warn("invalid SMTP_URL", "err", err)
@@ -127,13 +124,25 @@ func newNotifyAppNotifier(svc *notify.Service, apps *application.Service, loc *t
 
 // params names the application in a notice: company and job title.
 func (n *notifyAppNotifier) params(ctx context.Context, userID, appID uuid.UUID) (map[string]any, application.State) {
-	p := map[string]any{"company": "getafjob", "title": ""}
 	bs, err := n.apps.Briefs(ctx, userID, []uuid.UUID{appID})
 	if err != nil || len(bs) != 1 {
-		return p, ""
+		return map[string]any{}, ""
 	}
-	p["company"], p["title"] = bs[0].Company, bs[0].Title
-	return p, bs[0].State
+	return named(bs[0].Company, bs[0].Title), bs[0].State
+}
+
+// named are a company and a title for a sentence; some postings lack one of them.
+func named(company, title string) map[string]any {
+	company, title = strings.TrimSpace(company), strings.TrimSpace(title)
+	return map[string]any{"company": cmp.Or(company, title), "title": cmp.Or(title, company)}
+}
+
+// about is the notice key, or the one without names when the application could not be read.
+func about(key string, params map[string]any) string {
+	if params["title"] == nil || params["title"] == "" {
+		return "need.some"
+	}
+	return key
 }
 
 func (n *notifyAppNotifier) HandoffClosing(ctx context.Context, r application.Ref, until time.Time) error {
@@ -142,7 +151,7 @@ func (n *notifyAppNotifier) HandoffClosing(ctx context.Context, r application.Re
 	return n.svc.Notify(ctx, notify.Notification{
 		UserID:    r.UserID,
 		Event:     notify.EventHandoffClosing,
-		Key:       "handoff_closing",
+		Key:       about("handoff_closing", params),
 		Params:    params,
 		URL:       "/applications/" + r.ID.String(),
 		Priority:  notify.PriorityHigh,
@@ -189,7 +198,7 @@ func (n *notifyAppNotifier) YourTurn(ctx context.Context, userID, appID uuid.UUI
 	_ = n.svc.Notify(ctx, notify.Notification{
 		UserID:    userID,
 		Event:     notify.EventNeedsInput,
-		Key:       key,
+		Key:       about(key, params),
 		Params:    params,
 		URL:       "/applications/" + appID.String(),
 		Priority:  notify.PriorityUrgent,
@@ -205,7 +214,7 @@ func (n *notifyAppNotifier) CheckWaits(ctx context.Context, userID, appID uuid.U
 	_ = n.svc.Notify(ctx, notify.Notification{
 		UserID:    userID,
 		Event:     notify.EventNeedsInput,
-		Key:       "need.check",
+		Key:       about("need.check", params),
 		Params:    params,
 		URL:       "/applications",
 		Priority:  notify.PriorityNormal,
@@ -220,7 +229,7 @@ func (n *notifyAppNotifier) ApprovalAsked(ctx context.Context, userID, appID uui
 	_ = n.svc.Notify(ctx, notify.Notification{
 		UserID:    userID,
 		Event:     notify.EventApprovalQueued,
-		Key:       "approval",
+		Key:       about("approval", params),
 		Params:    params,
 		URL:       "/applications/" + appID.String(),
 		Priority:  notify.PriorityHigh,

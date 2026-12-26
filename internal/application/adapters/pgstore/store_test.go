@@ -682,3 +682,39 @@ func TestBriefs(t *testing.T) {
 		t.Fatalf("no ids: %v %v", got, err)
 	}
 }
+
+// What the user typed into a parked form comes back for the next run, the latest value of each question, and stays out of
+// the record of what was filled in.
+func TestKeptValues(t *testing.T) {
+	pool, _, _, _ := setup(t)
+	st := pgstore.New(pool).WithSealer(flip{})
+	svc := application.NewService(st)
+	runs := application.NewRuns(svc, st)
+	u := user(t, pool, "max@example.org")
+	id, _, err := svc.Choose(t.Context(), u, job(t, pool, "lever:acme", "Acme", "acme|go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, ok, err := runs.Lease(t.Context(), "r1", application.RunnerServer, nil)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	ref := application.RunRef{RunID: l.RunID, AppID: id, UserID: u}
+	for _, data := range []string{`{"kept":[{"question":"Notice period","answer":"1 month"},{"question":"Country","answer":"Germany"}]}`,
+		`{"kept":[{"question":"Notice period","answer":"3 months"}]}`} {
+		if err := runs.Checkpoint(t.Context(), ref, application.Checkpoint{Step: application.StepKept, Data: []byte(data)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := svc.Kept(t.Context(), u, id)
+	if err != nil || len(got) != 2 || got[0] != (application.Kept{Question: "Country", Answer: "Germany"}) || got[1].Answer != "3 months" {
+		t.Fatalf("kept %+v, %v", got, err)
+	}
+	if ev, err := svc.Evidence(t.Context(), u, id); err != nil || len(ev.Fields) != 0 {
+		t.Fatalf("evidence %+v, %v", ev.Fields, err)
+	}
+	other := user(t, pool, "erika@example.org")
+	if got, err := svc.Kept(t.Context(), other, id); err != nil || len(got) != 0 {
+		t.Fatalf("another user reads %v, %v", got, err)
+	}
+}

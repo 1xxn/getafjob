@@ -1,6 +1,6 @@
 # 0004. PostgreSQL 18 with pgx, sqlc and goose (expand/contract)
 
-- Status: accepted
+- Status: accepted; the version is 19 now ([what holds today](../today.md))
 - Date: 2026-11-04
 - Deciders: maintainer
 

@@ -47,6 +47,9 @@ type Agent struct {
 	QuestionHold time.Duration
 	Stall        time.Duration // how long a page may do nothing before the run is stopped and tried again later; 0: 2 min
 	Parallel     int           // runs that work at the same time; runs waiting for the user do not count; 0: 1
+	Yield        time.Duration // when every browser is taken and there is work, a run whose user did nothing for so long is parked; 0: 1 min
+
+	drain drain
 }
 
 func (a *Agent) log() *slog.Logger {
@@ -54,50 +57,6 @@ func (a *Agent) log() *slog.Logger {
 		return a.Logger
 	}
 	return slog.New(slog.DiscardHandler)
-}
-
-// slots counts the runs of an agent. A run waiting for the user keeps its browser but frees its slot, so other
-// applications go on; open browsers stay below twice the slots to bound memory.
-type slots struct {
-	mu       sync.Mutex
-	parallel int
-	open     int // browsers, working or waiting
-	waiting  int
-	changed  chan struct{}
-}
-
-func newSlots(parallel int) *slots {
-	return &slots{parallel: max(parallel, 1), changed: make(chan struct{}, 1)}
-}
-
-func (s *slots) free() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.open-s.waiting < s.parallel && s.open < 2*s.parallel
-}
-
-func (s *slots) update(open, waiting int) {
-	s.mu.Lock()
-	s.open += open
-	s.waiting += waiting
-	s.mu.Unlock()
-	select {
-	case s.changed <- struct{}{}:
-	default:
-	}
-}
-
-type waitKey struct{}
-
-// markWaiting tells the agent's slots that the run waits for the user (true) or works again (false).
-func markWaiting(ctx context.Context, waiting bool) {
-	if s, ok := ctx.Value(waitKey{}).(*slots); ok {
-		if waiting {
-			s.update(0, 1)
-		} else {
-			s.update(0, -1)
-		}
-	}
 }
 
 func auth(ctx context.Context, token string) context.Context {
@@ -135,16 +94,25 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 	}
 	a.Logger.InfoContext(ctx, "runner registered", "runner", id, "parallel", max(a.Parallel, 1))
-	sl := newSlots(a.Parallel)
+	sl := newSlots(a.Parallel, a.Yield)
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	runCtx := context.WithValue(ctx, waitKey{}, sl)
+	draining := a.drain.started()
 	for {
+		select {
+		case <-draining:
+			return nil
+		default:
+		}
 		if !sl.free() {
 			select {
 			case <-ctx.Done():
 				return nil
+			case <-draining:
+				return nil
 			case <-sl.changed:
+			case <-time.After(poll): // a run may have waited long enough by now
 			}
 			continue
 		}
@@ -156,9 +124,10 @@ func (a *Agent) Run(ctx context.Context) error {
 			a.Logger.WarnContext(ctx, "lease failed", "err", err)
 		case l.GetRun() != nil:
 			run := l.GetRun()
-			sl.update(1, 0)
+			sl.start()
 			wg.Go(func() {
-				defer sl.update(-1, 0)
+				defer sl.end()
+				sl.room(runCtx, 30*time.Second)
 				if err := a.RunOne(runCtx, run); err != nil {
 					a.Logger.WarnContext(ctx, "run ended with an error", "run", run.GetRunId(), "err", err)
 				}
@@ -167,6 +136,8 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 		select {
 		case <-ctx.Done():
+			return nil
+		case <-draining:
 			return nil
 		case <-sl.changed:
 		case <-time.After(poll):
@@ -179,8 +150,25 @@ func (a *Agent) Run(ctx context.Context) error {
 func (a *Agent) RunOne(ctx context.Context, run *runnerv1.Run) error {
 	ctx, cancel := context.WithDeadline(ctx, run.GetExpiresAt().AsTime())
 	defer cancel()
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	c := &coordinator{client: a.Client, token: run.GetToken(), personal: personal(run.GetProfile()), stop: stop}
+	defer a.drain.join(c)()
+	err := a.work(ctx, run, c)
+	if errors.Is(context.Cause(ctx), errDraining) && !c.busy() {
+		pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		// The server may have ended the run already, then it refuses the call.
+		if perr := c.Park(pctx, runnerStopped, nil); connect.CodeOf(perr) != connect.CodeUnauthenticated {
+			return perr
+		}
+		return nil
+	}
+	return err
+}
+
+func (a *Agent) work(ctx context.Context, run *runnerv1.Run, c *coordinator) error {
 	tok := run.GetToken()
-	c := &coordinator{client: a.Client, token: tok, personal: personal(run.GetProfile())}
 
 	// Register handoff session with gateway immediately so screencast can be viewed at any time (#157).
 	_, _ = a.Client.Handoff(auth(ctx, tok), &runnerv1.HandoffRequest{})
@@ -251,7 +239,7 @@ func (a *Agent) RunOne(ctx context.Context, run *runnerv1.Run) error {
 	defer pulse.stop()
 	c.pulse, w.pulse, w.engine.Alive = pulse, pulse, pulse.beat
 	endState, err := w.do(work)
-	if err != nil && errors.Is(context.Cause(work), errStalled) && ctx.Err() == nil && !c.submitting {
+	if err != nil && errors.Is(context.Cause(work), errStalled) && ctx.Err() == nil && !c.busy() {
 		endState, err = "stalled", c.Park(ctx, "run: "+errStalled.Error(), nil) // the browser hangs, the server tries again later
 	}
 	lvl := slog.LevelInfo
@@ -311,7 +299,7 @@ func (w *worker) do(ctx context.Context) (endState string, err error) {
 			w.learn(ans)
 		case errors.Is(err, engine.ErrParked):
 			return "parked", nil
-		case c.submitting:
+		case c.busy():
 			// The submit was registered and the click may have gone out: no report; the server turns the run into
 			// submit_unknown, which is reconciled and never retried.
 			return "submit_unknown", err
@@ -512,7 +500,9 @@ func (w *worker) handoff(ctx context.Context) (ans []*runnerv1.Answer, ok bool, 
 			hold = 2 * time.Minute
 		}
 	}
+	before := typed(w.page)
 	giveUp := func() ([]*runnerv1.Answer, bool, error) {
+		w.keep(ctx, before)
 		return nil, false, c.Park(ctx, reason, browser.Shot(w.page))
 	}
 	if c.away {
@@ -520,8 +510,8 @@ func (w *worker) handoff(ctx context.Context) (ans []*runnerv1.Answer, ok bool, 
 	}
 	hctx, cancel := context.WithTimeout(ctx, hold)
 	defer cancel()
-	markWaiting(ctx, true)
-	defer markWaiting(ctx, false)
+	waiting := startWaiting(ctx, cancel) // its browser is needed: the same as nobody coming
+	defer waiting.done()
 	w.pulse.rest(true)
 	defer w.pulse.rest(false)
 
@@ -560,6 +550,7 @@ func (w *worker) handoff(ctx context.Context) (ans []*runnerv1.Answer, ok bool, 
 			case ev.GetPark():
 				return nil, false, c.Park(ctx, "parked by user during handoff", browser.Shot(w.page))
 			case ev.GetMouse() != nil:
+				waiting.touch()
 				m := ev.GetMouse()
 				_ = (proto.InputDispatchMouseEvent{
 					Type:       proto.InputDispatchMouseEventType(m.GetType()),
@@ -569,6 +560,7 @@ func (w *worker) handoff(ctx context.Context) (ans []*runnerv1.Answer, ok bool, 
 					ClickCount: int(m.GetClickCount()),
 				}).Call(w.page)
 			case ev.GetKey() != nil:
+				waiting.touch()
 				k := ev.GetKey()
 				_ = (proto.InputDispatchKeyEvent{
 					Type:                  proto.InputDispatchKeyEventType(k.GetType()),
@@ -660,9 +652,12 @@ func safeName(name, id string) string {
 type coordinator struct {
 	client     runnerv1connect.RunnerServiceClient
 	token      string
-	submitting bool
-	asked      []engine.Question // the last questions, to pick the handoff hold
-	away       bool              // nobody is there to take them
+	mu         sync.Mutex
+	submitting bool                    // from before the submit is registered until its result is
+	draining   bool                    // the run ends as soon as it is not submitting
+	stop       context.CancelCauseFunc // ends the run
+	asked      []engine.Question       // the last questions, to pick the handoff hold
+	away       bool                    // nobody is there to take them
 	engine     *engine.Engine
 	pulse      *pulse
 	personal   []string // the user's own data, which must not leave with a form's texts
@@ -826,7 +821,11 @@ func (c *coordinator) Resolve(ctx context.Context, url string, qs []engine.Quest
 }
 
 func (c *coordinator) BeginSubmit(ctx context.Context) error {
+	if !c.begin() {
+		return errDraining
+	}
 	if _, err := c.client.BeginSubmit(auth(ctx, c.token), &runnerv1.BeginSubmitRequest{}); err != nil {
+		c.settled()
 		if connect.CodeOf(err) == connect.CodeAborted { // the server asked the user for the approval
 			return errors.Join(engine.ErrNeedsApproval, err)
 		}
@@ -835,14 +834,13 @@ func (c *coordinator) BeginSubmit(ctx context.Context) error {
 		}
 		return err
 	}
-	c.submitting = true
 	return nil
 }
 
 func (c *coordinator) Bounced(ctx context.Context, reason string) error {
 	_, err := c.client.Bounced(auth(ctx, c.token), &runnerv1.BouncedRequest{Reason: reason})
 	if err == nil {
-		c.submitting = false
+		c.settled()
 	}
 	return err
 }
@@ -859,7 +857,7 @@ func (c *coordinator) sent(ctx context.Context, req *runnerv1.SubmittedRequest, 
 	req.EffectJson, _ = json.Marshal(eff)
 	_, err := c.client.Submitted(auth(ctx, c.token), req)
 	if err == nil {
-		c.submitting = false
+		c.settled()
 	}
 	return err
 }

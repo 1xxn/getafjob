@@ -11,7 +11,7 @@ import (
 )
 
 // Version names the terms, the privacy policy and the withdrawal notice people agree to; change it with their texts.
-const Version = "2026-12-24"
+const Version = "2026-12-25"
 
 // Operator is who runs the instance.
 type Operator struct {
@@ -69,7 +69,7 @@ func Terms(l i18n.Locale, f Facts) []Section {
 // Privacy is the privacy policy.
 func Privacy(l i18n.Locale, f Facts) []Section {
 	return f.sections(l, "privacy", without([]string{"visit", "preview", "data", "purpose", "employers", "recipients", "inbox", "mailbox", "accounts",
-		"model", "payment", "google", "sources", "decisions", "retention", "security", "rights"},
+		"model", "payment", "google", "support", "sources", "decisions", "retention", "security", "rights"},
 		map[string]bool{"model": !f.Model, "payment": !f.Billing, "google": !f.Google, "inbox": !f.Inbox, "mailbox": !f.Mailbox})...)
 }
 

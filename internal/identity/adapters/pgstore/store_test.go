@@ -88,7 +88,7 @@ func linkIn(t *testing.T, text string) string {
 func TestInvitationFlow(t *testing.T) {
 	e := newEnv(t)
 	ctx := t.Context()
-	link, expires, err := e.svc.Invite(ctx, identity.InviteRequest{Email: "Max.Mustermann@Example.com", Role: identity.RoleAdmin, Send: true, Locale: i18n.DE})
+	link, expires, err := e.svc.Invite(ctx, identity.InviteRequest{Email: "Max.Mustermann@Example.com", Role: identity.RoleOwner, Send: true, Locale: i18n.DE})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestInvitationFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u.Role != identity.RoleAdmin || u.DisplayName != "Max Mustermann" || u.Locale != i18n.DE {
+	if u.Role != identity.RoleOwner || u.DisplayName != "Max Mustermann" || u.Locale != i18n.DE {
 		t.Fatalf("user = %+v", u)
 	}
 	got, _, err := e.svc.Authenticate(ctx, string(session))
@@ -508,7 +508,7 @@ func TestCheckDeletion(t *testing.T) {
 	if err := e.svc.CheckDeletion(ctx, u.ID, string(here)); err != nil {
 		t.Fatalf("fresh user session: %v", err)
 	}
-	link, _, err := e.svc.Invite(ctx, identity.InviteRequest{Email: "erika.mustermann@example.com", Role: identity.RoleAdmin})
+	link, _, err := e.svc.Invite(ctx, identity.InviteRequest{Email: "erika.mustermann@example.com", Role: identity.RoleOwner})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +516,14 @@ func TestCheckDeletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.svc.SetRole(ctx, erika.ID, u.ID, identity.RoleAdmin); err != nil {
+	if err := e.svc.SetRole(ctx, erika.ID, u.ID, identity.RoleOwner); !errors.Is(err, identity.ErrNoPasskey) {
+		t.Fatalf("an owner without a passkey: %v", err)
+	}
+	if err := pgstore.New(e.pool).AddPasskey(ctx, u.ID, identity.Passkey{ID: []byte("0123456789abcdef"), Name: "Laptop", Credential: []byte("{}"), CreatedAt: e.now},
+		identity.AuditEvent{UserID: &u.ID, Actor: "user", Code: "identity.passkey_added"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.SetRole(ctx, erika.ID, u.ID, identity.RoleOwner); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.svc.CheckDeletion(ctx, u.ID, string(here)); err != nil {

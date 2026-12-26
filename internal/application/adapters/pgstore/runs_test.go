@@ -23,7 +23,7 @@ func jobAt(t *testing.T, pool *pgxpool.Pool, url, company, key string) int64 {
 	now := time.Now()
 	if err := db.InSystemTx(t.Context(), pool, func(tx pgx.Tx) error {
 		return tx.QueryRow(t.Context(), `INSERT INTO jobs (fingerprint, match_key, source, external_id, company, title, url,
-			content_hash, first_seen, last_seen) VALUES ($1, $2, 'greenhouse:x', $1, $3, 'Go Developer', $4, 'h', $5, $5)
+			content_hash, first_seen, last_seen) VALUES ($1, $2, 'sitemap:x', $1, $3, 'Go Developer', $4, 'h', $5, $5)
 			RETURNING id`, uuid.NewString(), key, company, url, now).Scan(&id)
 	}); err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func TestWaitingRunHoldsNobodyUp(t *testing.T) {
 }
 
 // Users take turns: the one with fewer working runs goes first, whoever queued more. One host works on at most
-// HostParallel automatic runs; an application a user waits for starts at once.
+// HostParallel runs; what a user picked goes first, within the same limits.
 func TestLeaseIsFairAndUrgentGoesFirst(t *testing.T) {
 	pool, st, svc, _ := setup(t)
 	ctx := t.Context()
@@ -189,12 +189,16 @@ func TestLeaseIsFairAndUrgentGoesFirst(t *testing.T) {
 	if l, ok := lease(); ok {
 		t.Fatalf("one run too many on the host: %+v", l)
 	}
-	mine := at("busy.example.org")
+	queued(t, svc, users[2], at("other.example.org"))
+	if _, _, err := svc.Choose(ctx, users[3], at("busy.example.org")); err != nil {
+		t.Fatal(err)
+	}
+	mine := at("mine.example.org")
 	if _, _, err := svc.Choose(ctx, users[3], mine); err != nil {
 		t.Fatal(err)
 	}
 	if l, ok := lease(); !ok || l.JobID != mine {
-		t.Fatalf("the user waits for this one: %+v, %v", l, ok)
+		t.Fatalf("a pick goes first, but not on a host that is busy: %+v, %v", l, ok)
 	}
 }
 
@@ -423,8 +427,9 @@ func TestReapLostParksSilentRuns(t *testing.T) {
 	}
 }
 
-// Maintenance parks running runs and ends them; a run in submitting keeps its token and finishes the attempt (#518).
-func TestParkForMaintenance(t *testing.T) {
+// Maintenance and a restart end the runs: what was being filled in is queued again with its place, a question stays with
+// the user, and a run in submitting keeps its token and finishes the attempt (#518, #854).
+func TestSetAside(t *testing.T) {
 	pool, st, svc, _ := setup(t)
 	ctx := t.Context()
 	runs := application.NewRuns(svc, st)
@@ -450,16 +455,17 @@ func TestParkForMaintenance(t *testing.T) {
 	if err := runs.BeginSubmit(ctx, ref(submitting)); err != nil {
 		t.Fatal(err)
 	}
-	if err := runs.Ask(ctx, ref(waiting), []string{"salary"}); err != nil {
+	if err := runs.Ask(ctx, ref(waiting), []application.Question{{Kind: application.QuestionField, Label: "Salary"}}); err != nil {
 		t.Fatal(err)
 	}
-	n, err := runs.ParkForMaintenance(ctx)
-	if err != nil || n != 2 {
-		t.Fatalf("parked %d, %v; want 2", n, err)
+	left, err := runs.Drain(ctx)
+	if err != nil || left != 1 {
+		t.Fatalf("%d submitting, %v; want 1", left, err)
 	}
 	for _, id := range []uuid.UUID{running, waiting} {
-		if a, _ := svc.Get(ctx, max, id); a.State != application.Parked {
-			t.Errorf("%s: %s, want parked", id, a.State)
+		want := map[uuid.UUID]application.State{running: application.Queued, waiting: application.Parked}[id]
+		if a, _ := svc.Get(ctx, max, id); a.State != want || a.Retries != 0 || a.State == application.Queued && a.PlaceAt == nil {
+			t.Errorf("%s: %+v, want %s", id, a, want)
 		}
 		if _, err := runs.Authorize(ctx, leases[id].Token); !errors.Is(err, application.ErrNoRun) {
 			t.Errorf("token after maintenance park = %v, want ErrNoRun", err)
@@ -470,6 +476,15 @@ func TestParkForMaintenance(t *testing.T) {
 	}
 	if _, err := runs.Authorize(ctx, leases[submitting].Token); err != nil {
 		t.Fatalf("submitting run lost its token: %v", err)
+	}
+	if ws, err := svc.Waiting(ctx, max); err != nil || len(ws) != 1 || ws[0].Stop != application.StopAnswers || len(ws[0].Questions) != 1 {
+		t.Fatalf("the question got lost: %+v, %v", ws, err)
+	}
+	if err := runs.Submitted(ctx, ref(submitting), true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := runs.Drain(ctx); err != nil || left != 0 {
+		t.Fatalf("%d submitting, %v; want none", left, err)
 	}
 }
 

@@ -39,9 +39,11 @@ jobs:
         run: go mod verify
       - name: go mod tidy
         run: go mod tidy -diff
-      - name: egress build module (verify, tidy)
-        working-directory: deploy/egress
-        run: go mod verify && go mod tidy -diff
+      - name: build modules of the images (verify, tidy)
+        run: |
+          for m in egress restic; do
+            (cd "deploy/$m" && go mod verify && go mod tidy -diff)
+          done
       - name: gofmt
         run: |
           out="$(gofmt -l -s .)"

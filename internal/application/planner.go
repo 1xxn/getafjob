@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"time"
@@ -31,6 +32,7 @@ type Choice struct {
 	MinScore    int
 	StrongScore int  // for jobs with an open question
 	Accounts    bool // also jobs that need an account with the employer
+	Rules       int  // only jobs rated with these rules or newer ones
 }
 
 // PaceState is what the autopilot did and planned for a user.
@@ -68,8 +70,9 @@ func (p Pace) gap(limit int) time.Duration {
 // day of older ones.
 func (p Pace) ahead(limit int) int { return max(FirstWithNotice, int(planEvery/p.gap(limit))+1) }
 
-// start is when the next application starts after st.
-func (p Pace) start(now time.Time, limit int, st PaceState) time.Time {
+// start is when the user's next application starts after st. Their day begins somewhere within the first gap, always at
+// the same time, so that not everybody starts on the hour.
+func (p Pace) start(u uuid.UUID, now time.Time, limit int, st PaceState) time.Time {
 	t := now
 	if st.Sent+st.Planned < FirstWithNotice {
 		t = now.Add(p.Notice)
@@ -78,7 +81,8 @@ func (p Pace) start(now time.Time, limit int, st PaceState) time.Time {
 		t = next
 	}
 	local := t.In(p.Zone)
-	from := time.Date(local.Year(), local.Month(), local.Day(), p.From, 0, 0, 0, p.Zone)
+	from := time.Date(local.Year(), local.Month(), local.Day(), p.From, 0, 0, 0, p.Zone).
+		Add(time.Duration(binary.BigEndian.Uint32(u[12:])%uint32(p.gap(limit)/time.Second)) * time.Second) //nolint:gosec // at most three hours
 	switch h := local.Hour(); {
 	case h < p.From:
 		return from
@@ -91,21 +95,15 @@ func (p Pace) start(now time.Time, limit int, st PaceState) time.Time {
 // WithPace spreads automatic applications; without it they start at once, up to the daily limit.
 func (s *Service) WithPace(p Pace) *Service { s.pace = &p; return s }
 
-// Plan queues matching applications for every user whose autopilot applies on its own, up to their daily limit
-// (submits in QuotaWindow plus applications on their way). Those it can fill in alone come first, and those that fail a
-// guard are left out. A failing user does not stop the others; their errors are returned together.
-func (s *Service) Plan(ctx context.Context) (PlanStats, error) {
-	users, err := s.store.PlanUsers(ctx)
-	if err != nil {
-		return PlanStats{}, err
-	}
-	return s.PlanFor(ctx, users...)
+// PlanUsers lists the users the planner has something to do for: their autopilot applies on its own, or applications wait
+// for their plan. slot is one of of equal parts of all users.
+func (s *Service) PlanUsers(ctx context.Context, slot, of int) ([]uuid.UUID, error) {
+	return s.store.PlanUsers(ctx, slot, of)
 }
 
-// PlanUsers lists the users whose autopilot applies on its own.
-func (s *Service) PlanUsers(ctx context.Context) ([]uuid.UUID, error) { return s.store.PlanUsers(ctx) }
-
-// PlanFor plans for the given users only, as after a finished run or a changed setting.
+// PlanFor queues matching applications for the given users whose autopilot applies on its own, up to their daily limit
+// (submits in QuotaWindow plus applications on their way). Those it can fill in alone come first, and those that fail a
+// guard are left out. A failing user does not stop the others; their errors are returned together.
 func (s *Service) PlanFor(ctx context.Context, users ...uuid.UUID) (PlanStats, error) {
 	st := PlanStats{UsersEligible: len(users)}
 	var errs []error
@@ -134,7 +132,7 @@ func (s *Service) planUser(ctx context.Context, u uuid.UUID) (int, error) {
 		}
 	}
 	now := s.now()
-	choice := Choice{MinScore: cfg.MinScore, StrongScore: max(cfg.MinScore, StrongFit), Accounts: cfg.Accounts}
+	choice := Choice{MinScore: cfg.MinScore, StrongScore: max(cfg.MinScore, StrongFit), Accounts: cfg.Accounts, Rules: s.rules}
 	if err := s.store.PutBackPlanned(ctx, u, choice, now); err != nil {
 		return 0, err
 	}
@@ -158,11 +156,12 @@ func (s *Service) planUser(ctx context.Context, u uuid.UUID) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	planned := 0
 	full := func() bool {
 		if cfg.FirstLook > 0 && active+counts.Approvals >= cfg.FirstLook {
 			return true // no more than the user wants to see: the ones after them go out alone
 		}
-		return use.Today+active >= cfg.DailyLimit || limited && active >= left || s.pace != nil && pace.Planned >= s.pace.ahead(cfg.DailyLimit)
+		return use.Today+active >= cfg.DailyLimit || limited && planned >= left || s.pace != nil && pace.Planned >= s.pace.ahead(cfg.DailyLimit)
 	}
 	if full() {
 		return 0, nil
@@ -171,7 +170,6 @@ func (s *Service) planUser(ctx context.Context, u uuid.UUID) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	planned := 0
 	var errs []error
 	for _, c := range cands {
 		if full() {
@@ -195,7 +193,7 @@ func (s *Service) planUser(ctx context.Context, u uuid.UUID) (int, error) {
 		ch := Change{Actor: ActorWorker}
 		at := now
 		if s.pace != nil {
-			if at = s.pace.start(now, cfg.DailyLimit, pace); at.After(now) {
+			if at = s.pace.start(u, now, cfg.DailyLimit, pace); at.After(now) {
 				ch.StartAt = &at
 			}
 		}

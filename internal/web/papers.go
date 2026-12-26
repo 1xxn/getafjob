@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -26,13 +27,14 @@ func inBrowser(st application.State) bool {
 // appPapers fills the CV and the letter the company has or gets.
 func (s *Server) appPapers(ctx context.Context, u *identity.User, app application.App, d *views.AppDetail) {
 	for _, f := range d.Fields {
-		if kind, _ := splitSource(f.Source); kind == "document" && d.CVFile == "" {
+		if kind, _ := splitSource(f.Source); kind == "document" && d.CVFile == "" && !holdsLetter(f) {
 			d.CVFile = f.Value
 		}
 	}
 	if s.Papers == nil || app.State == application.Skipped {
 		return
 	}
+	cvAsked := d.CVFile != ""
 	var err error
 	if app.State.Sent() || inBrowser(app.State) || app.State == application.SubmitUnknown {
 		err = s.sentPapers(ctx, u, app, d)
@@ -43,12 +45,26 @@ func (s *Server) appPapers(ctx context.Context, u *identity.User, app applicatio
 		s.Logger.WarnContext(ctx, "documents of an application", "err", err)
 	}
 	d.LetterLocked = d.Letter != "" && inBrowser(app.State)
+	// Many forms have no place for a letter, and then the company does not get one. A form that nobody has read, or that is
+	// only filled in halfway, may still ask for it.
+	whole := app.State.Sent() || len(d.Fields) > 0 && (app.State == application.Queued || d.Key == "review")
+	switch asked := slices.ContainsFunc(d.Fields, holdsLetter); {
+	case asked:
+	case whole:
+		d.LetterLeft = true
+	default:
+		d.LetterIfAsked = true
+	}
+	d.CVLeft = whole && len(d.Fields) > 0 && !cvAsked
 }
 
+// letterFile is the name of a letter that goes out as a file (documents.LetterPage, planner).
+var letterFile = regexp.MustCompile(`(?i)cover[-_ ]?letter|anschreiben`)
+
 // holdsLetter reports a field of the form that took the letter, as text or as a file.
-func holdsLetter(f views.SentField, sent documents.Sent) bool {
+func holdsLetter(f views.SentField) bool {
 	kind, _ := splitSource(f.Source)
-	return kind == "textblock" || kind == "document" && sent.LetterPage != nil && strings.Contains(f.Value, sent.LetterPage.Name)
+	return kind == "textblock" || kind == "document" && letterFile.MatchString(f.Value)
 }
 
 // sentPapers are the documents the runner was handed, word for word.
@@ -60,8 +76,7 @@ func (s *Server) sentPapers(ctx context.Context, u *identity.User, app applicati
 	if err != nil {
 		return err
 	}
-	// Handed to the browser is not sent: many forms have no place for a letter, and then the company does not have it.
-	if sent.Letter != nil && (!app.State.Sent() || slices.ContainsFunc(d.Fields, func(f views.SentField) bool { return holdsLetter(f, sent) })) {
+	if sent.Letter != nil {
 		d.Letter = sent.Letter.Body
 	}
 	if sent.CV != nil {

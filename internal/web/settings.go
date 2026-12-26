@@ -58,7 +58,7 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, u *ident
 
 func (s *Server) settingsData(r *http.Request, u *identity.User) (views.SettingsData, error) {
 	ctx := r.Context()
-	d := views.SettingsData{Name: u.DisplayName, Email: u.Email, Push: s.VAPIDPublicKey != "", Model: s.Public.Legal.Model,
+	d := views.SettingsData{Name: u.DisplayName, Email: u.Email, Push: s.VAPIDPublicKey != "", Model: s.legal(r.Context()).Model,
 		Papers: s.Papers != nil, Exportable: s.Privacy != nil, Theme: cookieTheme(r)}
 	if r.URL.Query().Get("added") == "1" {
 		d.Notice = T(ctx, "passkey.added")
@@ -121,7 +121,7 @@ func (s *Server) mailSettings(ctx context.Context, u *identity.User, d *views.Se
 			d.Form.Checks["in_forms"], d.Form.Checks["follow_up"] = a.InForms, a.AutoFollowUp
 		}
 	}
-	if s.Tracking != nil && s.Features.Mailbox {
+	if s.Tracking != nil && s.features(ctx).Mailbox {
 		mb, err := s.Tracking.GetMailbox(ctx, u.ID)
 		if err == nil {
 			d.Form.Values["mailbox_host"], d.Form.Values["mailbox_username"] = mb.Host, mb.Username
@@ -233,7 +233,7 @@ func (s *Server) applySave(w http.ResponseWriter, r *http.Request, u *identity.U
 	case !strong && (st.MinScore < goodFit || st.MinScore >= strongFit):
 		st.MinScore = goodFit
 	}
-	if s.Public.Legal.Model { // without a model the page does not ask
+	if s.legal(r.Context()).Model { // without a model the page does not ask
 		st.Assist = readConsent(r, "assist", st.Assist)
 	}
 	err = s.saveApply(ctx, u, st)
@@ -260,7 +260,7 @@ func notifyForm(np notify.Preferences) views.Form {
 		Values: map[string]string{"summary_time": cmp.Or(np.DailySummaryTime, "18:00"), "quiet_start": cmp.Or(np.QuietHoursStart, "22:00"),
 			"quiet_end": cmp.Or(np.QuietHoursEnd, "08:00"), "ntfy_url": cmp.Or(np.NtfyURL, "https://ntfy.sh"), "ntfy_topic": np.NtfyTopic, "ntfy_token": np.NtfyToken},
 		Checks: map[string]bool{"mail_needs_you": np.EmailNeedsInput || np.EmailApprovals, "mail_new_jobs": np.EmailNewJobs,
-			"mail_summary": np.EmailDailySummary, "mail_weekly": np.EmailWeekly, "push": np.WebPushEnabled, "push_new_jobs": np.NewJobs, "push_summary": np.DailySummaryEnabled,
+			"mail_summary": np.EmailDailySummary, "mail_weekly": np.EmailWeekly, "mail_news": np.EmailNews, "push": np.WebPushEnabled, "push_new_jobs": np.NewJobs, "push_summary": np.DailySummaryEnabled,
 			"quiet": np.QuietHoursEnabled, "ntfy": np.NtfyEnabled},
 	}
 }
@@ -278,7 +278,7 @@ func (s *Server) notificationsSave(w http.ResponseWriter, r *http.Request, u *id
 		return
 	}
 	np.EmailNeedsInput, np.EmailApprovals = on("mail_needs_you"), on("mail_needs_you")
-	np.EmailNewJobs, np.EmailDailySummary, np.EmailWeekly = on("mail_new_jobs"), on("mail_summary"), on("mail_weekly")
+	np.EmailNewJobs, np.EmailDailySummary, np.EmailWeekly, np.EmailNews = on("mail_new_jobs"), on("mail_summary"), on("mail_weekly"), on("mail_news")
 	np.EmailEnabled = np.AnyEmailEvent()
 	if s.VAPIDPublicKey != "" {
 		np.WebPushEnabled = on("push")
@@ -287,7 +287,7 @@ func (s *Server) notificationsSave(w http.ResponseWriter, r *http.Request, u *id
 	np.DailySummaryTime = cmp.Or(v("summary_time"), np.DailySummaryTime)
 	np.QuietHoursEnabled = on("quiet")
 	np.QuietHoursStart, np.QuietHoursEnd = cmp.Or(v("quiet_start"), np.QuietHoursStart), cmp.Or(v("quiet_end"), np.QuietHoursEnd)
-	if s.Features.Ntfy { // switched off, the stored ntfy settings stay as they are
+	if s.features(r.Context()).Ntfy { // switched off, the stored ntfy settings stay as they are
 		np.NtfyEnabled, np.NtfyTopic = on("ntfy"), v("ntfy_topic")
 		np.NtfyURL, np.NtfyToken = cmp.Or(v("ntfy_url"), np.NtfyURL), cmp.Or(v("ntfy_token"), np.NtfyToken)
 	}
@@ -353,10 +353,10 @@ func (s *Server) connectionSettings(ctx context.Context, u *identity.User, d *vi
 	f.Values["runner_choice"] = string(cmp.Or(st.RunnerChoice, application.RunnerServer))
 	f.Checks["easy_apply_enabled"], f.Checks["easy_apply_terms_accepted"] = st.EasyApplyEnabled, st.EasyApplyTermsAcceptedAt != nil
 	// A way of sending the operator switched off keeps the user's applications waiting; say so and offer the server.
-	if !slices.Contains(s.Features.Runners(), f.Values["runner_choice"]) {
+	if !slices.Contains(s.features(ctx).Runners(), f.Values["runner_choice"]) {
 		d.RunnerOff, f.Values["runner_choice"] = true, string(application.RunnerServer)
 	}
-	if s.Portals == nil || !s.Features.EasyApply {
+	if s.Portals == nil || !s.features(ctx).EasyApply {
 		return nil
 	}
 	accounts, err := s.Portals.ListAccounts(ctx, u.ID)
@@ -368,7 +368,7 @@ func (s *Server) connectionSettings(ctx context.Context, u *identity.User, d *vi
 
 // mailboxSave connects the user's own mailbox, read only.
 func (s *Server) mailboxSave(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil || s.Tracking == nil || !s.Features.Mailbox {
+	if u == nil || s.Tracking == nil || !s.features(r.Context()).Mailbox {
 		s.notFound(w, r, u)
 		return
 	}
@@ -419,11 +419,11 @@ func (s *Server) connectionsSave(w http.ResponseWriter, r *http.Request, u *iden
 	errs := map[string]string{}
 	if c := application.RunnerChoice(v("runner_choice")); c != "" {
 		st.RunnerChoice = c
-		if !slices.Contains(s.Features.Runners(), string(c)) {
+		if !slices.Contains(s.features(r.Context()).Runners(), string(c)) {
 			errs["runner_choice"] = T(ctx, "profile.error.invalid")
 		}
 	}
-	if s.Features.EasyApply {
+	if s.features(r.Context()).EasyApply {
 		st.EasyApplyEnabled = v("easy_apply_enabled") == "on"
 		if v("easy_apply_terms_accepted") == "on" && st.EasyApplyTermsAcceptedAt == nil {
 			now := time.Now()
@@ -514,7 +514,7 @@ func (s *Server) accountsAllow(w http.ResponseWriter, r *http.Request, u *identi
 }
 
 func (s *Server) assistPair(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil || s.Assist == nil || !s.Features.Extension {
+	if u == nil || s.Assist == nil || !s.features(r.Context()).Extension {
 		s.notFound(w, r, u)
 		return
 	}
@@ -527,7 +527,7 @@ func (s *Server) assistPair(w http.ResponseWriter, r *http.Request, u *identity.
 }
 
 func (s *Server) runnerToken(w http.ResponseWriter, r *http.Request, u *identity.User) {
-	if u == nil || s.Apps == nil || !s.Features.HomeRunner {
+	if u == nil || s.Apps == nil || !s.features(r.Context()).HomeRunner {
 		s.notFound(w, r, u)
 		return
 	}

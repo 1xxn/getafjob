@@ -53,13 +53,24 @@ func TestPace(t *testing.T) {
 	// Nothing starts at night.
 	night := time.Date(2026, 12, 28, 22, 30, 0, 0, time.UTC)
 	got = paced(t, night, 10, application.PaceState{Sent: 9}, application.NavCounts{}, ready(1)...)
-	if want := time.Date(2026, 12, 29, 7, 0, 0, 0, time.UTC); got[1] == nil || !got[1].Equal(want) {
+	if want := time.Date(2026, 12, 29, 7, 0, 0, 0, time.UTC); got[1] == nil || got[1].Before(want) || got[1].Sub(want) > 78*time.Minute {
 		t.Errorf("at night: %v, want %v", got[1], want)
 	}
 	early := time.Date(2026, 12, 28, 3, 0, 0, 0, time.UTC)
 	got = paced(t, early, 10, application.PaceState{Sent: 9}, application.NavCounts{}, ready(1)...)
-	if want := time.Date(2026, 12, 28, 7, 0, 0, 0, time.UTC); got[1] == nil || !got[1].Equal(want) {
+	if want := time.Date(2026, 12, 28, 7, 0, 0, 0, time.UTC); got[1] == nil || got[1].Before(want) || got[1].Sub(want) > 78*time.Minute {
 		t.Errorf("early: %v, want %v", got[1], want)
+	}
+	// Not everybody starts on the hour.
+	quarters := map[int]int{}
+	for range 400 {
+		got = paced(t, early, 10, application.PaceState{Sent: 9}, application.NavCounts{}, ready(1)...)
+		quarters[int(got[1].Sub(time.Date(2026, 12, 28, 7, 0, 0, 0, time.UTC))*4/(78*time.Minute))]++
+	}
+	for q := range 4 {
+		if quarters[q] < 50 {
+			t.Errorf("starts per quarter of the first gap: %v", quarters)
+		}
 	}
 	// A high limit plans enough to last until the next look.
 	if got = paced(t, ten, 400, application.PaceState{Sent: 9}, application.NavCounts{}, ready(1, 2, 3, 4, 5, 6, 7, 8, 9)...); len(got) < 7 {

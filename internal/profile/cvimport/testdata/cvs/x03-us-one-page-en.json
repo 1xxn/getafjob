@@ -1,5 +1,5 @@
 {"held_out": true, "language": "en", "kind": "one page US resume: company and place, title and date on two lines with both ends used",
- "first_name": "Tyrone J.", "last_name": "Whitfield", "email": "tyrone.whitfield@example.com", "phone": "(512) 555-0184", "postal_code": "78704", "city": "Austin", "github": "https://github.com/tjwhitfield",
+ "first_name": "Tyrone J.", "last_name": "Whitfield", "email": "tyrone.whitfield@example.com", "phone": "(512) 555-0184", "postal_code": "78704", "city": "Austin", "country": "United States", "github": "https://github.com/tjwhitfield",
  "current_title": "Senior Software Engineer, Motion Control",
  "stations": [
   {"title": "Senior Software Engineer, Motion Control", "company": "Lone Star Robotics, Inc.", "location": "Austin, TX", "start": "2021-01", "current": true, "bullets": ["Rewrote the trajectory planner in C++17 and cut its worst case from 9 ms to 2 ms on the same hardware, which made a faster arm possible", "Introduced Rust for the safety supervisor"]},

@@ -34,12 +34,7 @@ func adminWaitlist(ctx context.Context, args []string, env Env) int {
 		_, _ = fmt.Fprintf(env.Stderr, "configuration error:\n%v\n", err)
 		return ExitUsage
 	}
-	mailer, err := newMailer(cfg)
-	if err != nil {
-		_, _ = fmt.Fprintln(env.Stderr, err)
-		return ExitUsage
-	}
-	if n > 0 && mailer == nil {
+	if n > 0 && cfg.SMTPURL == "" {
 		_, _ = fmt.Fprintln(env.Stderr, "invitations from the waitlist go by mail: set GETAFJOB_SMTP_URL")
 		return ExitUsage
 	}
@@ -49,6 +44,11 @@ func adminWaitlist(ctx context.Context, args []string, env Env) int {
 		return ExitError
 	}
 	defer pool.Close()
+	mailer, err := newMailer(cfg, newOperator(cfg, pool, nil))
+	if err != nil {
+		_, _ = fmt.Fprintln(env.Stderr, err)
+		return ExitUsage
+	}
 	svc := identity.NewService(pgstore.New(pool), mailer, cfg.PublicURL).WithZone(cfg.TimeZone)
 	if n > 0 {
 		sent, err := svc.InviteWaiting(ctx, n)

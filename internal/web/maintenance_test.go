@@ -40,7 +40,7 @@ func (f *fakeMaintenance) Set(_ context.Context, on bool, message string) error 
 func TestMaintenanceMode(t *testing.T) {
 	m := &fakeMaintenance{}
 	a := newApp(t, func(s *web.Server) { s.Maintenance = m })
-	admin := signedInAs(t, a, "admin@example.org", identity.RoleAdmin)
+	admin := signedInAs(t, a, "admin@example.org", identity.RoleOwner)
 	user := signedIn(t, a)
 
 	if rec := a.do(http.MethodPost, "/admin/maintenance", url.Values{"on": {"1"}, "message": {"back at\n18:00"}}, user, nil); rec.Code != http.StatusNotFound || m.st.On {

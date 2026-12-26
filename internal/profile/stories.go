@@ -64,14 +64,14 @@ var (
 	teamRx    = regexp.MustCompile(`(?i)\b(team\w*|mentor\w*|lead|led|leitung|leite\w*|geleitet|colleagues|stakeholders?|kolleg\w+|abstimmung|zusammenarbeit)\b`)
 	trickyRx  = regexp.MustCompile(`(?i)\b(reduc\w+|cut|fix\w*|solv\w+|debug\w*|incidents?|outages?|failures?|failed|bottlenecks?|replac\w+|migrat\w+|reduzier\w*|gesenkt|behoben|behebung|störung\w*|ausfäll\w*|ausfall\w*|engpäss\w*|abgelöst|ablösung|migriert)\b`)
 	workSpots = map[string][2]string{WorkplaceRemote: {"I work remotely", "Ich arbeite remote"}, WorkplaceHybrid: {"I work partly from home and partly in the office", "Ich arbeite teils von zu Hause und teils im Büro"},
-		WorkplaceOnsite: {"I work in the office with my team", "Ich arbeite mit meinem Team im Büro"}}
+		WorkplaceOnsite: {"I work in the office", "Ich arbeite im Büro"}}
 )
 
-// DraftStories drafts the stories from the CV in a language, for the user to confirm or change. Every sentence rests on
-// a station, a skill or a certificate; a topic the CV says nothing about has no draft, and neither has one whose lines are
-// written in the other language.
-func DraftStories(p Profile, work []WorkExperience, edu []EducationStation, lang string) []Story {
-	d := drafter{p: p, work: slices.Clone(work), de: lang == prose.German, lang: lang}
+// DraftStories drafts the stories in a language, for the user to confirm or change. Every sentence states a fact: a
+// station, a skill, a certificate or the titles they look for. No draft says what they feel, like or want beyond that. A
+// topic nothing is known about has no draft, and neither has one whose lines are written in the other language.
+func DraftStories(p Profile, titles []string, work []WorkExperience, edu []EducationStation, lang string) []Story {
+	d := drafter{p: p, titles: titles, work: slices.Clone(work), de: lang == prose.German, lang: lang}
 	slices.SortStableFunc(d.work, func(a, b WorkExperience) int { // the present position first, then by its start
 		if a.IsCurrent != b.IsCurrent {
 			return map[bool]int{true: -1, false: 1}[a.IsCurrent]
@@ -88,10 +88,11 @@ func DraftStories(p Profile, work []WorkExperience, edu []EducationStation, lang
 }
 
 type drafter struct {
-	p    Profile
-	work []WorkExperience
-	lang string
-	de   bool
+	p      Profile
+	titles []string // they look for
+	work   []WorkExperience
+	lang   string
+	de     bool
 }
 
 func (d drafter) say(en, de string) string {
@@ -101,7 +102,7 @@ func (d drafter) say(en, de string) string {
 	return en
 }
 
-// main are up to three skills the last position names, else the first of the profile.
+// main are up to three skills the last position names.
 func (d drafter) main() []string {
 	var named []string
 	text := " " + strings.TrimSpace(vocab.Normalize(d.work[0].Title+" "+strings.Join(d.work[0].DescriptionBullets, " "))) + " "
@@ -110,14 +111,11 @@ func (d drafter) main() []string {
 			named = append(named, s)
 		}
 	}
-	if len(named) == 0 {
-		named = d.p.Skills
-	}
 	return named[:min(3, len(named))]
 }
 
 func (d drafter) next() string {
-	if len(d.work) == 0 || d.work[0].Title == "" || d.work[0].Company == "" {
+	if len(d.titles) == 0 || len(d.work) == 0 || d.work[0].Title == "" || d.work[0].Company == "" {
 		return ""
 	}
 	w := d.work[0]
@@ -126,10 +124,12 @@ func (d drafter) next() string {
 		text = d.say("I last worked as "+w.Title+" at "+w.Company, "Zuletzt war ich "+w.Title+" "+prose.Bei(w.Company))
 	}
 	if skills := d.main(); len(skills) > 0 {
-		text += d.say(", mostly with ", ", vor allem mit ") + prose.List(skills, d.lang)
+		text += d.say(", among other things with ", ", unter anderem mit ") + prose.List(skills, d.lang)
 	}
-	return text + d.say(". I am looking for a role where I can use this experience on a new product.", ". Ich suche eine Stelle, in der ich diese Erfahrung in ein neues Produkt einbringen kann.")
+	return text + d.say(". I am looking for a position as ", ". Ich suche eine Stelle als ") + d.either(d.titles[:min(2, len(d.titles))]) + "."
 }
+
+func (d drafter) either(names []string) string { return strings.Join(names, d.say(" or ", " oder ")) }
 
 // line is a line of the CV with its position.
 type line struct {
@@ -169,7 +169,7 @@ func (d drafter) proud() string {
 		return n
 	}
 	best := slices.MaxFunc(ls, func(a, b line) int { return score(a) - score(b) })
-	return d.duty(best) + d.say(" This is the work I am most proud of.", " Darauf bin ich am meisten stolz.")
+	return d.duty(best)
 }
 
 func (d drafter) problem() string {
@@ -218,13 +218,13 @@ func (d drafter) ai() string {
 	case "builder":
 		return d.say("I use "+names+" every day in my work and build my own automations with AI tools.", "Ich nutze "+names+" jeden Tag bei der Arbeit und baue eigene Automatisierungen mit KI-Werkzeugen.")
 	}
-	return d.say("I use "+names+" in my work.", "Ich nutze "+names+" bei der Arbeit.")
+	return d.say("My skills include "+names+".", "Zu meinen Kenntnissen gehören "+names+".")
 }
 
 func (d drafter) learn(edu []EducationStation) string {
 	var out []string
 	if cs := d.p.Certifications; len(cs) > 0 {
-		out = append(out, d.say("I keep learning by working towards certificates: ", "Ich bilde mich mit Zertifikaten weiter: ")+prose.List(cs[:min(3, len(cs))], d.lang)+".")
+		out = append(out, d.say("My certificates: ", "Meine Zertifikate: ")+prose.List(cs[:min(3, len(cs))], d.lang)+".")
 	}
 	for _, e := range edu {
 		if e.IsCurrent && e.Institution != "" {

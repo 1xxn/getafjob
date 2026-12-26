@@ -16,7 +16,7 @@ import (
 	"github.com/1xxn/getafjob/internal/platform/maintenance"
 )
 
-// maintenanceControl turns the maintenance mode on and off (#518). Turning it on also parks the running runs, so
+// maintenanceControl turns the maintenance mode on and off (#518). Turning it on also sets the running runs aside, so
 // no browser keeps working while only admins can see what happens.
 type maintenanceControl struct {
 	sw   *maintenance.Switch
@@ -36,12 +36,9 @@ func (m maintenanceControl) Set(ctx context.Context, on bool, message string) er
 	if err := m.sw.Set(ctx, on, message); err != nil || !on {
 		return err
 	}
-	_, err := m.runs.ParkForMaintenance(ctx)
+	_, err := m.runs.SetAside(ctx)
 	return err
 }
-
-// paused reports whether background work must wait; serve and worker pass it to the gateway and the queue.
-func paused(sw *maintenance.Switch) func(ctx context.Context) bool { return sw.On }
 
 // maintenanceAPI answers API calls with 503 while the instance is in maintenance; the UI has its own page.
 func maintenanceAPI(sw *maintenance.Switch, next http.Handler) http.Handler {

@@ -58,11 +58,24 @@ func (s *Store) UserByCustomer(ctx context.Context, customerID string) (id uuid.
 	return id, err
 }
 
+// Offers returns all versions of the plans.
+func (s *Store) Offers(ctx context.Context) (out []billing.Offer, err error) {
+	err = s.tx(ctx, func(qs *q.Queries) error {
+		rows, err := qs.Offers(ctx)
+		for _, r := range rows {
+			out = append(out, billing.Offer{Key: r.Key, Name: r.Name, Version: int(r.Version), PerMonth: int(r.PerMonth), PriceCents: int(r.PriceCents),
+				From: r.ValidFrom, Until: r.ValidUntil})
+		}
+		return err
+	})
+	return out, err
+}
+
 // AddOrder stores an order.
 func (s *Store) AddOrder(ctx context.Context, o billing.Order) error {
 	return s.tx(ctx, func(qs *q.Queries) error {
 		return qs.AddOrder(ctx, q.AddOrderParams{ID: o.ID, UserID: o.UserID, Plan: o.Plan, PriceCents: int32(o.PriceCents), //nolint:gosec // a price in the code
-			TermsVersion: o.TermsVersion, StartNowAt: o.StartNow, CreatedAt: o.CreatedAt})
+			TermsVersion: o.TermsVersion, StartNowAt: o.StartNow, CreatedAt: o.CreatedAt, PlanVersion: int32(o.Version)}) //nolint:gosec // small
 	})
 }
 
@@ -74,7 +87,7 @@ func (s *Store) SetSession(ctx context.Context, orderID uuid.UUID, sessionID str
 }
 
 func order(r q.BillingOrder) billing.Order {
-	o := billing.Order{ID: r.ID, UserID: r.UserID, Plan: r.Plan, PriceCents: int(r.PriceCents), TermsVersion: r.TermsVersion,
+	o := billing.Order{ID: r.ID, UserID: r.UserID, Plan: r.Plan, Version: int(r.PlanVersion), PriceCents: int(r.PriceCents), TermsVersion: r.TermsVersion,
 		StartNow: r.StartNowAt, CreatedAt: r.CreatedAt, CompletedAt: r.CompletedAt, MailedAt: r.MailedAt}
 	if r.SessionID != nil {
 		o.SessionID = *r.SessionID
@@ -176,7 +189,7 @@ func (s *Store) Withdrawals(ctx context.Context, userID uuid.UUID, since time.Ti
 func (s *Store) Subscription(ctx context.Context, userID uuid.UUID) (x billing.Subscription, err error) {
 	err = s.tx(ctx, func(qs *q.Queries) error {
 		r, err := qs.GetSubscription(ctx, userID)
-		x = billing.Subscription{ID: r.SubscriptionID, CustomerID: r.CustomerID, Plan: r.Plan, Granted: r.Granted, PriceCents: int(r.PriceCents),
+		x = billing.Subscription{ID: r.SubscriptionID, CustomerID: r.CustomerID, Plan: r.Plan, Granted: r.Granted, GrantedVersion: int(r.GrantedVersion), PriceCents: int(r.PriceCents),
 			Status: r.Status, StartedAt: r.StartedAt, PeriodStart: r.PeriodStart, PeriodEnd: r.PeriodEnd, EndsAt: r.EndsAt,
 			GraceUntil: r.GraceUntil, SyncedAt: r.SyncedAt}
 		return err
@@ -189,7 +202,7 @@ func (s *Store) SaveSubscription(ctx context.Context, userID uuid.UUID, x billin
 	return s.tx(ctx, func(qs *q.Queries) error {
 		return qs.SaveSubscription(ctx, q.SaveSubscriptionParams{UserID: userID, SubscriptionID: x.ID, Plan: x.Plan, Granted: x.Granted,
 			PriceCents: int32(x.PriceCents), Status: x.Status, StartedAt: x.StartedAt, PeriodStart: x.PeriodStart, PeriodEnd: x.PeriodEnd, //nolint:gosec // a price
-			EndsAt: x.EndsAt, GraceUntil: x.GraceUntil, SyncedAt: x.SyncedAt})
+			EndsAt: x.EndsAt, GraceUntil: x.GraceUntil, SyncedAt: x.SyncedAt, GrantedVersion: int32(x.GrantedVersion)}) //nolint:gosec // small
 	})
 }
 

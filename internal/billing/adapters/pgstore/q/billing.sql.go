@@ -64,8 +64,8 @@ func (q *Queries) AddEvent(ctx context.Context, arg AddEventParams) (bool, error
 }
 
 const addOrder = `-- name: AddOrder :exec
-INSERT INTO billing_orders (id, user_id, plan, price_cents, terms_version, start_now_at, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO billing_orders (id, user_id, plan, price_cents, terms_version, start_now_at, created_at, plan_version)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type AddOrderParams struct {
@@ -76,6 +76,7 @@ type AddOrderParams struct {
 	TermsVersion string
 	StartNowAt   time.Time
 	CreatedAt    time.Time
+	PlanVersion  int32
 }
 
 func (q *Queries) AddOrder(ctx context.Context, arg AddOrderParams) error {
@@ -87,6 +88,7 @@ func (q *Queries) AddOrder(ctx context.Context, arg AddOrderParams) error {
 		arg.TermsVersion,
 		arg.StartNowAt,
 		arg.CreatedAt,
+		arg.PlanVersion,
 	)
 	return err
 }
@@ -276,7 +278,7 @@ func (q *Queries) GetEvent(ctx context.Context, id string) (BillingEvent, error)
 }
 
 const getOrder = `-- name: GetOrder :one
-SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at FROM billing_orders WHERE id = $1
+SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at, plan_version FROM billing_orders WHERE id = $1
 `
 
 func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (BillingOrder, error) {
@@ -295,12 +297,13 @@ func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (BillingOrder, err
 		&i.CompletedAt,
 		&i.MailedAt,
 		&i.WithdrawnAt,
+		&i.PlanVersion,
 	)
 	return i, err
 }
 
 const getSubscription = `-- name: GetSubscription :one
-SELECT s.user_id, s.subscription_id, s.plan, s.granted, s.price_cents, s.status, s.started_at, s.period_start, s.period_end, s.ends_at, s.grace_until, s.synced_at, c.customer_id FROM billing_subscriptions s JOIN billing_customers c ON c.user_id = s.user_id WHERE s.user_id = $1
+SELECT s.user_id, s.subscription_id, s.plan, s.granted, s.price_cents, s.status, s.started_at, s.period_start, s.period_end, s.ends_at, s.grace_until, s.synced_at, s.granted_version, c.customer_id FROM billing_subscriptions s JOIN billing_customers c ON c.user_id = s.user_id WHERE s.user_id = $1
 `
 
 type GetSubscriptionRow struct {
@@ -316,6 +319,7 @@ type GetSubscriptionRow struct {
 	EndsAt         *time.Time
 	GraceUntil     *time.Time
 	SyncedAt       time.Time
+	GrantedVersion int32
 	CustomerID     string
 }
 
@@ -335,6 +339,7 @@ func (q *Queries) GetSubscription(ctx context.Context, userID uuid.UUID) (GetSub
 		&i.EndsAt,
 		&i.GraceUntil,
 		&i.SyncedAt,
+		&i.GrantedVersion,
 		&i.CustomerID,
 	)
 	return i, err
@@ -366,7 +371,7 @@ func (q *Queries) Grant(ctx context.Context, arg GrantParams) error {
 }
 
 const lastOrder = `-- name: LastOrder :one
-SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at FROM billing_orders WHERE user_id = $1 AND completed_at IS NOT NULL ORDER BY completed_at DESC LIMIT 1
+SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at, plan_version FROM billing_orders WHERE user_id = $1 AND completed_at IS NOT NULL ORDER BY completed_at DESC LIMIT 1
 `
 
 func (q *Queries) LastOrder(ctx context.Context, userID uuid.UUID) (BillingOrder, error) {
@@ -385,8 +390,42 @@ func (q *Queries) LastOrder(ctx context.Context, userID uuid.UUID) (BillingOrder
 		&i.CompletedAt,
 		&i.MailedAt,
 		&i.WithdrawnAt,
+		&i.PlanVersion,
 	)
 	return i, err
+}
+
+const offers = `-- name: Offers :many
+SELECT key, version, name, per_month, price_cents, valid_from, valid_until, created_by FROM plans ORDER BY key, version
+`
+
+func (q *Queries) Offers(ctx context.Context) ([]Plan, error) {
+	rows, err := q.db.Query(ctx, offers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Plan{}
+	for rows.Next() {
+		var i Plan
+		if err := rows.Scan(
+			&i.Key,
+			&i.Version,
+			&i.Name,
+			&i.PerMonth,
+			&i.PriceCents,
+			&i.ValidFrom,
+			&i.ValidUntil,
+			&i.CreatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const openDeclarations = `-- name: OpenDeclarations :many
@@ -447,7 +486,7 @@ func (q *Queries) OpenEvents(ctx context.Context, receivedAt time.Time) ([]strin
 }
 
 const openOrders = `-- name: OpenOrders :many
-SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at FROM billing_orders
+SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at, plan_version FROM billing_orders
 WHERE user_id = $1 AND completed_at IS NULL AND session_id IS NOT NULL AND created_at > $2
 ORDER BY created_at DESC LIMIT 20
 `
@@ -479,6 +518,7 @@ func (q *Queries) OpenOrders(ctx context.Context, arg OpenOrdersParams) ([]Billi
 			&i.CompletedAt,
 			&i.MailedAt,
 			&i.WithdrawnAt,
+			&i.PlanVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -564,9 +604,9 @@ func (q *Queries) SaveCustomer(ctx context.Context, arg SaveCustomerParams) erro
 
 const saveSubscription = `-- name: SaveSubscription :exec
 INSERT INTO billing_subscriptions (user_id, subscription_id, plan, granted, price_cents, status, started_at, period_start,
-  period_end, ends_at, grace_until, synced_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-ON CONFLICT (user_id) DO UPDATE SET subscription_id = EXCLUDED.subscription_id, plan = EXCLUDED.plan, granted = EXCLUDED.granted,
+  period_end, ends_at, grace_until, synced_at, granted_version)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+ON CONFLICT (user_id) DO UPDATE SET subscription_id = EXCLUDED.subscription_id, plan = EXCLUDED.plan, granted = EXCLUDED.granted, granted_version = EXCLUDED.granted_version,
   price_cents = EXCLUDED.price_cents, status = EXCLUDED.status, started_at = EXCLUDED.started_at,
   period_start = EXCLUDED.period_start, period_end = EXCLUDED.period_end, ends_at = EXCLUDED.ends_at,
   grace_until = EXCLUDED.grace_until, synced_at = EXCLUDED.synced_at
@@ -586,6 +626,7 @@ type SaveSubscriptionParams struct {
 	EndsAt         *time.Time
 	GraceUntil     *time.Time
 	SyncedAt       time.Time
+	GrantedVersion int32
 }
 
 func (q *Queries) SaveSubscription(ctx context.Context, arg SaveSubscriptionParams) error {
@@ -602,6 +643,7 @@ func (q *Queries) SaveSubscription(ctx context.Context, arg SaveSubscriptionPara
 		arg.EndsAt,
 		arg.GraceUntil,
 		arg.SyncedAt,
+		arg.GrantedVersion,
 	)
 	return err
 }
@@ -661,7 +703,7 @@ func (q *Queries) SubscriptionNumbers(ctx context.Context) ([]SubscriptionNumber
 }
 
 const unmailedOrders = `-- name: UnmailedOrders :many
-SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at FROM billing_orders WHERE completed_at < $1 AND mailed_at IS NULL ORDER BY completed_at LIMIT 100
+SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at, plan_version FROM billing_orders WHERE completed_at < $1 AND mailed_at IS NULL ORDER BY completed_at LIMIT 100
 `
 
 func (q *Queries) UnmailedOrders(ctx context.Context, before *time.Time) ([]BillingOrder, error) {
@@ -686,6 +728,7 @@ func (q *Queries) UnmailedOrders(ctx context.Context, before *time.Time) ([]Bill
 			&i.CompletedAt,
 			&i.MailedAt,
 			&i.WithdrawnAt,
+			&i.PlanVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -742,7 +785,7 @@ func (q *Queries) UserDeclarations(ctx context.Context, userID *uuid.UUID) ([]Bi
 }
 
 const userOrders = `-- name: UserOrders :many
-SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at FROM billing_orders WHERE user_id = $1 AND completed_at IS NOT NULL ORDER BY completed_at
+SELECT id, user_id, plan, price_cents, terms_version, start_now_at, session_id, subscription_id, created_at, completed_at, mailed_at, withdrawn_at, plan_version FROM billing_orders WHERE user_id = $1 AND completed_at IS NOT NULL ORDER BY completed_at
 `
 
 func (q *Queries) UserOrders(ctx context.Context, userID uuid.UUID) ([]BillingOrder, error) {
@@ -767,6 +810,7 @@ func (q *Queries) UserOrders(ctx context.Context, userID uuid.UUID) ([]BillingOr
 			&i.CompletedAt,
 			&i.MailedAt,
 			&i.WithdrawnAt,
+			&i.PlanVersion,
 		); err != nil {
 			return nil, err
 		}

@@ -2,7 +2,6 @@ package pgstore
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"time"
 
@@ -43,14 +42,11 @@ func (s *Store) PendingInvites(ctx context.Context, now time.Time) ([]identity.P
 }
 
 // RevokeInvite deletes an open invitation.
-func (s *Store) RevokeInvite(ctx context.Context, id uuid.UUID, e identity.AuditEvent) (ok bool, err error) {
+func (s *Store) RevokeInvite(ctx context.Context, id uuid.UUID) (ok bool, err error) {
 	err = s.system(ctx, func(qs *q.Queries) error {
 		n, err := qs.RevokeInvitation(ctx, id)
-		if err != nil || n == 0 {
-			return err
-		}
-		ok = true
-		return audit(ctx, qs, e)
+		ok = n > 0
+		return err
 	})
 	return ok, err
 }
@@ -62,7 +58,7 @@ func (s *Store) SetRole(ctx context.Context, userID uuid.UUID, role identity.Rol
 		if err != nil {
 			return err
 		}
-		if role != identity.RoleAdmin && len(admins) == 1 && slices.Contains(admins, userID) {
+		if role != identity.RoleOwner && len(admins) == 1 && slices.Contains(admins, userID) {
 			return identity.ErrLastAdmin
 		}
 		n, err := qs.SetUserRole(ctx, q.SetUserRoleParams{ID: userID, Role: string(role)})
@@ -115,22 +111,20 @@ func (s *Store) SetDisabled(ctx context.Context, userID uuid.UUID, at *time.Time
 	})
 }
 
-// AdminAudit returns the newest admin actions.
-func (s *Store) AdminAudit(ctx context.Context, limit int) ([]identity.AuditEntry, error) {
-	var out []identity.AuditEntry
-	err := s.system(ctx, func(qs *q.Queries) error {
-		rows, err := qs.AdminAuditEvents(ctx, int32(min(limit, 1000))) //nolint:gosec // bounded above
-		for _, r := range rows {
-			var params map[string]any
-			if len(r.Params) > 0 {
-				_ = json.Unmarshal(r.Params, &params)
-			}
-			out = append(out, identity.AuditEntry{AuditEvent: identity.AuditEvent{UserID: r.UserID, Actor: r.Actor, Code: r.Code,
-				Params: params}, At: r.CreatedAt})
+// ResetPasskeys removes every passkey and session of an account.
+func (s *Store) ResetPasskeys(ctx context.Context, userID uuid.UUID, e identity.AuditEvent) (n int, err error) {
+	err = s.system(ctx, func(qs *q.Queries) error {
+		rows, err := qs.DeletePasskeys(ctx, userID)
+		if err != nil {
+			return err
 		}
-		return err
+		n = int(rows)
+		if _, err := qs.DeleteUserSessions(ctx, userID); err != nil {
+			return err
+		}
+		return audit(ctx, qs, e)
 	})
-	return out, err
+	return n, err
 }
 
 // Audit records one event.

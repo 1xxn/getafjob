@@ -48,6 +48,7 @@ var (
 	// participleRx ends a German line such as "Zahlungsdienste in Go entwickelt".
 	participleRx = regexp.MustCompile(`(?i)^(\w*ge\w{2,}(t|en)|\w+iert|(ent|be|ver|er|über|unter)\w{3,}(t|en)|\w*(auf|ein|um|aus|an|ab|weiter|mit)ge\w+(t|en))$`)
 	germanPastRx = regexp.MustCompile(`^(Entwickelte|Baute|Leitete|Betreute|Führte|Verantwortete|Implementierte|Migrierte|Automatisierte|Optimierte|Konzipierte|Erstellte|Plante|Koordinierte|Reduzierte|Verbesserte|Betrieb|Schrieb|Testete|Arbeitete)\b`)
+	operationRx  = regexp.MustCompile(`^Betrieb(,| (von|vom|der|des|eines|einer|dieser|unserer|unseres|und|sowie|&|inkl\.?|im|in) )`)
 	ownRx        = regexp.MustCompile(`(?i)^(responsible|accountable) for\b`)
 	ownDeRx      = regexp.MustCompile(`(?i)^(verantwortlich|zuständig) für\b`)
 )
@@ -65,7 +66,7 @@ func FirstPerson(line, language string, current bool) (string, bool) {
 		switch last := line[strings.LastIndex(line, " ")+1:]; {
 		case ownDeRx.MatchString(line):
 			return map[bool]string{true: "Ich bin ", false: "Ich war "}[current] + lowerFirst(line) + ".", true
-		case germanPastRx.MatchString(line):
+		case germanPastRx.MatchString(line) && !Operation(line):
 			return "Ich " + lowerFirst(line) + ".", true
 		case participleRx.MatchString(last) && !strings.ContainsAny(line, ":,"):
 			return "Ich habe " + line + ".", true
@@ -84,6 +85,10 @@ func FirstPerson(line, language string, current bool) (string, bool) {
 	}
 	return "", false
 }
+
+// Operation reports a German line that begins with the noun "Betrieb" ("Betrieb der Plattform"), not with the verb ("Betrieb
+// die Plattform").
+func Operation(line string) bool { return operationRx.MatchString(line) }
 
 // Duty writes a line of a CV as a sentence that names the employer.
 func Duty(line, employer, language string, current bool) string {

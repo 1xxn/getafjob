@@ -1,0 +1,42 @@
+package views
+
+import "github.com/1xxn/getafjob/internal/web/views/ui"
+
+// GateData is the page in front of the console.
+type GateData struct {
+	Name  string
+	Setup bool   // the operator has no passkey yet
+	Fresh bool   // the sign-in is recent enough to set one up
+	Again bool   // signed in with one, but too long ago for what they are about to do
+	Next  string // where it goes on
+}
+
+func (d GateData) key() string {
+	switch {
+	case d.Setup:
+		return "gate.setup."
+	case d.Again:
+		return "gate.again."
+	}
+	return "gate.sign_in."
+}
+
+templ Gate(d GateData) {
+	@Layout(Page{Title: T(ctx, d.key()+"title"), UserName: d.Name}) {
+		<div class="gate" data-gate>
+			@pubHead(T(ctx, d.key()+"title"), T(ctx, d.key()+"text"))
+			if d.Setup && !d.Fresh {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "login.title"), Href: "/login?reauth=1", Variant: "primary"})
+			} else if d.Setup {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "passkey.add"), Variant: "primary",
+					Attrs: templ.Attributes{"data-passkey": "register", "data-next": d.Next, "data-status": "passkey-status", "data-error": T(ctx, "passkey.failed"), "hidden": true}})
+			} else {
+				@ui.Button(ui.ButtonProps{Label: T(ctx, "passkey.sign_in"), Variant: "primary",
+					Attrs: templ.Attributes{"data-passkey": "sign-in", "data-next": d.Next, "data-status": "passkey-status", "data-error": T(ctx, "passkey.failed"), "hidden": true}})
+			}
+			<p id="passkey-status" role="status" class="pub-status"></p>
+			<noscript><p>{ T(ctx, "gate.script") }</p></noscript>
+			<p class="pub-links"><a href="/">{ T(ctx, "gate.back") }</a></p>
+		</div>
+	}
+}

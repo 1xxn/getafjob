@@ -15,7 +15,7 @@ import (
 )
 
 // RulesVersion changes whenever the rules do, so stored results can be recomputed.
-const RulesVersion = 7
+const RulesVersion = 8
 
 // Criteria is what a user wants and brings. Empty fields do not filter.
 type Criteria struct {
@@ -25,8 +25,10 @@ type Criteria struct {
 	Language      string   // de or en: only postings in that language
 	Locations     []string
 	Remote        bool
-	RemoteRegions []string
-	MinSalary     int // yearly gross in EUR
+	RemoteRegions []string // where they want to work from home
+	Permit        []string // where they may work: countries, "EU" with the EEA and Switzerland; empty: not known
+	Sponsored     bool     // they want an employer to get them a permit: a job on site may be outside of Permit
+	MinSalary     int      // yearly gross in EUR
 	Skills        []string
 	Settled       bool // what is not among the skills the user cannot do
 	Languages     []Language
@@ -70,7 +72,7 @@ const (
 	matchFrom = 60
 	maybeFrom = 35
 	// notGood is the most a posting reaches that is far from the user's level or mainly about something they have not
-	// worked with.
+	// worked with, or that may be out of their reach.
 	notGood = matchFrom - 5
 )
 
@@ -133,27 +135,28 @@ func (w Weights) withoutSimilarity() Weights {
 
 // Matcher evaluates jobs for one user; build it once per user, it prepares the terms and the profile's vector.
 type Matcher struct {
-	titles   []term
-	synonyms []term
-	tokens   []string
-	exclude  []term
-	kinds    []string // left out
-	written  string   // only postings in this language
-	settled  bool
-	wanted   []int // technologies the wanted titles name
-	cities   []term
-	places   []wantedPlace // the user's places that the place index knows
-	remote   bool
-	regions  []term
-	skills   []userSkill
-	level    level
-	levels   map[level]bool // named in the wanted titles
-	langs    map[string]bool
-	minPay   int
-	names    map[term]string // user terms as typed, for reasons
-	emb      Embedder
-	vec      []float32 // the profile's vector; nil without a model or profile text
-	learned  *Weights  // the user's own weights; nil for the defaults
+	titles    []term
+	synonyms  []term
+	tokens    []string
+	exclude   []term
+	kinds     []string // left out
+	written   string   // only postings in this language
+	settled   bool
+	wanted    []int // technologies the wanted titles name
+	cities    []term
+	places    []wantedPlace // the user's places that the place index knows
+	remote    bool
+	home      home
+	sponsored bool
+	skills    []userSkill
+	level     level
+	levels    map[level]bool // named in the wanted titles
+	langs     map[string]bool
+	minPay    int
+	names     map[term]string // user terms as typed, for reasons
+	emb       Embedder
+	vec       []float32 // the profile's vector; nil without a model or profile text
+	learned   *Weights  // the user's own weights; nil for the defaults
 }
 
 // NewMatcher prepares c. emb may be nil: the score then comes from the rules alone.
@@ -168,7 +171,7 @@ func NewMatcher(c Criteria, emb Embedder) *Matcher {
 		}
 	}
 	m := &Matcher{titles: terms(c.Titles), exclude: terms(c.ExcludeTitles), kinds: c.ExcludeKinds, written: c.Language, settled: c.Settled, wanted: wantedTech(c.Titles), cities: terms(cities), places: wanted,
-		remote: c.Remote, level: levelForYears(c.YearsTotal), langs: spoken(c.Languages), minPay: c.MinSalary,
+		remote: c.Remote, home: newHome(c.RemoteRegions, c.Permit), sponsored: c.Sponsored, level: levelForYears(c.YearsTotal), langs: spoken(c.Languages), minPay: c.MinSalary,
 		skills: userSkills(c.Skills), emb: emb, learned: c.Weights}
 	for _, t := range m.titles {
 		if l := levelOf(pad(t)); l != levelUnknown {
@@ -193,10 +196,6 @@ func NewMatcher(c Criteria, emb Embedder) *Matcher {
 				m.tokens = append(m.tokens, w)
 			}
 		}
-	}
-	for _, t := range terms(c.RemoteRegions) {
-		m.regions = append(m.regions, t)
-		m.regions = append(m.regions, terms(regionAliases[string(t)])...)
 	}
 	if text := ProfileText(c); emb != nil && text != "" {
 		m.vec, _ = emb.Embed(text)
@@ -274,7 +273,7 @@ func (m *Matcher) evaluate(p *Prepared, now time.Time) (Result, scored) {
 	var skillCode string
 	sc.hits, sc.missing, skillPoints, skillCode = m.skillFit(p)
 	sc.title, sc.skills, sc.level = m.title(p.title), skillReason(sc.hits, sc.missing, skillPoints, skillCode), m.seniority(p.level, p.titled)
-	sc.location, sc.language, sc.salary, sc.recency = m.location(j, p.places), m.language(p.lang), m.salary(p.salaryTop), recency(j, now)
+	sc.location, sc.language, sc.salary, sc.recency = m.location(p), m.language(p.lang), m.salary(p.salaryTop), recency(j, now)
 
 	// Core: weighted factors from 0 to 1; each reason carries its share of the score in points.
 	w := weightsRulesOnly
@@ -329,6 +328,11 @@ func (m *Matcher) evaluate(p *Prepared, now time.Time) (Result, scored) {
 	if sc.level.Code == "level.too_junior" || sc.level.Code == "level.too_senior" {
 		d := min(score, notGood) - score
 		sc.level.Points += d
+		score += d
+	}
+	if c := sc.location.Code; c == "location.remote_unknown" || c == "location.remote_home" { // not sure is not a fit
+		d := min(score, notGood) - score
+		sc.location.Points += d
 		score += d
 	}
 	if tech := m.lacksMain(p); tech != "" {
