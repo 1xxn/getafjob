@@ -94,6 +94,7 @@ tasks:
         --security-opt seccomp=deploy/seccomp/chromium.json
         -v "{{.ROOT_DIR}}/bin/browser-tests:/tests:ro"
         -v "{{.ROOT_DIR}}/testdata:/testdata:ro"
+        -v "{{.ROOT_DIR}}/extension:/extension:ro"
         -e GETAFJOB_FIXTURES_DIR=/testdata/fixtures/site
         --entrypoint /bin/sh {{.RUNNER_IMAGE}} -c
         'pids=""; for t in /tests/*.test; do "$t" -test.v -test.shuffle=on {{.CLI_ARGS}} > "/tmp/$(basename "$t").log" 2>&1 &
