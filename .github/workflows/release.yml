@@ -17,6 +17,7 @@ jobs:
   binaries:
     name: binaries
     runs-on: ubuntu-26.04
+    environment: release # holds DEVICE_SIGN_KEY
     permissions:
       contents: write # create the GitHub release
       id-token: write # keyless signing (cosign) and attestations via GitHub OIDC

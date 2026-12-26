@@ -9,6 +9,15 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/1xxn/getafjob/internal/gen/proto/runner/v1;runnerv1";
 
+// RunnerKind told where a runner lives. Runners of before still send it.
+enum RunnerKind {
+  RUNNER_KIND_UNSPECIFIED = 0;
+  // A runner container next to the server (Compose service `runner`).
+  RUNNER_KIND_SERVER = 1;
+  // A home runner on the user's own machine (outbound connections only).
+  RUNNER_KIND_HOME = 2;
+}
+
 // RunnerService is served by the gateway in `serve`.
 service RunnerService {
   // Register announces a runner and its capabilities and returns its ID.
@@ -50,7 +59,7 @@ message RegisterRequest {
   string version = 1;
   // Browser product, e.g. "Chrome/157.0.8103.27".
   string browser = 2;
-  reserved 3; // the kind, now told by the token
+  RunnerKind kind = 3 [deprecated = true]; // not read any more: the token tells where a runner lives
   // How many runs the runner accepts in parallel.
   int32 max_parallel = 4;
 }
