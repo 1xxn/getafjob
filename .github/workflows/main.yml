@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  GORELEASER_VERSION: v2.20.6
+  GORELEASER_VERSION: v2.20.7
 
 jobs:
   stack:

@@ -289,7 +289,7 @@ tasks:
   release:snapshot:
     desc: goreleaser dry run (no publishing)
     cmds:
-      - docker run --rm -v "{{.ROOT_DIR}}:/src" -w /src goreleaser/goreleaser:v2.20.6 release --snapshot --clean
+      - docker run --rm -v "{{.ROOT_DIR}}:/src" -w /src goreleaser/goreleaser:v2.20.7 release --snapshot --clean
 
   hooks:
     desc: Install git hooks (lefthook)

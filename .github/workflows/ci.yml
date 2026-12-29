@@ -15,7 +15,7 @@ concurrency:
 
 env:
   GOLANGCI_LINT_VERSION: v2.16.0
-  GORELEASER_VERSION: v2.20.6
+  GORELEASER_VERSION: v2.20.7
 
 jobs:
   verify:
